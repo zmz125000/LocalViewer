@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.reader
 
 import androidx.compose.ui.geometry.Size
+import com.hippo.ehviewer.Settings
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 
 /**
@@ -27,6 +28,18 @@ fun isPagerDual(dualActive: Boolean, type: ReadingModeType): Boolean = dualActiv
  * laid out right-to-left (page 0 on the right).
  */
 fun isWebtoonHorizontal(dualActive: Boolean, type: ReadingModeType): Boolean = dualActive && ReadingModeType.isWebtoon(type)
+
+fun isWebtoonHorizontalMode(
+    webtoonLandscapeMode: Int,
+    isLandscape: Boolean,
+    type: ReadingModeType,
+): Boolean = isLandscape && ReadingModeType.isWebtoon(type) && webtoonLandscapeMode == Settings.WEBTOON_LANDSCAPE_HORIZONTAL
+
+fun isWebtoonDualMode(
+    webtoonLandscapeMode: Int,
+    isLandscape: Boolean,
+    type: ReadingModeType,
+): Boolean = isLandscape && ReadingModeType.isWebtoon(type) && webtoonLandscapeMode == Settings.WEBTOON_LANDSCAPE_DUAL
 
 /**
  * @param cover first page is a persisted landscape cover: slot 0 is that page alone,

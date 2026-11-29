@@ -34,8 +34,12 @@ fun GalleryPager(
     onPrevFolder: () -> Unit = {},
     onNextFolder: () -> Unit = {},
     onBack: () -> Unit = {},
-    /** Landscape dual pref active (pref + landscape). */
+    /** Landscape dual pref active (pref + landscape) for paged modes. */
     dualActive: Boolean = false,
+    /** Landscape horizontal strip active for webtoon modes. */
+    webtoonHorizontal: Boolean = false,
+    /** Landscape dual-page vertical active for webtoon modes. */
+    webtoonDual: Boolean = false,
     /** First page is a persisted landscape cover (solo slot). */
     landscapeCover: Boolean = false,
     modifier: Modifier = Modifier,
@@ -43,7 +47,6 @@ fun GalleryPager(
 ) {
     val isPagerType = !ReadingModeType.isWebtoon(type)
     val pagerDual = isPagerDual(dualActive, type)
-    val webtoonHorizontal = isWebtoonHorizontal(dualActive, type)
     val pagerNavigation by Settings.readerPagerNav.collectAsState()
     val pagerInvertMode by Settings.readerPagerNavInverted.collectAsState()
     val webtoonNavigation by Settings.readerWebtoonNav.collectAsState()
@@ -107,6 +110,8 @@ fun GalleryPager(
             onNextFolder = onNextFolder,
             onBack = onBack,
             horizontal = webtoonHorizontal,
+            dualPage = webtoonDual,
+            landscapeCover = landscapeCover,
             modifier = modifier.readerMouseWheelList(webtoonStripState),
         )
     }

@@ -1399,6 +1399,10 @@ object Settings : DataStorePreferences(null) {
      * - Vertical paged / portrait: unchanged.
      */
     val dualPageLandscape = boolPref("pref_dual_page_landscape", true)
+    const val WEBTOON_LANDSCAPE_OFF = 0
+    const val WEBTOON_LANDSCAPE_HORIZONTAL = 1
+    const val WEBTOON_LANDSCAPE_DUAL = 2
+    val webtoonLandscapeMode = intPref("pref_webtoon_landscape_mode", WEBTOON_LANDSCAPE_HORIZONTAL)
 
     const val LANDSCAPE_COVER_AUTO = 0
     const val LANDSCAPE_COVER_ON = 1

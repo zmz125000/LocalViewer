@@ -56,32 +56,66 @@ fun ReaderModeSetting(
             field = Settings.pageTransition.asMutableState(),
         )
     }
-    val dualPageLandscape = Settings.dualPageLandscape.asMutableState()
-    SwitchChoice(
-        title = stringResource(id = R.string.pref_dual_page_landscape),
-        field = dualPageLandscape,
-    )
-    if (!isWebtoon) {
-        AnimatedVisibility(visible = dualPageLandscape.value) {
-            Column {
-                SwitchChoice(
-                    title = stringResource(id = R.string.pref_dual_page_gap),
-                    field = Settings.dualPageGap.asMutableState(),
-                )
-                SpinnerChoice(
-                    title = stringResource(id = R.string.pref_landscape_cover),
-                    entries = arrayOf(
-                        stringResource(id = R.string.pref_landscape_cover_auto),
-                        stringResource(id = R.string.pref_landscape_cover_on),
-                        stringResource(id = R.string.pref_landscape_cover_off),
-                    ),
-                    values = listOf(
-                        Settings.LANDSCAPE_COVER_AUTO,
-                        Settings.LANDSCAPE_COVER_ON,
-                        Settings.LANDSCAPE_COVER_OFF,
-                    ),
-                    field = Settings.landscapeCover.asMutableState(),
-                )
+    if (isWebtoon && !isDocument) {
+        val webtoonLandscapeMode = Settings.webtoonLandscapeMode.asMutableState()
+        SpinnerChoice(
+            title = stringResource(id = R.string.pref_dual_page_landscape),
+            entries = arrayOf(
+                stringResource(id = R.string.pref_webtoon_landscape_off),
+                stringResource(id = R.string.pref_webtoon_landscape_horizontal),
+                stringResource(id = R.string.pref_webtoon_landscape_dual),
+            ),
+            values = listOf(
+                Settings.WEBTOON_LANDSCAPE_OFF,
+                Settings.WEBTOON_LANDSCAPE_HORIZONTAL,
+                Settings.WEBTOON_LANDSCAPE_DUAL,
+            ),
+            field = webtoonLandscapeMode,
+        )
+        AnimatedVisibility(visible = webtoonLandscapeMode.value == Settings.WEBTOON_LANDSCAPE_DUAL) {
+            SpinnerChoice(
+                title = stringResource(id = R.string.pref_landscape_cover),
+                entries = arrayOf(
+                    stringResource(id = R.string.pref_landscape_cover_auto),
+                    stringResource(id = R.string.pref_landscape_cover_on),
+                    stringResource(id = R.string.pref_landscape_cover_off),
+                ),
+                values = listOf(
+                    Settings.LANDSCAPE_COVER_AUTO,
+                    Settings.LANDSCAPE_COVER_ON,
+                    Settings.LANDSCAPE_COVER_OFF,
+                ),
+                field = Settings.landscapeCover.asMutableState(),
+            )
+        }
+    } else {
+        val dualPageLandscape = Settings.dualPageLandscape.asMutableState()
+        SwitchChoice(
+            title = stringResource(id = R.string.pref_dual_page_landscape),
+            field = dualPageLandscape,
+        )
+        if (!isWebtoon) {
+            AnimatedVisibility(visible = dualPageLandscape.value) {
+                Column {
+                    SwitchChoice(
+                        title = stringResource(id = R.string.pref_dual_page_gap),
+                        field = Settings.dualPageGap.asMutableState(),
+                    )
+                    SpinnerChoice(
+                        title = stringResource(id = R.string.pref_landscape_cover),
+                        entries = arrayOf(
+                            stringResource(id = R.string.pref_landscape_cover_auto),
+                            stringResource(id = R.string.pref_landscape_cover_on),
+                            stringResource(id = R.string.pref_landscape_cover_off),
+                        ),
+                        values = listOf(
+                            Settings.LANDSCAPE_COVER_AUTO,
+                            Settings.LANDSCAPE_COVER_ON,
+                            Settings.LANDSCAPE_COVER_OFF,
+                        ),
+                        field = Settings.landscapeCover.asMutableState(),
+                    )
+                }
             }
         }
     }
