@@ -1403,7 +1403,7 @@ object Settings : DataStorePreferences(null) {
     const val WEBTOON_LANDSCAPE_HORIZONTAL = 1
     const val WEBTOON_LANDSCAPE_DUAL = 2
     val webtoonLandscapeMode = intPref("pref_webtoon_landscape_mode", WEBTOON_LANDSCAPE_HORIZONTAL)
-    val pdfWebtoonLandscapeMode = intPref("pref_pdf_webtoon_landscape_mode", WEBTOON_LANDSCAPE_HORIZONTAL)
+    val pdfWebtoonLandscapeMode = intPref("pref_pdf_webtoon_landscape_mode", WEBTOON_LANDSCAPE_DUAL)
 
     const val LANDSCAPE_COVER_AUTO = 0
     const val LANDSCAPE_COVER_ON = 1
