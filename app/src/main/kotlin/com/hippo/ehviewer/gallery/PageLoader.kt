@@ -121,6 +121,9 @@ abstract class PageLoader(
     override val size: Int
         get() = sizeState.intValue
 
+    /** Whether this loader respects [Settings.cropBorder]. PDF image loaders ignore it. */
+    protected open val allowCropBorder: Boolean = true
+
     override var startPage = if (size <= 0) 0 else startPage.coerceIn(0, size - 1)
         set(value) {
             val next = if (size <= 0) 0 else value.coerceIn(0, (size - 1).coerceAtLeast(0))
@@ -284,6 +287,7 @@ abstract class PageLoader(
                     ready,
                     checkExtraneousAds = checkAds,
                     forceOriginal = forceOriginal,
+                    allowCropBorder = allowCropBorder,
                 )
             }
         val transfer = when {

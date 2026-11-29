@@ -42,7 +42,7 @@ import okio.Path.Companion.toPath
 /** Shared cap for reader sheets that skip partial expand (phone portrait, tablet landscape). */
 const val READER_SHEET_HEIGHT_FRACTION = 0.7f
 
-/** Image-reader settings on a tablet in portrait. */
+/** Reader settings on a tablet in portrait. */
 const val READER_SETTINGS_TABLET_PORTRAIT_HEIGHT_FRACTION = 0.5f
 
 /**

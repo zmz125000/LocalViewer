@@ -214,6 +214,7 @@ import com.hippo.ehviewer.ui.reader.readerMouseWheelList
 import com.hippo.ehviewer.ui.reader.readerMouseWheelPages
 import com.hippo.ehviewer.ui.reader.readerPdfCacheKey
 import com.hippo.ehviewer.ui.reader.readerPhotoGridSheetMaxWidth
+import com.hippo.ehviewer.ui.reader.readerSettingsSheetBox
 import com.hippo.ehviewer.ui.reader.readerSheetBox
 import com.hippo.ehviewer.ui.reader.rememberComicColorFilter
 import com.hippo.ehviewer.ui.reader.rememberPressHoldZoom
@@ -2258,7 +2259,6 @@ private fun PdfReaderScreen(
         val loader = imageLoader ?: return@LaunchedEffect
         with(Settings) {
             merge(
-                cropBorder.changesFlow(),
                 stripExtraneousAds.changesFlow(),
                 readerHardwareBitmap.changesFlow(),
                 readerLibDirectBitmap.changesFlow(),
@@ -2373,8 +2373,8 @@ private fun PdfReaderScreen(
             }
     }
     val scaleType by Settings.imageScaleType.collectAsState()
-    val cropBorderPref by Settings.cropBorder.collectAsState()
-    val pdfCropBorders = cropBorderPref && !isEbook
+    // PDF reader currently ignores Settings.cropBorder (keep cropPdfBitmapBorder wiring intact).
+    val pdfCropBorders = false
     Box(
         modifier = Modifier
             .keyEventHandler(
@@ -2858,7 +2858,7 @@ private fun PdfReaderScreen(
                             dragHandle = null,
                             contentWindowInsets = { WindowInsets() },
                         ) {
-                            Box(Modifier.readerSheetBox(GalleryGridDefaults.capReaderSheet())) {
+                            Box(Modifier.readerSettingsSheetBox()) {
                                 val sheetMode by Settings.readingMode.collectAsState {
                                     ReadingModeType.fromPdfPreference(it)
                                 }

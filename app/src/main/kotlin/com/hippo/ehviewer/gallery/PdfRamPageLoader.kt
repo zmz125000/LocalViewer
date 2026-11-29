@@ -54,6 +54,7 @@ internal class PdfRamPageLoader(
     initialSize = engine.pageCount.coerceAtLeast(1),
 ) {
     override val title = titleHint
+    override val allowCropBorder: Boolean = false
 
     private val ramPages = ConcurrentHashMap<Int, ByteArray>()
     private val cachedPages = ConcurrentHashMap<Int, Path>()
