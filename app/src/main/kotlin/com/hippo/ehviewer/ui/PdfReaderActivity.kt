@@ -204,7 +204,8 @@ import com.hippo.ehviewer.ui.reader.dualSpreadIndex
 import com.hippo.ehviewer.ui.reader.fromPreferences
 import com.hippo.ehviewer.ui.reader.insideSpreadSize
 import com.hippo.ehviewer.ui.reader.isPagerDual
-import com.hippo.ehviewer.ui.reader.isWebtoonHorizontal
+import com.hippo.ehviewer.ui.reader.isWebtoonDualMode
+import com.hippo.ehviewer.ui.reader.isWebtoonHorizontalMode
 import com.hippo.ehviewer.ui.reader.keyEventHandler
 import com.hippo.ehviewer.ui.reader.readerDrawScaleProvider
 import com.hippo.ehviewer.ui.reader.readerMouseWheelList
@@ -1450,8 +1451,10 @@ private fun ebookSinglePageAspect(context: Context): Float {
     val cfg = context.resources.configuration
     val landscape = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE
     val dualActive = dualPageActive(Settings.dualPageLandscape.value, landscape)
-    val webtoonStrip = isWebtoonHorizontal(dualActive, mode)
-    val half = isPagerDual(dualActive, mode) || webtoonStrip
+    val webtoonMode = Settings.webtoonLandscapeMode.value
+    val webtoonStrip = isWebtoonHorizontalMode(webtoonMode, landscape, mode)
+    val webtoonDual = isWebtoonDualMode(webtoonMode, landscape, mode)
+    val half = isPagerDual(dualActive, mode) || webtoonStrip || webtoonDual
     if (ReadingModeType.isWebtoon(mode) || half) {
         return ebookTextPageAspect(
             cfg.screenWidthDp.toFloat(),
@@ -1470,7 +1473,10 @@ private fun ebookOpenPageWidthDp(context: Context, pageAspect: Float): Float {
     val landscape = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE
     val mode = ebookReadingMode()
     val dualActive = dualPageActive(Settings.dualPageLandscape.value, landscape)
-    val half = isPagerDual(dualActive, mode) || isWebtoonHorizontal(dualActive, mode)
+    val webtoonMode = Settings.webtoonLandscapeMode.value
+    val half = isPagerDual(dualActive, mode) ||
+        isWebtoonHorizontalMode(webtoonMode, landscape, mode) ||
+        isWebtoonDualMode(webtoonMode, landscape, mode)
     return ebookDisplayedPageWidthDp(
         cfg.screenWidthDp.toFloat(),
         cfg.screenHeightDp.toFloat(),
@@ -2027,9 +2033,12 @@ private fun PdfReaderScreen(
     val isWebtoon = ReadingModeType.isWebtoon(readingMode)
     val dualPagePref by Settings.dualPageLandscape.collectAsState()
     val dualPageGap by Settings.dualPageGap.collectAsState()
+    val webtoonLandscapeMode by Settings.webtoonLandscapeMode.collectAsState()
     val dualActive = dualPageActive(dualPagePref, isLandscape)
     val pagerDual = isPagerDual(dualActive, readingMode)
-    val webtoonHorizontal = isWebtoonHorizontal(dualActive, readingMode)
+    val webtoonHorizontal = isWebtoonHorizontalMode(webtoonLandscapeMode, isLandscape, readingMode)
+    val webtoonDual = isWebtoonDualMode(webtoonLandscapeMode, isLandscape, readingMode)
+    val dualSpreadActive = pagerDual || webtoonDual
     var measuredViewerAspect by remember { mutableFloatStateOf(0f) }
     var measuredViewerWidthDp by remember { mutableFloatStateOf(0f) }
     var measuredViewerHeightDp by remember { mutableFloatStateOf(0f) }
@@ -2044,9 +2053,9 @@ private fun PdfReaderScreen(
         measuredViewerWidthDp > 0f
     val viewerWidthDp = if (viewerSizeCurrent) measuredViewerWidthDp else screenWidthDp.toFloat()
     val viewerHeightDp = if (viewerSizeCurrent) measuredViewerHeightDp else screenHeightDp.toFloat()
-    // Webtoon horizontal is a strip, not a pager spread. Size each text page to
-    // half the viewer so two pages fill one screen, same as single-page dual.
-    val ebookHalfPage = pagerDual || (isEbook && webtoonHorizontal)
+    // Webtoon horizontal/dual sizes each text page to half the viewer so two pages fill
+    // one screen, same as single-page dual.
+    val ebookHalfPage = pagerDual || (isEbook && (webtoonHorizontal || webtoonDual))
     val ebookPageAspect = if (!singlePageEbook) {
         ebookTextPageAspect(
             viewerWidthDp,
@@ -2096,10 +2105,10 @@ private fun PdfReaderScreen(
     val tapRtl = readingMode == ReadingModeType.RIGHT_TO_LEFT || webtoonHorizontal
     val landscapeCoverMode by Settings.landscapeCover.collectAsState()
     var page0Landscape by remember(doc, imageLoader) { mutableStateOf(false) }
-    LaunchedEffect(doc, imageLoader, pagerDual, landscapeCoverMode) {
+    LaunchedEffect(doc, imageLoader, dualSpreadActive, landscapeCoverMode) {
         // Opening page 0 just to read its aspect parses that page. Skip it unless a
         // side-by-side spread actually needs to know whether the cover is landscape.
-        if (!pagerDual || landscapeCoverMode != Settings.LANDSCAPE_COVER_AUTO) {
+        if (!dualSpreadActive || landscapeCoverMode != Settings.LANDSCAPE_COVER_AUTO) {
             page0Landscape = false
             return@LaunchedEffect
         }
@@ -2111,7 +2120,7 @@ private fun PdfReaderScreen(
             else -> false
         }
     }
-    val landscapeCover = pagerDual && when (landscapeCoverMode) {
+    val landscapeCover = dualSpreadActive && when (landscapeCoverMode) {
         Settings.LANDSCAPE_COVER_ON -> true
         Settings.LANDSCAPE_COVER_OFF -> false
         else -> page0Landscape
@@ -2132,8 +2141,9 @@ private fun PdfReaderScreen(
         // count here; the composition-local pageCount stays at open time.
         val n = imageLoader?.size ?: (doc?.pageCount ?: 0)
         val raw = if (isWebtoon) {
-            listState.layoutInfo.webtoonReadingIndex(webtoonHorizontal)
+            val slot = listState.layoutInfo.webtoonReadingIndex(webtoonHorizontal)
                 ?: listState.firstVisibleItemIndex
+            if (webtoonDual) dualFirstPageIndex(slot, landscapeCover) else slot
         } else if (pagerDual) {
             dualFirstPageIndex(pagerState.currentPage, landscapeCover)
         } else {
@@ -2141,7 +2151,7 @@ private fun PdfReaderScreen(
         }
         return raw.coerceIn(0, (n - 1).coerceAtLeast(0))
     }
-    val currentPage by remember(imageLoader, doc, pagerDual, landscapeCover, isWebtoon, webtoonHorizontal) {
+    val currentPage by remember(imageLoader, doc, pagerDual, webtoonDual, landscapeCover, isWebtoon, webtoonHorizontal) {
         derivedStateOf {
             val n = imageLoader?.size ?: (doc?.pageCount ?: 0)
             if (n <= 0) 0 else (realPageIndex() + 1).coerceIn(1, n)
@@ -2276,7 +2286,8 @@ private fun PdfReaderScreen(
         val target = index.coerceIn(0, (n - 1).coerceAtLeast(0))
         anchorPage = target
         if (isWebtoon) {
-            listState.scrollToItem(target)
+            val slot = if (webtoonDual) dualSpreadIndex(target, landscapeCover) else target
+            listState.scrollToItem(slot)
         } else {
             val slot = if (pagerDual) dualSpreadIndex(target, landscapeCover) else target
             pagerState.scrollToPage(slot)
@@ -2312,7 +2323,7 @@ private fun PdfReaderScreen(
         if (remapped) {
             val target = session.pageIndexFor(anchor)
             val needed = session.pageCount.coerceAtLeast(1)
-            val slots = if (!isWebtoon && pagerDual) {
+            val slots = if (dualSpreadActive) {
                 dualSpreadCount(needed, landscapeCover).coerceAtLeast(1)
             } else {
                 needed
@@ -2327,7 +2338,7 @@ private fun PdfReaderScreen(
         }
     }
     var layoutReady by remember { mutableStateOf(false) }
-    LaunchedEffect(readingMode, pagerDual, webtoonHorizontal, landscapeCover) {
+    LaunchedEffect(readingMode, pagerDual, webtoonHorizontal, webtoonDual, landscapeCover) {
         if (!layoutReady) {
             layoutReady = true
             return@LaunchedEffect
@@ -2335,7 +2346,7 @@ private fun PdfReaderScreen(
         if (pageCount <= 0) return@LaunchedEffect
         jumpToPdfPage(anchorPage)
     }
-    LaunchedEffect(doc, readingMode, pagerDual, landscapeCover) {
+    LaunchedEffect(doc, readingMode, pagerDual, webtoonDual, landscapeCover) {
         if (doc == null) return@LaunchedEffect
         snapshotFlow { realPageIndex() }
             .distinctUntilChanged()
@@ -2344,7 +2355,7 @@ private fun PdfReaderScreen(
                 onPageChanged(it)
             }
     }
-    LaunchedEffect(progressGid, doc, readingMode, pagerDual, landscapeCover) {
+    LaunchedEffect(progressGid, doc, readingMode, pagerDual, webtoonDual, landscapeCover) {
         if (progressGid == 0L || doc == null) return@LaunchedEffect
         snapshotFlow { realPageIndex() }
             .distinctUntilChanged()
@@ -2610,7 +2621,8 @@ private fun PdfReaderScreen(
                                             // Cell viewWidth is half the spread. Do not use the
                                             // full-viewport vectorWidthPx or pinch-zoom is ~2×
                                             // and Fit downscales a too-large bitmap.
-                                            (cellW * dualZoom).roundToInt().coerceIn(1, MAX_VECTOR_EDGE)
+                                            val zoom = if (isWebtoon) renderZoom else dualZoom
+                                            (cellW * zoom).roundToInt().coerceIn(1, MAX_VECTOR_EDGE)
                                         } else {
                                             vectorWidthPx
                                         },
@@ -2630,7 +2642,7 @@ private fun PdfReaderScreen(
                         }
                     if (isWebtoon) {
                         readerDrawScaleProvider(zoomableState) {
-                            key(webtoonHorizontal) {
+                            key(webtoonHorizontal, webtoonDual, landscapeCover) {
                                 if (webtoonHorizontal) {
                                     LazyRow(
                                         state = listState,
@@ -2642,6 +2654,76 @@ private fun PdfReaderScreen(
                                     ) {
                                         items(pageCount, key = { it }) { index ->
                                             pageAt(index, PdfPageBox.Strip, widthPx, heightPx)
+                                        }
+                                    }
+                                } else if (webtoonDual) {
+                                    val spreadCount = dualSpreadCount(pageCount, landscapeCover)
+                                    val sidePaddingPx = with(LocalDensity.current) { (sidePadding * 2).roundToPx() }
+                                    val stripWidthPx = (widthPx - sidePaddingPx).coerceAtLeast(1)
+                                    LazyColumn(
+                                        state = listState,
+                                        userScrollEnabled = !multiTouch,
+                                        contentPadding = PaddingValues(horizontal = sidePadding),
+                                        verticalArrangement = Arrangement.spacedBy(pageGap),
+                                        modifier = viewerModifier,
+                                    ) {
+                                        items(
+                                            count = spreadCount,
+                                            key = { dualFirstPageIndex(it, landscapeCover) },
+                                        ) { spread ->
+                                            val (leftIdx, rightIdx) = dualLeftRight(
+                                                spread,
+                                                pageCount,
+                                                isRtl = false,
+                                                cover = landscapeCover,
+                                            )
+                                            if (leftIdx != null && rightIdx != null) {
+                                                var leftAspect by remember(leftIdx, ebookStyleGen) {
+                                                    mutableFloatStateOf(
+                                                        imageLoader?.pages?.getOrNull(leftIdx)?.layoutAspect
+                                                            ?.takeIf { it > 0f } ?: (1f / 1.414f),
+                                                    )
+                                                }
+                                                var rightAspect by remember(rightIdx, ebookStyleGen) {
+                                                    mutableFloatStateOf(
+                                                        imageLoader?.pages?.getOrNull(rightIdx)?.layoutAspect
+                                                            ?.takeIf { it > 0f } ?: (1f / 1.414f),
+                                                    )
+                                                }
+                                                LaunchedEffect(leftIdx, rightIdx, doc, imageLoader, ebookStyleGen) {
+                                                    if (doc is PdfDocumentModel.Vector) {
+                                                        val (la, ra) = withContext(Dispatchers.IO) {
+                                                            val l = runCatching { doc.session.pageAspect(leftIdx) }.getOrDefault(1f / 1.414f)
+                                                            val r = runCatching { doc.session.pageAspect(rightIdx) }.getOrDefault(1f / 1.414f)
+                                                            l to r
+                                                        }
+                                                        if (la > 0f) leftAspect = la
+                                                        if (ra > 0f) rightAspect = ra
+                                                    } else {
+                                                        imageLoader?.pages?.getOrNull(leftIdx)?.layoutAspect?.takeIf { it > 0f }?.let { leftAspect = it }
+                                                        imageLoader?.pages?.getOrNull(rightIdx)?.layoutAspect?.takeIf { it > 0f }?.let { rightAspect = it }
+                                                    }
+                                                }
+                                                val combinedAspect = (leftAspect + rightAspect).coerceAtLeast(0.01f)
+                                                val rowHeightPx = (stripWidthPx / combinedAspect).roundToInt().coerceAtLeast(1)
+                                                val leftWidthPx = (stripWidthPx * leftAspect / combinedAspect).roundToInt().coerceAtLeast(1)
+                                                val rightWidthPx = (stripWidthPx - leftWidthPx).coerceAtLeast(1)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .aspectRatio(combinedAspect),
+                                                ) {
+                                                    Box(Modifier.weight(leftAspect).fillMaxHeight()) {
+                                                        pageAt(leftIdx, PdfPageBox.Cell, leftWidthPx, rowHeightPx)
+                                                    }
+                                                    Box(Modifier.weight(rightAspect).fillMaxHeight()) {
+                                                        pageAt(rightIdx, PdfPageBox.Cell, rightWidthPx, rowHeightPx)
+                                                    }
+                                                }
+                                            } else {
+                                                val page = leftIdx ?: rightIdx ?: return@items
+                                                pageAt(page, PdfPageBox.Webtoon, widthPx, heightPx)
+                                            }
                                         }
                                     }
                                 } else {
@@ -2790,7 +2872,7 @@ private fun PdfReaderScreen(
                 null
             },
             showScaleFitCycle = !isWebtoon && (!pagerDual || !dualPageGap),
-            showLandscapeCover = pagerDual,
+            showLandscapeCover = dualSpreadActive,
             onClickContents = { contentsOpen = true },
         )
         if (contentsOpen) {

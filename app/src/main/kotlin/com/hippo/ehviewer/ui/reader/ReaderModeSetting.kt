@@ -56,7 +56,7 @@ fun ReaderModeSetting(
             field = Settings.pageTransition.asMutableState(),
         )
     }
-    if (isWebtoon && !isDocument) {
+    if (isWebtoon) {
         val webtoonLandscapeMode = Settings.webtoonLandscapeMode.asMutableState()
         SpinnerChoice(
             title = stringResource(id = R.string.pref_dual_page_landscape),

@@ -135,7 +135,7 @@ fun BottomReaderBar(
     }
     // Dual pages: landscape only. Portrait keeps the preference but never shows two pages.
     if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-        if (ReadingModeType.isWebtoon(readingMode) && onClickContents == null) {
+        if (ReadingModeType.isWebtoon(readingMode)) {
             val webtoonMode by Settings.webtoonLandscapeMode.collectAsState()
             ActionButton(
                 onClick = { Settings.webtoonLandscapeMode.value = (webtoonMode + 1) % 3 },
