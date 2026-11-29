@@ -138,6 +138,7 @@ import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.coil.isBasicSdrForCrop
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.gallery.MobiSpanPageLoader
 import com.hippo.ehviewer.gallery.NavigationKind
@@ -145,6 +146,7 @@ import com.hippo.ehviewer.gallery.Page
 import com.hippo.ehviewer.gallery.PageLoader
 import com.hippo.ehviewer.gallery.PdfRamPageLoader
 import com.hippo.ehviewer.gallery.ReaderNavigation
+import com.hippo.ehviewer.image.detectBorder
 import com.hippo.ehviewer.image.hdr.ReaderToneMapper
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.BlockCacheArchiveByteSource
@@ -2365,6 +2367,8 @@ private fun PdfReaderScreen(
             }
     }
     val scaleType by Settings.imageScaleType.collectAsState()
+    val cropBorderPref by Settings.cropBorder.collectAsState()
+    val pdfCropBorders = cropBorderPref && !isEbook
     Box(
         modifier = Modifier
             .keyEventHandler(
@@ -2612,6 +2616,7 @@ private fun PdfReaderScreen(
                                         onClick = pageClick,
                                         styleGeneration = ebookStyleGen,
                                         containPage = isEbook,
+                                        cropBorders = pdfCropBorders,
                                     )
                                 } else {
                                     PdfVectorPage(
@@ -2636,6 +2641,7 @@ private fun PdfReaderScreen(
                                         },
                                         styleGeneration = ebookStyleGen,
                                         containPage = isEbook,
+                                        cropBorders = pdfCropBorders,
                                     )
                                 }
                             }
@@ -3194,12 +3200,17 @@ private fun PdfSingleVectorPage(
     onDoubleClick: DoubleClickToZoomListener,
     styleGeneration: Int = 0,
     containPage: Boolean = false,
+    cropBorders: Boolean = false,
 ) {
     val zoomableState = rememberZoomableState(zoomSpec = PdfZoomSpec)
     val (aspect, aspectReady) = rememberPdfPageAspect(session, index, styleGeneration)
+    var bitmap by remember(index, styleGeneration) { mutableStateOf<Bitmap?>(null) }
+    val displayAspect = bitmap?.takeIf { !it.isRecycled && it.height > 0 }
+        ?.let { it.width.toFloat() / it.height }
+        ?: aspect
     val contentSize = Size(
         viewWidthPx.toFloat().coerceAtLeast(1f),
-        (viewWidthPx / aspect.coerceAtLeast(0.01f)).coerceAtLeast(1f),
+        (viewWidthPx / displayAspect.coerceAtLeast(0.01f)).coerceAtLeast(1f),
     )
     val viewport = Size(viewWidthPx.toFloat().coerceAtLeast(1f), viewHeightPx.toFloat().coerceAtLeast(1f))
     val contentScale = ContentScale.fromPreferences(scaleType, contentSize, viewport)
@@ -3242,16 +3253,17 @@ private fun PdfSingleVectorPage(
             .roundToInt()
             .coerceIn(1, MAX_VECTOR_EDGE)
     }
-    var bitmap by remember(index, styleGeneration) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(session, index, renderWidth, scaleType, styleGeneration) {
+    LaunchedEffect(session, index, renderWidth, scaleType, styleGeneration, cropBorders) {
         if (renderWidth <= 0) return@LaunchedEffect
         var next: Bitmap? = null
         try {
             next = withContext(Dispatchers.IO) {
-                runCatching { session.render(index, renderWidth) }.getOrNull()?.also {
+                runCatching { session.render(index, renderWidth) }.getOrNull()?.let { rendered ->
+                    val processed = if (cropBorders) cropPdfBitmapBorder(rendered) else rendered
                     // Upload off the main thread. The page spinner is still up until
                     // this returns, and a main-thread upload freezes the process.
-                    it.prepareToDraw()
+                    processed.prepareToDraw()
+                    processed
                 }
             }
             if (next != null) {
@@ -3294,7 +3306,7 @@ private fun PdfSingleVectorPage(
             pageCount = session.pageCount,
             box = PdfPageBox.Single,
             scaleType = scaleType,
-            aspect = aspect,
+            aspect = displayAspect,
             containPage = containPage,
             viewWidthPx = viewWidthPx,
             viewHeightPx = viewHeightPx,
@@ -3313,6 +3325,7 @@ private fun PdfVectorPage(
     scaleType: Int,
     styleGeneration: Int = 0,
     containPage: Boolean = false,
+    cropBorders: Boolean = false,
 ) {
     val (aspect, aspectReady) = rememberPdfPageAspect(session, index, styleGeneration)
     val renderWidth = if (!aspectReady) {
@@ -3335,15 +3348,17 @@ private fun PdfVectorPage(
         }
     }
     var bitmap by remember(index, styleGeneration) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(session, index, renderWidth, scaleType, styleGeneration) {
+    LaunchedEffect(session, index, renderWidth, scaleType, styleGeneration, cropBorders) {
         if (renderWidth <= 0) return@LaunchedEffect
         var next: Bitmap? = null
         try {
             next = withContext(Dispatchers.IO) {
-                runCatching { session.render(index, renderWidth) }.getOrNull()?.also {
+                runCatching { session.render(index, renderWidth) }.getOrNull()?.let { rendered ->
+                    val processed = if (cropBorders) cropPdfBitmapBorder(rendered) else rendered
                     // Upload off the main thread. The page spinner is still up until
                     // this returns, and a main-thread upload freezes the process.
-                    it.prepareToDraw()
+                    processed.prepareToDraw()
+                    processed
                 }
             }
             if (next != null) {
@@ -3361,17 +3376,42 @@ private fun PdfVectorPage(
             bitmap?.recycle()
         }
     }
+    val displayAspect = bitmap?.takeIf { !it.isRecycled && it.height > 0 }
+        ?.let { it.width.toFloat() / it.height }
+        ?: aspect
     PdfPageBitmap(
         bitmap = bitmap,
         pageLabel = index + 1,
         pageCount = session.pageCount,
         box = box,
         scaleType = scaleType,
-        aspect = aspect,
+        aspect = displayAspect,
         containPage = containPage,
         viewWidthPx = viewWidthPx,
         viewHeightPx = viewHeightPx,
     )
+}
+
+private fun cropPdfBitmapBorder(src: Bitmap): Bitmap {
+    if (!src.isBasicSdrForCrop()) return src
+    val w = src.width
+    val h = src.height
+    if (w <= 0 || h <= 0) return src
+    val ratio = if (h > w) h / w else w / h
+    if (ratio >= 2) return src
+    val array = detectBorder(src)
+    val left = array[0].coerceIn(0, w)
+    val top = array[1].coerceIn(0, h)
+    val right = array[2].coerceIn(left, w)
+    val bottom = array[3].coerceIn(top, h)
+    val cw = right - left
+    val ch = bottom - top
+    if (cw > w * 0.75f && ch > h * 0.75f && (cw != w || ch != h)) {
+        val cropped = Bitmap.createBitmap(src, left, top, cw, ch)
+        src.recycle()
+        return cropped
+    }
+    return src
 }
 
 private fun pdfScaleRenderWidth(aspect: Float, viewW: Int, viewH: Int, scaleType: Int): Int {
