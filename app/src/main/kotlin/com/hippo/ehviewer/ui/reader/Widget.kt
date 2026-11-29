@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.ui.component.Slider
+import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 
 @Composable
 fun SpinnerChoice(
@@ -150,11 +151,13 @@ fun SwitchChoice(
                 )
             }
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled,
-        )
+        DarkSwitchTheme {
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+            )
+        }
     }
 }
 
