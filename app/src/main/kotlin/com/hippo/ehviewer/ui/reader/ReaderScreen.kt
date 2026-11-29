@@ -602,7 +602,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
             else -> mode
         }
     }
-    val volumeKeysEnabled by Settings.readWithVolumeKeys.collectAsState()
+    val volumeKeysMode by Settings.readWithVolumeKeysMode.collectAsState()
     val volumeKeysInverted by Settings.readWithVolumeKeysInverted.collectAsState()
     val fullscreen by Settings.fullscreen.collectAsState()
     val cutoutShort by Settings.cutoutShort.collectAsState()
@@ -621,16 +621,18 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
     val effectiveSlideshowScrollSpeed = if (slideshowAutoScroll) slideshowScrollSpeed.coerceIn(0, 1000) else 0
     val slideshowPlayback by Settings.slideshowPlaybackMode.collectAsState { SlideshowPlaybackMode.fromPreference(it) }
     val effectiveDualPages = if (slideshow) slideshowDualPages else dualPagePref
+    val webtoonLandscapeMode by Settings.webtoonLandscapeMode.collectAsState()
     val dualActive = dualPageActive(effectiveDualPages, isLandscape)
     val pagerDual = isPagerDual(dualActive, readingMode)
-    val webtoonHorizontal = isWebtoonHorizontal(dualActive, readingMode)
+    val webtoonHorizontal = isWebtoonHorizontalMode(webtoonLandscapeMode, isLandscape, readingMode)
+    val webtoonDual = isWebtoonDualMode(webtoonLandscapeMode, isLandscape, readingMode)
     val landscapeCoverMode by Settings.landscapeCover.collectAsState()
     val coverGid = pageLoader.info?.gid ?: 0L
     val coverMark by remember(coverGid) { LandscapeCoverMarks.flow(coverGid) }
         .collectAsState(initial = LandscapeCoverMarks.isLandscape(coverGid))
     // Auto uses the saved mark. On always solos page 0. Off never does.
     // The mark itself is written on thumb / page-0 decode in every mode.
-    val landscapeCover = pagerDual && when (landscapeCoverMode) {
+    val landscapeCover = (pagerDual || webtoonDual) && when (landscapeCoverMode) {
         Settings.LANDSCAPE_COVER_ON -> true
         Settings.LANDSCAPE_COVER_OFF -> false
         else -> coverMark
@@ -640,7 +642,11 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
     // Immersive enter/exit is owned by the outer ReaderScreen destination so loading
     // placeholders and sibling replace do not drop fullscreen. Only sync chrome here.
     val webtoonStripState = rememberWebtoonStripState(
-        initialFirstVisibleItemIndex = pageLoader.startPage,
+        initialFirstVisibleItemIndex = if (webtoonDual) {
+            dualSpreadIndex(pageLoader.startPage, landscapeCover)
+        } else {
+            pageLoader.startPage
+        },
     )
     // Snapshot-backed [PageLoader.size] so pager pageCount tracks solid lazy-list growth.
     // Dual LTR/RTL/Vertical: pager pages are spreads; slider/startPage stay on real page indices.
@@ -669,17 +675,18 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
     // Both viewport states are remembered across recomposition. Re-align the newly active
     // axis from the real-page anchor whenever mode/orientation/dual layout changes, before
     // its page collector can publish a stale index back into [pageLoader.startPage].
-    LaunchedEffect(readingMode, pagerDual, webtoonHorizontal, isLandscape, landscapeCover) {
+    LaunchedEffect(readingMode, pagerDual, webtoonHorizontal, webtoonDual, isLandscape, landscapeCover) {
         syncState.alignToPage(
             webtoon = ReadingModeType.isWebtoon(readingMode),
             pagerDual = pagerDual,
+            webtoonDual = webtoonDual,
             landscapeCover = landscapeCover,
         )
     }
 
     // Single source of loading truth. Pager cache items and individual PagerItems never
     // request work; only real pages intersecting the viewport are interactive demand.
-    LaunchedEffect(pageLoader, readingMode, pagerDual, webtoonHorizontal) {
+    LaunchedEffect(pageLoader, readingMode, pagerDual, webtoonHorizontal, webtoonDual) {
         snapshotFlow {
             val cover = landscapeCoverState.value
             val count = pageLoader.size
@@ -687,7 +694,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
             val last = count - 1
             syncState.pendingJumpPage?.takeIf { isWebtoon }?.let { pending ->
                 val target = pending.coerceIn(0, last)
-                val visible = if (pagerDual) {
+                val visible = if (pagerDual || webtoonDual) {
                     val spread = dualSpreadIndex(target, cover)
                     val first = dualFirstPageIndex(spread, cover).coerceIn(0, last)
                     val end = dualLastPageIndex(spread, count, cover).coerceIn(first, last)
@@ -704,17 +711,36 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
             if (isWebtoon) {
                 val visibleItems = webtoonStripState.layoutInfo.visibleItemsInfo
                 val fallback = (syncState.sliderValue - 1).coerceIn(0, last)
-                val first = visibleItems.minOfOrNull { it.index }?.coerceIn(0, last) ?: fallback
-                val end = visibleItems.maxOfOrNull { it.index }?.coerceIn(first, last) ?: fallback
-                val anchor = webtoonStripState.layoutInfo
-                    .webtoonReadingIndex(horizontal = webtoonHorizontal)
-                    ?.coerceIn(first, end)
-                    ?: fallback.coerceIn(first, end)
-                ReaderNavigation(
-                    anchor = anchor,
-                    visiblePages = first..end,
-                    kind = if (webtoonStripState.isScrollInProgress) NavigationKind.Scroll else NavigationKind.Settled,
-                )
+                if (webtoonDual) {
+                    val spreadLast = (dualSpreadCount(count, cover) - 1).coerceAtLeast(0)
+                    val fallbackSpread = dualSpreadIndex(fallback, cover).coerceIn(0, spreadLast)
+                    val firstSlot = visibleItems.minOfOrNull { it.index }?.coerceIn(0, spreadLast) ?: fallbackSpread
+                    val endSlot = visibleItems.maxOfOrNull { it.index }?.coerceIn(firstSlot, spreadLast) ?: fallbackSpread
+                    val anchorSlot = webtoonStripState.layoutInfo
+                        .webtoonReadingIndex(horizontal = false)
+                        ?.coerceIn(firstSlot, endSlot)
+                        ?: fallbackSpread.coerceIn(firstSlot, endSlot)
+                    val first = dualFirstPageIndex(firstSlot, cover).coerceIn(0, last)
+                    val end = dualLastPageIndex(endSlot, count, cover).coerceIn(first, last)
+                    val anchor = dualFirstPageIndex(anchorSlot, cover).coerceIn(first, end)
+                    ReaderNavigation(
+                        anchor = anchor,
+                        visiblePages = first..end,
+                        kind = if (webtoonStripState.isScrollInProgress) NavigationKind.Scroll else NavigationKind.Settled,
+                    )
+                } else {
+                    val first = visibleItems.minOfOrNull { it.index }?.coerceIn(0, last) ?: fallback
+                    val end = visibleItems.maxOfOrNull { it.index }?.coerceIn(first, last) ?: fallback
+                    val anchor = webtoonStripState.layoutInfo
+                        .webtoonReadingIndex(horizontal = webtoonHorizontal)
+                        ?.coerceIn(first, end)
+                        ?: fallback.coerceIn(first, end)
+                    ReaderNavigation(
+                        anchor = anchor,
+                        visiblePages = first..end,
+                        kind = if (webtoonStripState.isScrollInProgress) NavigationKind.Scroll else NavigationKind.Settled,
+                    )
+                }
             } else {
                 val layout = pagerState.layoutInfo
                 val visibleSlots = layout.visiblePagesInfo
@@ -754,6 +780,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
         hdrDisplayEnabled,
         advancedColorEnabled,
         pagerDual,
+        webtoonDual,
         // MainActivity handles orientation itself; Android recreates the surface as SDR
         // while Ready pages emit nothing — re-assert colorMode on size/orientation change.
         configuration.orientation,
@@ -795,6 +822,10 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                 val items = webtoonStripState.layoutInfo.visibleItemsInfo
                 if (items.isEmpty()) {
                     around(syncState.sliderValue - 1)
+                } else if (webtoonDual) {
+                    val firstReal = dualFirstPageIndex(items.first().index, cover).coerceAtLeast(0)
+                    val lastReal = dualLastPageIndex(items.last().index, size, cover).coerceAtMost(last)
+                    (firstReal - 1).coerceAtLeast(0)..(lastReal + 1).coerceAtMost(last)
                 } else {
                     // Prefetch / cache window may keep neighbors composed — keep ±1.
                     val first = items.first().index
@@ -884,26 +915,171 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    Box(
-        Modifier.keyEventHandler(
-            volumeKeysEnabled = { volumeKeysEnabled && !appbarVisible },
-            volumeKeysInverted = { volumeKeysInverted },
-            movePrevious = {
-                launch {
-                    when {
-                        isWebtoon && webtoonHorizontal -> webtoonStripState.scrollLeft()
-                        isWebtoon -> webtoonStripState.scrollUp()
-                        else -> pagerState.moveToPrevious()
+    // Same path as double-tap prev/next gallery (folder mode); shared by gesture + FABs + volume keys.
+    val folderNavBusy = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var nextGallery by remember(args) { mutableStateOf<ReaderScreenArgs?>(null) }
+    LaunchedEffect(args) {
+        nextGallery = withIOContext {
+            runCatching { GallerySiblingNavigator.sibling(args, next = true) }.getOrNull()
+        }
+    }
+    suspend fun openSiblingGallery(sibling: ReaderScreenArgs) {
+        // Progress FK for sibling gallery + bump History (library gallery or browse path).
+        sibling.let { s ->
+            withIOContext {
+                when (s) {
+                    is ReaderScreenArgs.LocalFolder -> LocalHistory.recordLocalFolderReader(
+                        path = s.path,
+                        info = s.info,
+                        pages = s.info?.pages ?: 0,
+                    )
+                    is ReaderScreenArgs.WebDavFolder -> {
+                        LocalHistory.recordWebDavFolderGallery(
+                            sourceId = s.sourceId,
+                            remoteDir = s.remoteDir,
+                            title = s.info?.title
+                                ?: s.remoteDir.substringAfterLast('/').ifEmpty { "WebDAV" },
+                            thumbKey = s.info?.thumbKey,
+                            pages = s.info?.pages ?: 0,
+                            info = s.info,
+                        )
+                    }
+                    is ReaderScreenArgs.SmbFolder -> {
+                        LocalHistory.recordSmbFolderGallery(
+                            sourceId = s.sourceId,
+                            remoteDir = s.remoteDir,
+                            title = s.info?.title
+                                ?: s.remoteDir.substringAfterLast('/').ifEmpty { "Share" },
+                            thumbKey = s.info?.thumbKey,
+                            pages = s.info?.pages ?: 0,
+                            info = s.info,
+                        )
+                    }
+                    is ReaderScreenArgs.SmbStreamArchive -> {
+                        s.info?.let { LocalHistory.ensureGalleryForProgress(it) }
+                        LocalHistory.recordSmbStreamArchive(
+                            sourceId = s.sourceId,
+                            remotePath = s.remotePath,
+                            title = s.info?.title,
+                            pages = s.info?.pages ?: 0,
+                            info = s.info,
+                        )
+                    }
+                    is ReaderScreenArgs.WebDavStreamArchive -> {
+                        s.info?.let { LocalHistory.ensureGalleryForProgress(it) }
+                        LocalHistory.recordWebDavStreamArchive(
+                            sourceId = s.sourceId,
+                            remotePath = s.remotePath,
+                            title = s.info?.title,
+                            pages = s.info?.pages ?: 0,
+                            info = s.info,
+                        )
+                    }
+                    is ReaderScreenArgs.Archive -> {
+                        LocalHistory.recordLocalArchive(s.path)
+                    }
+                    is ReaderScreenArgs.LocalZipFolder -> LocalHistory.recordLocalZipFolderReader(
+                        zipPath = s.zipPath,
+                        innerRel = s.innerRel,
+                        info = s.info,
+                        pages = s.imageNames.size,
+                    )
+                    is ReaderScreenArgs.LocalImageList -> Unit
+                }
+            }
+        }
+        // Stop this archive extract before replace so the next reader can
+        // preempt ArchiveAccess without waiting on solid decompress.
+        if (OpenPdfBySettings.shouldRedirect(sibling)) {
+            val outcome = runCatching { OpenPdfBySettings.open(activity, sibling) }
+                .getOrElse { e ->
+                    snackbar(
+                        activity.getString(
+                            R.string.pdf_reader_open_failed,
+                            e.message ?: e.toString(),
+                        ),
+                    )
+                    return
+                }
+            runCatching { pageLoader.close() }
+            when (outcome) {
+                is OpenPdfBySettings.Outcome.Gallery -> {
+                    nav.navigate(ReaderScreenDestination(outcome.args)) {
+                        launchSingleTop = true
+                        popUpTo(ReaderScreenDestination) { inclusive = true }
                     }
                 }
+                OpenPdfBySettings.Outcome.Handled -> nav.popBackStack()
+            }
+        } else {
+            runCatching { pageLoader.close() }
+            nav.navigate(ReaderScreenDestination(sibling)) {
+                launchSingleTop = true
+                popUpTo(ReaderScreenDestination) {
+                    inclusive = true
+                }
+            }
+        }
+    }
+    fun goFolder(next: Boolean) {
+        if (!folderNavBusy.compareAndSet(false, true)) return
+        // Navigate on Main after the gesture/input frame finishes — avoids
+        // Compose "Cannot start a writer when a reader is pending" crashes.
+        launch {
+            try {
+                val sibling = nextGallery.takeIf { next } ?: withIOContext {
+                    runCatching { GallerySiblingNavigator.sibling(args, next) }.getOrNull()
+                } ?: return@launch
+                openSiblingGallery(sibling)
+            } finally {
+                folderNavBusy.set(false)
+            }
+        }
+    }
+    suspend fun goFolder(sibling: ReaderScreenArgs) {
+        if (!folderNavBusy.compareAndSet(false, true)) return
+        try {
+            openSiblingGallery(sibling)
+        } finally {
+            folderNavBusy.set(false)
+        }
+    }
+    val movePreviousPage: () -> Unit = {
+        launch {
+            when {
+                isWebtoon && webtoonHorizontal -> webtoonStripState.scrollLeft()
+                isWebtoon -> webtoonStripState.scrollUp()
+                else -> pagerState.moveToPrevious()
+            }
+        }
+    }
+    val moveNextPage: () -> Unit = {
+        launch {
+            when {
+                isWebtoon && webtoonHorizontal -> webtoonStripState.scrollRight()
+                isWebtoon -> webtoonStripState.scrollDown()
+                else -> pagerState.moveToNext()
+            }
+        }
+    }
+    Box(
+        Modifier.keyEventHandler(
+            volumeKeysEnabled = { volumeKeysMode != Settings.READER_VOLUME_KEYS_OFF && !appbarVisible },
+            volumeKeysInverted = { volumeKeysInverted },
+            movePrevious = movePreviousPage,
+            moveNext = moveNextPage,
+            volumePrevious = {
+                if (volumeKeysMode == Settings.READER_VOLUME_KEYS_CHANGE_GALLERIES) {
+                    goFolder(next = false)
+                } else {
+                    movePreviousPage()
+                }
             },
-            moveNext = {
-                launch {
-                    when {
-                        isWebtoon && webtoonHorizontal -> webtoonStripState.scrollRight()
-                        isWebtoon -> webtoonStripState.scrollDown()
-                        else -> pagerState.moveToNext()
-                    }
+            volumeNext = {
+                if (volumeKeysMode == Settings.READER_VOLUME_KEYS_CHANGE_GALLERIES) {
+                    goFolder(next = true)
+                } else {
+                    moveNextPage()
                 }
             },
         ).focusRequester(focusRequester).focusable().thenIf(keepScreenOn) { keepScreenOn() },
@@ -915,6 +1091,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
             webtoon = isWebtoon,
             pagerDual = pagerDual,
             webtoonHorizontal = webtoonHorizontal,
+            webtoonDual = webtoonDual,
             landscapeCover = landscapeCover,
         )
         val bgColor by collectBackgroundColorAsState()
@@ -984,135 +1161,6 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                 }
             }
         }
-        // Same path as double-tap prev/next gallery (folder mode); shared by gesture + FABs.
-        val folderNavBusy = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-        var nextGallery by remember(args) { mutableStateOf<ReaderScreenArgs?>(null) }
-        LaunchedEffect(args) {
-            nextGallery = withIOContext {
-                runCatching { GallerySiblingNavigator.sibling(args, next = true) }.getOrNull()
-            }
-        }
-        suspend fun openSiblingGallery(sibling: ReaderScreenArgs) {
-            // Progress FK for sibling gallery + bump History (library gallery or browse path).
-            sibling.let { s ->
-                withIOContext {
-                    when (s) {
-                        is ReaderScreenArgs.LocalFolder -> LocalHistory.recordLocalFolderReader(
-                            path = s.path,
-                            info = s.info,
-                            pages = s.info?.pages ?: 0,
-                        )
-                        is ReaderScreenArgs.WebDavFolder -> {
-                            LocalHistory.recordWebDavFolderGallery(
-                                sourceId = s.sourceId,
-                                remoteDir = s.remoteDir,
-                                title = s.info?.title
-                                    ?: s.remoteDir.substringAfterLast('/').ifEmpty { "WebDAV" },
-                                thumbKey = s.info?.thumbKey,
-                                pages = s.info?.pages ?: 0,
-                                info = s.info,
-                            )
-                        }
-                        is ReaderScreenArgs.SmbFolder -> {
-                            LocalHistory.recordSmbFolderGallery(
-                                sourceId = s.sourceId,
-                                remoteDir = s.remoteDir,
-                                title = s.info?.title
-                                    ?: s.remoteDir.substringAfterLast('/').ifEmpty { "Share" },
-                                thumbKey = s.info?.thumbKey,
-                                pages = s.info?.pages ?: 0,
-                                info = s.info,
-                            )
-                        }
-                        is ReaderScreenArgs.SmbStreamArchive -> {
-                            s.info?.let { LocalHistory.ensureGalleryForProgress(it) }
-                            LocalHistory.recordSmbStreamArchive(
-                                sourceId = s.sourceId,
-                                remotePath = s.remotePath,
-                                title = s.info?.title,
-                                pages = s.info?.pages ?: 0,
-                                info = s.info,
-                            )
-                        }
-                        is ReaderScreenArgs.WebDavStreamArchive -> {
-                            s.info?.let { LocalHistory.ensureGalleryForProgress(it) }
-                            LocalHistory.recordWebDavStreamArchive(
-                                sourceId = s.sourceId,
-                                remotePath = s.remotePath,
-                                title = s.info?.title,
-                                pages = s.info?.pages ?: 0,
-                                info = s.info,
-                            )
-                        }
-                        is ReaderScreenArgs.Archive -> {
-                            LocalHistory.recordLocalArchive(s.path)
-                        }
-                        is ReaderScreenArgs.LocalZipFolder -> LocalHistory.recordLocalZipFolderReader(
-                            zipPath = s.zipPath,
-                            innerRel = s.innerRel,
-                            info = s.info,
-                            pages = s.imageNames.size,
-                        )
-                        is ReaderScreenArgs.LocalImageList -> Unit
-                    }
-                }
-            }
-            // Stop this archive extract before replace so the next reader can
-            // preempt ArchiveAccess without waiting on solid decompress.
-            if (OpenPdfBySettings.shouldRedirect(sibling)) {
-                val outcome = runCatching { OpenPdfBySettings.open(activity, sibling) }
-                    .getOrElse { e ->
-                        snackbar(
-                            activity.getString(
-                                R.string.pdf_reader_open_failed,
-                                e.message ?: e.toString(),
-                            ),
-                        )
-                        return
-                    }
-                runCatching { pageLoader.close() }
-                when (outcome) {
-                    is OpenPdfBySettings.Outcome.Gallery -> {
-                        nav.navigate(ReaderScreenDestination(outcome.args)) {
-                            launchSingleTop = true
-                            popUpTo(ReaderScreenDestination) { inclusive = true }
-                        }
-                    }
-                    OpenPdfBySettings.Outcome.Handled -> nav.popBackStack()
-                }
-            } else {
-                runCatching { pageLoader.close() }
-                nav.navigate(ReaderScreenDestination(sibling)) {
-                    launchSingleTop = true
-                    popUpTo(ReaderScreenDestination) {
-                        inclusive = true
-                    }
-                }
-            }
-        }
-        fun goFolder(next: Boolean) {
-            if (!folderNavBusy.compareAndSet(false, true)) return
-            // Navigate on Main after the gesture/input frame finishes — avoids
-            // Compose "Cannot start a writer when a reader is pending" crashes.
-            launch {
-                try {
-                    val sibling = nextGallery.takeIf { next } ?: withIOContext {
-                        runCatching { GallerySiblingNavigator.sibling(args, next) }.getOrNull()
-                    } ?: return@launch
-                    openSiblingGallery(sibling)
-                } finally {
-                    folderNavBusy.set(false)
-                }
-            }
-        }
-        suspend fun goFolder(sibling: ReaderScreenArgs) {
-            if (!folderNavBusy.compareAndSet(false, true)) return
-            try {
-                openSiblingGallery(sibling)
-            } finally {
-                folderNavBusy.set(false)
-            }
-        }
         EhTheme(useDarkTheme = bgColor != Color.White, applySystemBarAppearance = false) {
             val insets = if (fullscreen) {
                 if (cutoutShort) {
@@ -1142,6 +1190,8 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                 // Same path as edge-swipe / system back (OnBackPressedDispatcher callbacks).
                 onBack = { activity.onBackPressedDispatcher.onBackPressed() },
                 dualActive = dualActive,
+                webtoonHorizontal = webtoonHorizontal,
+                webtoonDual = webtoonDual,
                 landscapeCover = landscapeCover,
                 modifier = Modifier.background(bgColor)
                     // Finger-down on the page hides chrome without consuming the stream,
@@ -1417,7 +1467,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                 null
             },
             showScaleFitCycle = !isWebtoon && (!pagerDual || !dualPageGap),
-            showLandscapeCover = pagerDual,
+            showLandscapeCover = pagerDual || webtoonDual,
         )
         if (photoGridOpen) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

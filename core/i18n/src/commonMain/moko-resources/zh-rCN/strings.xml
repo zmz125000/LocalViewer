@@ -208,7 +208,7 @@
     <string name="settings_browse_small_galleries_summary">显示低于最少页数的文件夹画廊。关闭时仅在界面隐藏，不改扫描。</string>
     <string name="settings_browse_small_gallery_min_pages">最少画廊页数</string>
     <string name="settings_browse_small_gallery_min_pages_summary">关闭小图库时，隐藏页数少于此值的文件夹画廊。</string>
-    <string name="settings_virtual_gallery_max_subfolders">虚拟图库子目录数</string>
+    <string name="settings_virtual_gallery_max_subfolders">虚拟子目录阈值</string>
     <string name="settings_virtual_gallery_max_subfolders_summary">文件夹视图中提升为虚拟图库或视频的最大子目录数（1–3）。超过时正常显示原文件夹。</string>
     <string name="settings_virtual_gallery_on_top">虚拟图库置顶</string>
     <string name="settings_virtual_gallery_on_top_summary">开启时带 @ 前缀的提升项排在列表顶部；关闭时忽略 @ 前缀与普通项目混合排序。</string>
@@ -684,6 +684,10 @@
     <string name="settings_eh_filter">屏蔽列表</string>
     <string name="settings_eh_filter_summary">根据标题、上传者、标签、评论者屏蔽画廊或评论</string>
     <string name="settings_read_volume_page">使用音量键翻页</string>
+    <string name="settings_read_volume_keys">使用音量键</string>
+    <string name="settings_read_volume_keys_off">关闭</string>
+    <string name="settings_read_volume_keys_turn_pages">翻页</string>
+    <string name="settings_read_volume_keys_change_galleries">切换图库</string>
     <string name="settings_read_reverse_volume">反转音量键</string>
     <string name="settings_block_extraneous_ads">[实验性] 屏蔽外部广告</string>
     <string name="settings_ads_placeholder">[可选] 选择替换外部广告的图片</string>
@@ -1185,6 +1189,9 @@
     <string name="webtoon_side_padding_5">5%</string>
     <string name="pref_landscape_zoom">放大横向图片</string>
     <string name="pref_dual_page_landscape">横屏双页</string>
+    <string name="pref_webtoon_landscape_off">关闭</string>
+    <string name="pref_webtoon_landscape_horizontal">横向连续</string>
+    <string name="pref_webtoon_landscape_dual">双页</string>
     <string name="pref_dual_page_slideshow">双页（幻灯片）</string>
     <string name="pref_dual_page_landscape_summary">横屏时左右翻页与纵向翻页一屏两页；条漫改为横向连续。竖屏不变。</string>
     <string name="pref_landscape_cover">横向封面</string>

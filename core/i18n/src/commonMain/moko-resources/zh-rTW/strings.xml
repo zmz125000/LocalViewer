@@ -210,7 +210,7 @@
     <string name="settings_browse_small_galleries_summary">顯示低於最少頁數的資料夾圖庫。關閉時僅在介面隱藏，不改掃描。</string>
     <string name="settings_browse_small_gallery_min_pages">最少圖庫頁數</string>
     <string name="settings_browse_small_gallery_min_pages_summary">關閉小圖庫時，隱藏頁數少於此值的資料夾圖庫。</string>
-    <string name="settings_virtual_gallery_max_subfolders">虛擬圖庫子資料夾數</string>
+    <string name="settings_virtual_gallery_max_subfolders">虛擬子資料夾閾值</string>
     <string name="settings_virtual_gallery_max_subfolders_summary">資料夾檢視中提升為虛擬圖庫或影片的最大子資料夾數（1–3）。超過時正常顯示原資料夾。</string>
     <string name="settings_virtual_gallery_on_top">虛擬圖庫置頂</string>
     <string name="settings_virtual_gallery_on_top_summary">開啟時帶 @ 前綴的提升項目排在清單頂部；關閉時忽略 @ 前綴與一般項目混合排序。</string>
@@ -681,6 +681,10 @@
     <string name="settings_eh_filter">隱藏圖庫</string>
     <string name="settings_eh_filter_summary">根據標題、上傳者、標籤、評論者隱藏圖庫或評論</string>
     <string name="settings_read_volume_page">使用音量鍵翻頁</string>
+    <string name="settings_read_volume_keys">使用音量鍵</string>
+    <string name="settings_read_volume_keys_off">關閉</string>
+    <string name="settings_read_volume_keys_turn_pages">翻頁</string>
+    <string name="settings_read_volume_keys_change_galleries">切換圖庫</string>
     <string name="settings_read_reverse_volume">反轉音量鍵</string>
     <string name="settings_download">下載</string>
     <string name="settings_download_download_location">下載路徑</string>
@@ -1193,6 +1197,9 @@
     <string name="pref_slideshow_display_time">相片顯示時間</string>
     <string name="pref_slideshow_seconds">%1$d 秒</string>
     <string name="pref_dual_page_landscape">橫向雙頁</string>
+    <string name="pref_webtoon_landscape_off">關閉</string>
+    <string name="pref_webtoon_landscape_horizontal">橫向連續</string>
+    <string name="pref_webtoon_landscape_dual">雙頁</string>
     <string name="pref_dual_page_slideshow">雙頁（幻燈片）</string>
     <string name="pref_slideshow_screen_widget">螢幕小工具</string>
     <string name="pref_screen_widget_options">小工具選項</string>

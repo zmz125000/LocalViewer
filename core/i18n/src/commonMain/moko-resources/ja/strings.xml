@@ -181,7 +181,7 @@
     <string name="settings_browse_small_galleries_summary">最小ページ数未満のフォルダギャラリーを表示します。オフ時は UI のみ非表示（スキャンは変更しません）。</string>
     <string name="settings_browse_small_gallery_min_pages">最小ギャラリーページ数</string>
     <string name="settings_browse_small_gallery_min_pages_summary">小さいギャラリーがオフのとき、このページ数未満のフォルダギャラリーを隠します。</string>
-    <string name="settings_virtual_gallery_max_subfolders">仮想ギャラリーのサブフォルダ数</string>
+    <string name="settings_virtual_gallery_max_subfolders">仮想サブフォルダのしきい値</string>
     <string name="settings_virtual_gallery_max_subfolders_summary">フォルダ表示で仮想ギャラリー・動画として昇格する最大サブフォルダ数（1〜3）。超える場合は通常のフォルダとして表示します。</string>
     <string name="settings_virtual_gallery_on_top">仮想ギャラリーを先頭に</string>
     <string name="settings_virtual_gallery_on_top_summary">オンのとき @ 付き昇格項目を先頭に並べます。オフのときは @ を無視して通常の名前順に並べます。</string>
@@ -702,6 +702,10 @@
     <string name="settings_eh_filter">ギャラリーをブロック</string>
     <string name="settings_eh_filter_summary">タイトル、アップローダー、タグ、コメントの投稿者またはギャラリーをブロックします</string>
     <string name="settings_read_volume_page">音量ボタンでページをめくる</string>
+    <string name="settings_read_volume_keys">音量ボタンを使用</string>
+    <string name="settings_read_volume_keys_off">オフ</string>
+    <string name="settings_read_volume_keys_turn_pages">ページをめくる</string>
+    <string name="settings_read_volume_keys_change_galleries">ギャラリーを切り替え</string>
     <string name="settings_read_reverse_volume">音量ボタンを入れ替える</string>
     <string name="settings_block_extraneous_ads">[試験的] 関係のない広告をブロック</string>
     <string name="settings_ads_placeholder">[任意] 広告を置換するプレースホルダーを選択</string>
@@ -1151,6 +1155,9 @@
     <string name="pref_slideshow_display_time">写真の表示時間</string>
     <string name="pref_slideshow_seconds">%1$d 秒</string>
     <string name="pref_dual_page_landscape">横画面で見開き表示</string>
+    <string name="pref_webtoon_landscape_off">オフ</string>
+    <string name="pref_webtoon_landscape_horizontal">横スクロール</string>
+    <string name="pref_webtoon_landscape_dual">見開き</string>
     <string name="pref_dual_page_slideshow">見開き表示（スライドショー）</string>
     <string name="pref_slideshow_screen_widget">画面ウィジェット</string>
     <string name="pref_screen_widget_options">ウィジェットのオプション</string>

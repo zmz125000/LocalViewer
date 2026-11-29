@@ -645,7 +645,7 @@ private fun spreadDecodedSize(page: Page?): Size? {
 }
 
 @Composable
-private fun spreadAspect(page: Page?): Float {
+internal fun spreadAspect(page: Page?): Float {
     val decoded = spreadDecodedSize(page)
     if (decoded != null) {
         return decoded.width / decoded.height

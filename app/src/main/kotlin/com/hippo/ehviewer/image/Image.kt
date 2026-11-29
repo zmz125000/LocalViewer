@@ -450,8 +450,9 @@ class Image private constructor(
             platformHbd: Boolean = false,
             comicRendering: Boolean = false,
             animationColorSpace: ColorSpace? = null,
+            allowCropBorder: Boolean = true,
         ): CoilImage {
-            val cropEnabled = Settings.cropBorder.value && !hdrSafe && !platformHbd
+            val cropEnabled = allowCropBorder && Settings.cropBorder.value && !hdrSafe && !platformHbd
             val hardwareDirect = !platformHbd && !cropEnabled && (Settings.readerHardwareBitmap.value || hdrSafe)
             // A chosen kernel decodes the full software frame, then resamples once.
             // Default 0 keeps the codec subsample. Gain maps and deep color stay on that path.
@@ -771,6 +772,7 @@ class Image private constructor(
         private suspend fun Either<ByteBufferSource, PathSource>.decodeCoil(
             checkExtraneousAds: Boolean,
             forceOriginal: Boolean,
+            allowCropBorder: Boolean = true,
         ): CoilDecoded {
             // Gain-map Ultra HDR + animated GIF/WebP/APNG: always ORIGIN.
             val mode = decodeMode(forceOriginal)
@@ -809,7 +811,14 @@ class Image private constructor(
             suspend fun runDecode(m: DecodeSizeType, hdr: Boolean, hbd: Boolean): CoilImage = if (hbd) {
                 // Full-res F16: share lib-direct serialize lock.
                 LibDirectDecode.withHeavyDecode {
-                    decodeCoilOnce(m, checkExtraneousAds, hdrSafe = hdr, platformHbd = true, longEdgeCap = longEdgeCap)
+                    decodeCoilOnce(
+                        m,
+                        checkExtraneousAds,
+                        hdrSafe = hdr,
+                        platformHbd = true,
+                        longEdgeCap = longEdgeCap,
+                        allowCropBorder = allowCropBorder,
+                    )
                 }
             } else {
                 decodeCoilOnce(
@@ -820,6 +829,7 @@ class Image private constructor(
                     longEdgeCap = longEdgeCap,
                     comicRendering = comicRendering && !hdr,
                     animationColorSpace = animationColorSpace,
+                    allowCropBorder = allowCropBorder,
                 )
             }
 
@@ -871,6 +881,7 @@ class Image private constructor(
             src: ImageSource,
             checkExtraneousAds: Boolean = false,
             forceOriginal: Boolean = false,
+            allowCropBorder: Boolean = true,
         ): Image {
             try {
                 LibDirectDecode.decodeColorPng(src)?.let { return fromLibDirect(it, src) }
@@ -895,6 +906,7 @@ class Image private constructor(
                                             },
                                             checkExtraneousAds,
                                             forceOriginal,
+                                            allowCropBorder,
                                         )
                                     },
                                     { buffer, case -> if (case !is ExitCase.Completed) munmap(buffer) },
@@ -902,13 +914,13 @@ class Image private constructor(
                             }
                         }
                     }
-                    src.right().decodeCoil(checkExtraneousAds, forceOriginal)
+                    src.right().decodeCoil(checkExtraneousAds, forceOriginal, allowCropBorder)
                 }
                 is ByteBufferSource -> {
                     if (!isAtLeastU) {
                         rewriteGifDelay(src.source)
                     }
-                    src.left().decodeCoil(checkExtraneousAds, forceOriginal)
+                    src.left().decodeCoil(checkExtraneousAds, forceOriginal, allowCropBorder)
                 }
             }
             return Image(

@@ -1,6 +1,9 @@
 package com.hippo.ehviewer.ui.reader
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -50,6 +53,10 @@ fun WebtoonViewer(
      * Always right-to-left (manga): page 0 on the right, next pages toward the left.
      */
     horizontal: Boolean = false,
+    /** Landscape dual-page vertical webtoon: paired spreads stacked vertically with no dual-page gap. */
+    dualPage: Boolean = false,
+    /** First page is a solo landscape cover when [dualPage] is true. */
+    landscapeCover: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -108,7 +115,19 @@ fun WebtoonViewer(
                 coord >= item.screenStart && coord < item.screenEnd
             }
             if (info != null) {
-                items.getOrNull(info.index)?.let(onSelectPage)
+                if (dualPage) {
+                    val (leftIdx, rightIdx) = dualLeftRight(info.index, pageCount, isRtl = false, cover = landscapeCover)
+                    val left = leftIdx?.let { items.getOrNull(it) }
+                    val right = rightIdx?.let { items.getOrNull(it) }
+                    val w = viewportPx.width.takeIf { it > 0 } ?: stripState.layoutInfo.viewportSize.width
+                    val picked = when {
+                        left != null && right != null -> if (ofs.x < w / 2f) left else right
+                        else -> left ?: right
+                    }
+                    picked?.let(onSelectPage)
+                } else {
+                    items.getOrNull(info.index)?.let(onSelectPage)
+                }
             }
         },
     )
@@ -174,35 +193,102 @@ fun WebtoonViewer(
     val gap = if (withGaps) 15.dp else 0.dp
     val contentScale = if (horizontal) ContentScale.FillHeight else ContentScale.FillWidth
     val cacheFraction = if (horizontal) WEBTOON_HORIZONTAL_CACHE_FRACTION else SCROLL_FRACTION
+    val itemCount = if (dualPage) dualSpreadCount(pageCount, landscapeCover) else pageCount
+    val stripWidthPx = if (dualPage) {
+        (viewportPx.width - with(density) { (sidePadding * 2).toPx() }).coerceAtLeast(0f)
+    } else {
+        0f
+    }
 
-    // key axis so vertical ↔ horizontal swap does not reuse incompatible item measure.
+    // key axis/layout so vertical ↔ horizontal ↔ dual swaps do not reuse incompatible item measure.
     val scrollSettled = remember(stripState) { { !stripState.isScrollInProgress } }
     readerDrawScaleProvider(zoomableState, scrollSettled = scrollSettled) {
-        key(horizontal) {
+        key(horizontal, dualPage, landscapeCover) {
             WebtoonStrip(
                 state = stripState,
-                itemCount = pageCount,
+                itemCount = itemCount,
                 horizontal = horizontal,
                 userScrollEnabled = !multiTouch,
                 sidePadding = sidePadding,
                 gap = gap,
                 cacheFraction = cacheFraction,
-                key = { index -> items.getOrNull(index)?.index ?: index },
+                key = { index ->
+                    if (dualPage) {
+                        dualFirstPageIndex(index, landscapeCover)
+                    } else {
+                        items.getOrNull(index)?.index ?: index
+                    }
+                },
                 isSizeStable = { index ->
-                    val page = items.getOrNull(index)
-                    page != null && page.layoutWidth > 0 && page.layoutHeight > 0
+                    if (dualPage) {
+                        val (leftIdx, rightIdx) = dualLeftRight(index, pageCount, isRtl = false, cover = landscapeCover)
+                        val leftOk = leftIdx == null || items.getOrNull(leftIdx)?.let { it.layoutWidth > 0 && it.layoutHeight > 0 } == true
+                        val rightOk = rightIdx == null || items.getOrNull(rightIdx)?.let { it.layoutWidth > 0 && it.layoutHeight > 0 } == true
+                        (leftIdx != null || rightIdx != null) && leftOk && rightOk
+                    } else {
+                        val page = items.getOrNull(index)
+                        page != null && page.layoutWidth > 0 && page.layoutHeight > 0
+                    }
                 },
                 modifier = listModifier,
             ) { index ->
-                val page = items.getOrNull(index) ?: return@WebtoonStrip
-                PagerItem(
-                    page = page,
-                    pageLoader = pageLoader,
-                    contentScale = contentScale,
-                    viewportSize = viewportSize,
-                    horizontalStrip = horizontal,
-                    modifier = if (horizontal) Modifier.fillMaxHeight() else Modifier,
-                )
+                if (dualPage) {
+                    val (leftIdx, rightIdx) = dualLeftRight(index, pageCount, isRtl = false, cover = landscapeCover)
+                    val leftPage = leftIdx?.let { items.getOrNull(it) }
+                    val rightPage = rightIdx?.let { items.getOrNull(it) }
+                    if (leftPage != null && rightPage != null) {
+                        val leftAspect = spreadAspect(leftPage)
+                        val rightAspect = spreadAspect(rightPage)
+                        val combinedAspect = (leftAspect + rightAspect).coerceAtLeast(0.01f)
+                        val rowHeightPx = if (stripWidthPx > 0f) stripWidthPx / combinedAspect else 0f
+                        val leftCell = if (stripWidthPx > 0f) {
+                            Size((stripWidthPx * leftAspect / combinedAspect).coerceAtLeast(1f), rowHeightPx.coerceAtLeast(1f))
+                        } else {
+                            Size.Zero
+                        }
+                        val rightCell = if (stripWidthPx > 0f) {
+                            Size((stripWidthPx * rightAspect / combinedAspect).coerceAtLeast(1f), rowHeightPx.coerceAtLeast(1f))
+                        } else {
+                            Size.Zero
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().aspectRatio(combinedAspect),
+                        ) {
+                            PagerItem(
+                                page = leftPage,
+                                pageLoader = pageLoader,
+                                contentScale = ContentScale.Fit,
+                                viewportSize = leftCell,
+                                modifier = Modifier.weight(leftAspect).fillMaxHeight(),
+                            )
+                            PagerItem(
+                                page = rightPage,
+                                pageLoader = pageLoader,
+                                contentScale = ContentScale.Fit,
+                                viewportSize = rightCell,
+                                modifier = Modifier.weight(rightAspect).fillMaxHeight(),
+                            )
+                        }
+                    } else {
+                        val page = leftPage ?: rightPage ?: return@WebtoonStrip
+                        PagerItem(
+                            page = page,
+                            pageLoader = pageLoader,
+                            contentScale = ContentScale.FillWidth,
+                            viewportSize = viewportSize,
+                        )
+                    }
+                } else {
+                    val page = items.getOrNull(index) ?: return@WebtoonStrip
+                    PagerItem(
+                        page = page,
+                        pageLoader = pageLoader,
+                        contentScale = contentScale,
+                        viewportSize = viewportSize,
+                        horizontalStrip = horizontal,
+                        modifier = if (horizontal) Modifier.fillMaxHeight() else Modifier,
+                    )
+                }
             }
         }
     }

@@ -931,7 +931,7 @@ object Settings : DataStorePreferences(null) {
     const val EBOOK_ALIGN_JUSTIFY_HYPHEN = 3
 
     /** Ebook text font: 0=serif, 1=sans, 2=system. PDF reader ebooks only. */
-    val ebookFont = intPref("pref_ebook_font", EBOOK_FONT_SERIF)
+    val ebookFont = intPref("pref_ebook_font", EBOOK_FONT_SYSTEM)
 
     const val EBOOK_PARA_AUTO = 0
     const val EBOOK_PARA_HARD = 1
@@ -1314,7 +1314,10 @@ object Settings : DataStorePreferences(null) {
     val pageTransition = intPref("reader_page_transition", 0)
 
     fun effectivePageTransition(slideshow: Boolean = readingMode.value == ReadingModeType.SLIDESHOW.prefValue): Int = PageTransitionType.resolve(pageTransition.value, slideshowPageTransition.value, slideshow).prefValue
-    val readWithVolumeKeys = boolPref("reader_volume_keys", false)
+    const val READER_VOLUME_KEYS_OFF = 0
+    const val READER_VOLUME_KEYS_TURN_PAGES = 1
+    const val READER_VOLUME_KEYS_CHANGE_GALLERIES = 2
+    val readWithVolumeKeysMode = intPref("reader_volume_keys_mode", READER_VOLUME_KEYS_OFF)
     val readWithVolumeKeysInverted = boolPref("reader_volume_keys_inverted", false)
     val grayScale = boolPref("pref_grayscale", false)
     val invertedColors = boolPref("pref_inverted_colors", false)
@@ -1396,6 +1399,11 @@ object Settings : DataStorePreferences(null) {
      * - Vertical paged / portrait: unchanged.
      */
     val dualPageLandscape = boolPref("pref_dual_page_landscape", true)
+    const val WEBTOON_LANDSCAPE_OFF = 0
+    const val WEBTOON_LANDSCAPE_HORIZONTAL = 1
+    const val WEBTOON_LANDSCAPE_DUAL = 2
+    val webtoonLandscapeMode = intPref("pref_webtoon_landscape_mode", WEBTOON_LANDSCAPE_HORIZONTAL)
+    val pdfWebtoonLandscapeMode = intPref("pref_pdf_webtoon_landscape_mode", WEBTOON_LANDSCAPE_DUAL)
 
     const val LANDSCAPE_COVER_AUTO = 0
     const val LANDSCAPE_COVER_ON = 1

@@ -393,12 +393,10 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 maxValue = SMB_PROMOTE_MAX_LEAVES,
                 minValue = 1,
                 title = stringResource(id = R.string.settings_virtual_gallery_max_subfolders),
-                summary = stringResource(id = R.string.settings_virtual_gallery_max_subfolders_summary),
                 state = Settings.browseVirtualGalleryMaxSubfolders.asMutableState(),
             )
             SwitchPreference(
                 title = stringResource(id = R.string.settings_virtual_gallery_on_top),
-                summary = stringResource(id = R.string.settings_virtual_gallery_on_top_summary),
                 state = Settings.browseVirtualGalleryOnTop.asMutableState(),
             )
             SwitchPreference(

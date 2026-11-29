@@ -234,7 +234,7 @@
     <string name="settings_browse_small_galleries_summary">Show folder galleries below the minimum page count. Off hides them in the UI only.</string>
     <string name="settings_browse_small_gallery_min_pages">Minimum gallery pages</string>
     <string name="settings_browse_small_gallery_min_pages_summary">Hide folder galleries with fewer pages when Small galleries is off.</string>
-    <string name="settings_virtual_gallery_max_subfolders">Virtual gallery subfolders</string>
+    <string name="settings_virtual_gallery_max_subfolders">Virtual subfolders threshold</string>
     <string name="settings_virtual_gallery_max_subfolders_summary">Maximum subfolders promoted as virtual galleries or videos in folder view (1–3). Folders with more show normally.</string>
     <string name="settings_virtual_gallery_on_top">Virtual galleries on top</string>
     <string name="settings_virtual_gallery_on_top_summary">Sort promoted @ items at the top. Turn off to sort them alphabetically with other items.</string>
@@ -673,6 +673,10 @@
     <string name="settings_eh_filter">Blockers</string>
     <string name="settings_eh_filter_summary">Block gallery or comment by title, uploader, tags and commenter</string>
     <string name="settings_read_volume_page">Use volume keys to turn pages</string>
+    <string name="settings_read_volume_keys">Use volume keys</string>
+    <string name="settings_read_volume_keys_off">Off</string>
+    <string name="settings_read_volume_keys_turn_pages">Turn pages</string>
+    <string name="settings_read_volume_keys_change_galleries">Change galleries</string>
     <string name="settings_read_reverse_volume">Reverse volume keys</string>
     <string name="settings_block_extraneous_ads">[Experimental] Block extraneous ads</string>
     <string name="settings_ads_placeholder">[Optional] Pick placeholder to replace ads</string>
@@ -1133,6 +1137,9 @@
     <string name="pref_navigate_pan">Pan wide images when tapping</string>
     <string name="pref_landscape_zoom">Zoom landscape image</string>
     <string name="pref_dual_page_landscape">Dual pages (landscape)</string>
+    <string name="pref_webtoon_landscape_off">Off</string>
+    <string name="pref_webtoon_landscape_horizontal">Horizontal strip</string>
+    <string name="pref_webtoon_landscape_dual">Dual pages</string>
     <string name="pref_dual_page_slideshow">Dual pages (slideshow)</string>
     <string name="pref_dual_page_landscape_summary">In landscape, show two pages per screen for LTR, RTL, and vertical. Webtoon uses a horizontal strip instead. Portrait is unchanged.</string>
     <string name="pref_landscape_cover">Landscape cover</string>

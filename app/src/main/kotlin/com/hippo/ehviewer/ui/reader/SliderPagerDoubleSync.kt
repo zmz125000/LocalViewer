@@ -50,11 +50,17 @@ class SliderPagerDoubleSync(
     }
 
     /** Align the newly active viewport with the last real page anchor. */
-    suspend fun alignToPage(webtoon: Boolean, pagerDual: Boolean, landscapeCover: Boolean = this.landscapeCover) {
-        if (pagerDual) this.landscapeCover = landscapeCover
+    suspend fun alignToPage(
+        webtoon: Boolean,
+        pagerDual: Boolean,
+        webtoonDual: Boolean = false,
+        landscapeCover: Boolean = this.landscapeCover,
+    ) {
+        if (pagerDual || webtoonDual) this.landscapeCover = landscapeCover
         val page = pageLoader.startPage.coerceIn(0, (pageLoader.size - 1).coerceAtLeast(0))
         if (webtoon) {
-            webtoonStripState.scrollToItem(page)
+            val target = if (webtoonDual) dualSpreadIndex(page, landscapeCover) else page
+            webtoonStripState.scrollToItem(target)
         } else {
             val target = if (pagerDual) dualSpreadIndex(page, landscapeCover) else page
             pagerState.scrollToPage(
@@ -67,14 +73,17 @@ class SliderPagerDoubleSync(
      * @param webtoon continuous / webtoon list
      * @param pagerDual true when pager uses spread indices (LTR/RTL/Vertical dual)
      * @param webtoonHorizontal landscape dual webtoon (LazyRow reverseLayout RTL)
+     * @param webtoonDual landscape dual-page vertical webtoon (spread indices)
      */
     fun currentPageFlow(
         webtoon: Boolean,
         pagerDual: Boolean,
         webtoonHorizontal: Boolean,
+        webtoonDual: Boolean = false,
     ) = if (webtoon) {
         snapshotFlow {
-            webtoonStripState.layoutInfo.webtoonReadingIndex(horizontal = webtoonHorizontal)
+            val raw = webtoonStripState.layoutInfo.webtoonReadingIndex(horizontal = webtoonHorizontal)
+            if (raw != null && webtoonDual) dualFirstPageIndex(raw, landscapeCover) else raw
         }.filterNotNull()
     } else if (pagerDual) {
         // Pager page = spread; expose first real page of the spread.
@@ -88,9 +97,10 @@ class SliderPagerDoubleSync(
         webtoon: Boolean,
         pagerDual: Boolean = false,
         webtoonHorizontal: Boolean = false,
+        webtoonDual: Boolean = false,
         landscapeCover: Boolean = false,
     ) {
-        if (pagerDual) this.landscapeCover = landscapeCover
+        if (pagerDual || webtoonDual) this.landscapeCover = landscapeCover
         // Drag on the strip/pager reclaims follow (volume keys / fling after seek).
         val listDragged by webtoonStripState.interactionSource.collectIsDraggedAsState()
         val pagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
@@ -101,8 +111,8 @@ class SliderPagerDoubleSync(
             }
         }
 
-        val currentIndexFlow = remember(webtoon, pagerDual, webtoonHorizontal, webtoonStripState, pagerState) {
-            currentPageFlow(webtoon, pagerDual, webtoonHorizontal)
+        val currentIndexFlow = remember(webtoon, pagerDual, webtoonHorizontal, webtoonDual, webtoonStripState, pagerState) {
+            currentPageFlow(webtoon, pagerDual, webtoonHorizontal, webtoonDual)
         }
         if (sliderFollowPager) {
             LaunchedEffect(currentIndexFlow, pageLoader) {
@@ -113,11 +123,16 @@ class SliderPagerDoubleSync(
                 }
             }
         } else {
-            LaunchedEffect(webtoon, pagerDual, pageLoader) {
+            LaunchedEffect(webtoon, pagerDual, webtoonDual, pageLoader) {
                 snapshotFlow { sliderValue - 1 }.collectLatest { index ->
                     val safe = index.coerceIn(0, (pageLoader.size - 1).coerceAtLeast(0))
                     if (webtoon) {
-                        webtoonStripState.scrollToItem(safe)
+                        val target = if (webtoonDual) {
+                            dualSpreadIndex(safe, this@SliderPagerDoubleSync.landscapeCover)
+                        } else {
+                            safe
+                        }
+                        webtoonStripState.scrollToItem(target)
                     } else if (pagerDual) {
                         pagerState.performScrollToPage(
                             dualSpreadIndex(safe, this@SliderPagerDoubleSync.landscapeCover),

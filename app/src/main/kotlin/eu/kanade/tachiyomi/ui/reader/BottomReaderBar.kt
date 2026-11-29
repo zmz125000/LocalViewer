@@ -135,15 +135,27 @@ fun BottomReaderBar(
     }
     // Dual pages: landscape only. Portrait keeps the preference but never shows two pages.
     if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-        val slideshowOverride = readingMode == ReadingModeType.SLIDESHOW && onClickContents == null
-        val dualPagePref = if (slideshowOverride) Settings.slideshowDualPages else Settings.dualPageLandscape
-        key(dualPagePref) {
-            val dualPage by dualPagePref.collectAsState()
-            ActionButton(
-                onClick = { dualPagePref.value = !dualPage },
-                imageVector = Icons.Outlined.ViewColumn,
-                contentDescription = stringResource(R.string.pref_dual_page_landscape),
-            )
+        if (ReadingModeType.isWebtoon(readingMode)) {
+            val webtoonModePref = if (onClickContents != null) Settings.pdfWebtoonLandscapeMode else Settings.webtoonLandscapeMode
+            key(webtoonModePref) {
+                val webtoonMode by webtoonModePref.collectAsState()
+                ActionButton(
+                    onClick = { webtoonModePref.value = (webtoonMode + 1) % 3 },
+                    imageVector = Icons.Outlined.ViewColumn,
+                    contentDescription = stringResource(R.string.pref_dual_page_landscape),
+                )
+            }
+        } else {
+            val slideshowOverride = readingMode == ReadingModeType.SLIDESHOW && onClickContents == null
+            val dualPagePref = if (slideshowOverride) Settings.slideshowDualPages else Settings.dualPageLandscape
+            key(dualPagePref) {
+                val dualPage by dualPagePref.collectAsState()
+                ActionButton(
+                    onClick = { dualPagePref.value = !dualPage },
+                    imageVector = Icons.Outlined.ViewColumn,
+                    contentDescription = stringResource(R.string.pref_dual_page_landscape),
+                )
+            }
         }
     }
     if (showLandscapeCover) {
