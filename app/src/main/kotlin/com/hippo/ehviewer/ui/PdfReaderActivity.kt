@@ -1453,10 +1453,11 @@ private fun ebookSinglePageAspect(context: Context): Float {
     val cfg = context.resources.configuration
     val landscape = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE
     val dualActive = dualPageActive(Settings.dualPageLandscape.value, landscape)
-    val webtoonMode = Settings.webtoonLandscapeMode.value
+    val webtoonMode = Settings.pdfWebtoonLandscapeMode.value.let {
+        if (it == Settings.WEBTOON_LANDSCAPE_DUAL) Settings.WEBTOON_LANDSCAPE_HORIZONTAL else it
+    }
     val webtoonStrip = isWebtoonHorizontalMode(webtoonMode, landscape, mode)
-    val webtoonDual = isWebtoonDualMode(webtoonMode, landscape, mode)
-    val half = isPagerDual(dualActive, mode) || webtoonStrip || webtoonDual
+    val half = isPagerDual(dualActive, mode) || webtoonStrip
     if (ReadingModeType.isWebtoon(mode) || half) {
         return ebookTextPageAspect(
             cfg.screenWidthDp.toFloat(),
@@ -1475,10 +1476,10 @@ private fun ebookOpenPageWidthDp(context: Context, pageAspect: Float): Float {
     val landscape = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE
     val mode = ebookReadingMode()
     val dualActive = dualPageActive(Settings.dualPageLandscape.value, landscape)
-    val webtoonMode = Settings.webtoonLandscapeMode.value
-    val half = isPagerDual(dualActive, mode) ||
-        isWebtoonHorizontalMode(webtoonMode, landscape, mode) ||
-        isWebtoonDualMode(webtoonMode, landscape, mode)
+    val webtoonMode = Settings.pdfWebtoonLandscapeMode.value.let {
+        if (it == Settings.WEBTOON_LANDSCAPE_DUAL) Settings.WEBTOON_LANDSCAPE_HORIZONTAL else it
+    }
+    val half = isPagerDual(dualActive, mode) || isWebtoonHorizontalMode(webtoonMode, landscape, mode)
     return ebookDisplayedPageWidthDp(
         cfg.screenWidthDp.toFloat(),
         cfg.screenHeightDp.toFloat(),
@@ -1568,7 +1569,7 @@ private fun drawEbookPage(
     val contentW = (w - 2f * padX).coerceAtLeast(1f)
     val fontSize = w * style.fontFraction
     val baseFace = ebookTypeface(colors.font)
-    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         color = colors.fg
         textSize = fontSize
         typeface = baseFace
@@ -1680,7 +1681,7 @@ private fun drawUnstyledEbookLine(
     baseFace: Typeface,
 ) {
     paint.typeface = plainEbookFace(line, baseFace)
-    paint.isFakeBoldText = line.bold && !line.code
+    paint.isFakeBoldText = false
     drawPlainRun(canvas, text, x0, y, contentW - line.indentEm * fontSize, line.justify, line.align, paint)
 }
 
@@ -1792,7 +1793,7 @@ private fun applyRun(paint: TextPaint, baseFace: Typeface, line: EbookLine, bits
         italic -> Typeface.create(baseFace, Typeface.ITALIC)
         else -> baseFace
     }
-    paint.isFakeBoldText = bold && !code
+    paint.isFakeBoldText = false
     paint.isUnderlineText = bits and EbookMarks.UNDER != 0
     paint.isStrikeThruText = bits and EbookMarks.STRIKE != 0
     paint.textSize = size * EbookMarks.sizeScale(bits)
@@ -2035,11 +2036,16 @@ private fun PdfReaderScreen(
     val isWebtoon = ReadingModeType.isWebtoon(readingMode)
     val dualPagePref by Settings.dualPageLandscape.collectAsState()
     val dualPageGap by Settings.dualPageGap.collectAsState()
-    val webtoonLandscapeMode by Settings.webtoonLandscapeMode.collectAsState()
+    val webtoonLandscapeMode by Settings.pdfWebtoonLandscapeMode.collectAsState()
+    val effectiveWebtoonMode = if (isEbook && webtoonLandscapeMode == Settings.WEBTOON_LANDSCAPE_DUAL) {
+        Settings.WEBTOON_LANDSCAPE_HORIZONTAL
+    } else {
+        webtoonLandscapeMode
+    }
     val dualActive = dualPageActive(dualPagePref, isLandscape)
     val pagerDual = isPagerDual(dualActive, readingMode)
-    val webtoonHorizontal = isWebtoonHorizontalMode(webtoonLandscapeMode, isLandscape, readingMode)
-    val webtoonDual = isWebtoonDualMode(webtoonLandscapeMode, isLandscape, readingMode)
+    val webtoonHorizontal = isWebtoonHorizontalMode(effectiveWebtoonMode, isLandscape, readingMode)
+    val webtoonDual = isWebtoonDualMode(effectiveWebtoonMode, isLandscape, readingMode)
     val dualSpreadActive = pagerDual || webtoonDual
     var measuredViewerAspect by remember { mutableFloatStateOf(0f) }
     var measuredViewerWidthDp by remember { mutableFloatStateOf(0f) }

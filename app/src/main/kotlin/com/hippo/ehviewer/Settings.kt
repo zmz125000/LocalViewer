@@ -931,7 +931,7 @@ object Settings : DataStorePreferences(null) {
     const val EBOOK_ALIGN_JUSTIFY_HYPHEN = 3
 
     /** Ebook text font: 0=serif, 1=sans, 2=system. PDF reader ebooks only. */
-    val ebookFont = intPref("pref_ebook_font", EBOOK_FONT_SERIF)
+    val ebookFont = intPref("pref_ebook_font", EBOOK_FONT_SYSTEM)
 
     const val EBOOK_PARA_AUTO = 0
     const val EBOOK_PARA_HARD = 1
@@ -1403,6 +1403,7 @@ object Settings : DataStorePreferences(null) {
     const val WEBTOON_LANDSCAPE_HORIZONTAL = 1
     const val WEBTOON_LANDSCAPE_DUAL = 2
     val webtoonLandscapeMode = intPref("pref_webtoon_landscape_mode", WEBTOON_LANDSCAPE_HORIZONTAL)
+    val pdfWebtoonLandscapeMode = intPref("pref_pdf_webtoon_landscape_mode", WEBTOON_LANDSCAPE_HORIZONTAL)
 
     const val LANDSCAPE_COVER_AUTO = 0
     const val LANDSCAPE_COVER_ON = 1
