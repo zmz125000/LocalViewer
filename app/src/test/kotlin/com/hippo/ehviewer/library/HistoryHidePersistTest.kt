@@ -32,16 +32,30 @@ class HistoryHidePersistTest {
     }
 
     @Test
-    fun explicitOffOnChildOverridesParentLock() {
-        val stored = setOf(
-            "${vacation.key}=${HistoryHideMode.NoRecord.pref}",
+    fun childCannotOverrideParentHideOrNoRecord() {
+        val hideParentWithOffChild = setOf(
+            "${vacation.key}=${HistoryHideMode.Hide.pref}",
             "${day.key}=${HistoryHideMode.Off.pref}",
         )
-        assertEquals(HistoryHideMode.NoRecord, historyHideMode(vacation, stored))
-        assertEquals(HistoryHideMode.Off, historyHideMode(day, stored))
+        assertEquals(HistoryHideMode.Hide, historyHideMode(vacation, hideParentWithOffChild))
+        assertEquals(HistoryHideMode.Hide, historyHideMode(day, hideParentWithOffChild))
+
+        val noRecordParentWithWeakerChild = setOf(
+            "${vacation.key}=${HistoryHideMode.NoRecord.pref}",
+            "${day.key}=${HistoryHideMode.Hide.pref}",
+        )
+        assertEquals(HistoryHideMode.NoRecord, historyHideMode(vacation, noRecordParentWithWeakerChild))
+        assertEquals(HistoryHideMode.NoRecord, historyHideMode(day, noRecordParentWithWeakerChild))
+
+        val hideParentWithStricterChild = setOf(
+            "${vacation.key}=${HistoryHideMode.Hide.pref}",
+            "${day.key}=${HistoryHideMode.NoRecord.pref}",
+        )
+        assertEquals(HistoryHideMode.Hide, historyHideMode(vacation, hideParentWithStricterChild))
+        assertEquals(HistoryHideMode.NoRecord, historyHideMode(day, hideParentWithStricterChild))
         assertEquals(
-            HistoryHideMode.NoRecord,
-            historyHideMode(BrowseFolderId.local(1L, "photos/vacation/other"), stored),
+            HistoryHideMode.Hide,
+            historyHideMode(BrowseFolderId.local(1L, "photos/vacation/other"), hideParentWithStricterChild),
         )
     }
 

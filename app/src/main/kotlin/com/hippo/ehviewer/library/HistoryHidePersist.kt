@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.update
 /**
  * Per-folder history hide, stored like browse-mode locks on [BrowseFolderId] keys.
  *
- * Nearest saved folder wins, including an explicit Off that overrides a parent.
+ * Strictest saved ancestor wins (`Off < Hide < NoRecord`); children cannot weaken or
+ * override a parent's hide / no-record mark.
  * A folder covers itself, descendants (`folder/…`), and zip-as-dir rows (`folder|…`).
  *
  * - [HistoryHideMode.Hide]: still written, so folder Recent keeps working; History screen omits the tree.
@@ -59,7 +60,7 @@ object HistoryHidePersist {
     }
 
     fun set(folder: BrowseFolderId, mode: HistoryHideMode) {
-        if (mode == HistoryHideMode.Off && parentMode(folder) == HistoryHideMode.Off) {
+        if (mode == HistoryHideMode.Off || mode.pref <= parentMode(folder).pref) {
             remove(folder)
             return
         }
@@ -178,8 +179,15 @@ object HistoryHidePersist {
 
 fun historyHideMode(folder: BrowseFolderId, stored: Set<String>): HistoryHideMode {
     val map = parseHistoryHide(stored)
-    val key = coveringKeys(folder).firstOrNull { it in map } ?: return HistoryHideMode.Off
-    return map.getValue(key)
+    var strictest = HistoryHideMode.Off
+    for (key in coveringKeys(folder)) {
+        val mode = map[key] ?: continue
+        if (mode.pref > strictest.pref) {
+            strictest = mode
+            if (strictest == HistoryHideMode.NoRecord) break
+        }
+    }
+    return strictest
 }
 
 fun hidesFromHistoryScreen(
