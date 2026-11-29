@@ -108,6 +108,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -116,7 +117,10 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -2424,7 +2428,12 @@ private fun PdfReaderScreen(
                 }
             }
             else -> key(progressGid, sourceArgs) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                var viewportBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { viewportBoundsInRoot = it.boundsInRoot() },
+                ) {
                     val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
                     val zoomableState = rememberZoomableState(zoomSpec = PdfZoomSpec)
                     val zoomedIn = (zoomableState.zoomFraction ?: 0f) > 0.01f
@@ -2446,6 +2455,30 @@ private fun PdfReaderScreen(
                             .distinctUntilChanged { a, b -> abs(a - b) < 0.08f }
                             .collect { renderZoom = it }
                     }
+                    var settledViewportTick by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(zoomableState, listState, isWebtoon) {
+                        if (!isWebtoon) return@LaunchedEffect
+                        snapshotFlow {
+                            val t = zoomableState.contentTransformation
+                            val scale = if (!t.isSpecified) 1f else t.scale.scaleX.coerceAtLeast(1f)
+                            if (scale <= ZOOM_RERENDER_THRESHOLD && renderZoom <= ZOOM_RERENDER_THRESHOLD) {
+                                0L
+                            } else {
+                                val offset = if (!t.isSpecified) Offset.Zero else t.offset
+                                val qx = (offset.x / 8f).roundToInt().toLong()
+                                val qy = (offset.y / 8f).roundToInt().toLong()
+                                val qScale = (scale * 100f).roundToInt().toLong()
+                                val scroll = listState.firstVisibleItemIndex.toLong() * 100_000L +
+                                    (listState.firstVisibleItemScrollOffset / 8).toLong()
+                                (qScale shl 48) xor (qx shl 32) xor (qy shl 16) xor scroll
+                            }
+                        }
+                            .distinctUntilChanged()
+                            .debounce(120)
+                            .collect {
+                                settledViewportTick++
+                            }
+                    }
                     val heightPx = with(LocalDensity.current) { maxHeight.roundToPx() }.coerceAtLeast(1)
                     if (isEbook && widthPx > 0) {
                         val next = widthPx.toFloat() / heightPx.toFloat()
@@ -2465,8 +2498,6 @@ private fun PdfReaderScreen(
                     // fills the screen; webtoon stays an A-series sheet.
                     val ebookScaleType = 1
                     val vectorScaleType = if (isEbook) ebookScaleType else scaleType
-                    val vectorWidthPx = (widthPx * renderZoom).roundToInt()
-                        .coerceIn(widthPx, MAX_VECTOR_EDGE)
                     var appliedScale by remember { mutableIntStateOf(scaleType) }
                     LaunchedEffect(scaleType) {
                         if (appliedScale == scaleType) return@LaunchedEffect
@@ -2628,15 +2659,7 @@ private fun PdfReaderScreen(
                                     PdfVectorPage(
                                         session = doc.session,
                                         index = index,
-                                        widthPx = if (box == PdfPageBox.Cell) {
-                                            // Cell viewWidth is half the spread. Do not use the
-                                            // full-viewport vectorWidthPx or pinch-zoom is ~2×
-                                            // and Fit downscales a too-large bitmap.
-                                            val zoom = if (isWebtoon) renderZoom else dualZoom
-                                            (cellW * zoom).roundToInt().coerceIn(1, MAX_VECTOR_EDGE)
-                                        } else {
-                                            vectorWidthPx
-                                        },
+                                        zoom = if (isWebtoon) renderZoom else dualZoom,
                                         viewWidthPx = cellW,
                                         viewHeightPx = cellH,
                                         box = box,
@@ -2648,6 +2671,9 @@ private fun PdfReaderScreen(
                                         styleGeneration = ebookStyleGen,
                                         containPage = isEbook,
                                         cropBorders = pdfCropBorders,
+                                        viewportZoomOnly = isWebtoon,
+                                        viewportBoundsInRoot = viewportBoundsInRoot,
+                                        settledViewportTick = settledViewportTick,
                                     )
                                 }
                             }
@@ -3324,7 +3350,7 @@ private fun PdfSingleVectorPage(
 private fun PdfVectorPage(
     session: PageBitmapSession,
     index: Int,
-    widthPx: Int,
+    zoom: Float,
     viewWidthPx: Int,
     viewHeightPx: Int,
     box: PdfPageBox,
@@ -3332,34 +3358,54 @@ private fun PdfVectorPage(
     styleGeneration: Int = 0,
     containPage: Boolean = false,
     cropBorders: Boolean = false,
+    viewportZoomOnly: Boolean = false,
+    viewportBoundsInRoot: Rect = Rect.Zero,
+    settledViewportTick: Int = 0,
 ) {
     val (aspect, aspectReady) = rememberPdfPageAspect(session, index, styleGeneration)
-    val renderWidth = if (!aspectReady) {
+    val baseRenderWidth = if (!aspectReady) {
         0
     } else {
-        val zoom = if (viewWidthPx > 0) widthPx.toFloat() / viewWidthPx else 1f
-        val fitted = (pdfScaleRenderWidth(aspect, viewWidthPx, viewHeightPx, scaleType) * zoom)
-            .roundToInt()
+        val fitted = pdfScaleRenderWidth(aspect, viewWidthPx, viewHeightPx, scaleType)
             .coerceIn(1, MAX_VECTOR_EDGE)
         if (containPage) {
             fitted
         } else {
             when (box) {
-                PdfPageBox.Webtoon -> widthPx
-                PdfPageBox.Strip -> {
-                    (viewHeightPx * aspect * zoom).roundToInt().coerceIn(1, MAX_VECTOR_EDGE)
-                }
+                PdfPageBox.Webtoon -> viewWidthPx.coerceIn(1, MAX_VECTOR_EDGE)
+                PdfPageBox.Strip -> (viewHeightPx * aspect).roundToInt().coerceIn(1, MAX_VECTOR_EDGE)
                 else -> fitted
             }
         }
     }
-    var bitmap by remember(index, styleGeneration) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(session, index, renderWidth, scaleType, styleGeneration, cropBorders) {
-        if (renderWidth <= 0) return@LaunchedEffect
+    var pageCoordinates by remember(index, styleGeneration) { mutableStateOf<LayoutCoordinates?>(null) }
+    val inZoomedViewport = remember(settledViewportTick, viewportBoundsInRoot, pageCoordinates, zoom, viewportZoomOnly) {
+        if (!viewportZoomOnly || zoom <= ZOOM_RERENDER_THRESHOLD) {
+            false
+        } else {
+            val coords = pageCoordinates
+            coords != null && coords.isAttached && !viewportBoundsInRoot.isEmpty &&
+                coords.boundsInRoot().overlaps(viewportBoundsInRoot)
+        }
+    }
+    val effectiveZoom = if (zoom > ZOOM_RERENDER_THRESHOLD && (!viewportZoomOnly || inZoomedViewport)) {
+        zoom
+    } else {
+        1f
+    }
+    val zoomRenderWidth = if (baseRenderWidth > 0 && effectiveZoom > ZOOM_RERENDER_THRESHOLD) {
+        (baseRenderWidth * effectiveZoom).roundToInt().coerceIn(baseRenderWidth, MAX_VECTOR_EDGE)
+    } else {
+        0
+    }
+    var baseBitmap by remember(index, styleGeneration) { mutableStateOf<Bitmap?>(null) }
+    var zoomBitmap by remember(index, styleGeneration) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(session, index, baseRenderWidth, scaleType, styleGeneration, cropBorders) {
+        if (baseRenderWidth <= 0) return@LaunchedEffect
         var next: Bitmap? = null
         try {
             next = withContext(Dispatchers.IO) {
-                runCatching { session.render(index, renderWidth) }.getOrNull()?.let { rendered ->
+                runCatching { session.render(index, baseRenderWidth) }.getOrNull()?.let { rendered ->
                     val processed = if (cropBorders) cropPdfBitmapBorder(rendered) else rendered
                     // Upload off the main thread. The page spinner is still up until
                     // this returns, and a main-thread upload freezes the process.
@@ -3368,10 +3414,36 @@ private fun PdfVectorPage(
                 }
             }
             if (next != null) {
-                val prev = bitmap
-                bitmap = next
+                val prev = baseBitmap
+                baseBitmap = next
                 next = null
-                if (prev != null && prev !== bitmap) prev.recycle()
+                if (prev != null && prev !== baseBitmap) prev.recycle()
+            }
+        } finally {
+            next?.recycle()
+        }
+    }
+    LaunchedEffect(session, index, baseRenderWidth, zoomRenderWidth, scaleType, styleGeneration, cropBorders) {
+        if (zoomRenderWidth <= baseRenderWidth) {
+            val prev = zoomBitmap
+            zoomBitmap = null
+            prev?.recycle()
+            return@LaunchedEffect
+        }
+        var next: Bitmap? = null
+        try {
+            next = withContext(Dispatchers.IO) {
+                runCatching { session.render(index, zoomRenderWidth) }.getOrNull()?.let { rendered ->
+                    val processed = if (cropBorders) cropPdfBitmapBorder(rendered) else rendered
+                    processed.prepareToDraw()
+                    processed
+                }
+            }
+            if (next != null) {
+                val prev = zoomBitmap
+                zoomBitmap = next
+                next = null
+                if (prev != null && prev !== zoomBitmap) prev.recycle()
             }
         } finally {
             next?.recycle()
@@ -3379,14 +3451,18 @@ private fun PdfVectorPage(
     }
     DisposableEffect(index, styleGeneration) {
         onDispose {
-            bitmap?.recycle()
+            zoomBitmap?.recycle()
+            zoomBitmap = null
+            baseBitmap?.recycle()
+            baseBitmap = null
         }
     }
-    val displayAspect = bitmap?.takeIf { !it.isRecycled && it.height > 0 }
+    val activeBitmap = zoomBitmap?.takeIf { !it.isRecycled } ?: baseBitmap
+    val displayAspect = activeBitmap?.takeIf { !it.isRecycled && it.height > 0 }
         ?.let { it.width.toFloat() / it.height }
         ?: aspect
     PdfPageBitmap(
-        bitmap = bitmap,
+        bitmap = activeBitmap,
         pageLabel = index + 1,
         pageCount = session.pageCount,
         box = box,
@@ -3395,6 +3471,11 @@ private fun PdfVectorPage(
         containPage = containPage,
         viewWidthPx = viewWidthPx,
         viewHeightPx = viewHeightPx,
+        modifier = if (viewportZoomOnly) {
+            Modifier.onGloballyPositioned { pageCoordinates = it }
+        } else {
+            Modifier
+        },
     )
 }
 
@@ -3443,6 +3524,7 @@ private fun PdfPageBitmap(
     containPage: Boolean = false,
     viewWidthPx: Int = 0,
     viewHeightPx: Int = 0,
+    modifier: Modifier = Modifier,
 ) {
     val safeAspect = aspect.coerceAtLeast(0.01f)
     val fittedWidthPx = if (containPage && viewWidthPx > 0 && viewHeightPx > 0) {
@@ -3461,7 +3543,7 @@ private fun PdfPageBitmap(
         box == PdfPageBox.Webtoon -> Modifier.fillMaxWidth().aspectRatio(safeAspect)
         else -> Modifier.fillMaxSize()
     }
-    BoxWithConstraints(modifier = frame, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier = frame.then(modifier), contentAlignment = Alignment.Center) {
         val pageMod = if (containPage && fittedWidthPx > 0 &&
             (box == PdfPageBox.Webtoon || box == PdfPageBox.Strip)
         ) {
@@ -3937,6 +4019,7 @@ private val PdfZoomSpec = ZoomSpec(
 
 private const val MAX_VECTOR_EDGE = 6144
 private const val MAX_VECTOR_PIXELS = 6144 * 6144
+private const val ZOOM_RERENDER_THRESHOLD = 1.05f
 private const val DEFAULT_PDF_ASPECT = 1f / 1.41421356f
 
 /** PDF page aspect from PdfRenderer, not the bitmap pixel ratio (integer rounding twitch). */
