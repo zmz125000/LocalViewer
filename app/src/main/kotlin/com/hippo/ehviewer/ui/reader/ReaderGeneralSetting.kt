@@ -195,12 +195,22 @@ fun ReaderGeneralSetting(
         title = stringResource(id = R.string.pref_read_with_long_tap),
         field = Settings.readerLongTapAction.asMutableState(),
     )
-    val volume = Settings.readWithVolumeKeys.asMutableState()
-    SwitchChoice(
-        title = stringResource(id = R.string.settings_read_volume_page),
-        field = volume,
+    val volumeMode = Settings.readWithVolumeKeysMode.asMutableState()
+    SpinnerChoice(
+        title = stringResource(id = R.string.settings_read_volume_keys),
+        entries = arrayOf(
+            stringResource(id = R.string.settings_read_volume_keys_off),
+            stringResource(id = R.string.settings_read_volume_keys_turn_pages),
+            stringResource(id = R.string.settings_read_volume_keys_change_galleries),
+        ),
+        values = listOf(
+            Settings.READER_VOLUME_KEYS_OFF,
+            Settings.READER_VOLUME_KEYS_TURN_PAGES,
+            Settings.READER_VOLUME_KEYS_CHANGE_GALLERIES,
+        ),
+        field = volumeMode,
     )
-    AnimatedVisibility(visible = volume.value) {
+    AnimatedVisibility(visible = volumeMode.value != Settings.READER_VOLUME_KEYS_OFF) {
         SwitchChoice(
             title = stringResource(id = R.string.settings_read_reverse_volume),
             field = Settings.readWithVolumeKeysInverted.asMutableState(),

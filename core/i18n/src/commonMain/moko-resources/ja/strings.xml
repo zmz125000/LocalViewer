@@ -702,6 +702,10 @@
     <string name="settings_eh_filter">ギャラリーをブロック</string>
     <string name="settings_eh_filter_summary">タイトル、アップローダー、タグ、コメントの投稿者またはギャラリーをブロックします</string>
     <string name="settings_read_volume_page">音量ボタンでページをめくる</string>
+    <string name="settings_read_volume_keys">音量ボタンを使用</string>
+    <string name="settings_read_volume_keys_off">オフ</string>
+    <string name="settings_read_volume_keys_turn_pages">ページをめくる</string>
+    <string name="settings_read_volume_keys_change_galleries">ギャラリーを切り替え</string>
     <string name="settings_read_reverse_volume">音量ボタンを入れ替える</string>
     <string name="settings_block_extraneous_ads">[試験的] 関係のない広告をブロック</string>
     <string name="settings_ads_placeholder">[任意] 広告を置換するプレースホルダーを選択</string>

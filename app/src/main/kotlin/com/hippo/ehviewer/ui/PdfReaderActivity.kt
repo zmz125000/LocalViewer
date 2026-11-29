@@ -1938,7 +1938,7 @@ private fun PdfReaderScreen(
     }
     val fullscreen by Settings.fullscreen.collectAsState()
     val keepScreenOn by Settings.keepScreenOn.collectAsState()
-    val volumeKeysEnabled by Settings.readWithVolumeKeys.collectAsState()
+    val volumeKeysMode by Settings.readWithVolumeKeysMode.collectAsState()
     val volumeKeysInverted by Settings.readWithVolumeKeysInverted.collectAsState()
     val uiController = rememberSystemUiController()
     val appDarkTheme = isSystemInDarkTheme()
@@ -2357,10 +2357,24 @@ private fun PdfReaderScreen(
     Box(
         modifier = Modifier
             .keyEventHandler(
-                volumeKeysEnabled = { volumeKeysEnabled && !appbarVisible },
+                volumeKeysEnabled = { volumeKeysMode != Settings.READER_VOLUME_KEYS_OFF && !appbarVisible },
                 volumeKeysInverted = { volumeKeysInverted },
                 movePrevious = { scope.launch { stepPdfPage(forward = false) } },
                 moveNext = { scope.launch { stepPdfPage(forward = true) } },
+                volumePrevious = {
+                    if (volumeKeysMode == Settings.READER_VOLUME_KEYS_CHANGE_GALLERIES) {
+                        hopSibling(false)
+                    } else {
+                        scope.launch { stepPdfPage(forward = false) }
+                    }
+                },
+                volumeNext = {
+                    if (volumeKeysMode == Settings.READER_VOLUME_KEYS_CHANGE_GALLERIES) {
+                        hopSibling(true)
+                    } else {
+                        scope.launch { stepPdfPage(forward = true) }
+                    }
+                },
             )
             .focusRequester(focusRequester)
             .focusable()

@@ -12,13 +12,15 @@ fun Modifier.keyEventHandler(
     volumeKeysInverted: () -> Boolean,
     movePrevious: () -> Unit,
     moveNext: () -> Unit,
+    volumePrevious: () -> Unit = movePrevious,
+    volumeNext: () -> Unit = moveNext,
 ) = onPreviewKeyEvent {
     if (it.type == KeyEventType.KeyDown) {
         when (it.key) {
             Key.DirectionUp, Key.PageUp -> movePrevious()
             Key.DirectionDown, Key.PageDown -> moveNext()
-            Key.VolumeUp if volumeKeysEnabled() -> if (volumeKeysInverted()) moveNext() else movePrevious()
-            Key.VolumeDown if volumeKeysEnabled() -> if (volumeKeysInverted()) movePrevious() else moveNext()
+            Key.VolumeUp if volumeKeysEnabled() -> if (volumeKeysInverted()) volumeNext() else volumePrevious()
+            Key.VolumeDown if volumeKeysEnabled() -> if (volumeKeysInverted()) volumePrevious() else volumeNext()
             else -> return@onPreviewKeyEvent false
         }
         true
