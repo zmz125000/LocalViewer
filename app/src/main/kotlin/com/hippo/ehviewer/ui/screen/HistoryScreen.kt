@@ -120,9 +120,20 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                 combine(
                     RemovableHistory.visibleRowsFlow(),
                     Settings.historyHideFolders.valueFlow(),
-                ) { rows, stored -> rows to stored }
-                    .collect { (rows, stored) ->
-                        val shown = HistoryHidePersist.withoutHiddenFolders(rows, stored)
+                    Settings.hiddenFileHistoryMode.valueFlow(),
+                    EhDB.hiddenHistoryGidsFlow,
+                    Settings.browseManualHiddenItems.valueFlow(),
+                ) { rows, stored, hiddenMode, hiddenGids, manualHidden ->
+                    val filterHidden = hiddenMode != Settings.HIDDEN_FILE_HISTORY_SHOW
+                    val afterHiddenFlag = if (filterHidden && hiddenGids.isNotEmpty()) {
+                        rows.filterNot { it.gid in hiddenGids }
+                    } else {
+                        rows
+                    }
+                    Triple(afterHiddenFlag, stored, if (filterHidden) manualHidden else emptySet())
+                }
+                    .collect { (rows, stored, manualHidden) ->
+                        val shown = HistoryHidePersist.withoutHiddenFolders(rows, stored, manualHidden)
                         HistoryListMemory.store(shown)
                         state.value = shown
                         historyLoaded = true

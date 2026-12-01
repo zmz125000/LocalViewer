@@ -835,6 +835,10 @@
     <string name="settings_privacy_secure_summary">Prevent the content of the app from being taken screenshots of or shown in the \"Recent Apps\" list.</string>
     <string name="settings_privacy_scan_hidden_files">Scan hidden files</string>
     <string name="settings_privacy_scan_hidden_files_summary">Include dot-prefixed names and folders that contain .nomedia in local library scans. When off, those trees are skipped. Changing this rescans library roots.</string>
+    <string name="settings_privacy_hidden_file_history">Hidden file history</string>
+    <string name="settings_privacy_hidden_file_history_off">Off</string>
+    <string name="settings_privacy_hidden_file_history_hide">Hide</string>
+    <string name="settings_privacy_hidden_file_history_show">Show</string>
     <string name="settings_privacy_save_history">Save history</string>
     <string name="settings_privacy_save_history_summary">Master switch for browse folders, files, and galleries. Turning this off clears existing history.</string>
     <string name="settings_privacy_save_file_history">Save file history</string>

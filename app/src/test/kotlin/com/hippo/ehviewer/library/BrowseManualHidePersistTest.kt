@@ -117,7 +117,7 @@ class BrowseManualHidePersistTest {
     }
 
     @Test
-    fun matchesManualHideKeyCoversFolderDescendantsAndSyntheticGalleryOnly() {
+    fun isManualHiddenHistoryRowCoversFolderDescendantsAndSyntheticGalleryOnly() {
         val dirInfo = BaseGalleryInfo(gid = 1L, token = LOCAL_BROWSE_TOKEN, uploader = "1\u0000comics/sub")
         val galleryInfo = BaseGalleryInfo(gid = 2L, token = LOCAL_FOLDER_TOKEN, uploader = "1\u0000comics/sub")
         val childInfo = BaseGalleryInfo(gid = 3L, token = LOCAL_FILE_TOKEN, uploader = "/root/comics/sub/a.mp4")
@@ -125,16 +125,32 @@ class BrowseManualHidePersistTest {
         val childFolder = BrowseFolderId.local(1L, "comics/sub/a.mp4")
         val siblingFolder = BrowseFolderId.local(1L, "comics/sub2")
 
-        // Hiding the folder deletes folder, its gallery, and descendants, not siblings.
-        assertTrue(matchesManualHideKey(dirInfo, subFolder, subFolder.key))
-        assertTrue(matchesManualHideKey(galleryInfo, subFolder, subFolder.key))
-        assertTrue(matchesManualHideKey(childInfo, childFolder, subFolder.key))
-        assertFalse(matchesManualHideKey(dirInfo, siblingFolder, subFolder.key))
+        val dirSet = setOf(subFolder.key)
+        assertTrue(isManualHiddenHistoryRow(dirInfo, subFolder, dirSet))
+        assertTrue(isManualHiddenHistoryRow(galleryInfo, subFolder, dirSet))
+        assertTrue(isManualHiddenHistoryRow(childInfo, childFolder, dirSet))
+        assertFalse(isManualHiddenHistoryRow(dirInfo, siblingFolder, dirSet))
 
         // Hiding synthetic current-folder gallery ("/.") matches the gallery row only.
-        val syntheticKey = BrowseManualHidePersist.itemKey(subFolder, "")
-        assertTrue(matchesManualHideKey(galleryInfo, subFolder, syntheticKey))
-        assertFalse(matchesManualHideKey(dirInfo, subFolder, syntheticKey))
-        assertFalse(matchesManualHideKey(childInfo, childFolder, syntheticKey))
+        val syntheticSet = setOf(BrowseManualHidePersist.itemKey(subFolder, ""))
+        assertTrue(isManualHiddenHistoryRow(galleryInfo, subFolder, syntheticSet))
+        assertFalse(isManualHiddenHistoryRow(dirInfo, subFolder, syntheticSet))
+        assertFalse(isManualHiddenHistoryRow(childInfo, childFolder, syntheticSet))
+    }
+
+    @Test
+    fun dotHiddenSegmentAndHiddenRegistryDetectAttributeHiddenPaths() {
+        assertTrue(BrowseManualHidePersist.hasDotHiddenSegment(".secret/page.jpg"))
+        assertTrue(BrowseManualHidePersist.hasDotHiddenSegment("comics/.hidden/vol1.cbz"))
+        assertFalse(BrowseManualHidePersist.hasDotHiddenSegment("comics/vol1.cbz"))
+        assertFalse(BrowseManualHidePersist.hasDotHiddenSegment("./comics/vol1.cbz"))
+
+        val parent = BrowseFolderId.smb(4L, "share")
+        BrowseHiddenRegistry.note(parent, "win_hidden_dir", hidden = true)
+        assertTrue(BrowseHiddenRegistry.isPathHidden(BrowseFolderId.smb(4L, "share/win_hidden_dir")))
+        assertTrue(BrowseHiddenRegistry.isPathHidden(BrowseFolderId.smb(4L, "share/win_hidden_dir/ch1/001.jpg")))
+        assertFalse(BrowseHiddenRegistry.isPathHidden(BrowseFolderId.smb(4L, "share/public_dir/001.jpg")))
+        BrowseHiddenRegistry.note(parent, "win_hidden_dir", hidden = false)
+        assertFalse(BrowseHiddenRegistry.isPathHidden(BrowseFolderId.smb(4L, "share/win_hidden_dir")))
     }
 }

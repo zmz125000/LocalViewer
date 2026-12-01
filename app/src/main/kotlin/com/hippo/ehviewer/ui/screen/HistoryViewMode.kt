@@ -69,16 +69,17 @@ suspend fun visibleLibraryRecents(
     rows: List<GalleryEntity>,
     query: String,
     stored: Set<String>,
+    manualHidden: Set<String> = emptySet(),
     limit: Int = LIBRARY_RECENT_LIMIT,
 ): List<GalleryEntity> {
-    if (stored.isEmpty()) return libraryRecentHistory(rows, query, limit)
+    if (stored.isEmpty() && manualHidden.isEmpty()) return libraryRecentHistory(rows, query, limit)
     val matched = libraryRecentHistory(rows, query, limit = Int.MAX_VALUE)
     if (matched.isEmpty() || limit <= 0) return emptyList()
     val out = ArrayList<GalleryEntity>(minOf(limit, matched.size))
     var start = 0
     while (start < matched.size && out.size < limit) {
         val end = minOf(start + LIBRARY_RECENT_HIDE_CHUNK, matched.size)
-        val shown = HistoryHidePersist.withoutHiddenFolders(matched.subList(start, end), stored)
+        val shown = HistoryHidePersist.withoutHiddenFolders(matched.subList(start, end), stored, manualHidden)
         for (row in shown) {
             out += row
             if (out.size == limit) break

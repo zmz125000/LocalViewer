@@ -799,6 +799,10 @@
     <string name="search_history_cleared">已清除搜尋記錄</string>
     <string name="settings_privacy_clear_history_on_startup">啟動時清除歷史</string>
     <string name="settings_privacy_clear_history_on_startup_summary">每次啟動應用時清除瀏覽與閱讀歷史</string>
+    <string name="settings_privacy_hidden_file_history">隱藏檔案歷史記錄</string>
+    <string name="settings_privacy_hidden_file_history_off">關閉</string>
+    <string name="settings_privacy_hidden_file_history_hide">隱藏</string>
+    <string name="settings_privacy_hidden_file_history_show">顯示</string>
     <string name="settings_privacy_clear_search_on_startup">啟動時清除搜尋</string>
     <string name="settings_privacy_clear_search_on_startup_summary">每次啟動應用時清除裝置上的搜尋關鍵字</string>
     <string name="settings_privacy_clear_folder_hide_from_history">清除資料夾隱藏歷史標記</string>

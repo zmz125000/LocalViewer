@@ -157,6 +157,7 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.tarsin.navigate
@@ -294,7 +295,17 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val historyRows by rememberInVM {
         mutableStateOf(emptyList<GalleryEntity>()).also { state ->
             viewModelScope.launch {
-                RemovableHistory.visibleRowsFlow().collect {
+                combine(
+                    RemovableHistory.visibleRowsFlow(),
+                    Settings.hiddenFileHistoryMode.valueFlow(),
+                    EhDB.hiddenHistoryGidsFlow,
+                ) { rows, hiddenMode, hiddenGids ->
+                    if (hiddenMode != Settings.HIDDEN_FILE_HISTORY_SHOW && hiddenGids.isNotEmpty()) {
+                        rows.filterNot { it.gid in hiddenGids }
+                    } else {
+                        rows
+                    }
+                }.collect {
                     state.value = it
                     historyLoaded = true
                 }
@@ -302,6 +313,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
     }
     val historyHideFolders by Settings.historyHideFolders.collectAsState()
+    val hiddenFileHistoryMode by Settings.hiddenFileHistoryMode.collectAsState()
+    val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
+    val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
+        manualHiddenItems
+    } else {
+        emptySet()
+    }
     val quickRecent = remember(historyRows, keyword) {
         libraryRecentHistory(historyRows, keyword)
     }
@@ -310,8 +328,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         mutableStateOf<List<GalleryEntity>?>(null)
     }
     val historyReady = historyLoaded || historyRows.isNotEmpty()
-    LaunchedEffect(historyRows, keyword, historyHideFolders, historyReady) {
-        if (historyHideFolders.isEmpty()) {
+    LaunchedEffect(historyRows, keyword, historyHideFolders, activeManualHidden, historyReady) {
+        if (historyHideFolders.isEmpty() && activeManualHidden.isEmpty()) {
             filteredRecent = null
             if (historyReady) LibraryStripMemory.storeRecents(quickRecent)
             return@LaunchedEffect
@@ -321,15 +339,16 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val rows = historyRows
         val query = keyword
         val stored = historyHideFolders
+        val manual = activeManualHidden
         val next = withContext(Dispatchers.IO) {
-            visibleLibraryRecents(rows, query, stored)
+            visibleLibraryRecents(rows, query, stored, manual)
         }
         filteredRecent = next
         LibraryStripMemory.storeRecents(next)
     }
     val hiddenRecent = filteredRecent
     val recentHistory = when {
-        historyHideFolders.isEmpty() ->
+        historyHideFolders.isEmpty() && activeManualHidden.isEmpty() ->
             if (historyReady) quickRecent else LibraryStripMemory.recents()
         hiddenRecent != null -> hiddenRecent
         else -> LibraryStripMemory.recents()

@@ -82,22 +82,34 @@ object HistoryHidePersist {
     }
 
     /**
-     * Drop hidden-folder rows before the History screen publishes the list.
-     * An empty [stored] set returns [rows] without loading library places.
+     * Drop hidden-folder and (optionally) manually hidden rows in a single lookup pass
+     * before the History screen publishes the list.
+     * When both sets are empty, returns [rows] without loading library places.
      */
-    suspend fun withoutHiddenFolders(rows: List<GalleryEntity>, stored: Set<String>): List<GalleryEntity> = withIOContext {
-        if (stored.isEmpty()) return@withIOContext rows
+    suspend fun withoutHiddenFolders(
+        rows: List<GalleryEntity>,
+        stored: Set<String>,
+        manualHidden: Set<String> = emptySet(),
+    ): List<GalleryEntity> = withIOContext {
+        if (stored.isEmpty() && manualHidden.isEmpty()) return@withIOContext rows
         val lookup = hideLookup(rows)
-        rows.filterNot { hidesFromHistoryScreen(it, stored, lookup.places, lookup.roots) }
+        rows.filterNot { row ->
+            val folder = folderOfHistory(row, lookup.places[row.gid], lookup.roots) ?: return@filterNot false
+            (stored.isNotEmpty() && historyHideMode(folder, stored) != HistoryHideMode.Off) ||
+                (manualHidden.isNotEmpty() && isManualHiddenHistoryRow(row, folder, manualHidden))
+        }
     }
 
-    /** History rows covered by one manual-hide [key] (exact item or descendants of a hidden folder). */
-    internal suspend fun rowsMatchingManualHideKey(rows: List<GalleryEntity>, key: String): List<GalleryEntity> = withIOContext {
-        if (rows.isEmpty() || key.isEmpty()) return@withIOContext emptyList()
+    /** History rows currently covered by manual-hide marks (cleared on switch to Show). */
+    internal suspend fun rowsHiddenByManualMarks(
+        rows: List<GalleryEntity>,
+        manualHidden: Set<String>,
+    ): List<GalleryEntity> = withIOContext {
+        if (rows.isEmpty() || manualHidden.isEmpty()) return@withIOContext emptyList()
         val lookup = hideLookup(rows)
         rows.filter { row ->
             val folder = folderOfHistory(row, lookup.places[row.gid], lookup.roots) ?: return@filter false
-            matchesManualHideKey(row, folder, key)
+            isManualHiddenHistoryRow(row, folder, manualHidden)
         }
     }
 
@@ -244,27 +256,21 @@ fun folderForAbsolutePath(path: String, roots: List<Pair<Long, String>>): Browse
     return BrowseFolderId.local(hit.first, rel)
 }
 
-fun matchesManualHideKey(
+fun isManualHiddenHistoryRow(
     info: GalleryInfo,
     folder: BrowseFolderId,
-    key: String,
+    manualHidden: Set<String>,
 ): Boolean {
-    if (key.isEmpty()) return false
-    if (key.endsWith("/.")) {
-        val baseKey = key.removeSuffix("/.")
-        return when (LocalHistory.parse(info)) {
-            is LocalHistoryTarget.LocalFolderGallery,
-            is LocalHistoryTarget.SmbFolderGallery,
-            is LocalHistoryTarget.WebDavFolderGallery,
-            is LocalHistoryTarget.LibraryGallery,
-            -> folder.key == baseKey
-            else -> false
-        }
+    if (manualHidden.isEmpty()) return false
+    if (BrowseManualHidePersist.isPathHidden(folder, manualHidden)) return true
+    return when (LocalHistory.parse(info)) {
+        is LocalHistoryTarget.LocalFolderGallery,
+        is LocalHistoryTarget.SmbFolderGallery,
+        is LocalHistoryTarget.WebDavFolderGallery,
+        is LocalHistoryTarget.LibraryGallery,
+        -> "${folder.key}/." in manualHidden
+        else -> false
     }
-    val candidate = folder.key
-    if (candidate == key) return true
-    if (key.endsWith(":")) return candidate.startsWith(key)
-    return candidate.startsWith("$key/") || candidate.startsWith("$key|")
 }
 
 private fun parentFolder(folder: BrowseFolderId): BrowseFolderId? {

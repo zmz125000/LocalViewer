@@ -2,13 +2,39 @@ package com.hippo.ehviewer.library
 
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.model.GalleryInfo
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/**
+ * Process-lifetime cache of filesystem/protocol-hidden item keys seen during folder browsing
+ * (`.nomedia`, dot names, SMB `FILE_ATTRIBUTE_HIDDEN`, WebDAV `ishidden`).
+ *
+ * Lets [EhDB.putHistoryInfo] tag hidden remote/local items without extra network or disk stats.
+ */
+object BrowseHiddenRegistry {
+    private val hiddenKeys = ConcurrentHashMap.newKeySet<String>()
+
+    fun note(folder: BrowseFolderId, childRelativePath: String, hidden: Boolean) {
+        val key = BrowseManualHidePersist.itemKey(folder, childRelativePath)
+        if (hidden) {
+            hiddenKeys.add(key)
+        } else {
+            hiddenKeys.remove(key)
+        }
+    }
+
+    fun isPathHidden(target: BrowseFolderId): Boolean {
+        if (hiddenKeys.isEmpty()) return false
+        return BrowseManualHidePersist.isPathHidden(target, hiddenKeys)
+    }
+
+    fun isSyntheticHidden(folder: BrowseFolderId): Boolean = "${folder.key}/." in hiddenKeys
+}
 
 /**
  * Per-item manual hide in folder view (local, SMB, WebDAV).
@@ -55,8 +81,9 @@ object BrowseManualHidePersist {
     }
 
     /**
-     * True when [target] or any ancestor folder under the same root/source is manually hidden.
-     * Used by library scan / live MediaStore updates when [Settings.scanHiddenFiles] is off.
+     * True when [target] or any ancestor folder under the same root/source is in [stored].
+     * Used by library scan / live MediaStore updates when [Settings.scanHiddenFiles] is off,
+     * and by history hidden-flag tagging.
      */
     fun isPathHidden(
         target: BrowseFolderId,
@@ -73,16 +100,58 @@ object BrowseManualHidePersist {
         return false
     }
 
-    fun toggle(key: String) {
-        val cur = Settings.browseManualHiddenItems.value
-        if (key in cur) {
-            Settings.browseManualHiddenItems.value = cur - key
-        } else {
-            Settings.browseManualHiddenItems.value = cur + key
-            ioScope.launch {
-                deleteHistoryForKey(key)
+    /** True when any path segment is dot-prefixed (e.g. `.secret/file.jpg`). */
+    fun hasDotHiddenSegment(path: String): Boolean {
+        val clean = path.substringBefore('|').replace('\\', '/')
+        return clean.split('/').any { seg -> seg.isNotEmpty() && seg != "." && isDotHiddenName(seg) }
+    }
+
+    /**
+     * True when [info] refers to a hidden item (filesystem/protocol hidden attribute or
+     * manual hide flag). Called on IO when writing history in [EhDB.putHistoryInfo].
+     */
+    suspend fun isHistoryItemHiddenOnWrite(info: GalleryInfo): Boolean {
+        val parsed = LocalHistory.parse(info)
+        val isFolderGallery = when (parsed) {
+            is LocalHistoryTarget.LocalFolderGallery,
+            is LocalHistoryTarget.SmbFolderGallery,
+            is LocalHistoryTarget.WebDavFolderGallery,
+            is LocalHistoryTarget.LibraryGallery,
+            -> true
+            else -> false
+        }
+        val stored = Settings.browseManualHiddenItems.value
+        val folder = runCatching { HistoryHidePersist.resolveFolder(info) }.getOrNull()
+        if (folder != null) {
+            if (isPathHidden(folder, stored)) return true
+            if (isFolderGallery && "${folder.key}/." in stored) return true
+            if (hasDotHiddenSegment(folder.relativePath)) return true
+            if (BrowseHiddenRegistry.isPathHidden(folder)) return true
+            if (isFolderGallery && BrowseHiddenRegistry.isSyntheticHidden(folder)) return true
+        }
+        // Fallback for local paths opened outside folder view (e.g. Library / external path):
+        // check dot segments and physical `.nomedia` markers.
+        val localPath = when (parsed) {
+            is LocalHistoryTarget.LocalArchive -> parsed.path
+            is LocalHistoryTarget.LocalFile -> parsed.path
+            is LocalHistoryTarget.LibraryGallery ->
+                runCatching { LocalLibrary.loadGallery(info.gid)?.contentPath }.getOrNull()
+            else -> null
+        }
+        if (localPath != null) {
+            if (hasDotHiddenSegment(localPath)) return true
+            if (localPath.startsWith('/')) {
+                val file = File(localPath.substringBefore('|'))
+                val dir = if (file.isDirectory) file else file.parentFile
+                if (dir != null && File(dir, NOMEDIA_NAME).isFile) return true
             }
         }
+        return false
+    }
+
+    fun toggle(key: String) {
+        val cur = Settings.browseManualHiddenItems.value
+        Settings.browseManualHiddenItems.value = if (key in cur) cur - key else cur + key
     }
 
     /** Check whether one history row is currently manually hidden (call lazily when its menu opens). */
@@ -93,33 +162,12 @@ object BrowseManualHidePersist {
         return folder.key in stored
     }
 
-    /**
-     * Toggle manual hide for a history item:
-     * - If currently hidden, unhide it (leaving the history row in place).
-     * - If not hidden, mark it manually hidden (when its path resolves) and delete its history.
-     */
+    /** Toggle manual hide for a history item without deleting its history row. */
     fun toggleHistoryItem(info: GalleryEntity) {
         ioScope.launch {
-            val folder = runCatching { HistoryHidePersist.resolveFolder(info) }.getOrNull()
-            val key = folder?.key
-            val cur = Settings.browseManualHiddenItems.value
-            if (key != null && key in cur) {
-                Settings.browseManualHiddenItems.value = cur - key
-                return@launch
-            }
-            if (key != null) {
-                Settings.browseManualHiddenItems.value = cur + key
-                deleteHistoryForKey(key)
-            }
-            runCatching { EhDB.deleteHistoryInfo(info) }
+            val folder = runCatching { HistoryHidePersist.resolveFolder(info) }.getOrNull() ?: return@launch
+            toggle(folder.key)
         }
-    }
-
-    suspend fun deleteHistoryForKey(key: String) {
-        val rows = runCatching { EhDB.historyListFlow.first() }.getOrDefault(emptyList())
-        if (rows.isEmpty()) return
-        val targets = HistoryHidePersist.rowsMatchingManualHideKey(rows, key)
-        targets.forEach { runCatching { EhDB.deleteHistoryInfo(it) } }
     }
 
     fun clearAll() {
@@ -140,7 +188,18 @@ fun List<BrowseEntry>.withManualHidden(
     folder: BrowseFolderId?,
     stored: Set<String>,
 ): List<BrowseEntry> {
-    if (folder == null || stored.isEmpty() || isEmpty()) return this
+    if (folder == null || isEmpty()) return this
+    for (entry in this) {
+        val childRel = when (entry) {
+            is BrowseEntry.Directory -> entry.relativeName
+            is BrowseEntry.FolderGallery -> entry.relativeName
+            is BrowseEntry.ArchiveGallery -> entry.name
+            is BrowseEntry.VideoFile -> entry.relativeName
+            is BrowseEntry.RegularFile -> entry.name
+        }
+        BrowseHiddenRegistry.note(folder, childRel, entry.hidden)
+    }
+    if (stored.isEmpty()) return this
     return map { entry ->
         val childRel = when (entry) {
             is BrowseEntry.Directory -> entry.relativeName
@@ -169,7 +228,18 @@ fun List<BrowseEntryRemote>.withManualHidden(
     folder: BrowseFolderId,
     stored: Set<String>,
 ): List<BrowseEntryRemote> {
-    if (stored.isEmpty() || isEmpty()) return this
+    if (isEmpty()) return this
+    for (entry in this) {
+        val childRel = when (entry) {
+            is BrowseEntryRemote.Directory -> entry.relativeName
+            is BrowseEntryRemote.FolderGallery -> entry.relativeName
+            is BrowseEntryRemote.ArchiveGallery -> joinRemoteArchivePath("", entry.parentRelativeName, entry.fileName)
+            is BrowseEntryRemote.VideoFile -> entry.fileName
+            is BrowseEntryRemote.RegularFile -> entry.fileName
+        }
+        BrowseHiddenRegistry.note(folder, childRel, entry.hidden)
+    }
+    if (stored.isEmpty()) return this
     return map { entry ->
         val childRel = when (entry) {
             is BrowseEntryRemote.Directory -> entry.relativeName

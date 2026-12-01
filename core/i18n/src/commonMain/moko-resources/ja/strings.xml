@@ -831,6 +831,10 @@
     <string name="search_history_cleared">検索履歴を消去しました</string>
     <string name="settings_privacy_clear_history_on_startup">起動時に履歴を消去</string>
     <string name="settings_privacy_clear_history_on_startup_summary">アプリ起動のたびに閲覧・読書履歴を消去します</string>
+    <string name="settings_privacy_hidden_file_history">隠しファイルの履歴</string>
+    <string name="settings_privacy_hidden_file_history_off">オフ</string>
+    <string name="settings_privacy_hidden_file_history_hide">非表示</string>
+    <string name="settings_privacy_hidden_file_history_show">表示</string>
     <string name="settings_privacy_clear_search_on_startup">起動時に検索を消去</string>
     <string name="settings_privacy_clear_search_on_startup_summary">アプリ起動のたびに端末の検索キーワードを消去します</string>
     <string name="settings_privacy_clear_folder_hide_from_history">フォルダの履歴非表示マークを消去</string>
