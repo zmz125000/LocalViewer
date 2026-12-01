@@ -83,6 +83,7 @@ import com.hippo.ehviewer.library.ArchiveCoverCache
 import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseFavorites
+import com.hippo.ehviewer.library.BrowseFilteredEntries
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.BrowseVirtualKind
@@ -112,6 +113,7 @@ import com.hippo.ehviewer.library.browseScrollLayoutKey
 import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.displayRelative
 import com.hippo.ehviewer.library.filterByContentMode
+import com.hippo.ehviewer.library.filterByContentModeWithFolderFallback
 import com.hippo.ehviewer.library.filterSmallGalleries
 import com.hippo.ehviewer.library.isEbookFileName
 import com.hippo.ehviewer.library.isHtmlFileName
@@ -309,7 +311,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     val videoFolder = virtual == BrowseVirtualKind.VideoFolder
     val photoGridMode by Settings.photoGridMode.collectAsState()
     val browseZipAsDir by Settings.browseZipAsDir.collectAsState()
-    val filteredEntries = remember(
+    val filteredResult = remember(
         displayEntries,
         search.keyword,
         contentMode,
@@ -324,47 +326,61 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = displayEntries.withManualHidden(folderId, manualHiddenKeys)
-        val base = when (virtual) {
+        val result = when (virtual) {
             BrowseVirtualKind.PhotoGrid ->
-                taggedEntries
-                    .filterIsInstance<BrowseEntry.RegularFile>()
-                    .filter { (showHiddenFiles || !it.isHidden) && isImageFileName(it.name) }
-                    .sortedWith { a, b -> naturalCompare(a.name, b.name) }
+                BrowseFilteredEntries(
+                    taggedEntries
+                        .filterIsInstance<BrowseEntry.RegularFile>()
+                        .filter { (showHiddenFiles || !it.isHidden) && isImageFileName(it.name) }
+                        .sortedWith { a, b -> naturalCompare(a.name, b.name) },
+                    contentMode,
+                )
             BrowseVirtualKind.VideoFolder ->
-                taggedEntries
-                    .filterByContentMode(
-                        BrowseContentMode.Video,
-                        showHiddenFiles,
-                        showVirtualGalleries,
-                        maxVirtualGallerySubfolders,
-                        allTypes = liveSearch,
-                    )
-                    .filterSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+                BrowseFilteredEntries(
+                    taggedEntries
+                        .filterByContentMode(
+                            BrowseContentMode.Video,
+                            showHiddenFiles,
+                            showVirtualGalleries,
+                            maxVirtualGallerySubfolders,
+                            allTypes = liveSearch,
+                        )
+                        .filterSmallGalleries(showSmallGalleries, smallGalleryMinPages),
+                    BrowseContentMode.Video,
+                )
             BrowseVirtualKind.ZipPlainFolder ->
-                taggedEntries
-                    .filterByContentMode(
-                        BrowseContentMode.Folder,
-                        showHiddenFiles,
-                        showVirtualGalleries,
-                        maxVirtualGallerySubfolders,
-                        allTypes = liveSearch,
-                    )
-                    .filterSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+                BrowseFilteredEntries(
+                    taggedEntries
+                        .filterByContentMode(
+                            BrowseContentMode.Folder,
+                            showHiddenFiles,
+                            showVirtualGalleries,
+                            maxVirtualGallerySubfolders,
+                            allTypes = liveSearch,
+                        )
+                        .filterSmallGalleries(showSmallGalleries, smallGalleryMinPages),
+                    BrowseContentMode.Folder,
+                )
             BrowseVirtualKind.RpcShareRoot,
             BrowseVirtualKind.None,
             ->
-                taggedEntries
-                    .filterByContentMode(
-                        contentMode,
-                        showHiddenFiles,
-                        showVirtualGalleries,
-                        maxVirtualGallerySubfolders,
-                        allTypes = liveSearch,
-                    )
-                    .filterSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+                taggedEntries.filterByContentModeWithFolderFallback(
+                    mode = contentMode,
+                    showHidden = showHiddenFiles,
+                    showVirtualGalleries = showVirtualGalleries,
+                    maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
+                    allTypes = liveSearch,
+                    showSmallGalleries = showSmallGalleries,
+                    smallGalleryMinPages = smallGalleryMinPages,
+                )
         }
-        base.filterByBrowseSearch(search.keyword) { it.name }
+        BrowseFilteredEntries(
+            result.entries.filterByBrowseSearch(search.keyword) { it.name },
+            result.effectiveMode,
+        )
     }
+    val filteredEntries = filteredResult.entries
+    val effectiveContentMode = filteredResult.effectiveMode
 
     /**
      * Image RegularFiles in name order. Folder Name/Date does not change this.
@@ -405,11 +421,11 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val listMode by Settings.listMode.collectAsState()
-    val useGrid = browseUseGrid(listMode, contentMode, virtual, squareGridLockedOff)
+    val useGrid = browseUseGrid(listMode, effectiveContentMode, virtual, squareGridLockedOff)
     val showGalleryPages by Settings.showGalleryPages.collectAsState()
     val browseFolderThumbs by Settings.browseFolderThumbs.collectAsState()
 
-    val scrollLayoutKey = browseScrollLayoutKey(listMode, contentMode, virtual, squareGridLockedOff)
+    val scrollLayoutKey = browseScrollLayoutKey(listMode, effectiveContentMode, virtual, squareGridLockedOff)
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
     val removedFromFavourites = stringResource(id = R.string.remove_from_favourites)
@@ -2983,6 +2999,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
+                            tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
                             ephemeralSort = if (photoGrid) gridSort.mode else null,
                             ephemeralAscending = gridSort.ascending,
                             onEphemeralSort = if (photoGrid) gridSort.onSelect else null,
@@ -3120,7 +3137,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         val browseSortModePref by Settings.browseSortMode.collectAsState()
                         val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
                         val browseSortAscending by Settings.browseSortAscending.collectAsState()
-                        val sections = filteredEntries.toBrowseSections(contentMode)
+                        val sections = filteredEntries.toBrowseSections(effectiveContentMode)
                         // Folder listing follows the folder-view Name/Date/Size setting.
                         val dirsRaw = sections.directories
                             .filterIsInstance<BrowseEntry.Directory>()

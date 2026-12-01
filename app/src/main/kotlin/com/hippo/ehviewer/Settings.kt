@@ -683,6 +683,9 @@ object Settings : DataStorePreferences(null) {
      */
     val libraryShowFavorites = boolPref("library_show_favorites", true)
 
+    /** Library gallery/video caption overflow menu: off = long-press caption, on = tap caption. */
+    val libraryOverflowMenu = boolPref("library_overflow_menu", false)
+
     /**
      * Long-press of the Library Favorites menu item. On (lock): the strip starts fully
      * expanded. Off (default, tick): one grid row or two list rows until the header is tapped.

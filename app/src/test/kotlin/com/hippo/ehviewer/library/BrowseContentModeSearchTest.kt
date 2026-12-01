@@ -139,4 +139,38 @@ class BrowseContentModeSearchTest {
         val live = listOf(RemoteChild(name = ".stash", isDirectory = true, hidden = true))
         assertEquals(listOf(".stash"), hiddenDirectoriesNeedingDeepScan(cached, live).map { it.name })
     }
+
+    @Test
+    fun emptyFilteredFolderTemporarilyFallsBackToFolderMode() {
+        val docsOnly = listOf(
+            BrowseEntryRemote.RegularFile(name = "notes.txt", fileName = "notes.txt"),
+            BrowseEntryRemote.ArchiveGallery(name = "manual.pdf", fileName = "manual.pdf"),
+        )
+        // Video filter hides everything here -> temporarily fall back to Folder mode.
+        val videoFallback = docsOnly.filterRemoteByContentModeWithFolderFallback(
+            mode = BrowseContentMode.Video,
+            showHidden = false,
+        )
+        assertEquals(BrowseContentMode.Folder, videoFallback.effectiveMode)
+        assertEquals(listOf("notes.txt", "manual.pdf"), videoFallback.entries.map { it.name })
+
+        // Document filter matches -> stay in Document mode.
+        val docMatch = docsOnly.filterRemoteByContentModeWithFolderFallback(
+            mode = BrowseContentMode.Document,
+            showHidden = false,
+        )
+        assertEquals(BrowseContentMode.Document, docMatch.effectiveMode)
+        assertEquals(2, docMatch.entries.size)
+
+        // Truly empty folder (or only hidden files with showHidden = false) -> stay in original mode.
+        val hiddenOnly = listOf(
+            BrowseEntryRemote.RegularFile(name = ".secret.txt", fileName = ".secret.txt", hidden = true),
+        )
+        val hiddenEmpty = hiddenOnly.filterRemoteByContentModeWithFolderFallback(
+            mode = BrowseContentMode.Video,
+            showHidden = false,
+        )
+        assertEquals(BrowseContentMode.Video, hiddenEmpty.effectiveMode)
+        assertTrue(hiddenEmpty.entries.isEmpty())
+    }
 }

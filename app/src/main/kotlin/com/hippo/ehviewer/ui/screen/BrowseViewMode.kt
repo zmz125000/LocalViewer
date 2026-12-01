@@ -252,6 +252,11 @@ fun BrowseViewModeMenu(
     skipAncestorKeys: Set<String> = emptySet(),
     hideContentModes: Boolean = false,
     /**
+     * Temporary content-mode override for the current folder (e.g. auto-fallback to Folder
+     * when the active filter hides every file). Shown ticked without mutating saved state.
+     */
+    tempContentMode: BrowseContentMode? = null,
+    /**
      * Photo-grid sort. When set, those rows do not write [Settings.browseSortMode].
      * Leaving the grid drops the override, so the next open is name order again.
      */
@@ -270,7 +275,9 @@ fun BrowseViewModeMenu(
     val match = remember(folder, persistRev, persistModes, skipAncestorKeys) {
         folder?.let { BrowseModePersist.resolve(it, skipAncestorKeys) }
     }
-    val contentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
+    val realContentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
+    val contentMode = tempContentMode ?: realContentMode
+    val showContentModeLock = tempContentMode == null && match?.showLock == true
     val squareGridMode = rememberEffectiveSquareGridMode(virtualGalleriesFolder, skipAncestorKeys)
     val squareGridRevision by BrowseSquareGridPersist.revision.collectAsState()
     val squareGridSaved by Settings.persistSquareGrid.collectAsState()
@@ -354,7 +361,7 @@ fun BrowseViewModeMenu(
             if (!hideContentModes) {
                 ContentModeItem(
                     label = stringResource(R.string.browse_mode_media),
-                    mark = markFor(BrowseContentMode.Media, contentMode, match?.showLock == true),
+                    mark = markFor(BrowseContentMode.Media, contentMode, showContentModeLock),
                     onClick = {
                         BrowseModePersist.tap(folder, BrowseContentMode.Media, skipAncestorKeys)
                     },
@@ -364,7 +371,7 @@ fun BrowseViewModeMenu(
                 )
                 ContentModeItem(
                     label = stringResource(R.string.browse_mode_galleries),
-                    mark = markFor(BrowseContentMode.Galleries, contentMode, match?.showLock == true),
+                    mark = markFor(BrowseContentMode.Galleries, contentMode, showContentModeLock),
                     onClick = {
                         BrowseModePersist.tap(folder, BrowseContentMode.Galleries, skipAncestorKeys)
                     },
@@ -374,7 +381,7 @@ fun BrowseViewModeMenu(
                 )
                 ContentModeItem(
                     label = stringResource(R.string.browse_mode_video),
-                    mark = markFor(BrowseContentMode.Video, contentMode, match?.showLock == true),
+                    mark = markFor(BrowseContentMode.Video, contentMode, showContentModeLock),
                     onClick = {
                         BrowseModePersist.tap(folder, BrowseContentMode.Video, skipAncestorKeys)
                     },
@@ -384,7 +391,7 @@ fun BrowseViewModeMenu(
                 )
                 ContentModeItem(
                     label = stringResource(R.string.browse_mode_document),
-                    mark = markFor(BrowseContentMode.Document, contentMode, match?.showLock == true),
+                    mark = markFor(BrowseContentMode.Document, contentMode, showContentModeLock),
                     onClick = {
                         BrowseModePersist.tap(folder, BrowseContentMode.Document, skipAncestorKeys)
                     },
@@ -394,7 +401,7 @@ fun BrowseViewModeMenu(
                 )
                 ContentModeItem(
                     label = stringResource(R.string.browse_mode_folder),
-                    mark = markFor(BrowseContentMode.Folder, contentMode, match?.showLock == true),
+                    mark = markFor(BrowseContentMode.Folder, contentMode, showContentModeLock),
                     onClick = {
                         BrowseModePersist.tap(folder, BrowseContentMode.Folder, skipAncestorKeys)
                     },

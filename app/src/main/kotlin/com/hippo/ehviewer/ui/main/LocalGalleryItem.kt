@@ -246,7 +246,11 @@ internal fun CoverImage(
 
 data class LocalGalleryCaptionMenu(
     val isHidden: Boolean,
+    val tapToOpen: Boolean = false,
     val onToggleHide: () -> Unit,
+    val onUpload: (() -> Unit)? = null,
+    val onShare: (() -> Unit)? = null,
+    val onShareViaHttp: (() -> Unit)? = null,
     val onOpenFolder: () -> Unit,
 )
 
@@ -273,6 +277,33 @@ private fun LocalGalleryCaptionDropdown(
                 menu.onToggleHide()
             },
         )
+        if (menu.onUpload != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.transfer_upload_action)) },
+                onClick = {
+                    onDismiss()
+                    menu.onUpload.invoke()
+                },
+            )
+        }
+        if (menu.onShare != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.share)) },
+                onClick = {
+                    onDismiss()
+                    menu.onShare.invoke()
+                },
+            )
+        }
+        if (menu.onShareViaHttp != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.browse_share_via_http)) },
+                onClick = {
+                    onDismiss()
+                    menu.onShareViaHttp.invoke()
+                },
+            )
+        }
         DropdownMenuItem(
             text = { Text(stringResource(R.string.browse_open_folder)) },
             onClick = {
@@ -341,7 +372,11 @@ fun LocalGalleryListItem(
                     Modifier.fillMaxWidth().combinedClickable(
                         interactionSource = null,
                         indication = null,
-                        onClick = onClick,
+                        onClick = if (captionMenu.tapToOpen) {
+                            { captionMenuExpanded = true }
+                        } else {
+                            onClick
+                        },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             captionMenuExpanded = true
@@ -476,6 +511,8 @@ fun HistoryListItem(
                 overflow = TextOverflow.Ellipsis,
                 modifier = if (onCaptionLongClick != null) {
                     Modifier.fillMaxWidth().combinedClickable(
+                        interactionSource = null,
+                        indication = null,
                         onClick = onClick,
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -671,6 +708,8 @@ fun HistoryGridItem(
                     textAlign = TextAlign.Start,
                     modifier = if (onCaptionLongClick != null) {
                         Modifier.fillMaxWidth().combinedClickable(
+                            interactionSource = null,
+                            indication = null,
                             onClick = onClick,
                             onLongClick = onCaptionLongClick,
                         )
@@ -824,7 +863,18 @@ fun HistoryDirectoryGridItem(
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
                         .padding(horizontal = namePadH)
                         .padding(top = 4.dp, bottom = namePadBottom)
-                        .then(if (onCaptionLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onCaptionLongClick) else Modifier),
+                        .then(
+                            if (onCaptionLongClick != null) {
+                                Modifier.combinedClickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClick = onClick,
+                                    onLongClick = onCaptionLongClick,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -866,7 +916,18 @@ fun HistoryDirectoryGridItem(
                     .fillMaxWidth()
                     .padding(horizontal = namePadH)
                     .padding(bottom = namePadBottom)
-                    .then(if (onCaptionLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onCaptionLongClick) else Modifier),
+                    .then(
+                        if (onCaptionLongClick != null) {
+                            Modifier.combinedClickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = onClick,
+                                onLongClick = onCaptionLongClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (networkBadge != null) {
@@ -986,7 +1047,11 @@ fun LocalGalleryGridItem(
                         Modifier.combinedClickable(
                             interactionSource = null,
                             indication = null,
-                            onClick = onClick,
+                            onClick = if (captionMenu.tapToOpen) {
+                                { captionMenuExpanded = true }
+                            } else {
+                                onClick
+                            },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 captionMenuExpanded = true
@@ -1098,7 +1163,18 @@ private fun HistoryGridItemCard(
                     .fillMaxWidth()
                     .height(nameHeight)
                     .padding(horizontal = namePadH)
-                    .then(if (onCaptionLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onCaptionLongClick) else Modifier),
+                    .then(
+                        if (onCaptionLongClick != null) {
+                            Modifier.combinedClickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = onClick,
+                                onLongClick = onCaptionLongClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentAlignment = Alignment.BottomStart,
             ) {
                 Row(
@@ -1226,7 +1302,11 @@ private fun LocalGalleryGridItemCard(
                             Modifier.combinedClickable(
                                 interactionSource = null,
                                 indication = null,
-                                onClick = onClick,
+                                onClick = if (captionMenu.tapToOpen) {
+                                    { captionMenuExpanded = true }
+                                } else {
+                                    onClick
+                                },
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     captionMenuExpanded = true
