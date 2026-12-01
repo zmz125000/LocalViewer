@@ -430,10 +430,10 @@ fun BrowseViewModeMenu(
             )
             if (virtualGalleriesFolder != null) {
                 ContentModeItem(
-                    label = stringResource(R.string.settings_square_grid),
+                    label = stringResource(R.string.browse_book_cover),
                     mark = when {
                         squareGridMatch?.showLock == true -> ModeMark.Lock
-                        squareGridMode == SquareGridMode.All -> ModeMark.Tick
+                        squareGridMode != SquareGridMode.All -> ModeMark.Tick
                         else -> ModeMark.None
                     },
                     onClick = { BrowseSquareGridPersist.toggleLock(virtualGalleriesFolder, skipAncestorKeys) },

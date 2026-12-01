@@ -239,6 +239,7 @@
     <string name="settings_virtual_gallery_on_top">Virtual galleries on top</string>
     <string name="settings_virtual_gallery_on_top_summary">Sort promoted @ items at the top. Turn off to sort them alphabetically with other items.</string>
     <string name="settings_square_grid">Square grid</string>
+    <string name="browse_book_cover">Book cover</string>
     <string name="settings_square_grid_off">Off</string>
     <string name="settings_square_grid_on">On</string>
     <string name="settings_square_grid_all">All</string>

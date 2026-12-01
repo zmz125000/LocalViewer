@@ -186,6 +186,7 @@
     <string name="settings_virtual_gallery_on_top">仮想ギャラリーを先頭に</string>
     <string name="settings_virtual_gallery_on_top_summary">オンのとき @ 付き昇格項目を先頭に並べます。オフのときは @ を無視して通常の名前順に並べます。</string>
     <string name="settings_square_grid">正方形グリッド</string>
+    <string name="browse_book_cover">本の表紙</string>
     <string name="settings_square_grid_off">オフ</string>
     <string name="settings_square_grid_on">オン</string>
     <string name="settings_square_grid_all">すべて</string>

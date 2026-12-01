@@ -213,6 +213,7 @@
     <string name="settings_virtual_gallery_on_top">虚拟图库置顶</string>
     <string name="settings_virtual_gallery_on_top_summary">开启时带 @ 前缀的提升项排在列表顶部；关闭时忽略 @ 前缀与普通项目混合排序。</string>
     <string name="settings_square_grid">方形网格</string>
+    <string name="browse_book_cover">书籍封面</string>
     <string name="settings_square_grid_off">关闭</string>
     <string name="settings_square_grid_on">开启</string>
     <string name="settings_square_grid_all">全部</string>
