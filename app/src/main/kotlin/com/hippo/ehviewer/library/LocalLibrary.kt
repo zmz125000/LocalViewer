@@ -610,7 +610,11 @@ object LocalLibrary {
                     ) ?: continue
                     val folderKey = folderRel.ifEmpty { "." }
                     val fileRel = if (folderRel.isEmpty()) file.name else "$folderRel/${file.name}"
-                    if (!includeHidden && BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(root.id, fileRel), manualHidden)) {
+                    if (!includeHidden && (
+                            BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(root.id, fileRel), manualHidden) ||
+                                (!file.video && "${BrowseFolderId.local(root.id, folderRel).key}/." in manualHidden)
+                            )
+                    ) {
                         continue
                     }
                     val folderId = if (file.video) {

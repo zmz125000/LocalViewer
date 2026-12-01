@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.Badge
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShapeDefaults
@@ -47,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
@@ -241,6 +244,45 @@ internal fun CoverImage(
     }
 }
 
+data class LocalGalleryCaptionMenu(
+    val isHidden: Boolean,
+    val onToggleHide: () -> Unit,
+    val onOpenFolder: () -> Unit,
+)
+
+@Composable
+private fun LocalGalleryCaptionDropdown(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    menu: LocalGalleryCaptionMenu,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+    ) {
+        DropdownMenuItem(
+            text = {
+                Text(
+                    stringResource(
+                        if (menu.isHidden) R.string.browse_unhide else R.string.browse_hide,
+                    ),
+                )
+            },
+            onClick = {
+                onDismiss()
+                menu.onToggleHide()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.browse_open_folder)) },
+            onClick = {
+                onDismiss()
+                menu.onOpenFolder()
+            },
+        )
+    }
+}
+
 @Composable
 fun LocalGalleryListItem(
     gallery: LocalGalleryEntity,
@@ -249,8 +291,10 @@ fun LocalGalleryListItem(
     showPages: Boolean,
     showProgress: Boolean,
     modifier: Modifier = Modifier,
+    captionMenu: LocalGalleryCaptionMenu? = null,
 ) {
     val haptic = LocalHapticFeedback.current
+    var captionMenuExpanded by remember { mutableStateOf(false) }
     val listDecodePx = CoverThumb.listDecodePx()
     val isArchive = gallery.kind == LOCAL_GALLERY_KIND_ARCHIVE
     val isVideoFolder = gallery.kind == LOCAL_GALLERY_KIND_VIDEO_FOLDER
@@ -292,11 +336,34 @@ fun LocalGalleryListItem(
     val videoThumbPath = gallery.coverPath ?: gallery.contentPath.takeIf { isVideoFile || isVideoFolder }
     BrowseFolderListItem(
         headlineContent = {
-            Text(
-                gallery.title.safFolderLabel(),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(
+                modifier = if (captionMenu != null) {
+                    Modifier.fillMaxWidth().combinedClickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = onClick,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            captionMenuExpanded = true
+                        },
+                    )
+                } else {
+                    Modifier.fillMaxWidth()
+                },
+            ) {
+                Text(
+                    gallery.title.safFolderLabel(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (captionMenu != null) {
+                    LocalGalleryCaptionDropdown(
+                        expanded = captionMenuExpanded,
+                        onDismiss = { captionMenuExpanded = false },
+                        menu = captionMenu,
+                    )
+                }
+            }
         },
         supportingContent = { Text(metaLine) },
         leadingContent = {
@@ -839,11 +906,14 @@ fun LocalGalleryGridItem(
     showPages: Boolean,
     showProgress: Boolean,
     modifier: Modifier = Modifier,
+    captionMenu: LocalGalleryCaptionMenu? = null,
 ) {
     if (Settings.gridCards.collectAsState().value) {
-        LocalGalleryGridItemCard(gallery, onClick, onLongClick, showPages, showProgress, modifier)
+        LocalGalleryGridItemCard(gallery, onClick, onLongClick, showPages, showProgress, modifier, captionMenu)
         return
     }
+    val haptic = LocalHapticFeedback.current
+    var captionMenuExpanded by remember { mutableStateOf(false) }
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
@@ -911,6 +981,21 @@ fun LocalGalleryGridItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = nameHeight + captionGap)
+                .then(
+                    if (captionMenu != null) {
+                        Modifier.combinedClickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onClick,
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                captionMenuExpanded = true
+                            },
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(top = captionGap)
                 .padding(horizontal = namePadH),
         ) {
@@ -922,6 +1007,13 @@ fun LocalGalleryGridItem(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
             )
+            if (captionMenu != null) {
+                LocalGalleryCaptionDropdown(
+                    expanded = captionMenuExpanded,
+                    onDismiss = { captionMenuExpanded = false },
+                    menu = captionMenu,
+                )
+            }
         }
     }
 }
@@ -1051,7 +1143,10 @@ private fun LocalGalleryGridItemCard(
     showPages: Boolean,
     showProgress: Boolean,
     modifier: Modifier = Modifier,
+    captionMenu: LocalGalleryCaptionMenu? = null,
 ) {
+    val haptic = LocalHapticFeedback.current
+    var captionMenuExpanded by remember { mutableStateOf(false) }
     val isGallery = isLibraryGalleryKind(gallery.kind)
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
     val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
@@ -1126,6 +1221,21 @@ private fun LocalGalleryGridItemCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(nameHeight)
+                    .then(
+                        if (captionMenu != null) {
+                            Modifier.combinedClickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = onClick,
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    captionMenuExpanded = true
+                                },
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(horizontal = namePadH),
                 contentAlignment = Alignment.BottomStart,
             ) {
@@ -1137,6 +1247,13 @@ private fun LocalGalleryGridItemCard(
                     textAlign = TextAlign.Start,
                     modifier = Modifier.fillMaxWidth().padding(bottom = namePadBottom),
                 )
+                if (captionMenu != null) {
+                    LocalGalleryCaptionDropdown(
+                        expanded = captionMenuExpanded,
+                        onDismiss = { captionMenuExpanded = false },
+                        menu = captionMenu,
+                    )
+                }
             }
         }
     }

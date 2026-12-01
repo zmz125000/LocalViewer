@@ -1,5 +1,10 @@
 package com.hippo.ehviewer.library
 
+import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_ARCHIVE
+import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_FOLDER
+import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_VIDEO_FILE
+import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_VIDEO_FOLDER
+import com.ehviewer.core.database.model.LocalGalleryEntity
 import com.ehviewer.core.model.BaseGalleryInfo
 import okio.Path.Companion.toPath
 import org.junit.Assert.assertEquals
@@ -152,5 +157,41 @@ class BrowseManualHidePersistTest {
         assertFalse(BrowseHiddenRegistry.isPathHidden(BrowseFolderId.smb(4L, "share/public_dir/001.jpg")))
         BrowseHiddenRegistry.note(parent, "win_hidden_dir", hidden = false)
         assertFalse(BrowseHiddenRegistry.isPathHidden(BrowseFolderId.smb(4L, "share/win_hidden_dir")))
+    }
+
+    @Test
+    fun localGalleryHideKeyAndVisibilityCoverFoldersArchivesAndVideos() {
+        val folder = LocalGalleryEntity(
+            id = 1L,
+            rootId = 7L,
+            relativePath = "manga/vol1",
+            title = "vol1",
+            kind = LOCAL_GALLERY_KIND_FOLDER,
+            pageCount = 10,
+            coverPath = null,
+            contentPath = "/tmp/manga/vol1",
+            mtime = 0L,
+        )
+        val rootFolder = folder.copy(id = 2L, relativePath = ".")
+        val archive = folder.copy(id = 3L, relativePath = "manga/book.cbz", kind = LOCAL_GALLERY_KIND_ARCHIVE)
+        val videoFile = folder.copy(id = 4L, relativePath = "clips/ep1.mp4", kind = LOCAL_GALLERY_KIND_VIDEO_FILE)
+        val videoFolder = folder.copy(id = 5L, relativePath = "clips", kind = LOCAL_GALLERY_KIND_VIDEO_FOLDER)
+
+        assertEquals(BrowseFolderId.local(7L, "manga/vol1").key, BrowseManualHidePersist.localGalleryHideKey(folder))
+        assertEquals("${BrowseFolderId.local(7L, "").key}/.", BrowseManualHidePersist.localGalleryHideKey(rootFolder))
+        assertEquals(BrowseFolderId.local(7L, "manga/book.cbz").key, BrowseManualHidePersist.localGalleryHideKey(archive))
+        assertEquals(BrowseFolderId.local(7L, "clips/ep1.mp4").key, BrowseManualHidePersist.localGalleryHideKey(videoFile))
+        assertEquals(BrowseFolderId.local(7L, "clips").key, BrowseManualHidePersist.localGalleryHideKey(videoFolder))
+
+        val hidden = setOf(
+            BrowseManualHidePersist.localGalleryHideKey(rootFolder),
+            BrowseFolderId.local(7L, "manga").key,
+            BrowseFolderId.local(7L, "clips/ep1.mp4").key,
+        )
+        assertTrue(BrowseManualHidePersist.isLocalGalleryHidden(rootFolder, hidden))
+        assertTrue(BrowseManualHidePersist.isLocalGalleryHidden(folder, hidden))
+        assertTrue(BrowseManualHidePersist.isLocalGalleryHidden(archive, hidden))
+        assertTrue(BrowseManualHidePersist.isLocalGalleryHidden(videoFile, hidden))
+        assertFalse(BrowseManualHidePersist.isLocalGalleryHidden(videoFolder, hidden))
     }
 }

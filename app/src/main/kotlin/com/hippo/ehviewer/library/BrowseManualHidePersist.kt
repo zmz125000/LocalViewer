@@ -1,6 +1,9 @@
 package com.hippo.ehviewer.library
 
 import com.ehviewer.core.database.model.GalleryEntity
+import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_ARCHIVE
+import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_FOLDER
+import com.ehviewer.core.database.model.LocalGalleryEntity
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.Settings
 import java.io.File
@@ -169,6 +172,39 @@ object BrowseManualHidePersist {
             toggle(folder.key)
         }
     }
+
+    fun localGalleryHideKey(gallery: LocalGalleryEntity): String {
+        val rawRel = when (gallery.kind) {
+            LOCAL_GALLERY_KIND_ARCHIVE ->
+                ZipAsDirListing.parseZipGalleryRelative(gallery.relativePath)?.first ?: gallery.relativePath
+            else -> gallery.relativePath
+        }
+        val rel = BrowseFavorites.normalizeRel(rawRel)
+        val folder = BrowseFolderId.local(gallery.rootId, rel)
+        return if (gallery.kind == LOCAL_GALLERY_KIND_FOLDER && rel.isEmpty()) {
+            "${folder.key}/."
+        } else {
+            folder.key
+        }
+    }
+
+    fun isLocalGalleryHidden(
+        gallery: LocalGalleryEntity,
+        stored: Set<String> = Settings.browseManualHiddenItems.value,
+    ): Boolean {
+        if (stored.isEmpty()) return false
+        val key = localGalleryHideKey(gallery)
+        if (key in stored) return true
+        val rawRel = when (gallery.kind) {
+            LOCAL_GALLERY_KIND_ARCHIVE ->
+                ZipAsDirListing.parseZipGalleryRelative(gallery.relativePath)?.first ?: gallery.relativePath
+            else -> gallery.relativePath
+        }
+        val rel = BrowseFavorites.normalizeRel(rawRel)
+        return isPathHidden(BrowseFolderId.local(gallery.rootId, rel), stored)
+    }
+
+    fun toggleLocalGallery(gallery: LocalGalleryEntity) = toggle(localGalleryHideKey(gallery))
 
     fun clearAll() {
         if (Settings.browseManualHiddenItems.value.isNotEmpty()) {
