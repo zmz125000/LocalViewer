@@ -213,6 +213,7 @@
     <string name="settings_virtual_gallery_on_top">虚拟图库置顶</string>
     <string name="settings_virtual_gallery_on_top_summary">开启时带 @ 前缀的提升项排在列表顶部；关闭时忽略 @ 前缀与普通项目混合排序。</string>
     <string name="settings_square_grid">方形网格</string>
+    <string name="browse_book_cover">书籍封面</string>
     <string name="settings_square_grid_off">关闭</string>
     <string name="settings_square_grid_on">开启</string>
     <string name="settings_square_grid_all">全部</string>
@@ -944,6 +945,7 @@
     <string name="browse_task_status_output">%1$s · %2$s</string>
     <string name="browse_clear">清除</string>
     <string name="browse_hide">隐藏</string>
+    <string name="browse_unhide">取消隐藏</string>
     <string name="browse_pause">暂停</string>
     <string name="browse_resume">恢复</string>
     <string name="browse_background">后台</string>
@@ -1006,6 +1008,10 @@
     <string name="pref_reader_original_size_summary">按文件完整分辨率解码（更占内存）。关闭时缩放到屏幕大小。也可在页面菜单中单次“查看原图”。</string>
     <string name="settings_privacy_scan_hidden_files">扫描隐藏文件</string>
     <string name="settings_privacy_scan_hidden_files_summary">在本地图库扫描中包含以点开头的名称以及含 .nomedia 的文件夹。关闭时跳过这些目录。更改后会重新扫描图库根目录。</string>
+    <string name="settings_privacy_hidden_file_history">隐藏文件历史记录</string>
+    <string name="settings_privacy_hidden_file_history_off">关闭</string>
+    <string name="settings_privacy_hidden_file_history_hide">隐藏</string>
+    <string name="settings_privacy_hidden_file_history_show">显示</string>
     <string name="browse_menu_hidden_files">隐藏文件</string>
     <string name="browse_menu_virtual_galleries">虚拟图库</string>
     <string name="pref_reader_hardware_bitmap">硬件位图解码</string>
@@ -1192,6 +1198,8 @@
     <string name="pref_webtoon_landscape_off">关闭</string>
     <string name="pref_webtoon_landscape_horizontal">横向连续</string>
     <string name="pref_webtoon_landscape_dual">双页</string>
+    <string name="horizontal_strip_viewer">横向连续</string>
+    <string name="pref_webtoon_rtl">从右到左</string>
     <string name="pref_dual_page_slideshow">双页（幻灯片）</string>
     <string name="pref_dual_page_landscape_summary">横屏时左右翻页与纵向翻页一屏两页；条漫改为横向连续。竖屏不变。</string>
     <string name="pref_landscape_cover">横向封面</string>

@@ -623,6 +623,7 @@
         <item>@string/vertical_viewer</item>
         <item>@string/webtoon_viewer</item>
         <item>@string/vertical_plus_viewer</item>
+        <item>@string/horizontal_strip_viewer</item>
         <item>@string/slideshow_viewer</item>
     </string-array>
 
@@ -872,4 +873,14 @@
         <item>MPCVR</item>
         <item>MPCVR (GPU)</item>
     </string-array>
+    <string-array name="hidden_file_history_entries">
+        <item>@string/settings_privacy_hidden_file_history_off</item>
+        <item>@string/settings_privacy_hidden_file_history_hide</item>
+        <item>@string/settings_privacy_hidden_file_history_show</item>
+    </string-array>
+    <integer-array name="hidden_file_history_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
 </resources>

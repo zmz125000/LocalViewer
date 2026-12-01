@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,8 @@ import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.image.hdr.StillExportTarget
 import com.hippo.ehviewer.image.hdr.isHdrExportFileName
 import com.hippo.ehviewer.image.hdr.visibleForSources
+import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.FileRemovalAction
 import com.hippo.ehviewer.shortcuts.FolderHomeShortcut
 import com.hippo.ehviewer.shortcuts.FolderShortcutTarget
@@ -66,6 +69,10 @@ data class BrowseOverflowActions(
     val kind: BrowseOverflowKind = BrowseOverflowKind.Common,
     val favorited: Boolean = false,
     val onFavorite: (() -> Unit)? = null,
+    val manualHidden: Boolean = false,
+    /** Lazy manual-hide lookup when the overflow menu opens (e.g. History rows). */
+    val resolveManualHidden: (suspend () -> Boolean)? = null,
+    val onToggleHide: (() -> Unit)? = null,
     val onSaveAs: (() -> Unit)? = null,
     val onShare: (() -> Unit)? = null,
     val onOpenWith: (() -> Unit)? = null,
@@ -110,6 +117,19 @@ data class BrowseOverflowActions(
     val recordOpen: (() -> Unit)? = null,
 )
 
+fun BrowseOverflowActions.manualHideable(
+    folder: BrowseFolderId?,
+    childRelativePath: String,
+    manualHiddenKeys: Set<String>,
+): BrowseOverflowActions {
+    if (folder == null) return this
+    val key = BrowseManualHidePersist.itemKey(folder, childRelativePath)
+    return copy(
+        manualHidden = key in manualHiddenKeys,
+        onToggleHide = { BrowseManualHidePersist.toggle(key) },
+    )
+}
+
 @Composable
 fun BrowseItemOverflowButton(
     actions: BrowseOverflowActions,
@@ -120,6 +140,14 @@ fun BrowseItemOverflowButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var convertMenu by remember { mutableStateOf(false) }
+    var resolvedManualHidden by remember(actions.manualHidden, actions.resolveManualHidden) {
+        mutableStateOf(actions.manualHidden)
+    }
+    LaunchedEffect(expanded, actions.resolveManualHidden) {
+        val resolve = actions.resolveManualHidden ?: return@LaunchedEffect
+        if (!expanded) return@LaunchedEffect
+        resolvedManualHidden = runCatching { withIOContext { resolve() } }.getOrDefault(actions.manualHidden)
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackBarHostState.current
@@ -369,6 +397,22 @@ fun BrowseItemOverflowButton(
                         )
                     },
                     onClick = { run(actions.onFavorite) },
+                )
+            }
+            if (actions.onToggleHide != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                if (resolvedManualHidden) {
+                                    R.string.browse_unhide
+                                } else {
+                                    R.string.browse_hide
+                                },
+                            ),
+                        )
+                    },
+                    onClick = { run(actions.onToggleHide) },
                 )
             }
             DropdownMenuItem(

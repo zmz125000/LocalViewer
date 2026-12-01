@@ -96,6 +96,7 @@ import com.hippo.ehviewer.coil.CoverThumb
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.ArchiveCoverCache
 import com.hippo.ehviewer.library.BrowseFavorites
+import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.ExternalStorageKind
 import com.hippo.ehviewer.library.FavoriteBrowseSource
 import com.hippo.ehviewer.library.FolderGalleryIndex
@@ -137,6 +138,7 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.HistoryListItem
 import com.hippo.ehviewer.ui.main.HistorySquareGridItem
 import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
+import com.hippo.ehviewer.ui.main.LocalGalleryCaptionMenu
 import com.hippo.ehviewer.ui.main.LocalGalleryGridItem
 import com.hippo.ehviewer.ui.main.LocalGalleryListItem
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
@@ -160,6 +162,7 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.tarsin.navigate
@@ -299,7 +302,17 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val historyRows by rememberInVM {
         mutableStateOf(emptyList<GalleryEntity>()).also { state ->
             viewModelScope.launch {
-                RemovableHistory.visibleRowsFlow().collect {
+                combine(
+                    RemovableHistory.visibleRowsFlow(),
+                    Settings.hiddenFileHistoryMode.valueFlow(),
+                    EhDB.hiddenHistoryGidsFlow,
+                ) { rows, hiddenMode, hiddenGids ->
+                    if (hiddenMode != Settings.HIDDEN_FILE_HISTORY_SHOW && hiddenGids.isNotEmpty()) {
+                        rows.filterNot { it.gid in hiddenGids }
+                    } else {
+                        rows
+                    }
+                }.collect {
                     state.value = it
                     historyLoaded = true
                 }
@@ -307,6 +320,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
     }
     val historyHideFolders by Settings.historyHideFolders.collectAsState()
+    val hiddenFileHistoryMode by Settings.hiddenFileHistoryMode.collectAsState()
+    val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
+    val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
+    val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
+        manualHiddenItems
+    } else {
+        emptySet()
+    }
     val quickRecent = remember(historyRows, keyword) {
         libraryRecentHistory(historyRows, keyword)
     }
@@ -315,8 +336,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         mutableStateOf<List<GalleryEntity>?>(null)
     }
     val historyReady = historyLoaded || historyRows.isNotEmpty()
-    LaunchedEffect(historyRows, keyword, historyHideFolders, historyReady) {
-        if (historyHideFolders.isEmpty()) {
+    LaunchedEffect(historyRows, keyword, historyHideFolders, activeManualHidden, historyReady) {
+        if (historyHideFolders.isEmpty() && activeManualHidden.isEmpty()) {
             filteredRecent = null
             if (historyReady) LibraryStripMemory.storeRecents(quickRecent)
             return@LaunchedEffect
@@ -326,15 +347,16 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val rows = historyRows
         val query = keyword
         val stored = historyHideFolders
+        val manual = activeManualHidden
         val next = withContext(Dispatchers.IO) {
-            visibleLibraryRecents(rows, query, stored)
+            visibleLibraryRecents(rows, query, stored, manual)
         }
         filteredRecent = next
         LibraryStripMemory.storeRecents(next)
     }
     val hiddenRecent = filteredRecent
     val recentHistory = when {
-        historyHideFolders.isEmpty() ->
+        historyHideFolders.isEmpty() && activeManualHidden.isEmpty() ->
             if (historyReady) quickRecent else LibraryStripMemory.recents()
         hiddenRecent != null -> hiddenRecent
         else -> LibraryStripMemory.recents()
@@ -740,6 +762,43 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
     }
 
+    fun openLibraryItemFolder(item: LocalGalleryEntity) {
+        launch {
+            val root = roots.firstOrNull { it.id == item.rootId }
+                ?: withIOContext { LocalLibrary.loadRoot(item.rootId) }
+            val rootPath = root?.let { LocalLibrary.rootPath(it) }
+            if (root == null || rootPath == null) {
+                snackbar(string(R.string.history_unavailable))
+                return@launch
+            }
+            val targetRel = when (item.kind) {
+                LOCAL_GALLERY_KIND_FOLDER,
+                LOCAL_GALLERY_KIND_VIDEO_FOLDER,
+                -> BrowseFavorites.normalizeRel(item.relativePath)
+                LOCAL_GALLERY_KIND_ARCHIVE -> {
+                    val zipRel = ZipAsDirListing.parseZipGalleryRelative(item.relativePath)?.first
+                        ?: item.relativePath
+                    BrowseFavorites.normalizeRel(zipRel).substringBeforeLast('/', "")
+                }
+                else -> BrowseFavorites.normalizeRel(item.relativePath).substringBeforeLast('/', "")
+            }
+            openLocalBrowseDir(
+                rootId = root.id,
+                rootDisplayName = root.displayName,
+                rootPath = rootPath,
+                relativePath = targetRel,
+                preferMediaStore = root.prefersMediaStore,
+                fromLibrary = true,
+            )
+        }
+    }
+
+    fun libraryItemCaptionMenu(item: LocalGalleryEntity): LocalGalleryCaptionMenu = LocalGalleryCaptionMenu(
+        isHidden = BrowseManualHidePersist.isLocalGalleryHidden(item, manualHiddenItems),
+        onToggleHide = { BrowseManualHidePersist.toggleLocalGallery(item) },
+        onOpenFolder = { openLibraryItemFolder(item) },
+    )
+
     /** Favourites strip: long-press always unfavourites (toggle on a pin removes it). */
     fun toggleFavorite(fav: FavoriteBrowseSource) {
         if (fav is FavoriteBrowseSource.Usb) return
@@ -1041,7 +1100,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
-        val isEmpty = galleries.isEmpty() &&
+        val displayedGalleries = remember(galleries, manualHiddenItems, scanHiddenFiles) {
+            if (scanHiddenFiles || manualHiddenItems.isEmpty()) {
+                galleries
+            } else {
+                galleries.filterNot { BrowseManualHidePersist.isLocalGalleryHidden(it, manualHiddenItems) }
+            }
+        }
+        val isEmpty = displayedGalleries.isEmpty() &&
             !showFavorites &&
             !showRecent &&
             !hasGalleries &&
@@ -1077,13 +1143,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 )
                             }
                         }
-                        items(galleries, key = { it.id }) { gallery ->
+                        items(displayedGalleries, key = { it.id }) { gallery ->
                             LocalGalleryListItem(
                                 gallery = gallery,
                                 onClick = { openLibraryItemPrimary(gallery) },
                                 onLongClick = { openLibraryItemSecondary(gallery) },
                                 showPages = showPages,
                                 showProgress = showProgress,
+                                captionMenu = libraryItemCaptionMenu(gallery),
                                 modifier = Modifier
                                     .thenIf(animateItems) { animateItem() }
                                     .fillMaxWidth(),
@@ -1115,13 +1182,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             )
                         }
                     }
-                    items(galleries, key = { it.id }) { gallery ->
+                    items(displayedGalleries, key = { it.id }) { gallery ->
                         LocalGalleryGridItem(
                             gallery = gallery,
                             onClick = { openLibraryItemPrimary(gallery) },
                             onLongClick = { openLibraryItemSecondary(gallery) },
                             showPages = showPages,
                             showProgress = showProgress,
+                            captionMenu = libraryItemCaptionMenu(gallery),
                             modifier = Modifier.thenIf(animateItems) { animateItem() },
                         )
                     }

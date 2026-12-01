@@ -44,6 +44,7 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.RemovableHistory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import okio.Path
 
 object EhDB {
@@ -257,6 +258,10 @@ object EhDB {
     val historyTimeListFlow
         get() = db.historyDao().listFlow()
 
+    /** GIDs of HISTORY rows flagged as hidden items. */
+    val hiddenHistoryGidsFlow: Flow<Set<Long>>
+        get() = db.historyDao().hiddenGidsFlow().map { it.toHashSet() }
+
     fun searchHistory(keyword: String) = db.historyDao().joinListLazy("*$keyword*")
 
     val localFavLazyList
@@ -278,6 +283,8 @@ object EhDB {
         if (!LocalHistory.isHistoryWriteAllowed(galleryInfo)) return
         if (RemovableHistory.blocksWrite(galleryInfo)) return
         if (HistoryHidePersist.blocksWrite(galleryInfo)) return
+        val hiddenItem = com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(galleryInfo)
+        if (hiddenItem && Settings.hiddenFileHistoryMode.value == Settings.HIDDEN_FILE_HISTORY_OFF) return
         val entity = galleryInfo.asEntity()
         // Keep sparse re-records from wiping cover / page count.
         db.galleryDao().load(entity.gid)?.let { prev ->
@@ -289,10 +296,10 @@ object EhDB {
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
         val dao = db.historyDao()
         // Fast path: PK update. Insert only when no HISTORY row exists for this gid.
-        if (dao.bumpTime(entity.gid, now) == 0) {
-            dao.insertOrIgnore(HistoryInfo(entity.gid, now))
-            // Concurrent insert won the race — still force TIME to now.
-            dao.bumpTime(entity.gid, now)
+        if (dao.bumpTime(entity.gid, now, hiddenItem) == 0) {
+            dao.insertOrIgnore(HistoryInfo(entity.gid, now, hiddenItem))
+            // Concurrent insert won the race — still force TIME/HIDDEN to latest.
+            dao.bumpTime(entity.gid, now, hiddenItem)
         }
         // Content opens (gallery/file/archive) also promote the parent browse-dir pin.
         // Browse-dir tokens no-op inside [LocalHistory.bumpParentBrowseDirectory].
@@ -326,6 +333,24 @@ object EhDB {
         val historyList = dao.list()
         dao.deleteAll()
         historyList.forEach { runCatching { db.galleryDao().deleteByKey(it.gid) } }
+    }
+
+    /**
+     * Delete all history rows flagged as hidden items (`HISTORY.HIDDEN = 1`) as well as
+     * rows currently covered by manual-hide marks (called when switching hidden-file history to Show).
+     */
+    suspend fun clearHiddenHistoryInfo() {
+        val deleted = HashSet<Long>()
+        db.historyDao().listHidden().forEach {
+            if (deleted.add(it.gid)) deleteHistoryInfo(it)
+        }
+        val manualHidden = Settings.browseManualHiddenItems.value
+        if (manualHidden.isNotEmpty()) {
+            val remaining = historyListFlow.first().filterNot { it.gid in deleted }
+            HistoryHidePersist.rowsHiddenByManualMarks(remaining, manualHidden).forEach {
+                if (deleted.add(it.gid)) deleteHistoryInfo(it)
+            }
+        }
     }
 
     /**

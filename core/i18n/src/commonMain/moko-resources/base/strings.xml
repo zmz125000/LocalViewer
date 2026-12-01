@@ -239,6 +239,7 @@
     <string name="settings_virtual_gallery_on_top">Virtual galleries on top</string>
     <string name="settings_virtual_gallery_on_top_summary">Sort promoted @ items at the top. Turn off to sort them alphabetically with other items.</string>
     <string name="settings_square_grid">Square grid</string>
+    <string name="browse_book_cover">Book cover</string>
     <string name="settings_square_grid_off">Off</string>
     <string name="settings_square_grid_on">On</string>
     <string name="settings_square_grid_all">All</string>
@@ -837,6 +838,10 @@
     <string name="settings_privacy_secure_summary">Prevent the content of the app from being taken screenshots of or shown in the \"Recent Apps\" list.</string>
     <string name="settings_privacy_scan_hidden_files">Scan hidden files</string>
     <string name="settings_privacy_scan_hidden_files_summary">Include dot-prefixed names and folders that contain .nomedia in local library scans. When off, those trees are skipped. Changing this rescans library roots.</string>
+    <string name="settings_privacy_hidden_file_history">Hidden file history</string>
+    <string name="settings_privacy_hidden_file_history_off">Off</string>
+    <string name="settings_privacy_hidden_file_history_hide">Hide</string>
+    <string name="settings_privacy_hidden_file_history_show">Show</string>
     <string name="settings_privacy_save_history">Save history</string>
     <string name="settings_privacy_save_history_summary">Master switch for browse folders, files, and galleries. Turning this off clears existing history.</string>
     <string name="settings_privacy_save_file_history">Save file history</string>
@@ -1140,6 +1145,8 @@
     <string name="pref_webtoon_landscape_off">Off</string>
     <string name="pref_webtoon_landscape_horizontal">Horizontal strip</string>
     <string name="pref_webtoon_landscape_dual">Dual pages</string>
+    <string name="horizontal_strip_viewer">Horizontal strip</string>
+    <string name="pref_webtoon_rtl">Right to left</string>
     <string name="pref_dual_page_slideshow">Dual pages (slideshow)</string>
     <string name="pref_dual_page_landscape_summary">In landscape, show two pages per screen for LTR, RTL, and vertical. Webtoon uses a horizontal strip instead. Portrait is unchanged.</string>
     <string name="pref_landscape_cover">Landscape cover</string>
@@ -1241,6 +1248,7 @@
     <string name="browse_task_status_output">%1$s · %2$s</string>
     <string name="browse_clear">Clear</string>
     <string name="browse_hide">Hide</string>
+    <string name="browse_unhide">Unhide</string>
     <string name="browse_pause">Pause</string>
     <string name="browse_resume">Resume</string>
     <string name="browse_background">Background</string>

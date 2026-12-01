@@ -339,4 +339,48 @@ class WebtoonStripTest {
         assertEquals(-400, state.layoutInfo.visibleItemsInfo.single().offset)
         assertFalse(state.canScrollForward)
     }
+
+    @Test
+    fun horizontalLtrPlacesPage0OnLeftAndScrollsRightward() {
+        val sizes = intArrayOf(600, 600, 600)
+        val viewport = 1000
+        val atStart = measureWebtoonStrip(
+            itemCount = sizes.size,
+            viewportMainSize = viewport,
+            gap = 0,
+            horizontal = true,
+            cacheBufferPx = 200,
+            maxCacheItems = 1,
+            anchor = WebtoonAnchor(0, WebtoonAnchorEdge.Start, 0f),
+            lastDirection = WebtoonScrollDirection.Forward,
+            pinAnchorUntilStable = false,
+            scrollDelta = 0f,
+            isSizeStable = { true },
+            measureItem = { sizes[it] },
+            reverseLayout = false,
+        )
+        assertEquals(listOf(0, 1), atStart.visibleItems.map { it.index })
+        assertEquals(0, atStart.visibleItems[0].screenStart)
+        assertEquals(600, atStart.visibleItems[1].screenStart)
+
+        val scrolled = measureWebtoonStrip(
+            itemCount = sizes.size,
+            viewportMainSize = viewport,
+            gap = 0,
+            horizontal = true,
+            cacheBufferPx = 200,
+            maxCacheItems = 1,
+            anchor = atStart.anchor,
+            lastDirection = atStart.direction,
+            pinAnchorUntilStable = atStart.pinAnchorUntilStable,
+            scrollDelta = 300f,
+            isSizeStable = { true },
+            measureItem = { sizes[it] },
+            reverseLayout = false,
+        )
+        assertEquals(listOf(0, 1, 2), scrolled.visibleItems.map { it.index })
+        assertEquals(-300, scrolled.visibleItems[0].screenStart)
+        assertEquals(300, scrolled.visibleItems[1].screenStart)
+        assertEquals(900, scrolled.visibleItems[2].screenStart)
+    }
 }

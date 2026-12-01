@@ -272,6 +272,16 @@ object Settings : DataStorePreferences(null) {
      */
     val browseShowHiddenFiles = boolPref("browse_show_hidden_files", false)
 
+    /** Folder view: manually hidden item keys (reuses BrowseFolderId key format). */
+    val browseManualHiddenItems = stringSetPref("browse_manual_hidden_items", emptySet())
+
+    const val HIDDEN_FILE_HISTORY_OFF = 0
+    const val HIDDEN_FILE_HISTORY_HIDE = 1
+    const val HIDDEN_FILE_HISTORY_SHOW = 2
+
+    /** Privacy: hidden file history mode (0 = Off, 1 = Hide [default], 2 = Show). */
+    val hiddenFileHistoryMode = intPref("hidden_file_history_mode", HIDDEN_FILE_HISTORY_HIDE)
+
     /**
      * Folder top-bar: show lazy-scan promoted `@…` galleries/videos/dirs.
      * Default on. When off, hide promotions and show [DirPresence.PromotedShell] real dirs.
@@ -1404,6 +1414,9 @@ object Settings : DataStorePreferences(null) {
     const val WEBTOON_LANDSCAPE_DUAL = 2
     val webtoonLandscapeMode = intPref("pref_webtoon_landscape_mode", WEBTOON_LANDSCAPE_HORIZONTAL)
     val pdfWebtoonLandscapeMode = intPref("pref_pdf_webtoon_landscape_mode", WEBTOON_LANDSCAPE_DUAL)
+
+    /** Horizontal strip scroll and seek-bar direction in webtoon modes. On (default): RTL. */
+    val webtoonRtl = boolPref("pref_webtoon_rtl", true)
 
     const val LANDSCAPE_COVER_AUTO = 0
     const val LANDSCAPE_COVER_ON = 1

@@ -622,6 +622,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
     val slideshowPlayback by Settings.slideshowPlaybackMode.collectAsState { SlideshowPlaybackMode.fromPreference(it) }
     val effectiveDualPages = if (slideshow) slideshowDualPages else dualPagePref
     val webtoonLandscapeMode by Settings.webtoonLandscapeMode.collectAsState()
+    val webtoonRtl by Settings.webtoonRtl.collectAsState()
     val dualActive = dualPageActive(effectiveDualPages, isLandscape)
     val pagerDual = isPagerDual(dualActive, readingMode)
     val webtoonHorizontal = isWebtoonHorizontalMode(webtoonLandscapeMode, isLandscape, readingMode)
@@ -1191,6 +1192,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                 onBack = { activity.onBackPressedDispatcher.onBackPressed() },
                 dualActive = dualActive,
                 webtoonHorizontal = webtoonHorizontal,
+                webtoonRtl = webtoonRtl,
                 webtoonDual = webtoonDual,
                 landscapeCover = landscapeCover,
                 modifier = Modifier.background(bgColor)
@@ -1424,9 +1426,8 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
             onNavigateUp = { nav.popBackStack() },
             showTopBar = !hideTopBar,
             title = pageLoader.title,
-            // Dual webtoon strip is reverseLayout RTL (e4682de); seek bar must match
-            // or thumb direction fights page order after landscape dual turns on.
-            isRtl = readingMode == ReadingModeType.RIGHT_TO_LEFT || webtoonHorizontal,
+            // Horizontal webtoon strip follows webtoonRtl; seek bar must match scroll direction.
+            isRtl = readingMode == ReadingModeType.RIGHT_TO_LEFT || (webtoonHorizontal && webtoonRtl),
             showSeekBar = showSeekbar,
             currentPage = syncState.sliderValue,
             totalPages = pageLoader.size,

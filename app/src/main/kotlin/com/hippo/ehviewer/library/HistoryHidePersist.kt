@@ -82,13 +82,35 @@ object HistoryHidePersist {
     }
 
     /**
-     * Drop hidden-folder rows before the History screen publishes the list.
-     * An empty [stored] set returns [rows] without loading library places.
+     * Drop hidden-folder and (optionally) manually hidden rows in a single lookup pass
+     * before the History screen publishes the list.
+     * When both sets are empty, returns [rows] without loading library places.
      */
-    suspend fun withoutHiddenFolders(rows: List<GalleryEntity>, stored: Set<String>): List<GalleryEntity> = withIOContext {
-        if (stored.isEmpty()) return@withIOContext rows
+    suspend fun withoutHiddenFolders(
+        rows: List<GalleryEntity>,
+        stored: Set<String>,
+        manualHidden: Set<String> = emptySet(),
+    ): List<GalleryEntity> = withIOContext {
+        if (stored.isEmpty() && manualHidden.isEmpty()) return@withIOContext rows
         val lookup = hideLookup(rows)
-        rows.filterNot { hidesFromHistoryScreen(it, stored, lookup.places, lookup.roots) }
+        rows.filterNot { row ->
+            val folder = folderOfHistory(row, lookup.places[row.gid], lookup.roots) ?: return@filterNot false
+            (stored.isNotEmpty() && historyHideMode(folder, stored) != HistoryHideMode.Off) ||
+                (manualHidden.isNotEmpty() && isManualHiddenHistoryRow(row, folder, manualHidden))
+        }
+    }
+
+    /** History rows currently covered by manual-hide marks (cleared on switch to Show). */
+    internal suspend fun rowsHiddenByManualMarks(
+        rows: List<GalleryEntity>,
+        manualHidden: Set<String>,
+    ): List<GalleryEntity> = withIOContext {
+        if (rows.isEmpty() || manualHidden.isEmpty()) return@withIOContext emptyList()
+        val lookup = hideLookup(rows)
+        rows.filter { row ->
+            val folder = folderOfHistory(row, lookup.places[row.gid], lookup.roots) ?: return@filter false
+            isManualHiddenHistoryRow(row, folder, manualHidden)
+        }
     }
 
     /** Remove every folder mark. History rows are left in place. */
@@ -98,7 +120,7 @@ object HistoryHidePersist {
         bump()
     }
 
-    private suspend fun resolveFolder(info: GalleryInfo): BrowseFolderId? {
+    internal suspend fun resolveFolder(info: GalleryInfo): BrowseFolderId? {
         val parsed = LocalHistory.parse(info)
         val library = if (parsed is LocalHistoryTarget.LibraryGallery) {
             LocalLibrary.loadGallery(info.gid)?.let { BrowseFolderId.local(it.rootId, it.relativePath) }
@@ -232,6 +254,23 @@ fun folderForAbsolutePath(path: String, roots: List<Pair<Long, String>>): Browse
         ?: return null
     val rel = norm.removePrefix(hit.second).trim('/')
     return BrowseFolderId.local(hit.first, rel)
+}
+
+fun isManualHiddenHistoryRow(
+    info: GalleryInfo,
+    folder: BrowseFolderId,
+    manualHidden: Set<String>,
+): Boolean {
+    if (manualHidden.isEmpty()) return false
+    if (BrowseManualHidePersist.isPathHidden(folder, manualHidden)) return true
+    return when (LocalHistory.parse(info)) {
+        is LocalHistoryTarget.LocalFolderGallery,
+        is LocalHistoryTarget.SmbFolderGallery,
+        is LocalHistoryTarget.WebDavFolderGallery,
+        is LocalHistoryTarget.LibraryGallery,
+        -> "${folder.key}/." in manualHidden
+        else -> false
+    }
 }
 
 private fun parentFolder(folder: BrowseFolderId): BrowseFolderId? {

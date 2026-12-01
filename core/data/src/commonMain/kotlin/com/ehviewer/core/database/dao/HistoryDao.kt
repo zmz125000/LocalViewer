@@ -19,6 +19,14 @@ interface HistoryDao {
     @Query("SELECT * FROM HISTORY")
     fun listFlow(): Flow<List<HistoryInfo>>
 
+    /** GIDs of history rows tagged as hidden items. */
+    @Query("SELECT GID FROM HISTORY WHERE HIDDEN = 1")
+    fun hiddenGidsFlow(): Flow<List<Long>>
+
+    /** History rows tagged as hidden items (cleared when switching hidden-file history to Show). */
+    @Query("SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID) WHERE HISTORY.HIDDEN = 1")
+    suspend fun listHidden(): List<GalleryEntity>
+
     @Query("SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID) ORDER BY TIME DESC")
     fun joinListLazy(): PagingSource<Int, GalleryEntity>
 
@@ -39,11 +47,11 @@ interface HistoryDao {
     suspend fun insertOrIgnore(historyInfo: HistoryInfo)
 
     /**
-     * Bump recency for an existing history row.
+     * Bump recency and hidden flag for an existing history row.
      * @return number of rows updated (0 = no history row for [gid]).
      */
-    @Query("UPDATE HISTORY SET TIME = :time WHERE GID = :gid")
-    suspend fun bumpTime(gid: Long, time: Long): Int
+    @Query("UPDATE HISTORY SET TIME = :time, HIDDEN = :hidden WHERE GID = :gid")
+    suspend fun bumpTime(gid: Long, time: Long, hidden: Boolean = false): Int
 
     @Upsert
     suspend fun upsert(historyInfo: HistoryInfo)

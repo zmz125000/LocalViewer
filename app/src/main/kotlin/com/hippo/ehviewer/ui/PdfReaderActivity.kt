@@ -2042,6 +2042,7 @@ private fun PdfReaderScreen(
     val dualPagePref by Settings.dualPageLandscape.collectAsState()
     val dualPageGap by Settings.dualPageGap.collectAsState()
     val webtoonLandscapeMode by Settings.pdfWebtoonLandscapeMode.collectAsState()
+    val webtoonRtl by Settings.webtoonRtl.collectAsState()
     val effectiveWebtoonMode = if (isEbook && webtoonLandscapeMode == Settings.WEBTOON_LANDSCAPE_DUAL) {
         Settings.WEBTOON_LANDSCAPE_HORIZONTAL
     } else {
@@ -2115,7 +2116,7 @@ private fun PdfReaderScreen(
         keptIndex = listState.firstVisibleItemIndex
         keptOffset = listState.firstVisibleItemScrollOffset
     }
-    val tapRtl = readingMode == ReadingModeType.RIGHT_TO_LEFT || webtoonHorizontal
+    val tapRtl = readingMode == ReadingModeType.RIGHT_TO_LEFT || (webtoonHorizontal && webtoonRtl)
     val landscapeCoverMode by Settings.landscapeCover.collectAsState()
     var page0Landscape by remember(doc, imageLoader) { mutableStateOf(false) }
     LaunchedEffect(doc, imageLoader, dualSpreadActive, landscapeCoverMode) {
@@ -2680,11 +2681,11 @@ private fun PdfReaderScreen(
                         }
                     if (isWebtoon) {
                         readerDrawScaleProvider(zoomableState) {
-                            key(webtoonHorizontal, webtoonDual, landscapeCover) {
+                            key(webtoonHorizontal, webtoonRtl, webtoonDual, landscapeCover) {
                                 if (webtoonHorizontal) {
                                     LazyRow(
                                         state = listState,
-                                        reverseLayout = true,
+                                        reverseLayout = webtoonRtl,
                                         userScrollEnabled = !multiTouch,
                                         contentPadding = PaddingValues(vertical = sidePadding),
                                         horizontalArrangement = Arrangement.spacedBy(pageGap),

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.setting
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.ehviewer.core.i18n.R
@@ -25,6 +26,7 @@ enum class ReadingModeType(
     VERTICAL(3, R.string.vertical_viewer, EhIcons.Reader.Vertical),
     WEBTOON(4, R.string.webtoon_viewer, EhIcons.Reader.Webtoon),
     CONTINUOUS_VERTICAL(5, R.string.vertical_plus_viewer, EhIcons.Reader.ContinuousVertical),
+    HORIZONTAL_STRIP(7, R.string.horizontal_strip_viewer, Icons.Outlined.ViewCarousel),
     SLIDESHOW(6, R.string.slideshow_viewer, Icons.Filled.Slideshow),
     ;
 
@@ -32,11 +34,11 @@ enum class ReadingModeType(
         @Stable
         fun isWebtoon(type: ReadingModeType) = when (type) {
             DEFAULT, LEFT_TO_RIGHT, RIGHT_TO_LEFT, VERTICAL, SLIDESHOW -> false
-            WEBTOON, CONTINUOUS_VERTICAL -> true
+            WEBTOON, CONTINUOUS_VERTICAL, HORIZONTAL_STRIP -> true
         }
 
         fun isVertical(type: ReadingModeType) = when (type) {
-            DEFAULT, LEFT_TO_RIGHT, RIGHT_TO_LEFT, SLIDESHOW -> false
+            DEFAULT, LEFT_TO_RIGHT, RIGHT_TO_LEFT, HORIZONTAL_STRIP, SLIDESHOW -> false
             VERTICAL, WEBTOON, CONTINUOUS_VERTICAL -> true
         }
 

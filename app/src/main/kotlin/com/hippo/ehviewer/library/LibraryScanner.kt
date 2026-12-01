@@ -146,6 +146,8 @@ object LibraryScanner {
         out: MutableList<LocalGalleryEntity>,
         folderPages: MutableMap<String, List<String>>,
     ) {
+        val scanHidden = Settings.scanHiddenFiles.value
+        val manualHidden = if (scanHidden) emptySet() else Settings.browseManualHiddenItems.value
         val files = MediaStoreFs.listDescendantImageFiles(msRoot.mediaStoreRelativeDir())
         val root = msRoot.mediaStoreRelativeDir()
         val folders = SafMediaStoreListing.imageFoldersUnderRoot(
@@ -154,10 +156,24 @@ object LibraryScanner {
         )
         for ((rel, folder) in folders) {
             if (folder.names.isEmpty()) continue
+            val folderId = BrowseFolderId.local(rootId, rel)
+            if (!scanHidden && (
+                    BrowseManualHidePersist.isPathHidden(folderId, manualHidden) ||
+                        "${folderId.key}/." in manualHidden
+                    )
+            ) {
+                continue
+            }
+            val names = if (manualHidden.isEmpty()) {
+                folder.names
+            } else {
+                folder.names.filterNot { BrowseManualHidePersist.isDirectlyHidden(folderId, it, manualHidden) }
+            }
+            if (names.isEmpty()) continue
             val key = rel.ifEmpty { "." }
             if (!indexedFolders.add(key)) continue
             val dir = if (rel.isEmpty()) safRoot else safRoot.resolveRelative(rel)
-            val cover = dir / folder.names.first()
+            val cover = dir / names.first()
             val title = when {
                 rel.isEmpty() ->
                     rootDisplayName.safFolderLabel().ifBlank { humanizePathName(safRoot.name) }.ifBlank { "Library" }
@@ -170,17 +186,21 @@ object LibraryScanner {
                 relativePath = key,
                 title = title,
                 kind = LOCAL_GALLERY_KIND_FOLDER,
-                pageCount = folder.names.size,
+                pageCount = names.size,
                 coverPath = cover.toString(),
                 contentPath = dir.toString(),
                 // Date sort: latest direct image DATE_MODIFIED from MediaStore.
                 mtime = folder.latestImageMs,
             )
-            folderPages[rel] = folder.names
+            folderPages[rel] = names
         }
         for (file in files) {
             if (!isImageFileName(file.name)) continue
             val parent = SafMediaStoreListing.relativeUnderRoot(root, file.parentRelativePath) ?: continue
+            val fileRel = if (parent.isEmpty()) file.name else "$parent/${file.name}"
+            if (!scanHidden && BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(rootId, fileRel), manualHidden)) {
+                continue
+            }
             val dir = if (parent.isEmpty()) safRoot else safRoot.resolveRelative(parent)
             emitImageFile(
                 rootId = rootId,
@@ -205,6 +225,8 @@ object LibraryScanner {
         out: MutableList<LocalGalleryEntity>,
         folderVideos: MutableMap<String, List<String>>,
     ) {
+        val scanHidden = Settings.scanHiddenFiles.value
+        val manualHidden = if (scanHidden) emptySet() else Settings.browseManualHiddenItems.value
         val files = MediaStoreFs.listDescendantVideoFiles(msRoot.mediaStoreRelativeDir())
         val folders = SafMediaStoreListing.videoFoldersUnderRoot(
             rootRelativeDir = msRoot.mediaStoreRelativeDir(),
@@ -212,14 +234,22 @@ object LibraryScanner {
         )
         for ((rel, folder) in folders) {
             if (folder.names.isEmpty()) continue
+            val folderId = BrowseFolderId.local(rootId, rel)
+            if (!scanHidden && BrowseManualHidePersist.isPathHidden(folderId, manualHidden)) continue
+            val names = if (manualHidden.isEmpty()) {
+                folder.names
+            } else {
+                folder.names.filterNot { BrowseManualHidePersist.isDirectlyHidden(folderId, it, manualHidden) }
+            }
+            if (names.isEmpty()) continue
             val dir = if (rel.isEmpty()) safRoot else safRoot.resolveRelative(rel)
             emitVideoFolder(
                 rootId = rootId,
                 dir = dir,
                 relativePath = rel,
                 rootDisplayName = rootDisplayName,
-                names = folder.names,
-                coverName = folder.names.first(),
+                names = names,
+                coverName = names.first(),
                 mtime = folder.latestImageMs,
                 indexedVideoFolders = indexedVideoFolders,
                 out = out,
@@ -230,6 +260,10 @@ object LibraryScanner {
         for (file in files) {
             if (!isVideoFileName(file.name) || isSampleVideoFileName(file.name)) continue
             val parent = SafMediaStoreListing.relativeUnderRoot(root, file.parentRelativePath) ?: continue
+            val fileRel = if (parent.isEmpty()) file.name else "$parent/${file.name}"
+            if (!scanHidden && BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(rootId, fileRel), manualHidden)) {
+                continue
+            }
             val dir = if (parent.isEmpty()) safRoot else safRoot.resolveRelative(parent)
             emitVideoFile(
                 rootId = rootId,
@@ -322,14 +356,26 @@ object LibraryScanner {
             return
         }
         val scanHidden = Settings.scanHiddenFiles.value
-        // Classic media-scanner rule: if this dir itself has `.nomedia` and scan-hidden is
-        // off, do not index it. Check unfiltered children — `.nomedia` is itself hidden
-        // (dot name), so filtering first would make this condition unreachable.
-        if (!scanHidden && children.any { !it.isDirectory && it.name == NOMEDIA_NAME }) {
+        val manualHidden = if (scanHidden) emptySet() else Settings.browseManualHiddenItems.value
+        val currentFolder = BrowseFolderId.local(rootId, relativePath)
+        // Classic media-scanner rule: if this dir itself has `.nomedia` (or is manually hidden)
+        // and scan-hidden is off, do not index it. Check unfiltered children — `.nomedia` is itself
+        // hidden (dot name), so filtering first would make this condition unreachable.
+        if (!scanHidden && (
+                children.any { !it.isDirectory && it.name == NOMEDIA_NAME } ||
+                    BrowseManualHidePersist.isPathHidden(currentFolder, manualHidden)
+                )
+        ) {
             return
         }
-        // Privacy off: skip dot / `.nomedia`-marked children (same tags as folder browse).
-        val visible = if (scanHidden) children else children.filterNot { it.hidden }
+        // Privacy off: skip dot / `.nomedia`-marked / manually hidden children (same tags as folder browse).
+        val visible = if (scanHidden) {
+            children
+        } else {
+            children.filterNot {
+                it.hidden || BrowseManualHidePersist.isHiddenUnderFolder(currentFolder, it.name, manualHidden)
+            }
+        }
         val images = ArrayList<BrowseChild>()
         val videos = ArrayList<BrowseChild>()
         val subdirs = ArrayList<BrowseChild>()
@@ -337,7 +383,7 @@ object LibraryScanner {
 
         for (child in visible) {
             when {
-                // Hidden dirs (dot / `.nomedia`) are already dropped from [visible]
+                // Hidden dirs (dot / `.nomedia` / manual) are already dropped from [visible]
                 // when scan-hidden is off; with the toggle on, descend so nested
                 // galleries under `.secret/…` are indexed too.
                 child.isDirectory -> subdirs += child
@@ -347,7 +393,7 @@ object LibraryScanner {
             }
         }
 
-        if (images.isNotEmpty()) {
+        if (images.isNotEmpty() && (scanHidden || "${currentFolder.key}/." !in manualHidden)) {
             val folderKey = relativePath.ifEmpty { "." }
             if (indexedFolders.add(folderKey)) {
                 images.sortWith { a, b -> naturalCompare(a.name, b.name) }

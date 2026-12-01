@@ -145,6 +145,23 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 previousSaveHistory = saveHistory.value
             }
             val scanHiddenFiles = Settings.scanHiddenFiles.asMutableState()
+            val hiddenFileHistoryMode = Settings.hiddenFileHistoryMode.asMutableState()
+            var previousHiddenFileHistoryMode by remember { mutableStateOf(hiddenFileHistoryMode.value) }
+            LaunchedEffect(hiddenFileHistoryMode.value) {
+                val now = hiddenFileHistoryMode.value
+                if (previousHiddenFileHistoryMode != now) {
+                    previousHiddenFileHistoryMode = now
+                    if (now == Settings.HIDDEN_FILE_HISTORY_SHOW) {
+                        withIOContext { EhDB.clearHiddenHistoryInfo() }
+                    }
+                }
+            }
+            SimpleMenuPreferenceInt(
+                title = stringResource(id = R.string.settings_privacy_hidden_file_history),
+                entry = com.hippo.ehviewer.R.array.hidden_file_history_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.hidden_file_history_values,
+                state = hiddenFileHistoryMode,
+            )
             SwitchPreference(
                 title = stringResource(id = R.string.settings_privacy_clear_history_on_startup),
                 state = Settings.clearHistoryOnStartup.asMutableState(),

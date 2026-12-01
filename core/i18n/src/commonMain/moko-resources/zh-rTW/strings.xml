@@ -215,6 +215,7 @@
     <string name="settings_virtual_gallery_on_top">虛擬圖庫置頂</string>
     <string name="settings_virtual_gallery_on_top_summary">開啟時帶 @ 前綴的提升項目排在清單頂部；關閉時忽略 @ 前綴與一般項目混合排序。</string>
     <string name="settings_square_grid">方形網格</string>
+    <string name="browse_book_cover">書籍封面</string>
     <string name="settings_square_grid_off">關閉</string>
     <string name="settings_square_grid_on">開啟</string>
     <string name="settings_square_grid_all">全部</string>
@@ -799,6 +800,10 @@
     <string name="search_history_cleared">已清除搜尋記錄</string>
     <string name="settings_privacy_clear_history_on_startup">啟動時清除歷史</string>
     <string name="settings_privacy_clear_history_on_startup_summary">每次啟動應用時清除瀏覽與閱讀歷史</string>
+    <string name="settings_privacy_hidden_file_history">隱藏檔案歷史記錄</string>
+    <string name="settings_privacy_hidden_file_history_off">關閉</string>
+    <string name="settings_privacy_hidden_file_history_hide">隱藏</string>
+    <string name="settings_privacy_hidden_file_history_show">顯示</string>
     <string name="settings_privacy_clear_search_on_startup">啟動時清除搜尋</string>
     <string name="settings_privacy_clear_search_on_startup_summary">每次啟動應用時清除裝置上的搜尋關鍵字</string>
     <string name="settings_privacy_clear_folder_hide_from_history">清除資料夾隱藏歷史標記</string>
@@ -925,6 +930,7 @@
     <string name="browse_task_status_output">%1$s · %2$s</string>
     <string name="browse_clear">清除</string>
     <string name="browse_hide">隱藏</string>
+    <string name="browse_unhide">取消隱藏</string>
     <string name="browse_pause">暫停</string>
     <string name="browse_resume">恢復</string>
     <string name="browse_background">背景</string>
@@ -1200,6 +1206,8 @@
     <string name="pref_webtoon_landscape_off">關閉</string>
     <string name="pref_webtoon_landscape_horizontal">橫向連續</string>
     <string name="pref_webtoon_landscape_dual">雙頁</string>
+    <string name="horizontal_strip_viewer">橫向連續</string>
+    <string name="pref_webtoon_rtl">從右到左</string>
     <string name="pref_dual_page_slideshow">雙頁（幻燈片）</string>
     <string name="pref_slideshow_screen_widget">螢幕小工具</string>
     <string name="pref_screen_widget_options">小工具選項</string>

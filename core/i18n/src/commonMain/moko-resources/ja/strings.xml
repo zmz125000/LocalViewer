@@ -186,6 +186,7 @@
     <string name="settings_virtual_gallery_on_top">仮想ギャラリーを先頭に</string>
     <string name="settings_virtual_gallery_on_top_summary">オンのとき @ 付き昇格項目を先頭に並べます。オフのときは @ を無視して通常の名前順に並べます。</string>
     <string name="settings_square_grid">正方形グリッド</string>
+    <string name="browse_book_cover">本の表紙</string>
     <string name="settings_square_grid_off">オフ</string>
     <string name="settings_square_grid_on">オン</string>
     <string name="settings_square_grid_all">すべて</string>
@@ -831,6 +832,10 @@
     <string name="search_history_cleared">検索履歴を消去しました</string>
     <string name="settings_privacy_clear_history_on_startup">起動時に履歴を消去</string>
     <string name="settings_privacy_clear_history_on_startup_summary">アプリ起動のたびに閲覧・読書履歴を消去します</string>
+    <string name="settings_privacy_hidden_file_history">隠しファイルの履歴</string>
+    <string name="settings_privacy_hidden_file_history_off">オフ</string>
+    <string name="settings_privacy_hidden_file_history_hide">非表示</string>
+    <string name="settings_privacy_hidden_file_history_show">表示</string>
     <string name="settings_privacy_clear_search_on_startup">起動時に検索を消去</string>
     <string name="settings_privacy_clear_search_on_startup_summary">アプリ起動のたびに端末の検索キーワードを消去します</string>
     <string name="settings_privacy_clear_folder_hide_from_history">フォルダの履歴非表示マークを消去</string>
@@ -1125,6 +1130,7 @@
     <string name="browse_task_status_output">%1$s · %2$s</string>
     <string name="browse_clear">クリア</string>
     <string name="browse_hide">隠す</string>
+    <string name="browse_unhide">再表示</string>
     <string name="browse_pause">一時停止</string>
     <string name="browse_resume">再開</string>
     <string name="browse_background">バックグラウンド</string>
@@ -1158,6 +1164,8 @@
     <string name="pref_webtoon_landscape_off">オフ</string>
     <string name="pref_webtoon_landscape_horizontal">横スクロール</string>
     <string name="pref_webtoon_landscape_dual">見開き</string>
+    <string name="horizontal_strip_viewer">横スクロール</string>
+    <string name="pref_webtoon_rtl">右から左</string>
     <string name="pref_dual_page_slideshow">見開き表示（スライドショー）</string>
     <string name="pref_slideshow_screen_widget">画面ウィジェット</string>
     <string name="pref_screen_widget_options">ウィジェットのオプション</string>
