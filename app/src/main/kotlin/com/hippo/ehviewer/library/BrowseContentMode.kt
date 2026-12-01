@@ -291,7 +291,7 @@ fun List<BrowseEntry>.filterByContentMode(
 ): List<BrowseEntry> {
     val suppression = buildLocalVirtualSuppression(this, showVirtualGalleries, maxVirtualGallerySubfolders)
     return map { it.asPhotoGalleryRow() }.filter { e ->
-        if (!showHiddenFiles && e.hidden) return@filter false
+        if (!showHiddenFiles && e.isHidden) return@filter false
         if (e.virtual && suppression.isVirtualHidden(localVirtualParentAndLeaf(e)?.first)) {
             return@filter false
         }
@@ -299,7 +299,7 @@ fun List<BrowseEntry>.filterByContentMode(
         when (mode) {
             BrowseContentMode.Galleries -> when (e) {
                 is BrowseEntry.Directory -> {
-                    if (hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence)) return@filter true
+                    if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
                     suppression.isDirectoryVisible(mode, e.relativeName, e.presence, e.hasGallery, e.hasVideo, e.hasDocument)
                 }
                 is BrowseEntry.FolderGallery, is BrowseEntry.ArchiveGallery -> true
@@ -307,7 +307,7 @@ fun List<BrowseEntry>.filterByContentMode(
             }
             BrowseContentMode.Media -> when (e) {
                 is BrowseEntry.Directory -> {
-                    if (hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence)) return@filter true
+                    if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
                     suppression.isDirectoryVisible(mode, e.relativeName, e.presence, e.hasGallery, e.hasVideo, e.hasDocument)
                 }
                 is BrowseEntry.FolderGallery, is BrowseEntry.ArchiveGallery -> true
@@ -316,7 +316,7 @@ fun List<BrowseEntry>.filterByContentMode(
             }
             BrowseContentMode.Video -> when (e) {
                 is BrowseEntry.Directory -> {
-                    if (hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence)) return@filter true
+                    if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
                     suppression.isDirectoryVisible(mode, e.relativeName, e.presence, e.hasGallery, e.hasVideo, e.hasDocument)
                 }
                 is BrowseEntry.VideoFile -> true
@@ -324,7 +324,7 @@ fun List<BrowseEntry>.filterByContentMode(
             }
             BrowseContentMode.Document -> when (e) {
                 is BrowseEntry.Directory -> {
-                    if (hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence)) return@filter true
+                    if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
                     suppression.isDirectoryVisible(mode, e.relativeName, e.presence, e.hasGallery, e.hasVideo, e.hasDocument)
                 }
                 is BrowseEntry.ArchiveGallery -> isBrowseDocumentFileName(e.name)
@@ -335,7 +335,7 @@ fun List<BrowseEntry>.filterByContentMode(
             }
             BrowseContentMode.Folder -> when (e) {
                 is BrowseEntry.Directory ->
-                    hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence) ||
+                    hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence) ||
                         e.presence.visibleIn(mode, e.hasGallery, e.hasVideo, e.hasDocument)
                 is BrowseEntry.ArchiveGallery, is BrowseEntry.RegularFile -> true
                 // Real videos only — hide promoted rows (enter real dir instead).
@@ -403,7 +403,7 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
     val suppression = buildRemoteVirtualSuppression(this, showVirtualGalleries, maxVirtualGallerySubfolders)
     return map { it.asPhotoGalleryRow() }.filter { e ->
         if (e.isUnderUnreachableFolder(unreachable)) return@filter false
-        if (!showHiddenFiles && e.hidden) return@filter false
+        if (!showHiddenFiles && e.isHidden) return@filter false
         if (e.virtual && suppression.isVirtualHidden(remoteVirtualParentAndLeaf(e)?.first)) {
             return@filter false
         }
@@ -411,7 +411,7 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
         when (mode) {
             BrowseContentMode.Galleries -> when (e) {
                 is BrowseEntryRemote.Directory -> {
-                    if (hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence)) return@filter true
+                    if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
                     suppression.isDirectoryVisible(mode, e.relativeName, e.presence, e.hasGallery, e.hasVideo, e.hasDocument)
                 }
                 is BrowseEntryRemote.FolderGallery, is BrowseEntryRemote.ArchiveGallery -> true
@@ -419,7 +419,7 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
             }
             BrowseContentMode.Media -> when (e) {
                 is BrowseEntryRemote.Directory -> {
-                    if (hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence)) return@filter true
+                    if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
                     suppression.isDirectoryVisible(mode, e.relativeName, e.presence, e.hasGallery, e.hasVideo, e.hasDocument)
                 }
                 is BrowseEntryRemote.FolderGallery, is BrowseEntryRemote.ArchiveGallery -> true
@@ -428,7 +428,7 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
             }
             BrowseContentMode.Video -> when (e) {
                 is BrowseEntryRemote.Directory -> {
-                    if (hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence)) return@filter true
+                    if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
                     suppression.isDirectoryVisible(mode, e.relativeName, e.presence, e.hasGallery, e.hasVideo, e.hasDocument)
                 }
                 is BrowseEntryRemote.VideoFile -> true
@@ -439,7 +439,7 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
             }
             BrowseContentMode.Document -> when (e) {
                 is BrowseEntryRemote.Directory -> {
-                    if (hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence)) return@filter true
+                    if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
                     suppression.isDirectoryVisible(mode, e.relativeName, e.presence, e.hasGallery, e.hasVideo, e.hasDocument)
                 }
                 is BrowseEntryRemote.ArchiveGallery -> isBrowseDocumentFileName(e.name)
@@ -452,7 +452,7 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
             }
             BrowseContentMode.Folder -> when (e) {
                 is BrowseEntryRemote.Directory ->
-                    hiddenDirectoryRevealed(showHiddenFiles, e.hidden, e.presence) ||
+                    hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence) ||
                         e.presence.visibleIn(mode, e.hasGallery, e.hasVideo, e.hasDocument)
                 is BrowseEntryRemote.ArchiveGallery,
                 is BrowseEntryRemote.RegularFile,

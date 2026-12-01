@@ -1239,6 +1239,7 @@
     <string name="browse_task_status_output">%1$s · %2$s</string>
     <string name="browse_clear">Clear</string>
     <string name="browse_hide">Hide</string>
+    <string name="browse_unhide">Unhide</string>
     <string name="browse_pause">Pause</string>
     <string name="browse_resume">Resume</string>
     <string name="browse_background">Background</string>

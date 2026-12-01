@@ -1,0 +1,140 @@
+package com.hippo.ehviewer.library
+
+import com.ehviewer.core.model.BaseGalleryInfo
+import okio.Path.Companion.toPath
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BrowseManualHidePersistTest {
+    @Test
+    fun itemKeyDistinctForSyntheticCurrentFolderGallery() {
+        val parent = BrowseFolderId.local(1L, "comics")
+        val childFolderKey = BrowseManualHidePersist.itemKey(parent, "sub")
+        val subFolder = BrowseFolderId.local(1L, "comics/sub")
+        val syntheticKey = BrowseManualHidePersist.itemKey(subFolder, "")
+        assertEquals(subFolder.key, childFolderKey)
+        assertNotEquals(subFolder.key, syntheticKey)
+    }
+
+    @Test
+    fun localManualHiddenUsesSeparateFlagAndSameFilterBehavior() {
+        val folder = BrowseFolderId.local(7L, "manga")
+        val hiddenDir = BrowseEntry.Directory(
+            name = "secret",
+            path = "/root/manga/secret".toPath(),
+            relativeName = "secret",
+            hasVideo = false,
+            hasGallery = true,
+            presence = DirPresence.Navigable,
+        )
+        val visibleFile = BrowseEntry.RegularFile(
+            name = "readme.txt",
+            path = "/root/manga/readme.txt".toPath(),
+        )
+        val stored = setOf(BrowseManualHidePersist.itemKey(folder, "secret"))
+        val tagged = listOf(hiddenDir, visibleFile).withManualHidden(folder, stored)
+
+        val taggedDir = tagged[0] as BrowseEntry.Directory
+        assertFalse(taggedDir.hidden)
+        assertTrue(taggedDir.manualHidden)
+        assertTrue(taggedDir.isHidden)
+        assertFalse(tagged[1].manualHidden)
+
+        val whenOff = tagged.filterByContentMode(BrowseContentMode.Folder, showHiddenFiles = false)
+        assertEquals(listOf("readme.txt"), whenOff.map { it.name })
+
+        val whenOn = tagged.filterByContentMode(BrowseContentMode.Folder, showHiddenFiles = true)
+        assertEquals(listOf("secret", "readme.txt"), whenOn.map { it.name })
+    }
+
+    @Test
+    fun remoteManualHiddenHidesPromotedLeafUnderHiddenSubfolderOnlyFromParent() {
+        val parent = BrowseFolderId.smb(3L, "share/root")
+        val promoted = BrowseEntryRemote.FolderGallery(
+            name = "@box-leaf",
+            relativeName = "box/leaf",
+            pageCount = 12,
+            coverFileName = "001.jpg",
+            imageFileNames = listOf("001.jpg"),
+            virtual = true,
+        )
+        val stored = setOf(BrowseManualHidePersist.itemKey(parent, "box"))
+
+        val taggedInParent = listOf(promoted).withManualHidden(parent, stored)
+        assertTrue(taggedInParent.single().manualHidden)
+        assertTrue(
+            taggedInParent.filterRemoteByContentMode(
+                BrowseContentMode.Media,
+                showHiddenFiles = false,
+            ).isEmpty(),
+        )
+        assertEquals(
+            1,
+            taggedInParent.filterRemoteByContentMode(
+                BrowseContentMode.Media,
+                showHiddenFiles = true,
+            ).size,
+        )
+
+        val insideBox = BrowseFolderId.smb(3L, "share/root/box")
+        val directLeaf = BrowseEntryRemote.FolderGallery(
+            name = "leaf",
+            relativeName = "leaf",
+            pageCount = 12,
+            coverFileName = "001.jpg",
+            imageFileNames = listOf("001.jpg"),
+        )
+        val taggedInside = listOf(directLeaf).withManualHidden(insideBox, stored)
+        assertFalse(taggedInside.single().manualHidden)
+    }
+
+    @Test
+    fun webDavArchiveManualHiddenRespectsParentRelativeName() {
+        val folder = BrowseFolderId.webDav(9L, "books")
+        val archive = BrowseEntryRemote.ArchiveGallery(
+            name = "vol1.cbz",
+            fileName = "vol1.cbz",
+            parentRelativeName = "series",
+        )
+        val key = BrowseManualHidePersist.itemKey(folder, "series/vol1.cbz")
+        val tagged = listOf(archive).withManualHidden(folder, setOf(key))
+        assertTrue(tagged.single().manualHidden)
+        assertFalse(tagged.single().hidden)
+    }
+
+    @Test
+    fun isPathHiddenCoversItemAndAncestorsForLibraryScan() {
+        val secretDir = BrowseFolderId.local(5L, "comics/secret")
+        val stored = setOf(secretDir.key)
+        assertTrue(BrowseManualHidePersist.isPathHidden(secretDir, stored))
+        assertTrue(BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(5L, "comics/secret/ch1"), stored))
+        assertTrue(BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(5L, "comics/secret/ch1/001.jpg"), stored))
+        assertFalse(BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(5L, "comics/secret2/001.jpg"), stored))
+        assertFalse(BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(5L, "comics/public/001.jpg"), stored))
+    }
+
+    @Test
+    fun matchesManualHideKeyCoversFolderDescendantsAndSyntheticGalleryOnly() {
+        val dirInfo = BaseGalleryInfo(gid = 1L, token = LOCAL_BROWSE_TOKEN, uploader = "1\u0000comics/sub")
+        val galleryInfo = BaseGalleryInfo(gid = 2L, token = LOCAL_FOLDER_TOKEN, uploader = "1\u0000comics/sub")
+        val childInfo = BaseGalleryInfo(gid = 3L, token = LOCAL_FILE_TOKEN, uploader = "/root/comics/sub/a.mp4")
+        val subFolder = BrowseFolderId.local(1L, "comics/sub")
+        val childFolder = BrowseFolderId.local(1L, "comics/sub/a.mp4")
+        val siblingFolder = BrowseFolderId.local(1L, "comics/sub2")
+
+        // Hiding the folder deletes folder, its gallery, and descendants, not siblings.
+        assertTrue(matchesManualHideKey(dirInfo, subFolder, subFolder.key))
+        assertTrue(matchesManualHideKey(galleryInfo, subFolder, subFolder.key))
+        assertTrue(matchesManualHideKey(childInfo, childFolder, subFolder.key))
+        assertFalse(matchesManualHideKey(dirInfo, siblingFolder, subFolder.key))
+
+        // Hiding synthetic current-folder gallery ("/.") matches the gallery row only.
+        val syntheticKey = BrowseManualHidePersist.itemKey(subFolder, "")
+        assertTrue(matchesManualHideKey(galleryInfo, subFolder, syntheticKey))
+        assertFalse(matchesManualHideKey(dirInfo, subFolder, syntheticKey))
+        assertFalse(matchesManualHideKey(childInfo, childFolder, syntheticKey))
+    }
+}

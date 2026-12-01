@@ -91,6 +91,16 @@ object HistoryHidePersist {
         rows.filterNot { hidesFromHistoryScreen(it, stored, lookup.places, lookup.roots) }
     }
 
+    /** History rows covered by one manual-hide [key] (exact item or descendants of a hidden folder). */
+    internal suspend fun rowsMatchingManualHideKey(rows: List<GalleryEntity>, key: String): List<GalleryEntity> = withIOContext {
+        if (rows.isEmpty() || key.isEmpty()) return@withIOContext emptyList()
+        val lookup = hideLookup(rows)
+        rows.filter { row ->
+            val folder = folderOfHistory(row, lookup.places[row.gid], lookup.roots) ?: return@filter false
+            matchesManualHideKey(row, folder, key)
+        }
+    }
+
     /** Remove every folder mark. History rows are left in place. */
     fun clearAll() {
         if (Settings.historyHideFolders.value.isEmpty()) return
@@ -98,7 +108,7 @@ object HistoryHidePersist {
         bump()
     }
 
-    private suspend fun resolveFolder(info: GalleryInfo): BrowseFolderId? {
+    internal suspend fun resolveFolder(info: GalleryInfo): BrowseFolderId? {
         val parsed = LocalHistory.parse(info)
         val library = if (parsed is LocalHistoryTarget.LibraryGallery) {
             LocalLibrary.loadGallery(info.gid)?.let { BrowseFolderId.local(it.rootId, it.relativePath) }
@@ -232,6 +242,29 @@ fun folderForAbsolutePath(path: String, roots: List<Pair<Long, String>>): Browse
         ?: return null
     val rel = norm.removePrefix(hit.second).trim('/')
     return BrowseFolderId.local(hit.first, rel)
+}
+
+fun matchesManualHideKey(
+    info: GalleryInfo,
+    folder: BrowseFolderId,
+    key: String,
+): Boolean {
+    if (key.isEmpty()) return false
+    if (key.endsWith("/.")) {
+        val baseKey = key.removeSuffix("/.")
+        return when (LocalHistory.parse(info)) {
+            is LocalHistoryTarget.LocalFolderGallery,
+            is LocalHistoryTarget.SmbFolderGallery,
+            is LocalHistoryTarget.WebDavFolderGallery,
+            is LocalHistoryTarget.LibraryGallery,
+            -> folder.key == baseKey
+            else -> false
+        }
+    }
+    val candidate = folder.key
+    if (candidate == key) return true
+    if (key.endsWith(":")) return candidate.startsWith(key)
+    return candidate.startsWith("$key/") || candidate.startsWith("$key|")
 }
 
 private fun parentFolder(folder: BrowseFolderId): BrowseFolderId? {

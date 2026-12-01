@@ -11,6 +11,7 @@ import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.library.BrowseFavorites
+import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
@@ -168,6 +169,16 @@ internal fun historyOverflowActions(
         favorited = historyItemFavorited(info, favoriteKeys),
         onFavorite = if (historyOverflowHasFavorite(info)) {
             { env.toggleFavorite(info) }
+        } else {
+            null
+        },
+        resolveManualHidden = if (LocalHistory.parse(info) !is LocalHistoryTarget.Orphan) {
+            { BrowseManualHidePersist.isHistoryItemHidden(info) }
+        } else {
+            null
+        },
+        onToggleHide = if (LocalHistory.parse(info) !is LocalHistoryTarget.Orphan) {
+            { BrowseManualHidePersist.toggleHistoryItem(info) }
         } else {
             null
         },

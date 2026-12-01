@@ -133,6 +133,7 @@ import com.hippo.ehviewer.library.safFolderLabel
 import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.library.toBrowseSections
 import com.hippo.ehviewer.library.withLocalZipCentralDirectory
+import com.hippo.ehviewer.library.withManualHidden
 import com.hippo.ehviewer.shortcuts.FolderHomeShortcut
 import com.hippo.ehviewer.shortcuts.FolderShortcutTarget
 import com.hippo.ehviewer.ui.ExplorerGestureEnabled
@@ -180,6 +181,7 @@ import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.browseZipAsDirTypeLabel
 import com.hippo.ehviewer.ui.main.directoryBrowseCover
+import com.hippo.ehviewer.ui.main.manualHideable
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
 import com.hippo.ehviewer.ui.main.rememberPhotoGridProgressIndex
@@ -291,6 +293,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     val showSmallGalleries by Settings.browseShowSmallGalleries.collectAsState()
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
     val showHiddenFiles by Settings.browseShowHiddenFiles.collectAsState()
+    val manualHiddenKeys by Settings.browseManualHiddenItems.collectAsState()
     val showVirtualGalleries = rememberEffectiveVirtualGalleries(folderId)
     val effectiveSquareGridMode = rememberEffectiveSquareGridMode(folderId)
     val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
@@ -313,19 +316,22 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         showSmallGalleries,
         smallGalleryMinPages,
         showHiddenFiles,
+        manualHiddenKeys,
+        folderId,
         showVirtualGalleries,
         maxVirtualGallerySubfolders,
         virtual,
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
+        val taggedEntries = displayEntries.withManualHidden(folderId, manualHiddenKeys)
         val base = when (virtual) {
             BrowseVirtualKind.PhotoGrid ->
-                displayEntries
+                taggedEntries
                     .filterIsInstance<BrowseEntry.RegularFile>()
-                    .filter { isImageFileName(it.name) }
+                    .filter { (showHiddenFiles || !it.isHidden) && isImageFileName(it.name) }
                     .sortedWith { a, b -> naturalCompare(a.name, b.name) }
             BrowseVirtualKind.VideoFolder ->
-                displayEntries
+                taggedEntries
                     .filterByContentMode(
                         BrowseContentMode.Video,
                         showHiddenFiles,
@@ -335,7 +341,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                     )
                     .filterSmallGalleries(showSmallGalleries, smallGalleryMinPages)
             BrowseVirtualKind.ZipPlainFolder ->
-                displayEntries
+                taggedEntries
                     .filterByContentMode(
                         BrowseContentMode.Folder,
                         showHiddenFiles,
@@ -347,7 +353,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             BrowseVirtualKind.RpcShareRoot,
             BrowseVirtualKind.None,
             ->
-                displayEntries
+                taggedEntries
                     .filterByContentMode(
                         contentMode,
                         showHiddenFiles,
@@ -2706,7 +2712,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             sizeBytes = dir.size,
             lastModifiedMs = dir.lastModifiedMs,
         ),
-    )
+    ).manualHideable(folderId, dir.relativeName, manualHiddenKeys)
 
     fun folderGalleryOverflow(entry: BrowseEntry.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
@@ -2747,7 +2753,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             lastModifiedMs = entry.lastModifiedMs,
             progressGid = folderEntryProgressGid(entry),
         ),
-    )
+    ).manualHideable(folderId, entry.relativeName, manualHiddenKeys)
 
     fun archiveOverflow(entry: BrowseEntry.ArchiveGallery) = (
         if (isPdfOrEbookFileName(entry.name)) {
@@ -2805,7 +2811,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             pageCount = if (showGalleryPages) entry.pageCount else 0,
             lastModifiedMs = entry.lastModifiedMs,
         ),
-    ).copy(recordOpen = { recordArchiveOpened(entry) })
+    ).copy(recordOpen = { recordArchiveOpened(entry) }).manualHideable(folderId, entry.name, manualHiddenKeys)
 
     fun videoOverflow(
         path: okio.Path,
@@ -2845,7 +2851,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             sizeBytes = sizeBytes,
             lastModifiedMs = lastModifiedMs,
         ),
-    )
+    ).manualHideable(folderId, relativeName, manualHiddenKeys)
 
     fun fileOverflow(
         path: okio.Path,
@@ -2946,7 +2952,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                 sizeBytes = sizeBytes,
                 lastModifiedMs = lastModifiedMs,
             ),
-        ).copy(recordOpen = { recordFileOpened(path) })
+        ).copy(recordOpen = { recordFileOpened(path) }).manualHideable(folderId, relativeName, manualHiddenKeys)
     }
 
     Scaffold(

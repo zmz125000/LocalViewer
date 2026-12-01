@@ -944,6 +944,7 @@
     <string name="browse_task_status_output">%1$s · %2$s</string>
     <string name="browse_clear">清除</string>
     <string name="browse_hide">隐藏</string>
+    <string name="browse_unhide">取消隐藏</string>
     <string name="browse_pause">暂停</string>
     <string name="browse_resume">恢复</string>
     <string name="browse_background">后台</string>

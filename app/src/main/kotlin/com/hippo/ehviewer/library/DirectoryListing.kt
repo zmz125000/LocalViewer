@@ -53,6 +53,12 @@ sealed interface BrowseEntry {
     /** Dot name / `.nomedia` dir / SMB HIDDEN — UI filters via [Settings.browseShowHiddenFiles]. */
     val hidden: Boolean
 
+    /** Manually hidden by the user in folder view — same UI filtering as [hidden], stored separately. */
+    val manualHidden: Boolean
+
+    /** Effective hidden state for folder view filtering (filesystem or manual). */
+    val isHidden: Boolean get() = hidden || manualHidden
+
     /**
      * Lazy-scanner promotion (`@S` galleries / video leaves / promoted video files).
      * UI filters via [Settings.browseShowVirtualGalleries]. Real FS names that happen to
@@ -94,6 +100,7 @@ sealed interface BrowseEntry {
         /** Zip-as-dir: live zip file size. 0 for real directories. */
         override val size: Long = 0L,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
     ) : BrowseEntry
 
@@ -112,6 +119,7 @@ sealed interface BrowseEntry {
         /** Zip-as-dir: live zip file size. 0 for real folders. */
         override val size: Long = 0L,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
         val imageFileNames: List<String> = emptyList(),
     ) : BrowseEntry
@@ -124,6 +132,7 @@ sealed interface BrowseEntry {
         /** Image pages when known (local listing/scan). 0 = not counted yet. */
         val pageCount: Int = 0,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
     ) : BrowseEntry
 
@@ -139,6 +148,7 @@ sealed interface BrowseEntry {
         override val size: Long = 0L,
         override val lastModifiedMs: Long = 0L,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
         /** Relative path under the listed directory (`S/leaf/clip.mp4` for promoted leaves). */
         val relativeName: String = path.name,
@@ -154,6 +164,7 @@ sealed interface BrowseEntry {
         override val size: Long = 0L,
         override val lastModifiedMs: Long = 0L,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
     ) : BrowseEntry
 }
@@ -262,6 +273,12 @@ sealed interface BrowseEntryRemote {
     /** Dot name / `.nomedia` dir / SMB HIDDEN — UI filters via [Settings.browseShowHiddenFiles]. */
     val hidden: Boolean
 
+    /** Manually hidden by the user in folder view — same UI filtering as [hidden], stored separately. */
+    val manualHidden: Boolean
+
+    /** Effective hidden state for folder view filtering (filesystem or manual). */
+    val isHidden: Boolean get() = hidden || manualHidden
+
     /**
      * Lazy-scanner promotion (`@S` galleries / video leaves / promoted video files).
      * UI filters via [Settings.browseShowVirtualGalleries]. Real FS names that happen to
@@ -301,6 +318,7 @@ sealed interface BrowseEntryRemote {
         override val lastModifiedMs: Long = 0L,
         override val size: Long = 0L,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
         /**
          * Slim live listing did not include this direct folder. Keep classified
@@ -326,6 +344,7 @@ sealed interface BrowseEntryRemote {
         /** Zip-as-dir: live zip file size. 0 for real folders. */
         override val size: Long = 0L,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
     ) : BrowseEntryRemote
 
@@ -338,6 +357,7 @@ sealed interface BrowseEntryRemote {
         /** Image pages when known (local listing/scan). 0 = not counted yet. */
         val pageCount: Int = 0,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
     ) : BrowseEntryRemote
 
@@ -352,6 +372,7 @@ sealed interface BrowseEntryRemote {
         override val size: Long = 0L,
         override val lastModifiedMs: Long = 0L,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
     ) : BrowseEntryRemote
 
@@ -361,6 +382,7 @@ sealed interface BrowseEntryRemote {
         override val size: Long = 0L,
         override val lastModifiedMs: Long = 0L,
         override val hidden: Boolean = false,
+        override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
     ) : BrowseEntryRemote
 }

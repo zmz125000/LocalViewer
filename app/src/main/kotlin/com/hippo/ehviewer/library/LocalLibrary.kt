@@ -585,6 +585,7 @@ object LocalLibrary {
         if (files.isEmpty()) return@withIOContext 0
         scanMutex.withLock {
             val includeHidden = Settings.scanHiddenFiles.value
+            val manualHidden = if (includeHidden) emptySet() else Settings.browseManualHiddenItems.value
             val roots = db.libraryRootDao().listByRole(LIBRARY_ROOT_ROLE_LIBRARY)
             var applied = 0
             for (root in roots) {
@@ -609,6 +610,9 @@ object LocalLibrary {
                     ) ?: continue
                     val folderKey = folderRel.ifEmpty { "." }
                     val fileRel = if (folderRel.isEmpty()) file.name else "$folderRel/${file.name}"
+                    if (!includeHidden && BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(root.id, fileRel), manualHidden)) {
+                        continue
+                    }
                     val folderId = if (file.video) {
                         libraryVideoFolderId(root.id, folderKey)
                     } else {

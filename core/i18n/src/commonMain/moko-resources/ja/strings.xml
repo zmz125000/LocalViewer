@@ -1125,6 +1125,7 @@
     <string name="browse_task_status_output">%1$s · %2$s</string>
     <string name="browse_clear">クリア</string>
     <string name="browse_hide">隠す</string>
+    <string name="browse_unhide">再表示</string>
     <string name="browse_pause">一時停止</string>
     <string name="browse_resume">再開</string>
     <string name="browse_background">バックグラウンド</string>

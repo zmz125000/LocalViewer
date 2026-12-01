@@ -272,6 +272,9 @@ object Settings : DataStorePreferences(null) {
      */
     val browseShowHiddenFiles = boolPref("browse_show_hidden_files", false)
 
+    /** Folder view: manually hidden item keys (reuses BrowseFolderId key format). */
+    val browseManualHiddenItems = stringSetPref("browse_manual_hidden_items", emptySet())
+
     /**
      * Folder top-bar: show lazy-scan promoted `@…` galleries/videos/dirs.
      * Default on. When off, hide promotions and show [DirPresence.PromotedShell] real dirs.

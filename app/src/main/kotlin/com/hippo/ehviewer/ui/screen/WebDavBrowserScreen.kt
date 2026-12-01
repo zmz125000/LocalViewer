@@ -128,6 +128,7 @@ import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.selectCachedFolderListing
 import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.library.toRemoteBrowseSections
+import com.hippo.ehviewer.library.withManualHidden
 import com.hippo.ehviewer.shortcuts.FolderHomeShortcut
 import com.hippo.ehviewer.shortcuts.FolderShortcutTarget
 import com.hippo.ehviewer.ui.DrawerHandle
@@ -176,6 +177,7 @@ import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.browseZipAsDirTypeLabel
+import com.hippo.ehviewer.ui.main.manualHideable
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
 import com.hippo.ehviewer.ui.main.rememberPhotoGridProgressIndex
@@ -415,6 +417,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val showSmallGalleries by Settings.browseShowSmallGalleries.collectAsState()
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
     val showHiddenFiles by Settings.browseShowHiddenFiles.collectAsState()
+    val manualHiddenKeys by Settings.browseManualHiddenItems.collectAsState()
     val showVirtualGalleries = rememberEffectiveVirtualGalleries(folderId)
     val effectiveSquareGridMode = rememberEffectiveSquareGridMode(folderId)
     val maxVirtualGallerySubfolders by Settings.browseVirtualGalleryMaxSubfolders.collectAsState()
@@ -425,19 +428,22 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         showSmallGalleries,
         smallGalleryMinPages,
         showHiddenFiles,
+        manualHiddenKeys,
+        folderId,
         showVirtualGalleries,
         maxVirtualGallerySubfolders,
         virtual,
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
+        val taggedEntries = displayEntries.withManualHidden(folderId, manualHiddenKeys)
         val base = when (virtual) {
             BrowseVirtualKind.PhotoGrid ->
-                displayEntries
+                taggedEntries
                     .filterIsInstance<BrowseEntryRemote.RegularFile>()
-                    .filter { isImageFileName(it.fileName.substringAfterLast('/')) }
+                    .filter { (showHiddenFiles || !it.isHidden) && isImageFileName(it.fileName.substringAfterLast('/')) }
                     .sortedWith { a, b -> naturalCompare(a.name, b.name) }
             BrowseVirtualKind.ZipPlainFolder ->
-                displayEntries
+                taggedEntries
                     .filterRemoteByContentMode(
                         BrowseContentMode.Folder,
                         showHiddenFiles,
@@ -447,7 +453,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     )
                     .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages)
             BrowseVirtualKind.VideoFolder ->
-                displayEntries
+                taggedEntries
                     .filterRemoteByContentMode(
                         BrowseContentMode.Video,
                         showHiddenFiles,
@@ -459,7 +465,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             BrowseVirtualKind.RpcShareRoot,
             BrowseVirtualKind.None,
             ->
-                displayEntries
+                taggedEntries
                     .filterRemoteByContentMode(
                         contentMode,
                         showHiddenFiles,
@@ -2159,7 +2165,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             sizeBytes = sizeBytes,
             lastModifiedMs = lastModifiedMs,
         ),
-    )
+    ).manualHideable(folderId, name, manualHiddenKeys)
 
     fun folderGalleryOverflow(entry: BrowseEntryRemote.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
@@ -2204,7 +2210,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             lastModifiedMs = entry.lastModifiedMs,
             progressGid = folderEntryProgressGid(entry),
         ),
-    )
+    ).manualHideable(folderId, entry.relativeName, manualHiddenKeys)
 
     fun archiveOverflow(entry: BrowseEntryRemote.ArchiveGallery): BrowseOverflowActions {
         val remote = joinRemoteArchivePath("", entry.parentRelativeName, entry.fileName)
@@ -2306,7 +2312,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 pageCount = if (showGalleryPages) entry.pageCount else 0,
                 lastModifiedMs = entry.lastModifiedMs,
             ),
-        ).copy(recordOpen = { recordArchiveOpened(entry) })
+        ).copy(recordOpen = { recordArchiveOpened(entry) }).manualHideable(folderId, remote, manualHiddenKeys)
     }
 
     fun videoOverflow(
@@ -2342,7 +2348,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             sizeBytes = sizeBytes,
             lastModifiedMs = lastModifiedMs,
         ),
-    )
+    ).manualHideable(folderId, fileName, manualHiddenKeys)
 
     /** Regular-file MOBI/AZW/AZW3 image reader. Gallery extract, not the text ebook. */
     fun openMobiImageReader(fileName: String) {
@@ -2485,7 +2491,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             sizeBytes = sizeBytes,
             lastModifiedMs = lastModifiedMs,
         ),
-    ).copy(recordOpen = { recordFileOpened(fileName) })
+    ).manualHideable(folderId, fileName, manualHiddenKeys).copy(recordOpen = { recordFileOpened(fileName) })
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
