@@ -1205,6 +1205,8 @@
     <string name="pref_webtoon_landscape_off">關閉</string>
     <string name="pref_webtoon_landscape_horizontal">橫向連續</string>
     <string name="pref_webtoon_landscape_dual">雙頁</string>
+    <string name="horizontal_strip_viewer">橫向連續</string>
+    <string name="pref_webtoon_rtl">從右到左</string>
     <string name="pref_dual_page_slideshow">雙頁（幻燈片）</string>
     <string name="pref_slideshow_screen_widget">螢幕小工具</string>
     <string name="pref_screen_widget_options">小工具選項</string>

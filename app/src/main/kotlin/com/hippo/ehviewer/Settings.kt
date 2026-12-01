@@ -1415,6 +1415,9 @@ object Settings : DataStorePreferences(null) {
     val webtoonLandscapeMode = intPref("pref_webtoon_landscape_mode", WEBTOON_LANDSCAPE_HORIZONTAL)
     val pdfWebtoonLandscapeMode = intPref("pref_pdf_webtoon_landscape_mode", WEBTOON_LANDSCAPE_DUAL)
 
+    /** Horizontal strip scroll and seek-bar direction in webtoon modes. On (default): RTL. */
+    val webtoonRtl = boolPref("pref_webtoon_rtl", true)
+
     const val LANDSCAPE_COVER_AUTO = 0
     const val LANDSCAPE_COVER_ON = 1
     const val LANDSCAPE_COVER_OFF = 2

@@ -49,10 +49,12 @@ fun WebtoonViewer(
     onNextFolder: () -> Unit = {},
     onBack: () -> Unit = {},
     /**
-     * Landscape dual: continuous horizontal strip (no page pairing).
-     * Always right-to-left (manga): page 0 on the right, next pages toward the left.
+     * Continuous horizontal strip (no page pairing): Strip mode or landscape webtoon horizontal.
+     * Laid out right-to-left when [horizontalRtl] is true, left-to-right when false.
      */
     horizontal: Boolean = false,
+    /** Horizontal strip scroll direction: true = RTL (page 0 on right), false = LTR (page 0 on left). */
+    horizontalRtl: Boolean = true,
     /** Landscape dual-page vertical webtoon: paired spreads stacked vertically with no dual-page gap. */
     dualPage: Boolean = false,
     /** First page is a solo landscape cover when [dualPage] is true. */
@@ -68,8 +70,7 @@ fun WebtoonViewer(
     val items = pageLoader.pages
     val zoomableState = rememberZoomableState(zoomSpec = WebtoonZoomSpec)
     val density = LocalDensity.current
-    // Horizontal dual webtoon reads RTL like a manga strip.
-    val isRtl = horizontal
+    val isRtl = horizontal && horizontalRtl
     val paddingPercent by Settings.webtoonSidePadding.collectAsState()
     // Viewport from onSizeChanged only (not layoutInfo). Reading layoutInfo inside strip
     // items recomposes every scroll frame; landscape dual shows many narrow pages so that
@@ -200,15 +201,16 @@ fun WebtoonViewer(
         0f
     }
 
-    // key axis/layout so vertical ↔ horizontal ↔ dual swaps do not reuse incompatible item measure.
+    // key axis/layout so vertical ↔ horizontal ↔ dual ↔ RTL swaps do not reuse incompatible item measure.
     val scrollSettled = remember(stripState) { { !stripState.isScrollInProgress } }
     readerDrawScaleProvider(zoomableState, scrollSettled = scrollSettled) {
-        key(horizontal, dualPage, landscapeCover) {
+        key(horizontal, isRtl, dualPage, landscapeCover) {
             WebtoonStrip(
                 state = stripState,
                 itemCount = itemCount,
                 horizontal = horizontal,
                 userScrollEnabled = !multiTouch,
+                reverseLayout = horizontalRtl,
                 sidePadding = sidePadding,
                 gap = gap,
                 cacheFraction = cacheFraction,

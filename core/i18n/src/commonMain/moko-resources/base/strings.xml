@@ -1142,6 +1142,8 @@
     <string name="pref_webtoon_landscape_off">Off</string>
     <string name="pref_webtoon_landscape_horizontal">Horizontal strip</string>
     <string name="pref_webtoon_landscape_dual">Dual pages</string>
+    <string name="horizontal_strip_viewer">Horizontal strip</string>
+    <string name="pref_webtoon_rtl">Right to left</string>
     <string name="pref_dual_page_slideshow">Dual pages (slideshow)</string>
     <string name="pref_dual_page_landscape_summary">In landscape, show two pages per screen for LTR, RTL, and vertical. Webtoon uses a horizontal strip instead. Portrait is unchanged.</string>
     <string name="pref_landscape_cover">Landscape cover</string>

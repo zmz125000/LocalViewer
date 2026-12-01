@@ -1197,6 +1197,8 @@
     <string name="pref_webtoon_landscape_off">关闭</string>
     <string name="pref_webtoon_landscape_horizontal">横向连续</string>
     <string name="pref_webtoon_landscape_dual">双页</string>
+    <string name="horizontal_strip_viewer">横向连续</string>
+    <string name="pref_webtoon_rtl">从右到左</string>
     <string name="pref_dual_page_slideshow">双页（幻灯片）</string>
     <string name="pref_dual_page_landscape_summary">横屏时左右翻页与纵向翻页一屏两页；条漫改为横向连续。竖屏不变。</string>
     <string name="pref_landscape_cover">横向封面</string>

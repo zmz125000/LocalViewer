@@ -33,13 +33,18 @@ fun isWebtoonHorizontalMode(
     webtoonLandscapeMode: Int,
     isLandscape: Boolean,
     type: ReadingModeType,
-): Boolean = isLandscape && ReadingModeType.isWebtoon(type) && webtoonLandscapeMode == Settings.WEBTOON_LANDSCAPE_HORIZONTAL
+): Boolean = type == ReadingModeType.HORIZONTAL_STRIP || (
+    isLandscape && ReadingModeType.isWebtoon(type) && webtoonLandscapeMode == Settings.WEBTOON_LANDSCAPE_HORIZONTAL
+    )
 
 fun isWebtoonDualMode(
     webtoonLandscapeMode: Int,
     isLandscape: Boolean,
     type: ReadingModeType,
-): Boolean = isLandscape && ReadingModeType.isWebtoon(type) && webtoonLandscapeMode == Settings.WEBTOON_LANDSCAPE_DUAL
+): Boolean = type != ReadingModeType.HORIZONTAL_STRIP &&
+    isLandscape &&
+    ReadingModeType.isWebtoon(type) &&
+    webtoonLandscapeMode == Settings.WEBTOON_LANDSCAPE_DUAL
 
 /**
  * @param cover first page is a persisted landscape cover: slot 0 is that page alone,

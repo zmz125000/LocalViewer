@@ -1,7 +1,10 @@
 package com.hippo.ehviewer.ui.reader
 
 import androidx.compose.ui.geometry.Size
+import com.hippo.ehviewer.Settings
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -131,5 +134,21 @@ class DualPageSpreadTest {
         assertEquals(null to 0, dualLeftRight(0, 5, isRtl = true, cover = true))
         assertEquals(1 to 2, dualLeftRight(1, 5, isRtl = false, cover = true))
         assertEquals(4 to 3, dualLeftRight(2, 5, isRtl = true, cover = true))
+    }
+
+    @Test
+    fun `horizontal strip mode is webtoon horizontal in portrait and landscape`() {
+        assertTrue(ReadingModeType.isWebtoon(ReadingModeType.HORIZONTAL_STRIP))
+        assertFalse(ReadingModeType.isVertical(ReadingModeType.HORIZONTAL_STRIP))
+        for (landscape in listOf(false, true)) {
+            for (pref in listOf(
+                Settings.WEBTOON_LANDSCAPE_OFF,
+                Settings.WEBTOON_LANDSCAPE_HORIZONTAL,
+                Settings.WEBTOON_LANDSCAPE_DUAL,
+            )) {
+                assertTrue(isWebtoonHorizontalMode(pref, landscape, ReadingModeType.HORIZONTAL_STRIP))
+                assertFalse(isWebtoonDualMode(pref, landscape, ReadingModeType.HORIZONTAL_STRIP))
+            }
+        }
     }
 }

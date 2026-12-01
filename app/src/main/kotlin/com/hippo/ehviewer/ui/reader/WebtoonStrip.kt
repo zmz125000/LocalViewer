@@ -133,6 +133,7 @@ internal fun measureWebtoonStrip(
     scrollDelta: Float,
     isSizeStable: (Int) -> Boolean,
     measureItem: (Int) -> Int,
+    reverseLayout: Boolean = true,
 ): WebtoonMeasureResult {
     if (itemCount <= 0 || viewportMainSize <= 0) {
         return WebtoonMeasureResult(
@@ -276,7 +277,7 @@ internal fun measureWebtoonStrip(
     }
 
     fun MeasuredSlot.toStripItem(): WebtoonStripItem {
-        val screenStart = if (horizontal) viewportMainSize - end else start
+        val screenStart = if (horizontal && reverseLayout) viewportMainSize - end else start
         return WebtoonStripItem(
             index = index,
             offset = start,
@@ -490,8 +491,8 @@ fun rememberWebtoonStripState(
  * Bidirectional-anchored virtualized strip for webtoon / continuous reading.
  *
  * Vertical mode (`horizontal = false`) lays pages top-to-bottom.
- * Horizontal mode (`horizontal = true`) lays pages physically right-to-left (manga strip:
- * page 0 on the right, higher indices toward the left).
+ * Horizontal mode (`horizontal = true`) lays pages physically right-to-left when [reverseLayout]
+ * is true (page 0 on the right, higher indices toward the left), or left-to-right when false.
  */
 @Composable
 fun WebtoonStrip(
@@ -499,6 +500,7 @@ fun WebtoonStrip(
     itemCount: Int,
     horizontal: Boolean,
     userScrollEnabled: Boolean,
+    reverseLayout: Boolean = true,
     sidePadding: Dp = 0.dp,
     gap: Dp = 0.dp,
     cacheFraction: Float = SCROLL_FRACTION,
@@ -510,8 +512,10 @@ fun WebtoonStrip(
 ) {
     val orientation = if (horizontal) Orientation.Horizontal else Orientation.Vertical
     // Vertical: dragging finger UP (dy < 0) scrolls forward (delta > 0) -> reverseDirection = true.
-    // Horizontal physical RTL: dragging finger RIGHT (dx > 0) pulls left pages in (delta > 0) -> reverseDirection = false.
-    val reverseDirection = !horizontal
+    // Horizontal LTR: dragging finger LEFT (dx < 0) scrolls forward (delta > 0) -> reverseDirection = true.
+    // Horizontal RTL: dragging finger RIGHT (dx > 0) pulls left pages in (delta > 0) -> reverseDirection = false.
+    val horizontalRtl = horizontal && reverseLayout
+    val reverseDirection = !horizontalRtl
     val overscrollEffect = rememberOverscrollEffect()
     val scope = rememberCoroutineScope()
     val currentItemContent = rememberUpdatedState(itemContent)
@@ -531,7 +535,7 @@ fun WebtoonStrip(
                     maxValue = {
                         if (state.canScrollForward) itemCount.toFloat() else state.accessibilityScrollPosition
                     },
-                    reverseScrolling = horizontal,
+                    reverseScrolling = horizontalRtl,
                 )
                 if (horizontal) horizontalScrollAxisRange = range else verticalScrollAxisRange = range
                 if (userScrollEnabled) {
@@ -606,6 +610,7 @@ fun WebtoonStrip(
                 }
                 placeables.maxOfOrNull { if (horizontal) it.width else it.height } ?: 0
             },
+            reverseLayout = reverseLayout,
         )
 
         state.applyMeasureResult(

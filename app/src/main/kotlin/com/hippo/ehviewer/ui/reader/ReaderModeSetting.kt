@@ -57,36 +57,38 @@ fun ReaderModeSetting(
         )
     }
     if (isWebtoon) {
-        val webtoonLandscapeMode = (if (isDocument) Settings.pdfWebtoonLandscapeMode else Settings.webtoonLandscapeMode).asMutableState()
-        SpinnerChoice(
-            title = stringResource(id = R.string.pref_dual_page_landscape),
-            entries = arrayOf(
-                stringResource(id = R.string.pref_webtoon_landscape_off),
-                stringResource(id = R.string.pref_webtoon_landscape_horizontal),
-                stringResource(id = R.string.pref_webtoon_landscape_dual),
-            ),
-            values = listOf(
-                Settings.WEBTOON_LANDSCAPE_OFF,
-                Settings.WEBTOON_LANDSCAPE_HORIZONTAL,
-                Settings.WEBTOON_LANDSCAPE_DUAL,
-            ),
-            field = webtoonLandscapeMode,
-        )
-        AnimatedVisibility(visible = webtoonLandscapeMode.value == Settings.WEBTOON_LANDSCAPE_DUAL) {
+        if (readingMode.value != ReadingModeType.HORIZONTAL_STRIP.prefValue) {
+            val webtoonLandscapeMode = (if (isDocument) Settings.pdfWebtoonLandscapeMode else Settings.webtoonLandscapeMode).asMutableState()
             SpinnerChoice(
-                title = stringResource(id = R.string.pref_landscape_cover),
+                title = stringResource(id = R.string.pref_dual_page_landscape),
                 entries = arrayOf(
-                    stringResource(id = R.string.pref_landscape_cover_auto),
-                    stringResource(id = R.string.pref_landscape_cover_on),
-                    stringResource(id = R.string.pref_landscape_cover_off),
+                    stringResource(id = R.string.pref_webtoon_landscape_off),
+                    stringResource(id = R.string.pref_webtoon_landscape_horizontal),
+                    stringResource(id = R.string.pref_webtoon_landscape_dual),
                 ),
                 values = listOf(
-                    Settings.LANDSCAPE_COVER_AUTO,
-                    Settings.LANDSCAPE_COVER_ON,
-                    Settings.LANDSCAPE_COVER_OFF,
+                    Settings.WEBTOON_LANDSCAPE_OFF,
+                    Settings.WEBTOON_LANDSCAPE_HORIZONTAL,
+                    Settings.WEBTOON_LANDSCAPE_DUAL,
                 ),
-                field = Settings.landscapeCover.asMutableState(),
+                field = webtoonLandscapeMode,
             )
+            AnimatedVisibility(visible = webtoonLandscapeMode.value == Settings.WEBTOON_LANDSCAPE_DUAL) {
+                SpinnerChoice(
+                    title = stringResource(id = R.string.pref_landscape_cover),
+                    entries = arrayOf(
+                        stringResource(id = R.string.pref_landscape_cover_auto),
+                        stringResource(id = R.string.pref_landscape_cover_on),
+                        stringResource(id = R.string.pref_landscape_cover_off),
+                    ),
+                    values = listOf(
+                        Settings.LANDSCAPE_COVER_AUTO,
+                        Settings.LANDSCAPE_COVER_ON,
+                        Settings.LANDSCAPE_COVER_OFF,
+                    ),
+                    field = Settings.landscapeCover.asMutableState(),
+                )
+            }
         }
     } else {
         val dualPageLandscape = Settings.dualPageLandscape.asMutableState()
@@ -433,6 +435,10 @@ private fun WebtoonSetting() = Column {
         entries = stringArrayResource(id = com.hippo.ehviewer.R.array.webtoon_side_padding),
         values = integerArrayResource(id = com.hippo.ehviewer.R.array.webtoon_side_padding_values).toList(),
         field = Settings.webtoonSidePadding.asMutableState(),
+    )
+    SwitchChoice(
+        title = stringResource(id = R.string.pref_webtoon_rtl),
+        field = Settings.webtoonRtl.asMutableState(),
     )
     SwitchChoice(
         title = stringResource(id = R.string.pref_crop_borders),

@@ -36,8 +36,10 @@ fun GalleryPager(
     onBack: () -> Unit = {},
     /** Landscape dual pref active (pref + landscape) for paged modes. */
     dualActive: Boolean = false,
-    /** Landscape horizontal strip active for webtoon modes. */
+    /** Horizontal strip active for webtoon modes (Strip mode or landscape horizontal strip). */
     webtoonHorizontal: Boolean = false,
+    /** Horizontal strip scroll direction: true = RTL, false = LTR. */
+    webtoonRtl: Boolean = true,
     /** Landscape dual-page vertical active for webtoon modes. */
     webtoonDual: Boolean = false,
     /** First page is a persisted landscape cover (solo slot). */
@@ -110,6 +112,7 @@ fun GalleryPager(
             onNextFolder = onNextFolder,
             onBack = onBack,
             horizontal = webtoonHorizontal,
+            horizontalRtl = webtoonRtl,
             dualPage = webtoonDual,
             landscapeCover = landscapeCover,
             modifier = modifier.readerMouseWheelList(webtoonStripState),

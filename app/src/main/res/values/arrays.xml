@@ -623,6 +623,7 @@
         <item>@string/vertical_viewer</item>
         <item>@string/webtoon_viewer</item>
         <item>@string/vertical_plus_viewer</item>
+        <item>@string/horizontal_strip_viewer</item>
         <item>@string/slideshow_viewer</item>
     </string-array>
 
