@@ -188,4 +188,30 @@ class SquareGridModeTest {
         assertFalse(browseUseGrid(listMode = 0, BrowseContentMode.Media, BrowseVirtualKind.None, squareGridLocked = true))
         assertTrue(browseUseGrid(listMode = 1, BrowseContentMode.Media, BrowseVirtualKind.None, squareGridLocked = true))
     }
+
+    @Test
+    fun libraryBookCoverLockAppliesOffWithoutAffectingGlobalMode() {
+        val unlocked = emptySet<String>()
+        val locked = setOf(BrowseSquareGridPersist.LIBRARY_KEY)
+
+        assertFalse(BrowseSquareGridPersist.isLibraryLocked(unlocked))
+        assertEquals(
+            SquareGridMode.All,
+            BrowseSquareGridPersist.effectiveForLibrary(unlocked, SquareGridMode.All.prefValue),
+        )
+        assertEquals(
+            SquareGridMode.On,
+            BrowseSquareGridPersist.effectiveForLibrary(unlocked, SquareGridMode.On.prefValue),
+        )
+
+        assertTrue(BrowseSquareGridPersist.isLibraryLocked(locked))
+        assertEquals(
+            SquareGridMode.Off,
+            BrowseSquareGridPersist.effectiveForLibrary(locked, SquareGridMode.All.prefValue),
+        )
+        assertEquals(
+            SquareGridMode.Off,
+            BrowseSquareGridPersist.effectiveForLibrary(locked, SquareGridMode.On.prefValue),
+        )
+    }
 }

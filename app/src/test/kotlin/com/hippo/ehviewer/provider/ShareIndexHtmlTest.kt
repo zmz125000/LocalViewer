@@ -116,6 +116,22 @@ class ShareIndexHtmlTest {
     }
 
     @Test
+    fun subdirInGalleryModeKeepsPhotoVideoFileFilters() {
+        val html = ExternalHttpStreamServer.buildShareIndexHtml(
+            heading = "Sub",
+            showParent = true,
+            dirs = emptyList(),
+            files = listOf("01.jpg", "clip.mp4", "notes.txt"),
+            galleryMode = true,
+        )
+        assertTrue(html.contains("id=\"filter-all\""))
+        assertTrue(html.contains("id=\"filter-photo\""))
+        assertTrue(html.contains("id=\"filter-video\""))
+        assertTrue(html.contains("id=\"filter-file\""))
+        assertTrue(html.contains("href=\"../\">..</a>"))
+    }
+
+    @Test
     fun galleryOnlyDirSourceCollectsDirectImagesOnly() {
         val backing = object : ExternalHttpStreamServer.HttpDirSource {
             override fun list(relativeDir: String): ExternalHttpStreamServer.HttpDirIndex = if (relativeDir.isEmpty()) {
