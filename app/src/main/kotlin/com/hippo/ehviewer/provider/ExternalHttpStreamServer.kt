@@ -1230,7 +1230,7 @@ object ExternalHttpStreamServer {
     private fun sessionForPath(path: String, table: ConcurrentHashMap<String, Session>): Session? {
         val rawPath = path.substringBefore('?')
         val segs = runCatching {
-            rawPath.trim('/').split('/').map { URLDecoder.decode(it, Charsets.UTF_8) }
+            rawPath.trim('/').split('/').map { URLDecoder.decode(it, "UTF-8") }
         }.getOrNull() ?: return null
         if (segs.size < 2 || segs[0] != "s") return null
         return table[segs[1]]
@@ -1303,7 +1303,7 @@ object ExternalHttpStreamServer {
         // /s/{sessionId}/{fileName} → file body (Range)
         val rawPath = request.path.substringBefore('?')
         val segs = runCatching {
-            rawPath.trim('/').split('/').map { URLDecoder.decode(it, Charsets.UTF_8) }
+            rawPath.trim('/').split('/').map { URLDecoder.decode(it, "UTF-8") }
         }.getOrElse {
             writeSimple(output, 400, "Bad Request", keepAlive = false)
             return false
@@ -1712,7 +1712,7 @@ object ExternalHttpStreamServer {
             if (name != key) continue
             if (eq < 0) return ""
             return runCatching {
-                URLDecoder.decode(part.substring(eq + 1), Charsets.UTF_8)
+                URLDecoder.decode(part.substring(eq + 1), "UTF-8")
             }.getOrDefault("")
         }
         return null

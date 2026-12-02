@@ -3,6 +3,7 @@ package com.hippo.ehviewer.image.hdr
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
+import android.os.Build
 import androidx.exifinterface.media.ExifInterface
 import com.ehviewer.core.files.openFileDescriptor
 import com.hippo.ehviewer.jni.convertSourceEncodedStill
@@ -210,10 +211,14 @@ private fun encodePlatformSource(source: Path, name: String, input: ByteBuffer, 
     val orientation = runCatching {
         source.openFileDescriptor("r").use { ExifInterface(it.fileDescriptor).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }
     }.getOrDefault(1).coerceIn(1, 8)
+    val isBt2020Pq = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        space == ColorSpace.get(ColorSpace.Named.BT2020_PQ)
+    val isBt2020Hlg = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        space == ColorSpace.get(ColorSpace.Named.BT2020_HLG)
     val pngTags = if (ext == "png") pngColorTags(input) else null
     if (quality.toneMapping.enabled && (
             pngTags?.second in listOf(16, 18) ||
-                space == ColorSpace.get(ColorSpace.Named.BT2020_PQ) || space == ColorSpace.get(ColorSpace.Named.BT2020_HLG) ||
+                isBt2020Pq || isBt2020Hlg ||
                 space == ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB) || space == ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB)
             )
     ) {
@@ -226,15 +231,15 @@ private fun encodePlatformSource(source: Path, name: String, input: ByteBuffer, 
         val primaries = when {
             profile != null -> 2
             space == ColorSpace.get(ColorSpace.Named.DISPLAY_P3) -> 12
-            space == ColorSpace.get(ColorSpace.Named.BT2020) || space == ColorSpace.get(ColorSpace.Named.BT2020_PQ) || space == ColorSpace.get(ColorSpace.Named.BT2020_HLG) -> 9
+            space == ColorSpace.get(ColorSpace.Named.BT2020) || isBt2020Pq || isBt2020Hlg -> 9
             !space.isWideGamut -> 1
             else -> return null
         }
         val transfer = when {
             pngTags != null && (profile == null || pngTags.second == 16 || pngTags.second == 18) -> pngTags.second
             profile != null -> 2
-            space == ColorSpace.get(ColorSpace.Named.BT2020_PQ) -> 16
-            space == ColorSpace.get(ColorSpace.Named.BT2020_HLG) -> 18
+            isBt2020Pq -> 16
+            isBt2020Hlg -> 18
             space.isSrgb || space == ColorSpace.get(ColorSpace.Named.DISPLAY_P3) -> 13
             params?.g == 1.0 -> 8
             params != null && kotlin.math.abs(params.g - 2.2) < 0.001 -> 4

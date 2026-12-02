@@ -2,7 +2,6 @@ package com.hippo.ehviewer.library
 
 import com.ehviewer.core.database.model.LibraryRootEntity
 import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
 
 /**
  * A mounted removable volume. [uuid] is the filesystem id Android puts in the
@@ -67,7 +66,7 @@ fun safTreeDocumentId(treeUri: String): String? {
     val query = rest.indexOf('?')
     if (query >= 0) rest = rest.substring(0, query)
     if (rest.isEmpty()) return null
-    return URLDecoder.decode(rest, StandardCharsets.UTF_8)
+    return URLDecoder.decode(rest, "UTF-8")
 }
 
 /**

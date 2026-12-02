@@ -1,6 +1,5 @@
 package com.hippo.ehviewer.ui.screen
 
-import android.Manifest
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -308,10 +307,7 @@ fun rememberMediaPermissionLauncher(
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
-        val granted = result[Manifest.permission.READ_MEDIA_IMAGES] == true ||
-            result[Manifest.permission.READ_MEDIA_VIDEO] == true ||
-            result[Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED] == true ||
-            MediaPermissions.hasMediaAccess(context)
+        val granted = result.values.any { it } || MediaPermissions.hasMediaAccess(context)
         if (granted) {
             MediaStoreWatch.start(context)
             onGranted(pendingRole)
