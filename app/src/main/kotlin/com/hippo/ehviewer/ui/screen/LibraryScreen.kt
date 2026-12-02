@@ -820,7 +820,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     val name = ZipPaths.memberLeafName(item.contentPath) ?: path.name
                     HttpShare.startLocalFile(context, item.contentPath, name, mimeTypeForFileName(name))
                 } else {
-                    HttpShare.startLocalFolder(context, item.contentPath, item.title.safFolderLabel())
+                    HttpShare.startLocalFolder(context, item.contentPath, item.title.safFolderLabel(), gallery = true)
                 }
                 withUIContext { awaitHttpShareQr(httpItem) }
             } catch (e: CancellationException) {

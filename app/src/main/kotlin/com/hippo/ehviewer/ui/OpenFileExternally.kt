@@ -49,6 +49,7 @@ import com.hippo.ehviewer.library.isHtmlFileName
 import com.hippo.ehviewer.library.isPdfFileName
 import com.hippo.ehviewer.library.listBrowseChildrenRaw
 import com.hippo.ehviewer.library.mimeTypeForFileName
+import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.needsOpenCacheConfirm
 import com.hippo.ehviewer.library.openLocalArchiveByteSource
 import com.hippo.ehviewer.library.resolveBrowsePath
@@ -2048,7 +2049,10 @@ object OpenFileExternally {
                         files += name
                     }
                 }
-                return ExternalHttpStreamServer.HttpDirIndex(files.sorted(), dirs.sorted())
+                return ExternalHttpStreamServer.HttpDirIndex(
+                    files = files.sortedWith { a, b -> naturalCompare(a, b) },
+                    dirs = dirs.sortedWith { a, b -> naturalCompare(a, b) },
+                )
             }
 
             override fun open(relativeFile: String): ExternalHttpStreamServer.FileEntry? {
@@ -2086,7 +2090,10 @@ object OpenFileExternally {
                     if (!ExternalHttpStreamServer.isSafeFileName(name)) continue
                     if (child.isDirectory) dirs += name else files += name
                 }
-                return ExternalHttpStreamServer.HttpDirIndex(files.sorted(), dirs.sorted())
+                return ExternalHttpStreamServer.HttpDirIndex(
+                    files = files.sortedWith { a, b -> naturalCompare(a, b) },
+                    dirs = dirs.sortedWith { a, b -> naturalCompare(a, b) },
+                )
             }
 
             override fun open(relativeFile: String): ExternalHttpStreamServer.FileEntry? {

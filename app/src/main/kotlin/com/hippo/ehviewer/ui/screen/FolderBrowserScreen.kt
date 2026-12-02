@@ -2357,7 +2357,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         }
     }
 
-    fun localHttpShareFolder(dir: okio.Path, displayName: String, relativeName: String): () -> Unit {
+    fun localHttpShareFolder(dir: okio.Path, displayName: String, relativeName: String, gallery: Boolean = false): () -> Unit {
         val leaf = relativeName.substringAfterLast('/').ifEmpty { displayName }
         // Zip-as-dir rows are not real directories; share the zip file like Open / Share.
         if (stack.lastOrNull()?.isZipBrowse == true ||
@@ -2368,7 +2368,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         }
         return {
             shareLocalViaHttp {
-                HttpShare.startLocalFolder(context, dir.toString(), displayName)
+                HttpShare.startLocalFolder(context, dir.toString(), displayName, gallery = gallery)
             }
         }
     }
@@ -2738,7 +2738,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveLocalFolder(entry.path, entry.name, entry.relativeName) },
-        onShareViaHttp = localHttpShareFolder(entry.path, entry.name, entry.relativeName),
+        onShareViaHttp = localHttpShareFolder(entry.path, entry.name, entry.relativeName, gallery = true),
         onOpenFolder = {
             openBrowseFolder(
                 FolderSearch.openFolderTarget(

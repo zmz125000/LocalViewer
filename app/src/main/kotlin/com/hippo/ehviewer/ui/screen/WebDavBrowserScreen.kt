@@ -1870,7 +1870,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
-    fun webDavHttpShareFolder(relativeName: String, displayName: String = relativeName.substringAfterLast('/')): (() -> Unit)? {
+    fun webDavHttpShareFolder(
+        relativeName: String,
+        displayName: String = relativeName.substringAfterLast('/'),
+        gallery: Boolean = false,
+    ): (() -> Unit)? {
         val src = source ?: return null
         val remote = if (relativeDir.isEmpty()) relativeName else WebDavGateway.joinRelative(relativeDir, relativeName)
         val name = displayName.ifEmpty { relativeName.substringAfterLast('/') }
@@ -1889,7 +1893,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             }
         }
         return {
-            shareWebDavViaHttp { HttpShare.startWebDavFolder(context, src.id, remote, name) }
+            shareWebDavViaHttp { HttpShare.startWebDavFolder(context, src.id, remote, name, gallery = gallery) }
         }
     }
 
@@ -2191,7 +2195,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveWebDavFolder(entry.relativeName, entry.name) },
-        onShareViaHttp = webDavHttpShareFolder(entry.relativeName, entry.name),
+        onShareViaHttp = webDavHttpShareFolder(entry.relativeName, entry.name, gallery = true),
         onOpenFolder = {
             openBrowseFolder(
                 FolderSearch.openFolderTarget(

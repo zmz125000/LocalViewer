@@ -1981,7 +1981,11 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         }
     }
 
-    fun smbHttpShareFolder(relativeName: String, displayName: String = relativeName.substringAfterLast('/')): (() -> Unit)? {
+    fun smbHttpShareFolder(
+        relativeName: String,
+        displayName: String = relativeName.substringAfterLast('/'),
+        gallery: Boolean = false,
+    ): (() -> Unit)? {
         val src = source ?: return null
         val remote = if (relativeDir.isEmpty()) relativeName else SmbGateway.joinRelativePath(relativeDir, relativeName)
         val name = displayName.ifEmpty { relativeName.substringAfterLast('/') }
@@ -2000,7 +2004,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
             }
         }
         return {
-            shareSmbViaHttp { HttpShare.startSmbFolder(context, src.id, remote, name) }
+            shareSmbViaHttp { HttpShare.startSmbFolder(context, src.id, remote, name, gallery = gallery) }
         }
     }
 
@@ -2302,7 +2306,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveSmbFolder(entry.relativeName, entry.name) },
-        onShareViaHttp = smbHttpShareFolder(entry.relativeName, entry.name),
+        onShareViaHttp = smbHttpShareFolder(entry.relativeName, entry.name, gallery = true),
         onOpenFolder = {
             openBrowseFolder(
                 FolderSearch.openFolderTarget(

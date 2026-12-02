@@ -171,12 +171,14 @@ object HttpShare {
         context: Context,
         dirPathStr: String,
         displayName: String,
+        gallery: Boolean = false,
     ): HttpShareItem = startShare(
         context = context,
         dirKey = "share-local-dir:$dirPathStr",
         title = displayName,
         network = false,
         fileName = "",
+        gallery = gallery,
     ) { session ->
         session.dirSource = OpenFileExternally.localShareDirSource(dirPathStr)
     }
@@ -216,6 +218,7 @@ object HttpShare {
         sourceId: Long,
         remoteRelativeDir: String,
         displayName: String,
+        gallery: Boolean = false,
     ): HttpShareItem {
         requestStreamNotificationPermission(context)
         return startShare(
@@ -224,6 +227,7 @@ object HttpShare {
             title = displayName,
             network = true,
             fileName = "",
+            gallery = gallery,
         ) { session ->
             val source = SmbRepository.load(sourceId) ?: throw IOException("SMB source missing")
             val password = SmbPasswordStore.get(sourceId)
@@ -266,6 +270,7 @@ object HttpShare {
         sourceId: Long,
         remoteRelativeDir: String,
         displayName: String,
+        gallery: Boolean = false,
     ): HttpShareItem {
         requestStreamNotificationPermission(context)
         return startShare(
@@ -274,6 +279,7 @@ object HttpShare {
             title = displayName,
             network = true,
             fileName = "",
+            gallery = gallery,
         ) { session ->
             val source = WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
             val password = WebDavPasswordStore.get(sourceId)
@@ -321,11 +327,17 @@ object HttpShare {
         title: String,
         network: Boolean,
         fileName: String,
+        gallery: Boolean = false,
         configure: suspend (ExternalHttpStreamServer.Session) -> Unit,
     ): HttpShareItem {
         requestStreamNotificationPermission(context)
         find(dirKey)?.let { existing ->
-            if (ExternalHttpStreamServer.hasShareSession(existing.id)) return existing
+            if (ExternalHttpStreamServer.hasShareSession(existing.id)) {
+                if (gallery) {
+                    ExternalHttpStreamServer.findShareSessionByDirKey(dirKey)?.galleryMode = true
+                }
+                return existing
+            }
             stop(existing.id)
         }
         val item = withIOContext {
@@ -334,6 +346,8 @@ object HttpShare {
             val (session, reused) = ExternalHttpStreamServer.obtainShareSession(network, dirKey)
             try {
                 if (!reused) configure(session)
+                if (title.isNotBlank()) session.title = title
+                if (gallery) session.galleryMode = true
             } catch (e: Throwable) {
                 if (!reused) ExternalHttpStreamServer.removeShareSession(session.id)
                 throw e
