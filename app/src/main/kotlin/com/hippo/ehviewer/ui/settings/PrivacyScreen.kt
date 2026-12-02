@@ -38,6 +38,7 @@ import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.isAuthenticationSupported
+import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.util.AppConfig
@@ -95,6 +96,32 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 title = stringResource(id = R.string.settings_privacy_secure),
                 state = Settings.enabledSecurity.asMutableState(),
             )
+            val httpShareIpAccessControl = Settings.httpShareIpAccessControl.asMutableState()
+            SwitchPreference(
+                title = stringResource(id = R.string.settings_http_share_ip_access_control),
+                summary = stringResource(id = R.string.settings_http_share_ip_access_control_summary),
+                state = httpShareIpAccessControl,
+            )
+            val revokeSessionDone = stringResource(id = R.string.settings_http_share_revoke_session_done)
+            Preference(
+                title = stringResource(id = R.string.settings_http_share_revoke_session),
+                summary = stringResource(id = R.string.settings_http_share_revoke_session_summary),
+            ) {
+                launch {
+                    withIOContext { HttpShare.revokeSessionAccess() }
+                    launchSnackbar(revokeSessionDone)
+                }
+            }
+            val revokeAllDone = stringResource(id = R.string.settings_http_share_revoke_all_done)
+            Preference(
+                title = stringResource(id = R.string.settings_http_share_revoke_all),
+                summary = stringResource(id = R.string.settings_http_share_revoke_all_summary),
+            ) {
+                launch {
+                    withIOContext { HttpShare.revokeAllAccess() }
+                    launchSnackbar(revokeAllDone)
+                }
+            }
             val saveHistory = Settings.saveHistory.asMutableState()
             var previousSaveHistory by remember { mutableStateOf(saveHistory.value) }
             SwitchPreference(

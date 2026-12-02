@@ -1058,10 +1058,50 @@ object ExternalHttpStreamServer {
     fun removeShareSession(id: String) {
         val removed = shareSessions.remove(id)
         removed?.closeBodies()
+        HttpShareAccessControl.clearShare(id)
         if (shareSessions.isEmpty()) {
             stopLanListener()
         }
         StreamKeepAlivePolicy.reconcileFgs()
+    }
+
+    /**
+     * Rotate every active LAN share session's URL token and drop live client sockets so
+     * previously issued links stop working immediately.
+     *
+     * @return map of `oldSessionId -> newSessionId`.
+     */
+    fun refreshShareSessionTokens(): Map<String, String> {
+        val remapped = LinkedHashMap<String, String>()
+        val closed = ArrayList<Session>()
+        synchronized(sessionLock) {
+            val entries = shareSessions.entries.toList()
+            for ((oldId, oldSession) in entries) {
+                val newId = UUID.randomUUID().toString().replace("-", "")
+                val fresh = Session(
+                    id = newId,
+                    network = oldSession.network,
+                    randomizedToken = oldSession.randomizedToken,
+                    dirKey = oldSession.dirKey,
+                    files = ConcurrentHashMap(oldSession.files),
+                    dirSource = oldSession.dirSource,
+                    title = oldSession.title,
+                    galleryMode = oldSession.galleryMode,
+                )
+                shareSessions.remove(oldId, oldSession)
+                shareSessions[newId] = fresh
+                remapped[oldId] = newId
+                closed += oldSession
+            }
+        }
+        for (old in closed) {
+            old.closeBodies()
+            HttpShareAccessControl.clearShare(old.id)
+        }
+        if (remapped.isNotEmpty()) {
+            logcat("LanHttp") { "refreshed ${remapped.size} share session token(s)" }
+        }
+        return remapped
     }
 
     fun hasShareSession(id: String): Boolean = shareSessions.containsKey(id)
@@ -1338,6 +1378,16 @@ object ExternalHttpStreamServer {
         if (session == null) {
             writeSimple(output, 404, "Session expired", keepAlive = preferKeepAlive)
             return preferKeepAlive
+        }
+        if (table === shareSessions &&
+            !HttpShareAccessControl.authorize(
+                sessionId = session.id,
+                shareName = session.title.ifBlank { session.id },
+                rawClientIp = socket.inetAddress?.hostAddress,
+            )
+        ) {
+            writeSimple(output, 403, "Forbidden", keepAlive = false)
+            return false
         }
         session.touch()
         val relSegs = segs.drop(2).filter { it.isNotEmpty() }

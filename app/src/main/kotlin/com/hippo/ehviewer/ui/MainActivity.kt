@@ -152,6 +152,7 @@ import com.hippo.ehviewer.ui.destinations.SmbBrowserScreenDestination
 import com.hippo.ehviewer.ui.destinations.WebDavBrowserScreenDestination
 import com.hippo.ehviewer.ui.main.BrowseSaveSnackbars
 import com.hippo.ehviewer.ui.main.FolderSelectBars
+import com.hippo.ehviewer.ui.main.HttpShareAccessPromptDialog
 import com.hippo.ehviewer.ui.main.HttpShareSnackbars
 import com.hippo.ehviewer.ui.main.UploadTransferBars
 import com.hippo.ehviewer.ui.main.UploadTransfers
@@ -796,6 +797,7 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 },
                             )
+                            HttpShareAccessPromptDialog()
                             HttpShareSnackbars(
                                 onShare = { item ->
                                     scope.launch {

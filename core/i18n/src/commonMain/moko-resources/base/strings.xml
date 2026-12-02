@@ -1409,4 +1409,19 @@
     <string name="pref_press_hold_zoom">Press &amp; hold zoom</string>
     <string name="pref_press_hold_zoom_off">Off</string>
     <string name="pref_press_hold_zoom_toggle">Press &amp; hold toggle</string>
+    <string name="settings_http_share_ip_access_control">IP access control</string>
+    <string name="settings_http_share_ip_access_control_summary">Prompt to approve client IPs before allowing HTTP share access</string>
+    <string name="settings_http_share_revoke_session">Revoke session access</string>
+    <string name="settings_http_share_revoke_session_summary">Clear session IP approvals and refresh active share URL tokens</string>
+    <string name="settings_http_share_revoke_session_done">Session access revoked and share URLs refreshed</string>
+    <string name="settings_http_share_revoke_all">Revoke all access</string>
+    <string name="settings_http_share_revoke_all_summary">Clear all approved IPs (including saved whitelist) and refresh active share URL tokens</string>
+    <string name="settings_http_share_revoke_all_done">All access revoked and share URLs refreshed</string>
+    <string name="http_share_access_prompt_title">HTTP share access request</string>
+    <string name="http_share_access_prompt_share">Share: %1$s</string>
+    <string name="http_share_access_prompt_ip">Client IP: %1$s</string>
+    <string name="http_share_access_block">Block</string>
+    <string name="http_share_access_once">Once</string>
+    <string name="http_share_access_session">Session</string>
+    <string name="http_share_access_always">Always</string>
 </resources>
