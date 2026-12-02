@@ -11,6 +11,7 @@ import coil3.BitmapImage
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.ByteBufferSource
@@ -288,6 +289,7 @@ abstract class PageLoader(
                     checkExtraneousAds = checkAds,
                     forceOriginal = forceOriginal,
                     allowCropBorder = allowCropBorder,
+                    onMemoryPressure = { trimMemoryForDecodeRetry(index) },
                 )
             }
         val transfer = when {
@@ -495,6 +497,7 @@ abstract class PageLoader(
         }
     }
 
+    @Volatile
     private var transitionPages: Set<Int> = emptySet()
     private val transitionPins = TransitionImagePins<Image>({ it.pin() }, { it.unpin() })
 
@@ -1021,6 +1024,30 @@ abstract class PageLoader(
         lock.write {
             for (i in 0 until n) {
                 if (!keep(i)) cache.remove(i)
+            }
+        }
+    }
+
+    /** Free browse thumbs and offscreen decoded pages before retrying an OOM decode. */
+    private fun trimMemoryForDecodeRetry(keepIndex: Int) {
+        runCatching { EhApplication.thumbMemoryCache.clear() }
+        val keep = buildSet {
+            lastNavigation?.visiblePages?.forEach(::add)
+            addAll(transitionPages)
+            add(keepIndex)
+        }
+        val n = size
+        for (i in 0 until n) {
+            if (i in keep) continue
+            val page = pages.getOrNull(i) ?: continue
+            when (page.status) {
+                is PageStatus.Ready, is PageStatus.Blocked -> page.reset()
+                else -> Unit
+            }
+        }
+        lock.write {
+            for (i in 0 until n) {
+                if (i !in keep) cache.remove(i)
             }
         }
     }

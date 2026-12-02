@@ -15,12 +15,24 @@ internal class RamByteSink(
 ) : OutputStream() {
     private val chunks = ArrayList<ByteArray>(8)
     private var current: ByteArray =
-        if (expectedSize in 1..MAX_EXPECTED) ByteArray(expectedSize) else ByteArray(chunkSize)
+        if (expectedSize in 1..MAX_EXPECTED) ByteArray(expectedSize) else EMPTY_BYTES
     private var pos = 0
     private var total = 0
 
+    /** Pre-allocate one exact array once the remote file size is known, avoiding a 2× copy in [take]. */
+    @PublishedApi
+    internal fun reserve(expectedSize: Long) {
+        if (total != 0 || chunks.isNotEmpty()) return
+        if (expectedSize !in 1L..MAX_EXPECTED.toLong()) return
+        val target = expectedSize.toInt()
+        if (current.size != target) {
+            current = ByteArray(target)
+        }
+    }
+
     override fun write(b: Int) {
         if (pos == current.size) flushChunk()
+        if (current.isEmpty()) current = ByteArray(chunkSize.coerceAtLeast(1))
         current[pos++] = b.toByte()
         total++
     }
@@ -45,7 +57,11 @@ internal class RamByteSink(
     @PublishedApi
     internal fun take(): ByteArray {
         val out = if (chunks.isEmpty()) {
-            if (pos == current.size) current else current.copyOf(pos)
+            when {
+                pos == 0 -> ByteArray(0)
+                pos == current.size -> current
+                else -> current.copyOf(pos)
+            }
         } else {
             ByteArray(total).also { dest ->
                 var o = 0
@@ -57,7 +73,7 @@ internal class RamByteSink(
             }
         }
         chunks.clear()
-        current = ByteArray(chunkSize)
+        current = EMPTY_BYTES
         pos = 0
         total = 0
         return out
@@ -72,6 +88,10 @@ internal class RamByteSink(
 
     companion object {
         const val DEFAULT_CHUNK = 256 * 1024
-        private const val MAX_EXPECTED = 256 * 1024 * 1024
+        internal const val MAX_EXPECTED = 256 * 1024 * 1024
+        private val EMPTY_BYTES = ByteArray(0)
     }
 }
+
+@PublishedApi
+internal fun ramSinkExpectedSize(size: Long?): Int = size?.takeIf { it in 1L..RamByteSink.MAX_EXPECTED.toLong() }?.toInt() ?: -1

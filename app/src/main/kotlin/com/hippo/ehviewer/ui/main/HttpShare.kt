@@ -3,22 +3,30 @@ package com.hippo.ehviewer.ui.main
 import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -27,9 +35,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.withIOContext
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.library.ZipAsDirListing
 import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.provider.ExternalHttpStreamServer
+import com.hippo.ehviewer.provider.HttpShareAccessControl
+import com.hippo.ehviewer.provider.HttpShareAccessDecision
 import com.hippo.ehviewer.provider.requestStreamNotificationPermission
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
@@ -47,6 +59,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class HttpShareItem(
     val id: String,
@@ -171,14 +184,17 @@ object HttpShare {
         context: Context,
         dirPathStr: String,
         displayName: String,
+        gallery: Boolean = false,
     ): HttpShareItem = startShare(
         context = context,
-        dirKey = "share-local-dir:$dirPathStr",
+        dirKey = if (gallery) "share-local-gallery:$dirPathStr" else "share-local-dir:$dirPathStr",
         title = displayName,
         network = false,
         fileName = "",
+        gallery = gallery,
     ) { session ->
-        session.dirSource = OpenFileExternally.localShareDirSource(dirPathStr)
+        val base = OpenFileExternally.localShareDirSource(dirPathStr)
+        session.dirSource = if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base
     }
 
     suspend fun startSmbFile(
@@ -216,18 +232,21 @@ object HttpShare {
         sourceId: Long,
         remoteRelativeDir: String,
         displayName: String,
+        gallery: Boolean = false,
     ): HttpShareItem {
         requestStreamNotificationPermission(context)
         return startShare(
             context = context,
-            dirKey = "share-smb-dir:$sourceId:$remoteRelativeDir",
+            dirKey = if (gallery) "share-smb-gallery:$sourceId:$remoteRelativeDir" else "share-smb-dir:$sourceId:$remoteRelativeDir",
             title = displayName,
             network = true,
             fileName = "",
+            gallery = gallery,
         ) { session ->
             val source = SmbRepository.load(sourceId) ?: throw IOException("SMB source missing")
             val password = SmbPasswordStore.get(sourceId)
-            session.dirSource = OpenFileExternally.smbHtmlDirSource(source, password, remoteRelativeDir)
+            val base = OpenFileExternally.smbHtmlDirSource(source, password, remoteRelativeDir)
+            session.dirSource = if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base
         }
     }
 
@@ -266,18 +285,21 @@ object HttpShare {
         sourceId: Long,
         remoteRelativeDir: String,
         displayName: String,
+        gallery: Boolean = false,
     ): HttpShareItem {
         requestStreamNotificationPermission(context)
         return startShare(
             context = context,
-            dirKey = "share-dav-dir:$sourceId:$remoteRelativeDir",
+            dirKey = if (gallery) "share-dav-gallery:$sourceId:$remoteRelativeDir" else "share-dav-dir:$sourceId:$remoteRelativeDir",
             title = displayName,
             network = true,
             fileName = "",
+            gallery = gallery,
         ) { session ->
             val source = WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
             val password = WebDavPasswordStore.get(sourceId)
-            session.dirSource = OpenFileExternally.webDavHtmlDirSource(source, password, remoteRelativeDir)
+            val base = OpenFileExternally.webDavHtmlDirSource(source, password, remoteRelativeDir)
+            session.dirSource = if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base
         }
     }
 
@@ -313,6 +335,30 @@ object HttpShare {
         _items.update { list -> list.filterNot { it.id == id } }
     }
 
+    fun revokeSessionAccess() {
+        HttpShareAccessControl.revokeSessionAccess()
+        refreshAllTokens()
+    }
+
+    fun revokeAllAccess() {
+        HttpShareAccessControl.revokeAllAccess()
+        refreshAllTokens()
+    }
+
+    private fun refreshAllTokens() {
+        val remapped = ExternalHttpStreamServer.refreshShareSessionTokens()
+        if (remapped.isEmpty()) return
+        _items.update { list ->
+            list.map { item ->
+                val newId = remapped[item.id] ?: return@map item
+                item.copy(
+                    id = newId,
+                    url = item.url.replace("/s/${item.id}/", "/s/$newId/"),
+                )
+            }
+        }
+    }
+
     fun find(dirKey: String): HttpShareItem? = _items.value.firstOrNull { it.dirKey == dirKey }
 
     private suspend fun startShare(
@@ -321,11 +367,17 @@ object HttpShare {
         title: String,
         network: Boolean,
         fileName: String,
+        gallery: Boolean = false,
         configure: suspend (ExternalHttpStreamServer.Session) -> Unit,
     ): HttpShareItem {
         requestStreamNotificationPermission(context)
         find(dirKey)?.let { existing ->
-            if (ExternalHttpStreamServer.hasShareSession(existing.id)) return existing
+            if (ExternalHttpStreamServer.hasShareSession(existing.id)) {
+                if (gallery) {
+                    ExternalHttpStreamServer.findShareSessionByDirKey(dirKey)?.galleryMode = true
+                }
+                return existing
+            }
             stop(existing.id)
         }
         val item = withIOContext {
@@ -334,6 +386,8 @@ object HttpShare {
             val (session, reused) = ExternalHttpStreamServer.obtainShareSession(network, dirKey)
             try {
                 if (!reused) configure(session)
+                if (title.isNotBlank()) session.title = title
+                if (gallery) session.galleryMode = true
             } catch (e: Throwable) {
                 if (!reused) ExternalHttpStreamServer.removeShareSession(session.id)
                 throw e
@@ -356,7 +410,11 @@ object HttpShare {
 
 context(_: DialogState, ctx: Context)
 suspend fun awaitHttpShareQr(item: HttpShareItem) = dialog { cont ->
-    val qr = remember(item.url) { encodeQrBitmap(item.url).asImageBitmap() }
+    val liveItems by HttpShare.items.collectAsState()
+    val current = liveItems.firstOrNull { it.dirKey == item.dirKey } ?: item
+    val qr = remember(current.url) { encodeQrBitmap(current.url).asImageBitmap() }
+    var ipAccessControl by Settings.httpShareIpAccessControl.asMutableState()
+    val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { cont.resume(Unit) },
         confirmButton = {
@@ -367,14 +425,14 @@ suspend fun awaitHttpShareQr(item: HttpShareItem) = dialog { cont ->
         dismissButton = {
             Row {
                 TextButton(
-                    onClick = { with(ctx) { addTextToClipboard(item.url) } },
+                    onClick = { with(ctx) { addTextToClipboard(current.url) } },
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(text = stringResource(R.string.browse_http_share_copy))
                 }
                 TextButton(
                     onClick = {
-                        HttpShare.stop(item.id)
+                        HttpShare.stop(current.id)
                         cont.resume(Unit)
                     },
                     shapes = ButtonDefaults.shapes(),
@@ -383,21 +441,134 @@ suspend fun awaitHttpShareQr(item: HttpShareItem) = dialog { cont ->
                 }
             }
         },
-        title = { Text(text = item.title.ifBlank { stringResource(R.string.browse_share_via_http) }) },
+        title = {
+            Text(
+                text = current.title.ifBlank { stringResource(R.string.browse_share_via_http) },
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            )
+        },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Image(
                     bitmap = qr,
-                    contentDescription = item.url,
+                    contentDescription = current.url,
                     modifier = Modifier
                         .size(220.dp)
                         .padding(bottom = 16.dp),
                 )
                 SelectionContainer {
-                    Text(text = item.url)
+                    Text(
+                        text = current.url,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { ipAccessControl = !ipAccessControl },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_http_share_ip_access_control),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = ipAccessControl,
+                        onCheckedChange = { ipAccessControl = it },
+                    )
+                }
+                if (ipAccessControl) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    withIOContext { HttpShare.revokeSessionAccess() }
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_http_share_revoke_session),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    withIOContext { HttpShare.revokeAllAccess() }
+                                }
+                            }
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_http_share_revoke_all),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+fun HttpShareAccessPromptDialog() {
+    val prompt by HttpShareAccessControl.pendingPrompt.collectAsState()
+    val active = prompt ?: return
+    AlertDialog(
+        onDismissRequest = { HttpShareAccessControl.dismiss(active.id) },
+        title = { Text(text = stringResource(R.string.http_share_access_prompt_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(text = stringResource(R.string.http_share_access_prompt_share, active.shareName))
+                SelectionContainer {
+                    Text(text = stringResource(R.string.http_share_access_prompt_ip, active.clientIp))
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Block) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(R.string.http_share_access_block))
+                }
+                TextButton(
+                    onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Session) },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(R.string.http_share_access_session))
+                }
+                TextButton(
+                    onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Always) },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(R.string.http_share_access_always))
                 }
             }
         },

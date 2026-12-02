@@ -52,4 +52,39 @@ class RamByteSinkTest {
         sink.write(second)
         assertArrayEquals(second, sink.take())
     }
+
+    @Test
+    fun reservePreSizesBeforeFirstWrite() {
+        val payload = ByteArray(300 * 1024) { i -> (i % 199).toByte() }
+        val sink = RamByteSink(chunkSize = 64 * 1024)
+        sink.reserve(payload.size.toLong())
+        sink.write(payload)
+        assertArrayEquals(payload, sink.take())
+    }
+
+    @Test
+    fun reserveIgnoredAfterWriteAndOnInvalidSize() {
+        val sink = RamByteSink(chunkSize = 16)
+        sink.reserve(0L)
+        sink.reserve(-5L)
+        sink.write(0x2A)
+        sink.reserve(1024L)
+        sink.write(byteArrayOf(0x2B, 0x2C))
+        assertArrayEquals(byteArrayOf(0x2A, 0x2B, 0x2C), sink.take())
+    }
+
+    @Test
+    fun emptyTakeReturnsEmptyArray() {
+        val sink = RamByteSink()
+        assertEquals(0, sink.take().size)
+    }
+
+    @Test
+    fun expectedSizeHelperClampsInvalidValues() {
+        assertEquals(-1, ramSinkExpectedSize(null))
+        assertEquals(-1, ramSinkExpectedSize(0L))
+        assertEquals(-1, ramSinkExpectedSize(-10L))
+        assertEquals(4096, ramSinkExpectedSize(4096L))
+        assertEquals(-1, ramSinkExpectedSize(RamByteSink.MAX_EXPECTED.toLong() + 1L))
+    }
 }

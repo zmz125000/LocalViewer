@@ -170,6 +170,11 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 title = stringResource(id = R.string.settings_video_folder_cover),
                 state = Settings.videoFolderCover.asMutableState(),
             )
+            SwitchPreference(
+                title = stringResource(id = R.string.settings_library_overflow_menu),
+                summary = stringResource(id = R.string.settings_library_overflow_menu_summary),
+                state = Settings.libraryOverflowMenu.asMutableState(),
+            )
             val alwaysExitToDir = Settings.alwaysExitToDir.asMutableState()
             val historyDirBackToUpper = Settings.historyDirBackToUpper.asMutableState()
             val sidePanelDirBackToUpper = Settings.sidePanelDirBackToUpper.asMutableState()

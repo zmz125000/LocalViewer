@@ -587,6 +587,8 @@ object Settings : DataStorePreferences(null) {
     val security = boolPref("require_unlock", false)
     val securityDelay = intPref("require_unlock_delay", 0)
     val enabledSecurity = boolPref("enable_secure", false)
+    val httpShareIpAccessControl = boolPref("http_share_ip_access_control", false)
+    val httpShareAllowedIps = stringPref("http_share_allowed_ips", "")
 
     /**
      * Master history switch. When false, nothing is written and Privacy toggle clears
@@ -682,6 +684,9 @@ object Settings : DataStorePreferences(null) {
      * Off: hide that section. Library menu Favorites item.
      */
     val libraryShowFavorites = boolPref("library_show_favorites", true)
+
+    /** Library gallery/video caption overflow menu: off = long-press caption, on = tap caption. */
+    val libraryOverflowMenu = boolPref("library_overflow_menu", false)
 
     /**
      * Long-press of the Library Favorites menu item. On (lock): the strip starts fully

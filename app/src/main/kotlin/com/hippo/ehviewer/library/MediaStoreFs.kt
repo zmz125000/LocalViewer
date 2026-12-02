@@ -164,20 +164,31 @@ fun mediaStoreFilePath(relativeDir: String, fileName: String): Path {
 
 object MediaPermissions {
     val required: Array<String>
-        get() = arrayOf(
-            Manifest.permission.READ_MEDIA_IMAGES,
-            Manifest.permission.READ_MEDIA_VIDEO,
-            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-        )
+        get() = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+            )
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
 
     /**
      * Any visual media access (images and/or videos, full or user-selected partial).
      * Used to keep MediaStore roots alive when permission is only partly granted.
      */
     fun hasMediaAccess(context: Context = appCtx): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
         if (isGranted(context, Manifest.permission.READ_MEDIA_IMAGES)) return true
         if (isGranted(context, Manifest.permission.READ_MEDIA_VIDEO)) return true
-        return isGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            isGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
     }
 
     /**
@@ -186,7 +197,14 @@ object MediaPermissions {
      * support) are re-prompted for video.
      */
     fun hasCompleteMediaAccess(context: Context = appCtx): Boolean {
-        if (isGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)) return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            isGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        ) {
+            return true
+        }
         return isGranted(context, Manifest.permission.READ_MEDIA_IMAGES) &&
             isGranted(context, Manifest.permission.READ_MEDIA_VIDEO)
     }
@@ -194,11 +212,27 @@ object MediaPermissions {
     /** @see hasMediaAccess */
     fun hasImageAccess(context: Context = appCtx): Boolean = hasMediaAccess(context)
 
-    fun hasImagePermission(context: Context = appCtx): Boolean = isGranted(context, Manifest.permission.READ_MEDIA_IMAGES) ||
-        isGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+    fun hasImagePermission(context: Context = appCtx): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        return isGranted(context, Manifest.permission.READ_MEDIA_IMAGES) ||
+            (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    isGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                )
+    }
 
-    fun hasVideoPermission(context: Context = appCtx): Boolean = isGranted(context, Manifest.permission.READ_MEDIA_VIDEO) ||
-        isGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+    fun hasVideoPermission(context: Context = appCtx): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        return isGranted(context, Manifest.permission.READ_MEDIA_VIDEO) ||
+            (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    isGranted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                )
+    }
 
     /**
      * Prompt for media permission before the SAF picker so new sources can

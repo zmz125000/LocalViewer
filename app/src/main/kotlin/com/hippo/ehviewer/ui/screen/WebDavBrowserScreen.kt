@@ -82,6 +82,7 @@ import com.hippo.ehviewer.library.ArchiveTooLargeException
 import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseFavorites
+import com.hippo.ehviewer.library.BrowseFilteredEntries
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.BrowseVirtualKind
@@ -105,6 +106,7 @@ import com.hippo.ehviewer.library.ZipAsDirListing
 import com.hippo.ehviewer.library.browseScrollLayoutKey
 import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.filterRemoteByContentMode
+import com.hippo.ehviewer.library.filterRemoteByContentModeWithFolderFallback
 import com.hippo.ehviewer.library.filterRemoteSmallGalleries
 import com.hippo.ehviewer.library.isArchiveFileName
 import com.hippo.ehviewer.library.isDocumentFileName
@@ -319,8 +321,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val folderId = BrowseFolderId.webDav(sourceId, relativeDirForMode)
     val contentMode = rememberEffectiveBrowseContentMode(folderId)
     val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
-    val useGrid = browseUseGrid(listMode, contentMode, virtual, squareGridLockedOff)
-    val scrollLayoutKey = browseScrollLayoutKey(listMode, contentMode, virtual, squareGridLockedOff)
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
     val removedFromFavourites = stringResource(id = R.string.remove_from_favourites)
@@ -421,7 +421,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val showVirtualGalleries = rememberEffectiveVirtualGalleries(folderId)
     val effectiveSquareGridMode = rememberEffectiveSquareGridMode(folderId)
     val maxVirtualGallerySubfolders by Settings.browseVirtualGalleryMaxSubfolders.collectAsState()
-    val filteredEntries = remember(
+    val filteredResult = remember(
         displayEntries,
         search.keyword,
         contentMode,
@@ -436,47 +436,63 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = displayEntries.withManualHidden(folderId, manualHiddenKeys)
-        val base = when (virtual) {
+        val result = when (virtual) {
             BrowseVirtualKind.PhotoGrid ->
-                taggedEntries
-                    .filterIsInstance<BrowseEntryRemote.RegularFile>()
-                    .filter { (showHiddenFiles || !it.isHidden) && isImageFileName(it.fileName.substringAfterLast('/')) }
-                    .sortedWith { a, b -> naturalCompare(a.name, b.name) }
+                BrowseFilteredEntries(
+                    taggedEntries
+                        .filterIsInstance<BrowseEntryRemote.RegularFile>()
+                        .filter { (showHiddenFiles || !it.isHidden) && isImageFileName(it.fileName.substringAfterLast('/')) }
+                        .sortedWith { a, b -> naturalCompare(a.name, b.name) },
+                    contentMode,
+                )
             BrowseVirtualKind.ZipPlainFolder ->
-                taggedEntries
-                    .filterRemoteByContentMode(
-                        BrowseContentMode.Folder,
-                        showHiddenFiles,
-                        showVirtualGalleries,
-                        maxVirtualGallerySubfolders,
-                        allTypes = liveSearch,
-                    )
-                    .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+                BrowseFilteredEntries(
+                    taggedEntries
+                        .filterRemoteByContentMode(
+                            BrowseContentMode.Folder,
+                            showHiddenFiles,
+                            showVirtualGalleries,
+                            maxVirtualGallerySubfolders,
+                            allTypes = liveSearch,
+                        )
+                        .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages),
+                    BrowseContentMode.Folder,
+                )
             BrowseVirtualKind.VideoFolder ->
-                taggedEntries
-                    .filterRemoteByContentMode(
-                        BrowseContentMode.Video,
-                        showHiddenFiles,
-                        showVirtualGalleries,
-                        maxVirtualGallerySubfolders,
-                        allTypes = liveSearch,
-                    )
-                    .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+                BrowseFilteredEntries(
+                    taggedEntries
+                        .filterRemoteByContentMode(
+                            BrowseContentMode.Video,
+                            showHiddenFiles,
+                            showVirtualGalleries,
+                            maxVirtualGallerySubfolders,
+                            allTypes = liveSearch,
+                        )
+                        .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages),
+                    BrowseContentMode.Video,
+                )
             BrowseVirtualKind.RpcShareRoot,
             BrowseVirtualKind.None,
             ->
-                taggedEntries
-                    .filterRemoteByContentMode(
-                        contentMode,
-                        showHiddenFiles,
-                        showVirtualGalleries,
-                        maxVirtualGallerySubfolders,
-                        allTypes = liveSearch,
-                    )
-                    .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+                taggedEntries.filterRemoteByContentModeWithFolderFallback(
+                    mode = contentMode,
+                    showHidden = showHiddenFiles,
+                    showVirtualGalleries = showVirtualGalleries,
+                    maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
+                    allTypes = liveSearch,
+                    showSmallGalleries = showSmallGalleries,
+                    smallGalleryMinPages = smallGalleryMinPages,
+                )
         }
-        base.filterByBrowseSearch(search.keyword) { it.name }
+        BrowseFilteredEntries(
+            result.entries.filterByBrowseSearch(search.keyword) { it.name },
+            result.effectiveMode,
+        )
     }
+    val filteredEntries = filteredResult.entries
+    val effectiveContentMode = filteredResult.effectiveMode
+    val useGrid = browseUseGrid(listMode, effectiveContentMode, virtual, squareGridLockedOff)
+    val scrollLayoutKey = browseScrollLayoutKey(listMode, effectiveContentMode, virtual, squareGridLockedOff)
 
     /**
      * Image RegularFiles in name order. Folder Name/Date does not change this.
@@ -1854,7 +1870,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
-    fun webDavHttpShareFolder(relativeName: String, displayName: String = relativeName.substringAfterLast('/')): (() -> Unit)? {
+    fun webDavHttpShareFolder(
+        relativeName: String,
+        displayName: String = relativeName.substringAfterLast('/'),
+        gallery: Boolean = false,
+    ): (() -> Unit)? {
         val src = source ?: return null
         val remote = if (relativeDir.isEmpty()) relativeName else WebDavGateway.joinRelative(relativeDir, relativeName)
         val name = displayName.ifEmpty { relativeName.substringAfterLast('/') }
@@ -1873,7 +1893,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             }
         }
         return {
-            shareWebDavViaHttp { HttpShare.startWebDavFolder(context, src.id, remote, name) }
+            shareWebDavViaHttp { HttpShare.startWebDavFolder(context, src.id, remote, name, gallery = gallery) }
         }
     }
 
@@ -1921,6 +1941,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     fun webDavShareFolderStart(
         relativeName: String,
         displayName: String = relativeName.substringAfterLast('/'),
+        gallery: Boolean = false,
     ): (suspend (HttpSelectionListing) -> Unit)? {
         val src = source ?: return null
         val remote = if (relativeDir.isEmpty()) relativeName else WebDavGateway.joinRelative(relativeDir, relativeName)
@@ -1943,9 +1964,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
         return listing@{ listing ->
             val source = WebDavRepository.load(src.id) ?: return@listing
+            val base = OpenFileExternally.webDavHtmlDirSource(source, WebDavPasswordStore.get(src.id), remote)
             listing.addFolder(
                 name,
-                OpenFileExternally.webDavHtmlDirSource(source, WebDavPasswordStore.get(src.id), remote),
+                if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base,
                 network = true,
             )
         }
@@ -2175,7 +2197,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveWebDavFolder(entry.relativeName, entry.name) },
-        onShareViaHttp = webDavHttpShareFolder(entry.relativeName, entry.name),
+        onShareViaHttp = webDavHttpShareFolder(entry.relativeName, entry.name, gallery = true),
         onOpenFolder = {
             openBrowseFolder(
                 FolderSearch.openFolderTarget(
@@ -2194,7 +2216,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         webDavKey("g:${entry.relativeName}"),
         entry.name,
         isFolder = true,
-        shareHttp = webDavShareFolderStart(entry.relativeName, entry.name),
+        shareHttp = webDavShareFolderStart(entry.relativeName, entry.name, gallery = true),
         saveInto = webDavSaveFolderInto(entry.relativeName, entry.name),
         uploadSource = TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, WebDavGateway.joinRelative(relativeDir, entry.relativeName)),
         removalSource = if (browseZipAsDir && entry.relativeName.isEmpty() && isZipArchiveFileName(relativeDir.substringAfterLast('/'))) {
@@ -2521,6 +2543,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
+                            tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
                             ephemeralSort = if (photoGrid) gridSort.mode else null,
                             ephemeralAscending = gridSort.ascending,
                             onEphemeralSort = if (photoGrid) gridSort.onSelect else null,
@@ -2618,7 +2641,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val browseSortModePref by Settings.browseSortMode.collectAsState()
                         val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
                         val browseSortAscending by Settings.browseSortAscending.collectAsState()
-                        val sections = filteredEntries.toRemoteBrowseSections(contentMode)
+                        val sections = filteredEntries.toRemoteBrowseSections(effectiveContentMode)
                         // Folder listing follows the folder-view Name/Date/Size setting.
                         val dirsRaw = sections.directories
                             .filterIsInstance<BrowseEntryRemote.Directory>()

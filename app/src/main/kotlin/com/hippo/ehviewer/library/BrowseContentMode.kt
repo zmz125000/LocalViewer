@@ -544,3 +544,80 @@ fun List<BrowseEntryRemote>.toRemoteBrowseSections(
     }
     return BrowseFolderSections(directories, galleries, documents, videos, files)
 }
+
+data class BrowseFilteredEntries<T>(
+    val entries: List<T>,
+    val effectiveMode: BrowseContentMode,
+)
+
+/**
+ * Filter local folder entries by [mode] and small-gallery rules.
+ * When all entries are filtered out under a non-[BrowseContentMode.Folder] preset (and not during
+ * live search), temporarily fall back to [BrowseContentMode.Folder] if that reveals entries.
+ */
+fun List<BrowseEntry>.filterByContentModeWithFolderFallback(
+    mode: BrowseContentMode,
+    showHidden: Boolean,
+    showVirtualGalleries: Boolean = true,
+    maxVirtualGallerySubfolders: Int = SMB_PROMOTE_MAX_LEAVES,
+    allTypes: Boolean = false,
+    showSmallGalleries: Boolean = true,
+    smallGalleryMinPages: Int = 5,
+): BrowseFilteredEntries<BrowseEntry> {
+    val primary = filterByContentMode(
+        mode,
+        showHidden,
+        showVirtualGalleries,
+        maxVirtualGallerySubfolders,
+        allTypes = allTypes,
+    ).filterSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+    if (primary.isNotEmpty() || mode == BrowseContentMode.Folder || allTypes) {
+        return BrowseFilteredEntries(primary, mode)
+    }
+    val fallback = filterByContentMode(
+        BrowseContentMode.Folder,
+        showHidden,
+        showVirtualGalleries,
+        maxVirtualGallerySubfolders,
+        allTypes = false,
+    ).filterSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+    return if (fallback.isNotEmpty()) {
+        BrowseFilteredEntries(fallback, BrowseContentMode.Folder)
+    } else {
+        BrowseFilteredEntries(primary, mode)
+    }
+}
+
+/** Remote counterpart of [filterByContentModeWithFolderFallback]. */
+fun List<BrowseEntryRemote>.filterRemoteByContentModeWithFolderFallback(
+    mode: BrowseContentMode,
+    showHidden: Boolean,
+    showVirtualGalleries: Boolean = true,
+    maxVirtualGallerySubfolders: Int = SMB_PROMOTE_MAX_LEAVES,
+    allTypes: Boolean = false,
+    showSmallGalleries: Boolean = true,
+    smallGalleryMinPages: Int = 5,
+): BrowseFilteredEntries<BrowseEntryRemote> {
+    val primary = filterRemoteByContentMode(
+        mode,
+        showHidden,
+        showVirtualGalleries,
+        maxVirtualGallerySubfolders,
+        allTypes = allTypes,
+    ).filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+    if (primary.isNotEmpty() || mode == BrowseContentMode.Folder || allTypes) {
+        return BrowseFilteredEntries(primary, mode)
+    }
+    val fallback = filterRemoteByContentMode(
+        BrowseContentMode.Folder,
+        showHidden,
+        showVirtualGalleries,
+        maxVirtualGallerySubfolders,
+        allTypes = false,
+    ).filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages)
+    return if (fallback.isNotEmpty()) {
+        BrowseFilteredEntries(fallback, BrowseContentMode.Folder)
+    } else {
+        BrowseFilteredEntries(primary, mode)
+    }
+}

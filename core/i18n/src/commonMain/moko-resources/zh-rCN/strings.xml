@@ -93,6 +93,8 @@
     <string name="browse_folder_thumbs">文件夹缩略图</string>
     <string name="settings_browse_folder_thumbs_summary">在浏览中为文件夹显示封面缩略图（复用画廊封面的缩略图缓存）。</string>
     <string name="settings_video_folder_cover">视频文件夹封面</string>
+    <string name="settings_library_overflow_menu">媒体库溢出菜单</string>
+    <string name="settings_library_overflow_menu_summary">点击标题打开菜单（关闭时为长按标题）</string>
     <string name="settings_video_folder_cover_summary">开启时，没有图片的文件夹可以用视频作为封面。关闭则不显示该缩略图，但仍会记录封面路径。</string>
     <string name="settings_use_media3_player">使用 Media3 播放器</string>
     <string name="settings_use_media3_player_summary">开启：单击应用内播放，长按外部应用。关闭：单击外部应用，长按应用内播放。</string>
@@ -1450,4 +1452,21 @@
     <string name="pref_press_hold_zoom">长按缩放</string>
     <string name="pref_press_hold_zoom_off">关闭</string>
     <string name="pref_press_hold_zoom_toggle">长按切换缩放</string>
+    <string name="settings_http_share_ip_access_control">IP 访问控制</string>
+    <string name="settings_http_share_ip_access_control_summary">允许 HTTP 分享访问前提示确认客户端 IP</string>
+    <string name="settings_http_share_revoke_session">撤销本次会话访问</string>
+    <string name="settings_http_share_revoke_session_summary">清除当前会话的 IP 授权并刷新有效分享链接令牌</string>
+    <string name="settings_http_share_revoke_session_done">已撤销本次会话访问并刷新分享链接</string>
+    <string name="settings_http_share_revoke_all">撤销全部访问</string>
+    <string name="settings_http_share_revoke_all_summary">清除所有 IP 授权（含永久白名单）并刷新有效分享链接令牌</string>
+    <string name="settings_http_share_revoke_all_done">已撤销全部访问并刷新分享链接</string>
+    <string name="http_share_access_prompt_title">访问控制</string>
+    <string name="http_share_access_prompt_share">分享名称：%1$s</string>
+    <string name="http_share_access_prompt_ip">客户端 IP：%1$s</string>
+    <string name="http_share_access_block">拦截</string>
+    <string name="http_share_access_once">仅此次</string>
+    <string name="http_share_access_session">本次会话</string>
+    <string name="http_share_access_always">始终允许</string>
+    <string name="settings_privacy_clear_http_share_access">清除 HTTP 分享访问控制</string>
+    <string name="http_share_access_cleared">已清除通过 HTTP 分享的访问控制列表</string>
 </resources>

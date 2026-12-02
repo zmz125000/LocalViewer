@@ -59,7 +59,7 @@ internal object PlatformHeifDecode {
         LibDirectDecode.withHeavyDecode {
             runCatching {
                 val source = when (src) {
-                    is ByteBufferSource -> ImageDecoder.createSource(src.source.asReadOnlyBuffer())
+                    is ByteBufferSource -> ImageDecoder.createSource(src.source.duplicate())
                     is PathSource -> ImageDecoder.createSource(appCtx.contentResolver, src.source.toUri())
                 }
                 var sourceWidth: Int? = null

@@ -414,7 +414,12 @@ private fun HistoryOverflowEnv.httpShare(info: GalleryEntity): (() -> Unit)? {
                         mimeTypeForFileName(zipName),
                     )
                 } else {
-                    HttpShare.startLocalFolder(context, abs.toString(), name)
+                    HttpShare.startLocalFolder(
+                        context,
+                        abs.toString(),
+                        name,
+                        gallery = target is LocalHistoryTarget.LocalFolderGallery,
+                    )
                 }
             }
         }
@@ -425,7 +430,7 @@ private fun HistoryOverflowEnv.httpShare(info: GalleryEntity): (() -> Unit)? {
             HttpShare.startLocalFile(context, target.path, name, mimeTypeForFileName(name))
         }
         is LocalHistoryTarget.SmbBrowseFolder -> smbFolderHttp(context, target.sourceId, target.relativePath, name, ::share)
-        is LocalHistoryTarget.SmbFolderGallery -> smbFolderHttp(context, target.sourceId, target.remoteDir, name, ::share)
+        is LocalHistoryTarget.SmbFolderGallery -> smbFolderHttp(context, target.sourceId, target.remoteDir, name, ::share, gallery = true)
         is LocalHistoryTarget.SmbStreamArchive -> share {
             HttpShare.startSmbFile(context, target.sourceId, target.remotePath, name, mimeTypeForFileName(name))
         }
@@ -433,7 +438,7 @@ private fun HistoryOverflowEnv.httpShare(info: GalleryEntity): (() -> Unit)? {
             HttpShare.startSmbFile(context, target.sourceId, target.remotePath, name, mimeTypeForFileName(name))
         }
         is LocalHistoryTarget.WebDavBrowseFolder -> davFolderHttp(context, target.sourceId, target.relativePath, name, ::share)
-        is LocalHistoryTarget.WebDavFolderGallery -> davFolderHttp(context, target.sourceId, target.remoteDir, name, ::share)
+        is LocalHistoryTarget.WebDavFolderGallery -> davFolderHttp(context, target.sourceId, target.remoteDir, name, ::share, gallery = true)
         is LocalHistoryTarget.WebDavStreamArchive -> share {
             HttpShare.startWebDavFile(context, target.sourceId, target.remotePath, name, mimeTypeForFileName(name))
         }
@@ -451,7 +456,7 @@ private fun HistoryOverflowEnv.httpShare(info: GalleryEntity): (() -> Unit)? {
                 )
             } else {
                 val abs = localAbsPath(local.rootId, local.relativePath) ?: error("Missing folder")
-                HttpShare.startLocalFolder(context, abs.toString(), name)
+                HttpShare.startLocalFolder(context, abs.toString(), name, gallery = true)
             }
         }
         is LocalHistoryTarget.Orphan -> null
@@ -464,6 +469,7 @@ private fun smbFolderHttp(
     remote: String,
     name: String,
     share: (suspend () -> HttpShareItem) -> () -> Unit,
+    gallery: Boolean = false,
 ): () -> Unit {
     HttpShare.zipFileRelativeForFolderShare(remote)?.let { zipRel ->
         val zipName = zipRel.substringAfterLast('/').ifEmpty { name }
@@ -471,7 +477,7 @@ private fun smbFolderHttp(
             HttpShare.startSmbFile(context, sourceId, zipRel, zipName, mimeTypeForFileName(zipName))
         }
     }
-    return share { HttpShare.startSmbFolder(context, sourceId, remote, name) }
+    return share { HttpShare.startSmbFolder(context, sourceId, remote, name, gallery = gallery) }
 }
 
 private fun davFolderHttp(
@@ -480,6 +486,7 @@ private fun davFolderHttp(
     remote: String,
     name: String,
     share: (suspend () -> HttpShareItem) -> () -> Unit,
+    gallery: Boolean = false,
 ): () -> Unit {
     HttpShare.zipFileRelativeForFolderShare(remote)?.let { zipRel ->
         val zipName = zipRel.substringAfterLast('/').ifEmpty { name }
@@ -487,7 +494,7 @@ private fun davFolderHttp(
             HttpShare.startWebDavFile(context, sourceId, zipRel, zipName, mimeTypeForFileName(zipName))
         }
     }
-    return share { HttpShare.startWebDavFolder(context, sourceId, remote, name) }
+    return share { HttpShare.startWebDavFolder(context, sourceId, remote, name, gallery = gallery) }
 }
 
 private fun HistoryOverflowEnv.openWith(info: GalleryEntity) {

@@ -97,6 +97,8 @@
     <string name="browse_folder_thumbs">資料夾縮圖</string>
     <string name="settings_browse_folder_thumbs_summary">在瀏覽中為資料夾顯示封面縮圖（共用圖庫封面的縮圖快取）。</string>
     <string name="settings_video_folder_cover">影片資料夾封面</string>
+    <string name="settings_library_overflow_menu">媒體庫溢位選單</string>
+    <string name="settings_library_overflow_menu_summary">點擊標題開啟選單（關閉時為長按標題）</string>
     <string name="settings_video_folder_cover_summary">開啟時，沒有圖片的資料夾可以用影片作為封面。關閉則不顯示該縮圖，但仍會記錄封面路徑。</string>
     <string name="settings_use_media3_player">使用 Media3 播放器</string>
     <string name="settings_use_media3_player_summary">開啟：單擊應用內播放，長按外部應用。關閉：單擊外部應用，長按應用內播放。</string>
@@ -1330,4 +1332,21 @@
     <string name="pref_press_hold_zoom">長按縮放</string>
     <string name="pref_press_hold_zoom_off">關閉</string>
     <string name="pref_press_hold_zoom_toggle">長按切換縮放</string>
+    <string name="settings_http_share_ip_access_control">IP 存取控制</string>
+    <string name="settings_http_share_ip_access_control_summary">允許 HTTP 分享存取前提示確認用戶端 IP</string>
+    <string name="settings_http_share_revoke_session">撤銷本次工作階段存取</string>
+    <string name="settings_http_share_revoke_session_summary">清除目前工作階段的 IP 授權並重新整理有效分享連結權杖</string>
+    <string name="settings_http_share_revoke_session_done">已撤銷本次工作階段存取並重新整理分享連結</string>
+    <string name="settings_http_share_revoke_all">撤銷全部存取</string>
+    <string name="settings_http_share_revoke_all_summary">清除所有 IP 授權（含永久白名單）並重新整理有效分享連結權杖</string>
+    <string name="settings_http_share_revoke_all_done">已撤銷全部存取並重新整理分享連結</string>
+    <string name="http_share_access_prompt_title">存取控制</string>
+    <string name="http_share_access_prompt_share">分享名稱：%1$s</string>
+    <string name="http_share_access_prompt_ip">用戶端 IP：%1$s</string>
+    <string name="http_share_access_block">封鎖</string>
+    <string name="http_share_access_once">僅此分享</string>
+    <string name="http_share_access_session">本次工作階段</string>
+    <string name="http_share_access_always">永遠允許</string>
+    <string name="settings_privacy_clear_http_share_access">清除 HTTP 分享存取控制</string>
+    <string name="http_share_access_cleared">已清除透過 HTTP 分享的存取控制清單</string>
 </resources>

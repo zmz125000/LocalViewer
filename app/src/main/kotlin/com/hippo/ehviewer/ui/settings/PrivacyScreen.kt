@@ -38,6 +38,7 @@ import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.isAuthenticationSupported
+import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.util.AppConfig
@@ -230,6 +231,15 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 launch {
                     withIOContext { NetworkFolderIndexCache.clearAll() }
                     launchSnackbar(folderIndexCacheCleared)
+                }
+            }
+            val httpShareAccessCleared = stringResource(id = R.string.http_share_access_cleared)
+            Preference(
+                title = stringResource(id = R.string.settings_privacy_clear_http_share_access),
+            ) {
+                launch {
+                    withIOContext { HttpShare.revokeAllAccess() }
+                    launchSnackbar(httpShareAccessCleared)
                 }
             }
             val appCacheCleared = stringResource(id = R.string.app_cache_cleared)

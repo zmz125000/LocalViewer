@@ -492,7 +492,7 @@ private val SAF_VOLUME_ID = Regex("^(?:primary|[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}):")
 fun String.safFolderLabel(): String {
     if (isEmpty()) return this
     val decoded = runCatching {
-        java.net.URLDecoder.decode(this, Charsets.UTF_8)
+        java.net.URLDecoder.decode(this, "UTF-8")
     }.getOrDefault(this)
     val encodedId = contains("%3A", ignoreCase = true)
     if (!encodedId && !SAF_VOLUME_ID.containsMatchIn(decoded)) return this
@@ -502,7 +502,7 @@ fun String.safFolderLabel(): String {
 fun humanizePathName(raw: String): String {
     if (raw.isEmpty()) return raw
     val decoded = runCatching {
-        java.net.URLDecoder.decode(raw, Charsets.UTF_8)
+        java.net.URLDecoder.decode(raw, "UTF-8")
     }.getOrDefault(raw)
     // ExternalStorageProvider document ids: "primary:Pictures" or "UUID:DCIM/..."
     val afterVolume = if (':' in decoded && !decoded.contains('/')) {

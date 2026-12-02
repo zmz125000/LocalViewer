@@ -21,6 +21,7 @@ import com.hierynomus.smbj.share.Directory
 import com.hierynomus.smbj.share.DiskShare
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.easytier.EasyTierPath
+import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseMutationRefresh
 import com.hippo.ehviewer.library.BrowseSession
@@ -3895,10 +3896,12 @@ object SmbGateway {
         val copy = suspend {
             copyOpenFile(source, password, relativeFilePath, downloadContext, kind) { file ->
                 val aborted = AtomicBoolean(false)
+                val fileSize = file.getFileInformation(com.hierynomus.msfscc.fileinformation.FileStandardInformation::class.java).endOfFile
+                if (out is RamByteSink) out.reserve(fileSize)
                 SmbTransferCopy.copy(
                     read = SmbSequentialCopy.of(file),
                     start = 0L,
-                    size = file.getFileInformation(com.hierynomus.msfscc.fileinformation.FileStandardInformation::class.java).endOfFile,
+                    size = fileSize,
                     readWindow = SmbSequentialCopy.READ_PIPELINE,
                     onFailure = {
                         if (aborted.compareAndSet(false, true)) SmbAsyncClose.run { file.close() }

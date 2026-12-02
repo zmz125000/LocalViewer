@@ -100,6 +100,8 @@
     <string name="browse_folder_thumbs">フォルダサムネイル</string>
     <string name="settings_browse_folder_thumbs_summary">フォルダ一覧で表紙サムネイルを表示します（ギャラリー表紙と同じキャッシュを使用）。</string>
     <string name="settings_video_folder_cover">動画をフォルダ表紙にする</string>
+    <string name="settings_library_overflow_menu">ライブラリのオーバーフローメニュー</string>
+    <string name="settings_library_overflow_menu_summary">キャプションをタップしてメニューを開く（オフ時は長押し）</string>
     <string name="settings_video_folder_cover_summary">オンのとき、画像がないフォルダは動画を表紙にします。オフではそのサムネイルを表示しません（表紙パスは保持）。</string>
     <string name="browse_menu_photo_grid">フォトグリッド</string>
     <string name="browse_item_more">その他</string>
@@ -1291,4 +1293,21 @@
     <string name="pref_press_hold_zoom">長押しズーム</string>
     <string name="pref_press_hold_zoom_off">オフ</string>
     <string name="pref_press_hold_zoom_toggle">長押しでズーム切り替え</string>
+    <string name="settings_http_share_ip_access_control">IP アクセス制御</string>
+    <string name="settings_http_share_ip_access_control_summary">HTTP 共有へのアクセス前にクライアント IP の許可を確認する</string>
+    <string name="settings_http_share_revoke_session">セッションのアクセスを取り消す</string>
+    <string name="settings_http_share_revoke_session_summary">現在のセッションの IP 許可を解除し、共有 URL トークンを更新します</string>
+    <string name="settings_http_share_revoke_session_done">セッションのアクセスを取り消し、URL を更新しました</string>
+    <string name="settings_http_share_revoke_all">すべてのアクセスを取り消す</string>
+    <string name="settings_http_share_revoke_all_summary">保存済みホワイトリストを含むすべての IP 許可を解除し、共有 URL トークンを更新します</string>
+    <string name="settings_http_share_revoke_all_done">すべてのアクセスを取り消し、URL を更新しました</string>
+    <string name="http_share_access_prompt_title">アクセス制御</string>
+    <string name="http_share_access_prompt_share">共有名：%1$s</string>
+    <string name="http_share_access_prompt_ip">クライアント IP：%1$s</string>
+    <string name="http_share_access_block">ブロック</string>
+    <string name="http_share_access_once">この共有のみ</string>
+    <string name="http_share_access_session">セッション中</string>
+    <string name="http_share_access_always">常に許可</string>
+    <string name="settings_privacy_clear_http_share_access">HTTP 共有のアクセス許可をクリア</string>
+    <string name="http_share_access_cleared">HTTP 共有のアクセス許可をクリアしました</string>
 </resources>

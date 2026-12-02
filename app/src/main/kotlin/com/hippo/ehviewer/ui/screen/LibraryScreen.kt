@@ -97,6 +97,7 @@ import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.ArchiveCoverCache
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseManualHidePersist
+import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.ExternalStorageKind
 import com.hippo.ehviewer.library.FavoriteBrowseSource
 import com.hippo.ehviewer.library.FolderGalleryIndex
@@ -108,6 +109,8 @@ import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.ReaderImageList
 import com.hippo.ehviewer.library.RemovableHistory
+import com.hippo.ehviewer.library.TransferFile
+import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.library.UsbVolumes
 import com.hippo.ehviewer.library.VideoThumbnail
 import com.hippo.ehviewer.library.ZipAsDirListing
@@ -118,10 +121,12 @@ import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.parentRelativeOfFile
 import com.hippo.ehviewer.library.resolveFavoriteBrowseSources
+import com.hippo.ehviewer.library.safFolderLabel
 import com.hippo.ehviewer.library.toBaseGalleryInfo
 import com.hippo.ehviewer.library.withLocalZipCentralDirectory
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.ExplorerGestureEnabled
+import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.EasyTierScreenDestination
@@ -132,18 +137,24 @@ import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseGridPlaceholderIconSize
 import com.hippo.ehviewer.ui.main.BrowseListLeadingIconSize
 import com.hippo.ehviewer.ui.main.BrowseListSupportingContent
+import com.hippo.ehviewer.ui.main.BrowseSaveAs
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.CoverImage
+import com.hippo.ehviewer.ui.main.GalleryFileAction
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.HistoryListItem
 import com.hippo.ehviewer.ui.main.HistorySquareGridItem
+import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.LocalGalleryCaptionMenu
 import com.hippo.ehviewer.ui.main.LocalGalleryGridItem
 import com.hippo.ehviewer.ui.main.LocalGalleryListItem
+import com.hippo.ehviewer.ui.main.UploadTransfers
+import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.browseListSupportingLine
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
+import com.hippo.ehviewer.ui.main.collectTransferFilesForAction
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
 import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
@@ -161,6 +172,7 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -174,6 +186,8 @@ import okio.Path.Companion.toPath
 @Composable
 fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Screen(navigator) {
     val context = LocalContext.current
+    val snackbarHostState = LocalSnackBarHostState.current
+    val explorer = LocalExplorerPanel.current
     val title = stringResource(id = R.string.library)
     val allPhotosTitle = stringResource(R.string.library_photo_all)
     val hint = stringResource(R.string.search_bar_hint, title)
@@ -322,6 +336,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val historyHideFolders by Settings.historyHideFolders.collectAsState()
     val hiddenFileHistoryMode by Settings.hiddenFileHistoryMode.collectAsState()
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
+    val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
     val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
         manualHiddenItems
@@ -793,11 +808,82 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
     }
 
-    fun libraryItemCaptionMenu(item: LocalGalleryEntity): LocalGalleryCaptionMenu = LocalGalleryCaptionMenu(
-        isHidden = BrowseManualHidePersist.isLocalGalleryHidden(item, manualHiddenItems),
-        onToggleHide = { BrowseManualHidePersist.toggleLocalGallery(item) },
-        onOpenFolder = { openLibraryItemFolder(item) },
-    )
+    fun shareLibraryItem(item: LocalGalleryEntity) {
+        val path = item.contentPath.toPath()
+        val name = ZipPaths.memberLeafName(item.contentPath) ?: path.name
+        launchIO { with(context) { BrowseSaveAs.shareLocalFile(path, name) } }
+    }
+
+    fun shareLibraryItemViaHttp(item: LocalGalleryEntity) {
+        launchIO {
+            try {
+                val isFile = item.kind == LOCAL_GALLERY_KIND_ARCHIVE ||
+                    item.kind == LOCAL_GALLERY_KIND_VIDEO_FILE ||
+                    item.kind == LOCAL_GALLERY_KIND_IMAGE_FILE
+                val httpItem = if (isFile) {
+                    val path = item.contentPath.toPath()
+                    val name = ZipPaths.memberLeafName(item.contentPath) ?: path.name
+                    HttpShare.startLocalFile(context, item.contentPath, name, mimeTypeForFileName(name))
+                } else {
+                    HttpShare.startLocalFolder(context, item.contentPath, item.title.safFolderLabel(), gallery = true)
+                }
+                withUIContext { awaitHttpShareQr(httpItem) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                snackbar(
+                    context.getString(R.string.browse_http_share_failed) + " " +
+                        (e.message ?: e.toString()),
+                )
+            }
+        }
+    }
+
+    fun uploadLibraryItem(item: LocalGalleryEntity) {
+        val isFile = item.kind == LOCAL_GALLERY_KIND_ARCHIVE ||
+            item.kind == LOCAL_GALLERY_KIND_VIDEO_FILE ||
+            item.kind == LOCAL_GALLERY_KIND_IMAGE_FILE
+        val isFolderGallery = item.kind == LOCAL_GALLERY_KIND_FOLDER
+        val name = if (isFile) {
+            ZipPaths.memberLeafName(item.contentPath) ?: item.contentPath.toPath().name
+        } else {
+            item.title.safFolderLabel()
+        }
+        val file = TransferFile(
+            source = TransferLocation(ExplorerWindows.Kind.Local, 0, item.contentPath),
+            relative = name,
+            directory = !isFile,
+            size = item.size.takeIf { it > 0L } ?: -1L,
+            mtime = item.mtime,
+        )
+        launch {
+            val files = collectTransferFilesForAction(
+                listOf(file to isFolderGallery),
+                snackbarHostState,
+                context,
+                GalleryFileAction.Upload,
+            ) ?: return@launch
+            val job = UploadTransfers.prepare(files) ?: return@launch
+            UploadTransfers.recordUploadHistory(file)
+            UploadTransfers.chooseDestination(job)
+            explorer.open()
+        }
+    }
+
+    fun libraryItemCaptionMenu(item: LocalGalleryEntity): LocalGalleryCaptionMenu {
+        val isFile = item.kind == LOCAL_GALLERY_KIND_ARCHIVE ||
+            item.kind == LOCAL_GALLERY_KIND_VIDEO_FILE ||
+            item.kind == LOCAL_GALLERY_KIND_IMAGE_FILE
+        return LocalGalleryCaptionMenu(
+            isHidden = BrowseManualHidePersist.isLocalGalleryHidden(item, manualHiddenItems),
+            tapToOpen = libraryOverflowMenu,
+            onToggleHide = { BrowseManualHidePersist.toggleLocalGallery(item) },
+            onUpload = { uploadLibraryItem(item) },
+            onShare = if (isFile) ({ shareLibraryItem(item) }) else null,
+            onShareViaHttp = { shareLibraryItemViaHttp(item) },
+            onOpenFolder = { openLibraryItemFolder(item) },
+        )
+    }
 
     /** Favourites strip: long-press always unfavourites (toggle on a pin removes it). */
     fun toggleFavorite(fav: FavoriteBrowseSource) {

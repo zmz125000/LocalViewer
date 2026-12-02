@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.image
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.InflaterInputStream
@@ -24,8 +25,17 @@ internal fun encodedColorMetadata(header: ByteArray): ImageMetadata? = runCatchi
                     var start = offset + 8
                     while (start < end && header[start] != 0.toByte()) start++
                     if (start + 2 < end && header[start + 1] == 0.toByte()) {
-                        found = InflaterInputStream(ByteArrayInputStream(header, start + 2, end - start - 2)).use {
-                            it.readNBytes(1024 * 1024 + 1).takeIf { result -> result.size <= 1024 * 1024 }
+                        found = InflaterInputStream(ByteArrayInputStream(header, start + 2, end - start - 2)).use { stream ->
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            while (total <= 1024 * 1024) {
+                                val read = stream.read(buf, 0, minOf(buf.size, 1024 * 1024 + 1 - total))
+                                if (read <= 0) break
+                                out.write(buf, 0, read)
+                                total += read
+                            }
+                            out.toByteArray().takeIf { result -> result.size <= 1024 * 1024 }
                         }
                     }
                     break
