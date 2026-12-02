@@ -1340,11 +1340,13 @@
     <string name="settings_http_share_revoke_all">撤銷全部存取</string>
     <string name="settings_http_share_revoke_all_summary">清除所有 IP 授權（含永久白名單）並重新整理有效分享連結權杖</string>
     <string name="settings_http_share_revoke_all_done">已撤銷全部存取並重新整理分享連結</string>
-    <string name="http_share_access_prompt_title">HTTP 分享存取要求</string>
+    <string name="http_share_access_prompt_title">存取控制</string>
     <string name="http_share_access_prompt_share">分享名稱：%1$s</string>
     <string name="http_share_access_prompt_ip">用戶端 IP：%1$s</string>
     <string name="http_share_access_block">封鎖</string>
     <string name="http_share_access_once">僅此分享</string>
     <string name="http_share_access_session">本次工作階段</string>
     <string name="http_share_access_always">永遠允許</string>
+    <string name="settings_privacy_clear_http_share_access">清除 HTTP 分享存取控制</string>
+    <string name="http_share_access_cleared">已清除透過 HTTP 分享的存取控制清單</string>
 </resources>

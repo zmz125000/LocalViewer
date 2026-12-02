@@ -1301,11 +1301,13 @@
     <string name="settings_http_share_revoke_all">すべてのアクセスを取り消す</string>
     <string name="settings_http_share_revoke_all_summary">保存済みホワイトリストを含むすべての IP 許可を解除し、共有 URL トークンを更新します</string>
     <string name="settings_http_share_revoke_all_done">すべてのアクセスを取り消し、URL を更新しました</string>
-    <string name="http_share_access_prompt_title">HTTP 共有アクセス要求</string>
+    <string name="http_share_access_prompt_title">アクセス制御</string>
     <string name="http_share_access_prompt_share">共有名：%1$s</string>
     <string name="http_share_access_prompt_ip">クライアント IP：%1$s</string>
     <string name="http_share_access_block">ブロック</string>
     <string name="http_share_access_once">この共有のみ</string>
     <string name="http_share_access_session">セッション中</string>
     <string name="http_share_access_always">常に許可</string>
+    <string name="settings_privacy_clear_http_share_access">HTTP 共有のアクセス許可をクリア</string>
+    <string name="http_share_access_cleared">HTTP 共有のアクセス許可をクリアしました</string>
 </resources>

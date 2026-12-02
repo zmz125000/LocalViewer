@@ -96,32 +96,6 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 title = stringResource(id = R.string.settings_privacy_secure),
                 state = Settings.enabledSecurity.asMutableState(),
             )
-            val httpShareIpAccessControl = Settings.httpShareIpAccessControl.asMutableState()
-            SwitchPreference(
-                title = stringResource(id = R.string.settings_http_share_ip_access_control),
-                summary = stringResource(id = R.string.settings_http_share_ip_access_control_summary),
-                state = httpShareIpAccessControl,
-            )
-            val revokeSessionDone = stringResource(id = R.string.settings_http_share_revoke_session_done)
-            Preference(
-                title = stringResource(id = R.string.settings_http_share_revoke_session),
-                summary = stringResource(id = R.string.settings_http_share_revoke_session_summary),
-            ) {
-                launch {
-                    withIOContext { HttpShare.revokeSessionAccess() }
-                    launchSnackbar(revokeSessionDone)
-                }
-            }
-            val revokeAllDone = stringResource(id = R.string.settings_http_share_revoke_all_done)
-            Preference(
-                title = stringResource(id = R.string.settings_http_share_revoke_all),
-                summary = stringResource(id = R.string.settings_http_share_revoke_all_summary),
-            ) {
-                launch {
-                    withIOContext { HttpShare.revokeAllAccess() }
-                    launchSnackbar(revokeAllDone)
-                }
-            }
             val saveHistory = Settings.saveHistory.asMutableState()
             var previousSaveHistory by remember { mutableStateOf(saveHistory.value) }
             SwitchPreference(
@@ -257,6 +231,15 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 launch {
                     withIOContext { NetworkFolderIndexCache.clearAll() }
                     launchSnackbar(folderIndexCacheCleared)
+                }
+            }
+            val httpShareAccessCleared = stringResource(id = R.string.http_share_access_cleared)
+            Preference(
+                title = stringResource(id = R.string.settings_privacy_clear_http_share_access),
+            ) {
+                launch {
+                    withIOContext { HttpShare.revokeAllAccess() }
+                    launchSnackbar(httpShareAccessCleared)
                 }
             }
             val appCacheCleared = stringResource(id = R.string.app_cache_cleared)

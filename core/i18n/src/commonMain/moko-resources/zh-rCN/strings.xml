@@ -1374,11 +1374,13 @@
     <string name="settings_http_share_revoke_all">撤销全部访问</string>
     <string name="settings_http_share_revoke_all_summary">清除所有 IP 授权（含永久白名单）并刷新有效分享链接令牌</string>
     <string name="settings_http_share_revoke_all_done">已撤销全部访问并刷新分享链接</string>
-    <string name="http_share_access_prompt_title">HTTP 分享访问请求</string>
+    <string name="http_share_access_prompt_title">访问控制</string>
     <string name="http_share_access_prompt_share">分享名称：%1$s</string>
     <string name="http_share_access_prompt_ip">客户端 IP：%1$s</string>
     <string name="http_share_access_block">拦截</string>
     <string name="http_share_access_once">仅此次</string>
     <string name="http_share_access_session">本次会话</string>
     <string name="http_share_access_always">始终允许</string>
+    <string name="settings_privacy_clear_http_share_access">清除 HTTP 分享访问控制</string>
+    <string name="http_share_access_cleared">已清除通过 HTTP 分享的访问控制列表</string>
 </resources>

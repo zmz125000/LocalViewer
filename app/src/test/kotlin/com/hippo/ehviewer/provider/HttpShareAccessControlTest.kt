@@ -31,7 +31,7 @@ class HttpShareAccessControlTest {
     }
 
     @Test
-    fun onceIsScopedPerShare() {
+    fun dismissRepromptsWhileBlockRemembersPerShare() {
         val gate = HttpShareAccessGate(
             isEnabled = { true },
             loadPersistedIps = { emptySet() },
@@ -40,27 +40,23 @@ class HttpShareAccessControlTest {
         )
         val pool = Executors.newSingleThreadExecutor()
         try {
+            // Dismiss denies once without blocking, so next request prompts again.
             val f1 = pool.submit<Boolean> { gate.authorize("s1", "Album A", "::ffff:192.168.1.20") }
             val prompt1 = waitForPrompt(gate)
             assertEquals("Album A", prompt1.shareName)
             assertEquals("192.168.1.20", prompt1.clientIp)
-            gate.respond(prompt1.id, HttpShareAccessDecision.Once)
-            assertTrue(f1.get(3, TimeUnit.SECONDS))
+            gate.dismiss(prompt1.id)
+            assertFalse(f1.get(3, TimeUnit.SECONDS))
 
-            // Same share, same IP: immediately allowed without prompt.
-            assertTrue(gate.authorize("s1", "Album A", "192.168.1.20"))
-            assertNull(gate.pendingPrompt.value)
-
-            // Different share, same IP: prompts again.
-            val f2 = pool.submit<Boolean> { gate.authorize("s2", "Album B", "192.168.1.20") }
+            // Same share, same IP: prompts again because it was not blocked.
+            val f2 = pool.submit<Boolean> { gate.authorize("s1", "Album A", "192.168.1.20") }
             val prompt2 = waitForPrompt(gate)
-            assertEquals("Album B", prompt2.shareName)
             gate.respond(prompt2.id, HttpShareAccessDecision.Block)
             assertFalse(f2.get(3, TimeUnit.SECONDS))
 
-            // Blocked for s2 without re-prompting, still allowed for s1.
-            assertFalse(gate.authorize("s2", "Album B", "192.168.1.20"))
-            assertTrue(gate.authorize("s1", "Album A", "192.168.1.20"))
+            // Blocked for s1 without re-prompting.
+            assertFalse(gate.authorize("s1", "Album A", "192.168.1.20"))
+            assertNull(gate.pendingPrompt.value)
         } finally {
             pool.shutdownNow()
         }
@@ -126,7 +122,7 @@ class HttpShareAccessControlTest {
             val f2 = pool.submit<Boolean> { gate.authorize("s1", "Gallery", "192.168.0.5") }
             val prompt = waitForPrompt(gate)
             Thread.sleep(50)
-            gate.respond(prompt.id, HttpShareAccessDecision.Once)
+            gate.respond(prompt.id, HttpShareAccessDecision.Session)
             assertTrue(f1.get(3, TimeUnit.SECONDS))
             assertTrue(f2.get(3, TimeUnit.SECONDS))
             assertNull(gate.pendingPrompt.value)

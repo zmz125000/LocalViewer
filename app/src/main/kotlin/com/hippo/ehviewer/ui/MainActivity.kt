@@ -748,6 +748,7 @@ class MainActivity : AppCompatActivity() {
                 showTabRoot(navigator, item.direction)
             }
             UsbDriveHost(navigator)
+            HttpShareAccessPromptDialog()
             CompositionLocalProvider(
                 LocalExplorerPanel provides explorerPanel,
                 LocalFolderExitHistory provides folderExitHistory,
@@ -797,7 +798,6 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 },
                             )
-                            HttpShareAccessPromptDialog()
                             HttpShareSnackbars(
                                 onShare = { item ->
                                     scope.launch {

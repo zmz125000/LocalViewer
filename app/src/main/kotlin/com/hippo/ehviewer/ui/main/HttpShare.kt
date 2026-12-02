@@ -3,23 +3,30 @@ package com.hippo.ehviewer.ui.main
 import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -28,6 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.withIOContext
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.library.ZipAsDirListing
 import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.provider.ExternalHttpStreamServer
@@ -50,6 +59,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class HttpShareItem(
     val id: String,
@@ -403,6 +413,8 @@ suspend fun awaitHttpShareQr(item: HttpShareItem) = dialog { cont ->
     val liveItems by HttpShare.items.collectAsState()
     val current = liveItems.firstOrNull { it.dirKey == item.dirKey } ?: item
     val qr = remember(current.url) { encodeQrBitmap(current.url).asImageBitmap() }
+    var ipAccessControl by Settings.httpShareIpAccessControl.asMutableState()
+    val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { cont.resume(Unit) },
         confirmButton = {
@@ -429,10 +441,21 @@ suspend fun awaitHttpShareQr(item: HttpShareItem) = dialog { cont ->
                 }
             }
         },
-        title = { Text(text = current.title.ifBlank { stringResource(R.string.browse_share_via_http) }) },
+        title = {
+            Text(
+                text = current.title.ifBlank { stringResource(R.string.browse_share_via_http) },
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            )
+        },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Image(
@@ -443,7 +466,68 @@ suspend fun awaitHttpShareQr(item: HttpShareItem) = dialog { cont ->
                         .padding(bottom = 16.dp),
                 )
                 SelectionContainer {
-                    Text(text = current.url)
+                    Text(
+                        text = current.url,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { ipAccessControl = !ipAccessControl },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_http_share_ip_access_control),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = ipAccessControl,
+                        onCheckedChange = { ipAccessControl = it },
+                    )
+                }
+                if (ipAccessControl) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    withIOContext { HttpShare.revokeSessionAccess() }
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_http_share_revoke_session),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    withIOContext { HttpShare.revokeAllAccess() }
+                                }
+                            }
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_http_share_revoke_all),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         },
@@ -466,33 +550,25 @@ fun HttpShareAccessPromptDialog() {
             }
         },
         confirmButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Once) },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(text = stringResource(R.string.http_share_access_once))
-                    }
-                    TextButton(
-                        onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Session) },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(text = stringResource(R.string.http_share_access_session))
-                    }
-                    TextButton(
-                        onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Always) },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(text = stringResource(R.string.http_share_access_always))
-                    }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(
                     onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Block) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(text = stringResource(R.string.http_share_access_block))
+                }
+                TextButton(
+                    onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Session) },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(R.string.http_share_access_session))
+                }
+                TextButton(
+                    onClick = { HttpShareAccessControl.respond(active.id, HttpShareAccessDecision.Always) },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(R.string.http_share_access_always))
                 }
             }
         },

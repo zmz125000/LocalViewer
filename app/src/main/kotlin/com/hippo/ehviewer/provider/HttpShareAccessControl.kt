@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class HttpShareAccessDecision {
     Block,
-    Once,
     Session,
     Always,
 }
@@ -46,7 +45,6 @@ internal class HttpShareAccessGate(
     private var loadedPersisted = false
     private val alwaysAllowedIps = LinkedHashSet<String>()
     private val sessionAllowedIps = HashSet<String>()
-    private val shareAllowedIps = HashMap<String, MutableSet<String>>()
     private val shareBlockedIps = HashMap<String, MutableSet<String>>()
     private val pendingQueue = ArrayDeque<PendingEntry>()
     private val pendingByKey = HashMap<Pair<String, String>, PendingEntry>()
@@ -76,7 +74,6 @@ internal class HttpShareAccessGate(
         val pending: PendingEntry = synchronized(lock) {
             ensurePersistedLoadedLocked()
             if (ip in alwaysAllowedIps || ip in sessionAllowedIps) return true
-            if (shareAllowedIps[sessionId]?.contains(ip) == true) return true
             if (shareBlockedIps[sessionId]?.contains(ip) == true) return false
             pendingByKey[key] ?: run {
                 val entry = PendingEntry(
@@ -124,10 +121,6 @@ internal class HttpShareAccessGate(
                 HttpShareAccessDecision.Block -> {
                     shareBlockedIps.getOrPut(sessionId) { HashSet() }.add(ip)
                 }
-                HttpShareAccessDecision.Once -> {
-                    shareAllowedIps.getOrPut(sessionId) { HashSet() }.add(ip)
-                    shareBlockedIps[sessionId]?.remove(ip)
-                }
                 HttpShareAccessDecision.Session -> {
                     sessionAllowedIps.add(ip)
                     shareBlockedIps.values.forEach { it.remove(ip) }
@@ -161,7 +154,6 @@ internal class HttpShareAccessGate(
     fun clearShare(sessionId: String) {
         val cancelled = ArrayList<PendingEntry>()
         synchronized(lock) {
-            shareAllowedIps.remove(sessionId)
             shareBlockedIps.remove(sessionId)
             val it = pendingQueue.iterator()
             while (it.hasNext()) {
@@ -185,7 +177,6 @@ internal class HttpShareAccessGate(
         val cancelled = ArrayList<PendingEntry>()
         synchronized(lock) {
             sessionAllowedIps.clear()
-            shareAllowedIps.clear()
             shareBlockedIps.clear()
             cancelled.addAll(pendingQueue)
             pendingQueue.clear()
@@ -203,7 +194,6 @@ internal class HttpShareAccessGate(
             loadedPersisted = true
             alwaysAllowedIps.clear()
             sessionAllowedIps.clear()
-            shareAllowedIps.clear()
             shareBlockedIps.clear()
             cancelled.addAll(pendingQueue)
             pendingQueue.clear()

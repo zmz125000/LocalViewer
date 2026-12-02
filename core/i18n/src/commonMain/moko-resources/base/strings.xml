@@ -1417,11 +1417,13 @@
     <string name="settings_http_share_revoke_all">Revoke all access</string>
     <string name="settings_http_share_revoke_all_summary">Clear all approved IPs (including saved whitelist) and refresh active share URL tokens</string>
     <string name="settings_http_share_revoke_all_done">All access revoked and share URLs refreshed</string>
-    <string name="http_share_access_prompt_title">HTTP share access request</string>
+    <string name="http_share_access_prompt_title">Access Control</string>
     <string name="http_share_access_prompt_share">Share: %1$s</string>
     <string name="http_share_access_prompt_ip">Client IP: %1$s</string>
     <string name="http_share_access_block">Block</string>
     <string name="http_share_access_once">Once</string>
     <string name="http_share_access_session">Session</string>
     <string name="http_share_access_always">Always</string>
+    <string name="settings_privacy_clear_http_share_access">Clear Share via HTTP access</string>
+    <string name="http_share_access_cleared">Share via HTTP access cleared</string>
 </resources>
