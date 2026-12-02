@@ -1520,7 +1520,7 @@ private fun BrowseGridCell(
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
     val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
-    val nameHeight = captionBelowNameHeight(captionMaxLines)
+    val nameHeight = captionBelowNameHeight()
     CaptionBelowGridFrame(
         onClick = tap?.toggle ?: onClick,
         onLongClick = tap?.toggle ?: longClick,
@@ -2478,7 +2478,7 @@ private fun BrowseGridCellCard(
     // Same caption metrics as Library grid (GalleryGridDefaults).
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
     val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
-    val nameHeight = GalleryGridDefaults.nameHeight(captionMaxLines)
+    val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     ElevatedCard(
@@ -2496,19 +2496,18 @@ private fun BrowseGridCellCard(
             ) {
                 thumb()
             }
-            // Fixed height so 1-line and 2-line names share the same cell size;
-            // text sits on the bottom of the band; overflow sits in the label on the right.
+            // Min 2-line band so 1-line and 2-line rows stay compact; expands to 3 lines when needed.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(nameHeight)
+                    .heightIn(min = nameHeight)
                     .padding(horizontal = namePadH),
                 contentAlignment = Alignment.BottomStart,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = namePadBottom),
+                        .padding(vertical = namePadBottom),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
