@@ -206,6 +206,8 @@ suspend inline fun <T> useSmbFolderPageLoader(
                 override fun close() {
                     closed.set(true)
                     readyWaiters.clear()
+                    ramPages.clear()
+                    ramJpegPages.clear()
                     downloadJobs.cancelAll()
                     super.close()
                 }

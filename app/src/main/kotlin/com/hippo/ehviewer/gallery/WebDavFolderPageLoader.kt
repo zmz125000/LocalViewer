@@ -181,6 +181,8 @@ suspend inline fun <T> useWebDavFolderPageLoader(
                 override fun close() {
                     closed.set(true)
                     readyWaiters.clear()
+                    ramPages.clear()
+                    ramJpegPages.clear()
                     downloadJobs.cancelAll()
                     super.close()
                 }
@@ -383,7 +385,7 @@ suspend inline fun <T> useWebDavFolderPageLoader(
                         }
                         return
                     }
-                    val sink = RamByteSink()
+                    val sink = RamByteSink(expectedSize = ramSinkExpectedSize(getOriginalImageSize(index)))
                     WebDavClient.downloadFile(source, password, remote, sink)
                     val bytes = sink.take()
                     if (isDecodedDemand(index)) ramPages[index] = bytes

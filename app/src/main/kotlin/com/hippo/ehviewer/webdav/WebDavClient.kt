@@ -5,6 +5,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.RemoteFileStat
@@ -864,6 +865,9 @@ object WebDavClient {
                 }.execute { response ->
                     if (response.status.value !in 200..299) {
                         error("WebDAV GET ${response.status.value} for $relativeFilePath")
+                    }
+                    if (out is RamByteSink) {
+                        response.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.let(out::reserve)
                     }
                     response.bodyAsChannel().toInputStream().use { input ->
                         val buffer = ByteArray(256 * 1024)

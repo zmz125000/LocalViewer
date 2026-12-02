@@ -470,7 +470,7 @@ object LibDirectDecode {
         var bitmap = try {
             val source = when (src) {
                 is PathSource -> ImageDecoder.createSource(appCtx.contentResolver, src.source.toUri())
-                is ByteBufferSource -> ImageDecoder.createSource(src.source.asReadOnlyBuffer())
+                is ByteBufferSource -> ImageDecoder.createSource(src.source.duplicate())
             }
             ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE

@@ -91,6 +91,9 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.updateAndFetch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okio.Path
 import splitties.init.appCtx
 
@@ -468,7 +471,10 @@ class Image private constructor(
                 imageRequest {
                     // Keep the original page view available for the gain-map
                     // trailer attachment and metadata reads after Coil decoding.
-                    onLeft { data(it.source.asReadOnlyBuffer()) }
+                    // Use duplicate() (not asReadOnlyBuffer()) so heap buffers keep
+                    // hasArray() == true and ImageDecoder takes the byte[] fast path
+                    // instead of JNI ByteBufferStreamAdaptor.
+                    onLeft { data(it.source.duplicate()) }
                     onRight { data(it.source.toUri()) }
                     when {
                         kernelDownscale -> {
@@ -653,7 +659,7 @@ class Image private constructor(
                     }
                 }
                 is Either.Left -> {
-                    val dup = value.source.asReadOnlyBuffer()
+                    val dup = value.source.duplicate()
                     if (dup.hasArray()) {
                         BitmapFactory.decodeByteArray(
                             dup.array(),
@@ -773,6 +779,7 @@ class Image private constructor(
             checkExtraneousAds: Boolean,
             forceOriginal: Boolean,
             allowCropBorder: Boolean = true,
+            onMemoryPressure: () -> Unit = {},
         ): CoilDecoded {
             // Gain-map Ultra HDR + animated GIF/WebP/APNG: always ORIGIN.
             val mode = decodeMode(forceOriginal)
@@ -808,29 +815,42 @@ class Image private constructor(
                 hiResPreviewCapEdge(false)
             }
 
-            suspend fun runDecode(m: DecodeSizeType, hdr: Boolean, hbd: Boolean): CoilImage = if (hbd) {
-                // Full-res F16: share lib-direct serialize lock.
-                LibDirectDecode.withHeavyDecode {
+            suspend fun runDecode(m: DecodeSizeType, hdr: Boolean, hbd: Boolean): CoilImage {
+                suspend fun attempt(): CoilImage = if (hbd) {
+                    // Full-res F16: share lib-direct serialize lock.
+                    LibDirectDecode.withHeavyDecode {
+                        decodeCoilOnce(
+                            m,
+                            checkExtraneousAds,
+                            hdrSafe = hdr,
+                            platformHbd = true,
+                            longEdgeCap = longEdgeCap,
+                            allowCropBorder = allowCropBorder,
+                        )
+                    }
+                } else {
                     decodeCoilOnce(
                         m,
                         checkExtraneousAds,
                         hdrSafe = hdr,
-                        platformHbd = true,
+                        platformHbd = false,
                         longEdgeCap = longEdgeCap,
+                        comicRendering = comicRendering && !hdr,
+                        animationColorSpace = animationColorSpace,
                         allowCropBorder = allowCropBorder,
                     )
                 }
-            } else {
-                decodeCoilOnce(
-                    m,
-                    checkExtraneousAds,
-                    hdrSafe = hdr,
-                    platformHbd = false,
-                    longEdgeCap = longEdgeCap,
-                    comicRendering = comicRendering && !hdr,
-                    animationColorSpace = animationColorSpace,
-                    allowCropBorder = allowCropBorder,
-                )
+
+                return try {
+                    attempt()
+                } catch (error: Throwable) {
+                    if (!error.isDecodeOutOfMemory()) throw error
+                    Log.w("ReaderDecode", "Decode OOM; trimming caches and retrying", error)
+                    decodeOomRecoveryMutex.withLock {
+                        onMemoryPressure()
+                        attempt()
+                    }
+                }
             }
 
             var image = runDecode(effectiveMode, hdrSafe, platformHbd)
@@ -882,10 +902,11 @@ class Image private constructor(
             checkExtraneousAds: Boolean = false,
             forceOriginal: Boolean = false,
             allowCropBorder: Boolean = true,
+            onMemoryPressure: () -> Unit = {},
         ): Image {
             try {
                 LibDirectDecode.decodeColorPng(src)?.let { return fromLibDirect(it, src) }
-            } catch (error: kotlinx.coroutines.CancellationException) {
+            } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w("ReaderColor", "Color PNG decode failed; using platform PNG decoder", error)
@@ -907,6 +928,7 @@ class Image private constructor(
                                             checkExtraneousAds,
                                             forceOriginal,
                                             allowCropBorder,
+                                            onMemoryPressure,
                                         )
                                     },
                                     { buffer, case -> if (case !is ExitCase.Completed) munmap(buffer) },
@@ -914,13 +936,13 @@ class Image private constructor(
                             }
                         }
                     }
-                    src.right().decodeCoil(checkExtraneousAds, forceOriginal, allowCropBorder)
+                    src.right().decodeCoil(checkExtraneousAds, forceOriginal, allowCropBorder, onMemoryPressure)
                 }
                 is ByteBufferSource -> {
                     if (!isAtLeastU) {
                         rewriteGifDelay(src.source)
                     }
-                    src.left().decodeCoil(checkExtraneousAds, forceOriginal, allowCropBorder)
+                    src.left().decodeCoil(checkExtraneousAds, forceOriginal, allowCropBorder, onMemoryPressure)
                 }
             }
             return Image(
@@ -1077,6 +1099,7 @@ class Image private constructor(
             }
         }
 
+        private val decodeOomRecoveryMutex = Mutex()
         private val GAINMAP_EXTS = setOf("jpg", "jpeg", "jpe", "jfif", "avif", "heic", "heif", "heics", "heifs", "hif")
         private const val GAINMAP_SNIFF_BYTES = 64 * 1024
         private val ANIM_SNIFF_EXTS = setOf("gif", "webp", "awebp", "png", "apng")
@@ -1271,6 +1294,28 @@ private fun ByteBuffer.asHeaderStream(): InputStream = object : InputStream() {
         get(b, off, n)
         return n
     }
+}
+
+/**
+ * True for Java-heap OOM or Android ImageDecoder/Skia native OOM
+ * (e.g. `ImageDecoder$DecodeException: getPixels failed with error out of memory`).
+ */
+internal fun Throwable.isDecodeOutOfMemory(): Boolean {
+    var cur: Throwable? = this
+    val seen = HashSet<Throwable>(4)
+    repeat(8) {
+        val node = cur ?: return false
+        if (!seen.add(node)) return false
+        if (node is OutOfMemoryError) return true
+        val msg = node.message.orEmpty()
+        if (msg.contains("out of memory", ignoreCase = true) ||
+            msg.contains("Failed to allocate", ignoreCase = true)
+        ) {
+            return true
+        }
+        cur = node.cause
+    }
+    return false
 }
 
 external fun detectBorder(bitmap: Bitmap): IntArray
