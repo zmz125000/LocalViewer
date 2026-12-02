@@ -1941,6 +1941,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     fun webDavShareFolderStart(
         relativeName: String,
         displayName: String = relativeName.substringAfterLast('/'),
+        gallery: Boolean = false,
     ): (suspend (HttpSelectionListing) -> Unit)? {
         val src = source ?: return null
         val remote = if (relativeDir.isEmpty()) relativeName else WebDavGateway.joinRelative(relativeDir, relativeName)
@@ -1963,9 +1964,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
         return listing@{ listing ->
             val source = WebDavRepository.load(src.id) ?: return@listing
+            val base = OpenFileExternally.webDavHtmlDirSource(source, WebDavPasswordStore.get(src.id), remote)
             listing.addFolder(
                 name,
-                OpenFileExternally.webDavHtmlDirSource(source, WebDavPasswordStore.get(src.id), remote),
+                if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base,
                 network = true,
             )
         }
@@ -2214,7 +2216,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         webDavKey("g:${entry.relativeName}"),
         entry.name,
         isFolder = true,
-        shareHttp = webDavShareFolderStart(entry.relativeName, entry.name),
+        shareHttp = webDavShareFolderStart(entry.relativeName, entry.name, gallery = true),
         saveInto = webDavSaveFolderInto(entry.relativeName, entry.name),
         uploadSource = TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, WebDavGateway.joinRelative(relativeDir, entry.relativeName)),
         removalSource = if (browseZipAsDir && entry.relativeName.isEmpty() && isZipArchiveFileName(relativeDir.substringAfterLast('/'))) {

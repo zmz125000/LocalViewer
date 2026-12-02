@@ -2052,6 +2052,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     fun smbShareFolderStart(
         relativeName: String,
         displayName: String = relativeName.substringAfterLast('/'),
+        gallery: Boolean = false,
     ): (suspend (HttpSelectionListing) -> Unit)? {
         val src = source ?: return null
         val remote = if (relativeDir.isEmpty()) relativeName else SmbGateway.joinRelativePath(relativeDir, relativeName)
@@ -2074,9 +2075,10 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         }
         return listing@{ listing ->
             val source = SmbRepository.load(src.id) ?: return@listing
+            val base = OpenFileExternally.smbHtmlDirSource(source, SmbPasswordStore.get(src.id), remote)
             listing.addFolder(
                 name,
-                OpenFileExternally.smbHtmlDirSource(source, SmbPasswordStore.get(src.id), remote),
+                if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base,
                 network = true,
             )
         }
@@ -2325,7 +2327,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         smbKey("g:${entry.relativeName}"),
         entry.name,
         isFolder = true,
-        shareHttp = smbShareFolderStart(entry.relativeName, entry.name),
+        shareHttp = smbShareFolderStart(entry.relativeName, entry.name, gallery = true),
         saveInto = smbSaveFolderInto(entry.relativeName, entry.name),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Smb, sourceId, SmbGateway.joinRelativePath(relativeDir, entry.relativeName)),
         removalSource = if (browseZipAsDir && entry.relativeName.isEmpty() && isZipArchiveFileName(relativeDir.substringAfterLast('/'))) {

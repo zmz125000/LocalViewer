@@ -10,6 +10,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.VideoDirectLinkByteSource
 import com.hippo.ehviewer.library.isImageFileName
+import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.smb.SmbGateway
@@ -1873,102 +1874,55 @@ object ExternalHttpStreamServer {
         files: List<String>,
         galleryMode: Boolean = false,
     ): String {
-        if (galleryMode) {
-            return buildGalleryShareHtml(heading, showParent, dirs, files)
-        }
-        return buildString {
+        val photoCount = files.count { isImageFileName(it) }
+        val videoCount = files.count { isVideoFileName(it) }
+        val otherCount = files.size - photoCount - videoCount
+        val initialMode = if (galleryMode && photoCount > 0) "grid" else "files"
+        val showContentFilter = !galleryMode && files.isNotEmpty()
+        val showModeButtons = photoCount > 0
+        return buildString(files.size * 240 + 5120) {
             append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/>")
             append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>")
             append("<title>").append(escapeHtml(heading)).append("</title>")
             append("<style>")
-            append("body{font-family:sans-serif;margin:24px;}")
-            append("ul{list-style:none;padding:0;margin:16px 0;}")
-            append("li{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #ddd;}")
-            append("li .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;}")
-            append("a.btn,button.btn{display:inline-block;padding:6px 12px;border:1px solid #888;border-radius:6px;")
-            append("text-decoration:none;color:inherit;white-space:nowrap;background:#fff;font:inherit;cursor:pointer;}")
-            append("</style></head><body>")
-            append("<h1>").append(escapeHtml(heading)).append("</h1>")
-            append("<p>")
-            append("<button type=\"button\" class=\"btn\" id=\"dl-files\">Download</button> ")
-            append("<a class=\"btn\" href=\"?dl=zip\">Download as zip</a>")
-            append("</p>")
-            append("<ul>")
-            if (showParent) {
-                append("<li><a class=\"name\" href=\"../\">..</a></li>")
-            }
-            for (name in dirs) {
-                val href = encodeShareHref(name) + "/"
-                append("<li><a class=\"name\" href=\"").append(href).append("\">")
-                append(escapeHtml(name)).append("/</a></li>")
-            }
-            for (name in files) {
-                val href = encodeShareHref(name)
-                append("<li><a class=\"name\" href=\"").append(href).append("\">")
-                append(escapeHtml(name)).append("</a>")
-                append("<a class=\"file-dl btn\" href=\"").append(href).append("?dl=1\" download=\"")
-                append(escapeHtml(name)).append("\">Download</a></li>")
-            }
-            append("</ul>")
-            append("<script>")
-            append("document.getElementById(\"dl-files\").onclick=function(){")
-            append("var links=document.querySelectorAll(\"a.file-dl\");")
-            append("for(var i=0;i<links.length;i++){(function(el,delay){")
-            append("setTimeout(function(){el.click();},delay);")
-            append("})(links[i],i*300);}")
-            append("};")
-            append("</script></body></html>")
-        }
-    }
-
-    private fun buildGalleryShareHtml(
-        heading: String,
-        showParent: Boolean,
-        dirs: List<String>,
-        files: List<String>,
-    ): String {
-        val images = ArrayList<String>(files.size)
-        val otherFiles = ArrayList<String>()
-        for (name in files) {
-            if (isImageFileName(name)) images += name else otherFiles += name
-        }
-        return buildString(images.size * 220 + 4096) {
-            append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/>")
-            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>")
-            append("<title>").append(escapeHtml(heading)).append("</title>")
-            append("<style>")
-            append(":root{--bg:#f6f6f7;--fg:#18181b;--card:#fff;--border:#ddd;--muted:#666;--accent:#2563eb;}")
+            append(":root{--bg:#f6f6f7;--fg:#18181b;--card:#fff;--border:#ddd;--muted:#666;--accent:#2563eb;--grid-size:200px;--grid-gap:12px;}")
+            append("@media(max-width:600px){:root{--grid-size:100px;--grid-gap:6px;}}")
             append("@media(prefers-color-scheme:dark){:root{--bg:#111214;--fg:#f1f5f9;--card:#1c1e22;--border:#2e3138;--muted:#9ca3af;--accent:#60a5fa;}}")
             append("*{box-sizing:border-box;}")
             append("body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:var(--bg);color:var(--fg);}")
             append("header{position:sticky;top:0;z-index:10;background:var(--card);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;}")
-            append("header h1{margin:0;font-size:1.1rem;flex:1;min-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}")
+            append("header h1{margin:0;font-size:1.1rem;flex:1;min-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}")
             append(".meta{font-size:.85rem;color:var(--muted);margin-left:6px;font-weight:400;}")
-            append(".bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}")
-            append("a.btn,button.btn{display:inline-block;padding:6px 11px;border:1px solid var(--border);border-radius:6px;text-decoration:none;color:var(--fg);white-space:nowrap;background:var(--card);font:inherit;font-size:.88rem;cursor:pointer;}")
+            append(".bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}")
+            append("a.btn,button.btn,select.btn{display:inline-block;padding:6px 10px;border:1px solid var(--border);border-radius:6px;text-decoration:none;color:var(--fg);white-space:nowrap;background:var(--card);font:inherit;font-size:.86rem;cursor:pointer;}")
             append("button.btn.active{border-color:var(--accent);color:var(--accent);font-weight:600;}")
-            append("main{padding:16px;max-width:1440px;margin:0 auto;}")
-            append("ul.aux{list-style:none;padding:0;margin:0 0 16px;}")
+            append("main{padding:14px 16px;max-width:1440px;margin:0 auto;}")
+            append("@media(max-width:600px){main{padding:10px;}}")
+            append("ul.aux{list-style:none;padding:0;margin:0 0 12px;}")
             append("ul.aux li{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);}")
             append("ul.aux .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--fg);text-decoration:none;}")
-            append("#gallery.mode-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;}")
+            append(".hidden{display:none!important;}")
+            append("#gallery.mode-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--grid-size),1fr));gap:var(--grid-gap);}")
             append("#gallery.mode-grid .card{background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;}")
             append("#gallery.mode-grid .thumb{display:block;aspect-ratio:3/4;background:#0001;overflow:hidden;cursor:pointer;}")
             append("#gallery.mode-grid .thumb img{width:100%;height:100%;object-fit:cover;display:block;}")
-            append("#gallery.mode-grid .foot{padding:6px 8px;display:flex;gap:6px;align-items:center;}")
-            append("#gallery.mode-grid .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem;color:var(--muted);}")
-            append("#gallery.mode-grid .file-dl{padding:3px 7px;font-size:.78rem;}")
+            append("#gallery.mode-grid .badge{aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;background:#0001;color:var(--muted);font-size:.82rem;text-decoration:none;}")
+            append("#gallery.mode-grid .foot{padding:5px 7px;display:flex;gap:4px;align-items:center;}")
+            append("#gallery.mode-grid .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem;color:var(--muted);text-decoration:none;}")
+            append("#gallery.mode-grid .file-dl{padding:2px 6px;font-size:.74rem;}")
+            append("@media(max-width:600px){#gallery.mode-grid .foot{padding:4px;}#gallery.mode-grid .cap{font-size:.7rem;}#gallery.mode-grid .file-dl{padding:2px 5px;font-size:.68rem;}}")
             append("#gallery.mode-scroll{display:flex;flex-direction:column;align-items:center;gap:12px;}")
             append("#gallery.mode-scroll .card{width:100%;max-width:960px;background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;}")
             append("#gallery.mode-scroll .thumb{display:block;cursor:pointer;}")
             append("#gallery.mode-scroll .thumb img{width:100%;height:auto;display:block;}")
+            append("#gallery.mode-scroll .badge{display:none;}")
             append("#gallery.mode-scroll .foot{padding:8px 12px;display:flex;gap:10px;align-items:center;border-top:1px solid var(--border);}")
-            append("#gallery.mode-scroll .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem;color:var(--muted);}")
+            append("#gallery.mode-scroll .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem;color:var(--muted);text-decoration:none;}")
             append("#gallery.mode-files{display:flex;flex-direction:column;}")
             append("#gallery.mode-files .card{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);}")
-            append("#gallery.mode-files .thumb{display:none;}")
+            append("#gallery.mode-files .thumb,#gallery.mode-files .badge{display:none;}")
             append("#gallery.mode-files .foot{display:flex;flex:1;gap:12px;align-items:center;min-width:0;}")
-            append("#gallery.mode-files .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}")
+            append("#gallery.mode-files .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);text-decoration:none;}")
             append("#lb{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.94);color:#fff;display:none;flex-direction:column;}")
             append("#lb.open{display:flex;}")
             append("#lb-top{display:flex;align-items:center;gap:10px;padding:10px 14px;background:rgba(0,0,0,.6);}")
@@ -1982,16 +1936,40 @@ object ExternalHttpStreamServer {
             append("</style></head><body>")
             append("<header>")
             append("<h1>").append(escapeHtml(heading))
-            append("<span class=\"meta\">(").append(images.size).append(")</span></h1>")
+            if (files.isNotEmpty()) {
+                append("<span class=\"meta\">(").append(files.size).append(")</span>")
+            }
+            append("</h1>")
             append("<div class=\"bar\">")
-            append("<button type=\"button\" class=\"btn active\" id=\"mode-grid\">Grid</button>")
-            append("<button type=\"button\" class=\"btn\" id=\"mode-scroll\">Scroll</button>")
-            append("<button type=\"button\" class=\"btn\" id=\"mode-files\">Files</button>")
+            if (showContentFilter) {
+                append("<button type=\"button\" class=\"btn active\" id=\"filter-all\" data-filter=\"all\">All</button>")
+                if (photoCount > 0) {
+                    append("<button type=\"button\" class=\"btn\" id=\"filter-photo\" data-filter=\"photo\">Photo (").append(photoCount).append(")</button>")
+                }
+                if (videoCount > 0) {
+                    append("<button type=\"button\" class=\"btn\" id=\"filter-video\" data-filter=\"video\">Video (").append(videoCount).append(")</button>")
+                }
+                if (otherCount > 0) {
+                    append("<button type=\"button\" class=\"btn\" id=\"filter-file\" data-filter=\"file\">Files (").append(otherCount).append(")</button>")
+                }
+            }
+            if (showModeButtons) {
+                append("<button type=\"button\" class=\"btn").append(if (initialMode == "grid") " active" else "").append("\" id=\"mode-grid\">Grid</button>")
+                append("<button type=\"button\" class=\"btn\" id=\"mode-scroll\">Scroll</button>")
+                append("<button type=\"button\" class=\"btn").append(if (initialMode == "files") " active" else "").append("\" id=\"mode-files\">Files</button>")
+                append("<select class=\"btn\" id=\"grid-size\" aria-label=\"Grid size\">")
+                append("<option value=\"auto\" selected>Grid: Auto</option>")
+                append("<option value=\"100px\">Grid: 100</option>")
+                append("<option value=\"150px\">Grid: 150</option>")
+                append("<option value=\"200px\">Grid: 200</option>")
+                append("<option value=\"260px\">Grid: 260</option>")
+                append("</select>")
+            }
             append("<button type=\"button\" class=\"btn\" id=\"dl-files\">Download</button>")
             append("<a class=\"btn\" href=\"?dl=zip\">Download as zip</a>")
             append("</div></header><main>")
-            if (showParent || dirs.isNotEmpty() || otherFiles.isNotEmpty()) {
-                append("<ul class=\"aux\">")
+            if (showParent || dirs.isNotEmpty()) {
+                append("<ul class=\"aux\" id=\"dirs\">")
                 if (showParent) {
                     append("<li><a class=\"name\" href=\"../\">..</a></li>")
                 }
@@ -2000,72 +1978,93 @@ object ExternalHttpStreamServer {
                     append("<li><a class=\"name\" href=\"").append(href).append("\">")
                     append(escapeHtml(name)).append("/</a></li>")
                 }
-                for (name in otherFiles) {
-                    val href = encodeShareHref(name)
-                    append("<li><a class=\"name\" href=\"").append(href).append("\">")
-                    append(escapeHtml(name)).append("</a>")
-                    append("<a class=\"file-dl btn\" href=\"").append(href).append("?dl=1\" download=\"")
-                    append(escapeHtml(name)).append("\">Download</a></li>")
-                }
                 append("</ul>")
             }
-            append("<div id=\"gallery\" class=\"mode-grid\">")
-            for (i in images.indices) {
-                val name = images[i]
+            append("<div id=\"gallery\" class=\"mode-").append(initialMode).append("\">")
+            var photoIndex = 0
+            for (name in files) {
                 val href = encodeShareHref(name)
                 val escName = escapeHtml(name)
-                val prio = if (i < 6) " fetchpriority=\"high\"" else " loading=\"lazy\""
-                append("<div class=\"card\">")
-                append("<a class=\"thumb\" href=\"").append(href).append("\" data-i=\"").append(i).append("\">")
-                append("<img src=\"").append(href).append("\" alt=\"").append(escName).append("\" decoding=\"async\"").append(prio).append("/>")
-                append("</a><div class=\"foot\">")
-                append("<span class=\"cap\" title=\"").append(escName).append("\">").append(escName).append("</span>")
+                val isPhoto = isImageFileName(name)
+                val isVideo = !isPhoto && isVideoFileName(name)
+                val kind = when {
+                    isPhoto -> "photo"
+                    isVideo -> "video"
+                    else -> "file"
+                }
+                append("<div class=\"card\" data-kind=\"").append(kind).append("\">")
+                if (isPhoto) {
+                    val idx = photoIndex++
+                    append("<a class=\"thumb\" href=\"").append(href).append("\" data-i=\"").append(idx).append("\">")
+                    if (initialMode == "grid") {
+                        val prio = if (idx < 6) " fetchpriority=\"high\"" else " loading=\"lazy\""
+                        append("<img src=\"").append(href).append("\" alt=\"").append(escName).append("\" decoding=\"async\"").append(prio).append("/>")
+                    } else {
+                        append("<img data-src=\"").append(href).append("\" alt=\"").append(escName).append("\" decoding=\"async\" loading=\"lazy\"/>")
+                    }
+                    append("</a>")
+                } else {
+                    val badgeText = if (isVideo) "VIDEO" else "FILE"
+                    append("<a class=\"badge\" href=\"").append(href).append("\">").append(badgeText).append("</a>")
+                }
+                append("<div class=\"foot\">")
+                append("<a class=\"cap\" href=\"").append(href).append("\" title=\"").append(escName).append("\">").append(escName).append("</a>")
                 append("<a class=\"file-dl btn\" href=\"").append(href).append("?dl=1\" download=\"")
                 append(escName).append("\">Download</a>")
                 append("</div></div>")
             }
             append("</div></main>")
-            append("<div id=\"lb\" aria-hidden=\"true\">")
-            append("<div id=\"lb-top\">")
-            append("<span id=\"lb-pos\"></span>")
-            append("<span id=\"lb-title\"></span>")
-            append("<a class=\"btn\" id=\"lb-dl\" href=\"#\" download>Download</a>")
-            append("<button type=\"button\" class=\"btn\" id=\"lb-close\">Close</button>")
-            append("</div><div id=\"lb-stage\">")
-            append("<button type=\"button\" class=\"lb-nav\" id=\"lb-prev\" aria-label=\"Previous\">&#8249;</button>")
-            append("<img id=\"lb-img\" alt=\"\"/>")
-            append("<button type=\"button\" class=\"lb-nav\" id=\"lb-next\" aria-label=\"Next\">&#8250;</button>")
-            append("</div></div>")
+            if (photoCount > 0) {
+                append("<div id=\"lb\" aria-hidden=\"true\">")
+                append("<div id=\"lb-top\">")
+                append("<span id=\"lb-pos\"></span>")
+                append("<span id=\"lb-title\"></span>")
+                append("<a class=\"btn\" id=\"lb-dl\" href=\"#\" download>Download</a>")
+                append("<button type=\"button\" class=\"btn\" id=\"lb-close\">Close</button>")
+                append("</div><div id=\"lb-stage\">")
+                append("<button type=\"button\" class=\"lb-nav\" id=\"lb-prev\" aria-label=\"Previous\">&#8249;</button>")
+                append("<img id=\"lb-img\" alt=\"\"/>")
+                append("<button type=\"button\" class=\"lb-nav\" id=\"lb-next\" aria-label=\"Next\">&#8250;</button>")
+                append("</div></div>")
+            }
             append("<script>")
             append("(function(){")
-            append("var gal=document.getElementById(\"gallery\");")
+            append("var gal=document.getElementById(\"gallery\"),dirs=document.getElementById(\"dirs\");")
             append("var modes={grid:document.getElementById(\"mode-grid\"),scroll:document.getElementById(\"mode-scroll\"),files:document.getElementById(\"mode-files\")};")
-            append("function setMode(m){gal.className=\"mode-\"+m;for(var k in modes){modes[k].classList.toggle(\"active\",k===m);}}")
-            append("modes.grid.onclick=function(){setMode(\"grid\");};")
-            append("modes.scroll.onclick=function(){setMode(\"scroll\");};")
-            append("modes.files.onclick=function(){setMode(\"files\");};")
+            append("var gridSel=document.getElementById(\"grid-size\");")
+            append("function hydrateImages(){var imgs=gal.querySelectorAll(\"img[data-src]\");for(var i=0;i<imgs.length;i++){imgs[i].src=imgs[i].getAttribute(\"data-src\");imgs[i].removeAttribute(\"data-src\");}}")
+            append("function setMode(m){if(!gal)return;gal.className=\"mode-\"+m;for(var k in modes){if(modes[k])modes[k].classList.toggle(\"active\",k===m);}if(gridSel)gridSel.classList.toggle(\"hidden\",m!==\"grid\");if(m===\"grid\"||m===\"scroll\")hydrateImages();}")
+            append("if(modes.grid)modes.grid.onclick=function(){setMode(\"grid\");};")
+            append("if(modes.scroll)modes.scroll.onclick=function(){setMode(\"scroll\");};")
+            append("if(modes.files)modes.files.onclick=function(){setMode(\"files\");};")
+            append("if(gridSel){gridSel.classList.toggle(\"hidden\",gal.className!==\"mode-grid\");gridSel.onchange=function(){var v=gridSel.value;if(v===\"auto\")document.documentElement.style.removeProperty(\"--grid-size\");else document.documentElement.style.setProperty(\"--grid-size\",v);};}")
+            append("var filterBtns=document.querySelectorAll(\"button[data-filter]\");")
+            append("function setFilter(f){for(var i=0;i<filterBtns.length;i++){filterBtns[i].classList.toggle(\"active\",filterBtns[i].getAttribute(\"data-filter\")===f);}if(dirs)dirs.classList.toggle(\"hidden\",f!==\"all\");var cards=gal.querySelectorAll(\".card\");for(var j=0;j<cards.length;j++){var k=cards[j].getAttribute(\"data-kind\");cards[j].classList.toggle(\"hidden\",f!==\"all\"&&k!==f);}if(f===\"photo\"&&modes.grid)setMode(\"grid\");else if(f!==\"all\"&&modes.files)setMode(\"files\");}")
+            append("for(var fi=0;fi<filterBtns.length;fi++){(function(b){b.onclick=function(){setFilter(b.getAttribute(\"data-filter\"));};})(filterBtns[fi]);}")
             append("document.getElementById(\"dl-files\").onclick=function(){")
-            append("var links=document.querySelectorAll(\"a.file-dl\");")
-            append("for(var i=0;i<links.length;i++){(function(el,delay){setTimeout(function(){el.click();},delay);})(links[i],i*300);}")
+            append("var links=document.querySelectorAll(\"a.file-dl\");var delay=0;")
+            append("for(var i=0;i<links.length;i++){var card=links[i].closest(\".card\");if(card&&card.classList.contains(\"hidden\"))continue;(function(el,d){setTimeout(function(){el.click();},d);})(links[i],delay);delay+=300;}")
             append("};")
-            append("var thumbs=Array.prototype.slice.call(document.querySelectorAll(\"#gallery a.thumb\"));")
-            append("var items=thumbs.map(function(a){var img=a.querySelector(\"img\");return{src:a.getAttribute(\"href\"),name:img?img.getAttribute(\"alt\"):\"\"};});")
-            append("var lb=document.getElementById(\"lb\"),lbImg=document.getElementById(\"lb-img\"),lbPos=document.getElementById(\"lb-pos\"),lbTitle=document.getElementById(\"lb-title\"),lbDl=document.getElementById(\"lb-dl\");")
-            append("var cur=-1;")
-            append("function preload(idx){if(idx>=0&&idx<items.length){var p=new Image();p.src=items[idx].src;}}")
-            append("function show(idx){if(!items.length)return;cur=(idx+items.length)%items.length;var it=items[cur];")
-            append("lbImg.src=it.src;lbImg.alt=it.name;lbPos.textContent=(cur+1)+\" / \"+items.length;lbTitle.textContent=it.name;")
-            append("lbDl.href=it.src+\"?dl=1\";lbDl.setAttribute(\"download\",it.name);lb.classList.add(\"open\");lb.setAttribute(\"aria-hidden\",\"false\");")
-            append("preload(cur+1);preload(cur-1);}")
-            append("function close(){lb.classList.remove(\"open\");lb.setAttribute(\"aria-hidden\",\"true\");cur=-1;}")
-            append("thumbs.forEach(function(a,i){a.onclick=function(e){e.preventDefault();show(i);};});")
-            append("document.getElementById(\"lb-prev\").onclick=function(){show(cur-1);};")
-            append("document.getElementById(\"lb-next\").onclick=function(){show(cur+1);};")
-            append("document.getElementById(\"lb-close\").onclick=close;")
-            append("document.addEventListener(\"keydown\",function(e){if(cur<0)return;if(e.key===\"Escape\")close();else if(e.key===\"ArrowRight\"||e.key===\" \")show(cur+1);else if(e.key===\"ArrowLeft\")show(cur-1);});")
-            append("var tx=0;var st=document.getElementById(\"lb-stage\");")
-            append("st.addEventListener(\"touchstart\",function(e){if(e.touches.length===1)tx=e.touches[0].clientX;},{passive:true});")
-            append("st.addEventListener(\"touchend\",function(e){if(cur<0||!e.changedTouches.length)return;var dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>40)show(dx<0?cur+1:cur-1);},{passive:true});")
+            if (photoCount > 0) {
+                append("var thumbs=Array.prototype.slice.call(document.querySelectorAll(\"#gallery a.thumb\"));")
+                append("var items=thumbs.map(function(a){var img=a.querySelector(\"img\");return{src:a.getAttribute(\"href\"),name:img?img.getAttribute(\"alt\"):\"\"};});")
+                append("var lb=document.getElementById(\"lb\"),lbImg=document.getElementById(\"lb-img\"),lbPos=document.getElementById(\"lb-pos\"),lbTitle=document.getElementById(\"lb-title\"),lbDl=document.getElementById(\"lb-dl\");")
+                append("var cur=-1;")
+                append("function preload(idx){if(idx>=0&&idx<items.length){var p=new Image();p.src=items[idx].src;}}")
+                append("function show(idx){if(!items.length)return;cur=(idx+items.length)%items.length;var it=items[cur];")
+                append("lbImg.src=it.src;lbImg.alt=it.name;lbPos.textContent=(cur+1)+\" / \"+items.length;lbTitle.textContent=it.name;")
+                append("lbDl.href=it.src+\"?dl=1\";lbDl.setAttribute(\"download\",it.name);lb.classList.add(\"open\");lb.setAttribute(\"aria-hidden\",\"false\");")
+                append("preload(cur+1);preload(cur-1);}")
+                append("function close(){lb.classList.remove(\"open\");lb.setAttribute(\"aria-hidden\",\"true\");cur=-1;}")
+                append("thumbs.forEach(function(a,i){a.onclick=function(e){e.preventDefault();show(i);};});")
+                append("document.getElementById(\"lb-prev\").onclick=function(){show(cur-1);};")
+                append("document.getElementById(\"lb-next\").onclick=function(){show(cur+1);};")
+                append("document.getElementById(\"lb-close\").onclick=close;")
+                append("document.addEventListener(\"keydown\",function(e){if(cur<0)return;if(e.key===\"Escape\")close();else if(e.key===\"ArrowRight\"||e.key===\" \")show(cur+1);else if(e.key===\"ArrowLeft\")show(cur-1);});")
+                append("var tx=0;var st=document.getElementById(\"lb-stage\");")
+                append("st.addEventListener(\"touchstart\",function(e){if(e.touches.length===1)tx=e.touches[0].clientX;},{passive:true});")
+                append("st.addEventListener(\"touchend\",function(e){if(cur<0||!e.changedTouches.length)return;var dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>40)show(dx<0?cur+1:cur-1);},{passive:true});")
+            }
             append("})();")
             append("</script></body></html>")
         }

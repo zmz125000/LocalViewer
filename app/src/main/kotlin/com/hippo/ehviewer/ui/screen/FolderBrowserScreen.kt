@@ -2415,6 +2415,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         dir: okio.Path,
         displayName: String,
         relativeName: String,
+        gallery: Boolean = false,
     ): suspend (HttpSelectionListing) -> Unit {
         val leaf = relativeName.substringAfterLast('/').ifEmpty { displayName }
         if (stack.lastOrNull()?.isZipBrowse == true ||
@@ -2424,7 +2425,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             return localShareFileStart(dir)
         }
         return { listing ->
-            listing.addFolder(displayName, OpenFileExternally.localShareDirSource(dir.toString()), network = false)
+            val base = OpenFileExternally.localShareDirSource(dir.toString())
+            val source = if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base
+            listing.addFolder(displayName, source, network = false)
         }
     }
 
@@ -2757,7 +2760,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         localSelectKey("g:${entry.relativeName}"),
         entry.name,
         isFolder = true,
-        shareHttp = localShareFolderStart(entry.path, entry.name, entry.relativeName),
+        shareHttp = localShareFolderStart(entry.path, entry.name, entry.relativeName, gallery = true),
         saveInto = localSaveFolderInto(entry.path, entry.name, entry.relativeName),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Local, 0L, entry.path.toString()),
         removalSource = localRemovalSource(entry.path, entry.relativeName, gallery = true),

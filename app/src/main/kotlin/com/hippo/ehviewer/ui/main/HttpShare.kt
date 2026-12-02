@@ -177,13 +177,14 @@ object HttpShare {
         gallery: Boolean = false,
     ): HttpShareItem = startShare(
         context = context,
-        dirKey = "share-local-dir:$dirPathStr",
+        dirKey = if (gallery) "share-local-gallery:$dirPathStr" else "share-local-dir:$dirPathStr",
         title = displayName,
         network = false,
         fileName = "",
         gallery = gallery,
     ) { session ->
-        session.dirSource = OpenFileExternally.localShareDirSource(dirPathStr)
+        val base = OpenFileExternally.localShareDirSource(dirPathStr)
+        session.dirSource = if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base
     }
 
     suspend fun startSmbFile(
@@ -226,7 +227,7 @@ object HttpShare {
         requestStreamNotificationPermission(context)
         return startShare(
             context = context,
-            dirKey = "share-smb-dir:$sourceId:$remoteRelativeDir",
+            dirKey = if (gallery) "share-smb-gallery:$sourceId:$remoteRelativeDir" else "share-smb-dir:$sourceId:$remoteRelativeDir",
             title = displayName,
             network = true,
             fileName = "",
@@ -234,7 +235,8 @@ object HttpShare {
         ) { session ->
             val source = SmbRepository.load(sourceId) ?: throw IOException("SMB source missing")
             val password = SmbPasswordStore.get(sourceId)
-            session.dirSource = OpenFileExternally.smbHtmlDirSource(source, password, remoteRelativeDir)
+            val base = OpenFileExternally.smbHtmlDirSource(source, password, remoteRelativeDir)
+            session.dirSource = if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base
         }
     }
 
@@ -278,7 +280,7 @@ object HttpShare {
         requestStreamNotificationPermission(context)
         return startShare(
             context = context,
-            dirKey = "share-dav-dir:$sourceId:$remoteRelativeDir",
+            dirKey = if (gallery) "share-dav-gallery:$sourceId:$remoteRelativeDir" else "share-dav-dir:$sourceId:$remoteRelativeDir",
             title = displayName,
             network = true,
             fileName = "",
@@ -286,7 +288,8 @@ object HttpShare {
         ) { session ->
             val source = WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
             val password = WebDavPasswordStore.get(sourceId)
-            session.dirSource = OpenFileExternally.webDavHtmlDirSource(source, password, remoteRelativeDir)
+            val base = OpenFileExternally.webDavHtmlDirSource(source, password, remoteRelativeDir)
+            session.dirSource = if (gallery) OpenFileExternally.galleryOnlyDirSource(base) else base
         }
     }
 

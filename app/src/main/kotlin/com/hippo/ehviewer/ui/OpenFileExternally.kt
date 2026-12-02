@@ -46,6 +46,7 @@ import com.hippo.ehviewer.library.document.TextCharset
 import com.hippo.ehviewer.library.isBrowseVideoFileName
 import com.hippo.ehviewer.library.isEbookFileName
 import com.hippo.ehviewer.library.isHtmlFileName
+import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.isPdfFileName
 import com.hippo.ehviewer.library.listBrowseChildrenRaw
 import com.hippo.ehviewer.library.mimeTypeForFileName
@@ -2069,6 +2070,30 @@ object OpenFileExternally {
                 val child = runCatching { file.canonicalFile }.getOrNull() ?: return false
                 return child == root || child.path.startsWith(root.path + File.separator)
             }
+        }
+    }
+
+    /**
+     * Gallery-only view over a folder [delegate]: exposes only direct image files
+     * (matching app gallery collection) and never traverses subdirectories or non-image files.
+     */
+    internal fun galleryOnlyDirSource(
+        delegate: ExternalHttpStreamServer.HttpDirSource,
+    ): ExternalHttpStreamServer.HttpDirSource = object : ExternalHttpStreamServer.HttpDirSource {
+        override fun list(relativeDir: String): ExternalHttpStreamServer.HttpDirIndex {
+            if (ExternalHttpStreamServer.normalizeRelativePath(relativeDir).isNotEmpty()) {
+                return ExternalHttpStreamServer.HttpDirIndex()
+            }
+            val images = delegate.list("").files
+                .filter { isImageFileName(it) }
+                .sortedWith { a, b -> naturalCompare(a, b) }
+            return ExternalHttpStreamServer.HttpDirIndex(files = images, dirs = emptyList())
+        }
+
+        override fun open(relativeFile: String): ExternalHttpStreamServer.FileEntry? {
+            val rel = ExternalHttpStreamServer.normalizeRelativePath(relativeFile)
+            if (rel.isEmpty() || '/' in rel || !isImageFileName(rel)) return null
+            return delegate.open(rel)
         }
     }
 
