@@ -1332,4 +1332,19 @@
     <string name="pref_press_hold_zoom">長按縮放</string>
     <string name="pref_press_hold_zoom_off">關閉</string>
     <string name="pref_press_hold_zoom_toggle">長按切換縮放</string>
+    <string name="settings_http_share_ip_access_control">IP 存取控制</string>
+    <string name="settings_http_share_ip_access_control_summary">允許 HTTP 分享存取前提示確認用戶端 IP</string>
+    <string name="settings_http_share_revoke_session">撤銷本次工作階段存取</string>
+    <string name="settings_http_share_revoke_session_summary">清除目前工作階段的 IP 授權並重新整理有效分享連結權杖</string>
+    <string name="settings_http_share_revoke_session_done">已撤銷本次工作階段存取並重新整理分享連結</string>
+    <string name="settings_http_share_revoke_all">撤銷全部存取</string>
+    <string name="settings_http_share_revoke_all_summary">清除所有 IP 授權（含永久白名單）並重新整理有效分享連結權杖</string>
+    <string name="settings_http_share_revoke_all_done">已撤銷全部存取並重新整理分享連結</string>
+    <string name="http_share_access_prompt_title">HTTP 分享存取要求</string>
+    <string name="http_share_access_prompt_share">分享名稱：%1$s</string>
+    <string name="http_share_access_prompt_ip">用戶端 IP：%1$s</string>
+    <string name="http_share_access_block">封鎖</string>
+    <string name="http_share_access_once">僅此分享</string>
+    <string name="http_share_access_session">本次工作階段</string>
+    <string name="http_share_access_always">永遠允許</string>
 </resources>

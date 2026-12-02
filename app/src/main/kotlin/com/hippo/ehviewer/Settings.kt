@@ -587,6 +587,8 @@ object Settings : DataStorePreferences(null) {
     val security = boolPref("require_unlock", false)
     val securityDelay = intPref("require_unlock_delay", 0)
     val enabledSecurity = boolPref("enable_secure", false)
+    val httpShareIpAccessControl = boolPref("http_share_ip_access_control", false)
+    val httpShareAllowedIps = stringPref("http_share_allowed_ips", "")
 
     /**
      * Master history switch. When false, nothing is written and Privacy toggle clears

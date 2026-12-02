@@ -9,7 +9,9 @@ import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.VideoDirectLinkByteSource
+import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.mimeTypeForFileName
+import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.util.PrivacyLog
 import java.io.BufferedInputStream
@@ -36,6 +38,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CoroutineScope
@@ -209,10 +212,13 @@ object ExternalHttpStreamServer {
          * (HTML sites: CSS, images, subdirectories).
          */
         @Volatile var dirSource: HttpDirSource? = null,
+        @Volatile var title: String = "",
+        @Volatile var galleryMode: Boolean = false,
     ) {
         private val bodyLock = Any()
         private val bodyCache = HashMap<String, CachedBody>()
         private val bodyIdleJobs = HashMap<String, Job>()
+        private val dirIndexCache = ConcurrentHashMap<String, Pair<Long, HttpDirIndex>>()
 
         /** Live client sockets serving this session (abort on teardown). */
         private val liveSockets = ConcurrentHashMap.newKeySet<Socket>()
@@ -255,7 +261,16 @@ object ExternalHttpStreamServer {
             touch()
             val rel = normalizeRelativePath(relativeDir)
             if (rel.isNotEmpty() && !isSafeRelativePath(rel)) return HttpDirIndex()
-            dirSource?.list(rel)?.let { return it }
+            val src = dirSource
+            if (src != null) {
+                val now = SystemClock.elapsedRealtime()
+                dirIndexCache[rel]?.let { (cachedAt, cached) ->
+                    if (now - cachedAt < DIR_INDEX_CACHE_MS) return cached
+                }
+                val fresh = src.list(rel)
+                dirIndexCache[rel] = now to fresh
+                return fresh
+            }
             return listingFromRegistered(rel)
         }
 
@@ -279,8 +294,8 @@ object ExternalHttpStreamServer {
                 }
             }
             return HttpDirIndex(
-                files = fileNames.distinct().sorted(),
-                dirs = dirs.sorted(),
+                files = fileNames.distinct().sortedWith { a, b -> naturalCompare(a, b) },
+                dirs = dirs.sortedWith { a, b -> naturalCompare(a, b) },
             )
         }
 
@@ -757,6 +772,7 @@ object ExternalHttpStreamServer {
                             break
                         }
                         runCatching { TrafficStats.tagSocket(socket) }
+                        runCatching { socket.tcpNoDelay = true }
                         runCatching {
                             connectionPool.execute { handleClient(socket, sessions) }
                         }.onFailure {
@@ -979,6 +995,7 @@ object ExternalHttpStreamServer {
                             break
                         }
                         runCatching { TrafficStats.tagSocket(socket) }
+                        runCatching { socket.tcpNoDelay = true }
                         runCatching {
                             connectionPool.execute { handleClient(socket, shareSessions) }
                         }.onFailure {
@@ -1041,10 +1058,50 @@ object ExternalHttpStreamServer {
     fun removeShareSession(id: String) {
         val removed = shareSessions.remove(id)
         removed?.closeBodies()
+        HttpShareAccessControl.clearShare(id)
         if (shareSessions.isEmpty()) {
             stopLanListener()
         }
         StreamKeepAlivePolicy.reconcileFgs()
+    }
+
+    /**
+     * Rotate every active LAN share session's URL token and drop live client sockets so
+     * previously issued links stop working immediately.
+     *
+     * @return map of `oldSessionId -> newSessionId`.
+     */
+    fun refreshShareSessionTokens(): Map<String, String> {
+        val remapped = LinkedHashMap<String, String>()
+        val closed = ArrayList<Session>()
+        synchronized(sessionLock) {
+            val entries = shareSessions.entries.toList()
+            for ((oldId, oldSession) in entries) {
+                val newId = UUID.randomUUID().toString().replace("-", "")
+                val fresh = Session(
+                    id = newId,
+                    network = oldSession.network,
+                    randomizedToken = oldSession.randomizedToken,
+                    dirKey = oldSession.dirKey,
+                    files = ConcurrentHashMap(oldSession.files),
+                    dirSource = oldSession.dirSource,
+                    title = oldSession.title,
+                    galleryMode = oldSession.galleryMode,
+                )
+                shareSessions.remove(oldId, oldSession)
+                shareSessions[newId] = fresh
+                remapped[oldId] = newId
+                closed += oldSession
+            }
+        }
+        for (old in closed) {
+            old.closeBodies()
+            HttpShareAccessControl.clearShare(old.id)
+        }
+        if (remapped.isNotEmpty()) {
+            logcat("LanHttp") { "refreshed ${remapped.size} share session token(s)" }
+        }
+        return remapped
     }
 
     fun hasShareSession(id: String): Boolean = shareSessions.containsKey(id)
@@ -1322,6 +1379,16 @@ object ExternalHttpStreamServer {
             writeSimple(output, 404, "Session expired", keepAlive = preferKeepAlive)
             return preferKeepAlive
         }
+        if (table === shareSessions &&
+            !HttpShareAccessControl.authorize(
+                sessionId = session.id,
+                shareName = session.title.ifBlank { session.id },
+                rawClientIp = socket.inetAddress?.hostAddress,
+            )
+        ) {
+            writeSimple(output, 403, "Forbidden", keepAlive = false)
+            return false
+        }
         session.touch()
         val relSegs = segs.drop(2).filter { it.isNotEmpty() }
         val trailingSlash = rawPath.endsWith('/')
@@ -1447,7 +1514,13 @@ object ExternalHttpStreamServer {
             if (preferKeepAlive) {
                 append("Keep-Alive: timeout=${KEEP_ALIVE_TIMEOUT_SEC}\r\n")
             }
-            append("Cache-Control: no-store\r\n")
+            if (table === shareSessions && !attachment) {
+                // LAN share URLs use unguessable per-session tokens; let browsers cache
+                // gallery images across grid/lightbox/scroll instead of re-fetching over Wi-Fi.
+                append("Cache-Control: private, max-age=3600\r\n")
+            } else {
+                append("Cache-Control: no-store\r\n")
+            }
             append("\r\n")
         }
         var bodyOpen = false
@@ -1484,7 +1557,7 @@ object ExternalHttpStreamServer {
                 null
             }
             try {
-                val buf = ByteArray(HTTP_BODY_BUFFER)
+                val buf = ByteArray(minOf(HTTP_BODY_BUFFER.toLong(), contentLength).toInt().coerceAtLeast(4096))
                 var remaining = contentLength
                 var offset = start
                 var lastWriteMs = lastProgressMs.get()
@@ -1605,12 +1678,18 @@ object ExternalHttpStreamServer {
     ) {
         val rel = normalizeRelativePath(relativeDir)
         val index = session.listDir(rel)
-        val heading = if (rel.isEmpty()) "Files" else rel.substringAfterLast('/')
+        val heading = if (rel.isEmpty()) session.title.ifBlank { "Files" } else rel.substringAfterLast('/')
+        val galleryMode = shouldRenderGalleryHtml(
+            dirs = index.dirs,
+            files = index.files,
+            forceGallery = session.galleryMode && rel.isEmpty(),
+        )
         val html = buildShareIndexHtml(
             heading = heading,
             showParent = rel.isNotEmpty(),
             dirs = index.dirs,
             files = index.files,
+            galleryMode = galleryMode,
         )
         val body = html.toByteArray(Charsets.UTF_8)
         val headers = buildString {
@@ -1633,7 +1712,12 @@ object ExternalHttpStreamServer {
         headOnly: Boolean,
     ) {
         val rel = normalizeRelativePath(relativeDir)
-        val zipName = if (rel.isEmpty()) "files.zip" else rel.substringAfterLast('/') + ".zip"
+        val baseZipName = if (rel.isEmpty()) {
+            session.title.ifBlank { "files" }.replace('/', '_').replace('\\', '_')
+        } else {
+            rel.substringAfterLast('/')
+        }
+        val zipName = "$baseZipName.zip"
         val headers = buildString {
             append("HTTP/1.1 200 OK\r\n")
             append("Content-Type: application/zip\r\n")
@@ -1648,6 +1732,9 @@ object ExternalHttpStreamServer {
         val chunked = ChunkedOutputStream(output)
         try {
             ZipOutputStream(chunked).use { zip ->
+                // Most shared media (JPEG/WebP/PNG/AVIF/MP4) is already compressed;
+                // store-level deflate streams at Wi-Fi wire speed without CPU bottleneck.
+                zip.setLevel(Deflater.NO_COMPRESSION)
                 val buf = ByteArray(HTTP_BODY_BUFFER)
                 val seen = HashSet<String>()
                 fun addFile(path: String, zipPath: String) {
@@ -1770,53 +1857,218 @@ object ExternalHttpStreamServer {
         .replace("\\", "\\\\")
         .replace("\"", "\\\"")
 
+    internal fun shouldRenderGalleryHtml(
+        dirs: List<String>,
+        files: List<String>,
+        forceGallery: Boolean = false,
+    ): Boolean {
+        if (files.none { isImageFileName(it) }) return false
+        return forceGallery || dirs.isEmpty()
+    }
+
     internal fun buildShareIndexHtml(
         heading: String,
         showParent: Boolean,
         dirs: List<String>,
         files: List<String>,
-    ): String = buildString {
-        append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/>")
-        append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>")
-        append("<title>").append(escapeHtml(heading)).append("</title>")
-        append("<style>")
-        append("body{font-family:sans-serif;margin:24px;}")
-        append("ul{list-style:none;padding:0;margin:16px 0;}")
-        append("li{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #ddd;}")
-        append("li .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;}")
-        append("a.btn,button.btn{display:inline-block;padding:6px 12px;border:1px solid #888;border-radius:6px;")
-        append("text-decoration:none;color:inherit;white-space:nowrap;background:#fff;font:inherit;cursor:pointer;}")
-        append("</style></head><body>")
-        append("<h1>").append(escapeHtml(heading)).append("</h1>")
-        append("<p>")
-        append("<button type=\"button\" class=\"btn\" id=\"dl-files\">Download</button> ")
-        append("<a class=\"btn\" href=\"?dl=zip\">Download as zip</a>")
-        append("</p>")
-        append("<ul>")
-        if (showParent) {
-            append("<li><a class=\"name\" href=\"../\">..</a></li>")
+        galleryMode: Boolean = false,
+    ): String {
+        if (galleryMode) {
+            return buildGalleryShareHtml(heading, showParent, dirs, files)
         }
-        for (name in dirs) {
-            val href = encodeShareHref(name) + "/"
-            append("<li><a class=\"name\" href=\"").append(href).append("\">")
-            append(escapeHtml(name)).append("/</a></li>")
+        return buildString {
+            append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/>")
+            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>")
+            append("<title>").append(escapeHtml(heading)).append("</title>")
+            append("<style>")
+            append("body{font-family:sans-serif;margin:24px;}")
+            append("ul{list-style:none;padding:0;margin:16px 0;}")
+            append("li{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #ddd;}")
+            append("li .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;}")
+            append("a.btn,button.btn{display:inline-block;padding:6px 12px;border:1px solid #888;border-radius:6px;")
+            append("text-decoration:none;color:inherit;white-space:nowrap;background:#fff;font:inherit;cursor:pointer;}")
+            append("</style></head><body>")
+            append("<h1>").append(escapeHtml(heading)).append("</h1>")
+            append("<p>")
+            append("<button type=\"button\" class=\"btn\" id=\"dl-files\">Download</button> ")
+            append("<a class=\"btn\" href=\"?dl=zip\">Download as zip</a>")
+            append("</p>")
+            append("<ul>")
+            if (showParent) {
+                append("<li><a class=\"name\" href=\"../\">..</a></li>")
+            }
+            for (name in dirs) {
+                val href = encodeShareHref(name) + "/"
+                append("<li><a class=\"name\" href=\"").append(href).append("\">")
+                append(escapeHtml(name)).append("/</a></li>")
+            }
+            for (name in files) {
+                val href = encodeShareHref(name)
+                append("<li><a class=\"name\" href=\"").append(href).append("\">")
+                append(escapeHtml(name)).append("</a>")
+                append("<a class=\"file-dl btn\" href=\"").append(href).append("?dl=1\" download=\"")
+                append(escapeHtml(name)).append("\">Download</a></li>")
+            }
+            append("</ul>")
+            append("<script>")
+            append("document.getElementById(\"dl-files\").onclick=function(){")
+            append("var links=document.querySelectorAll(\"a.file-dl\");")
+            append("for(var i=0;i<links.length;i++){(function(el,delay){")
+            append("setTimeout(function(){el.click();},delay);")
+            append("})(links[i],i*300);}")
+            append("};")
+            append("</script></body></html>")
         }
+    }
+
+    private fun buildGalleryShareHtml(
+        heading: String,
+        showParent: Boolean,
+        dirs: List<String>,
+        files: List<String>,
+    ): String {
+        val images = ArrayList<String>(files.size)
+        val otherFiles = ArrayList<String>()
         for (name in files) {
-            val href = encodeShareHref(name)
-            append("<li><a class=\"name\" href=\"").append(href).append("\">")
-            append(escapeHtml(name)).append("</a>")
-            append("<a class=\"file-dl btn\" href=\"").append(href).append("?dl=1\" download=\"")
-            append(escapeHtml(name)).append("\">Download</a></li>")
+            if (isImageFileName(name)) images += name else otherFiles += name
         }
-        append("</ul>")
-        append("<script>")
-        append("document.getElementById(\"dl-files\").onclick=function(){")
-        append("var links=document.querySelectorAll(\"a.file-dl\");")
-        append("for(var i=0;i<links.length;i++){(function(el,delay){")
-        append("setTimeout(function(){el.click();},delay);")
-        append("})(links[i],i*300);}")
-        append("};")
-        append("</script></body></html>")
+        return buildString(images.size * 220 + 4096) {
+            append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/>")
+            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>")
+            append("<title>").append(escapeHtml(heading)).append("</title>")
+            append("<style>")
+            append(":root{--bg:#f6f6f7;--fg:#18181b;--card:#fff;--border:#ddd;--muted:#666;--accent:#2563eb;}")
+            append("@media(prefers-color-scheme:dark){:root{--bg:#111214;--fg:#f1f5f9;--card:#1c1e22;--border:#2e3138;--muted:#9ca3af;--accent:#60a5fa;}}")
+            append("*{box-sizing:border-box;}")
+            append("body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:var(--bg);color:var(--fg);}")
+            append("header{position:sticky;top:0;z-index:10;background:var(--card);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;}")
+            append("header h1{margin:0;font-size:1.1rem;flex:1;min-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}")
+            append(".meta{font-size:.85rem;color:var(--muted);margin-left:6px;font-weight:400;}")
+            append(".bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}")
+            append("a.btn,button.btn{display:inline-block;padding:6px 11px;border:1px solid var(--border);border-radius:6px;text-decoration:none;color:var(--fg);white-space:nowrap;background:var(--card);font:inherit;font-size:.88rem;cursor:pointer;}")
+            append("button.btn.active{border-color:var(--accent);color:var(--accent);font-weight:600;}")
+            append("main{padding:16px;max-width:1440px;margin:0 auto;}")
+            append("ul.aux{list-style:none;padding:0;margin:0 0 16px;}")
+            append("ul.aux li{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);}")
+            append("ul.aux .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--fg);text-decoration:none;}")
+            append("#gallery.mode-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;}")
+            append("#gallery.mode-grid .card{background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;}")
+            append("#gallery.mode-grid .thumb{display:block;aspect-ratio:3/4;background:#0001;overflow:hidden;cursor:pointer;}")
+            append("#gallery.mode-grid .thumb img{width:100%;height:100%;object-fit:cover;display:block;}")
+            append("#gallery.mode-grid .foot{padding:6px 8px;display:flex;gap:6px;align-items:center;}")
+            append("#gallery.mode-grid .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem;color:var(--muted);}")
+            append("#gallery.mode-grid .file-dl{padding:3px 7px;font-size:.78rem;}")
+            append("#gallery.mode-scroll{display:flex;flex-direction:column;align-items:center;gap:12px;}")
+            append("#gallery.mode-scroll .card{width:100%;max-width:960px;background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;}")
+            append("#gallery.mode-scroll .thumb{display:block;cursor:pointer;}")
+            append("#gallery.mode-scroll .thumb img{width:100%;height:auto;display:block;}")
+            append("#gallery.mode-scroll .foot{padding:8px 12px;display:flex;gap:10px;align-items:center;border-top:1px solid var(--border);}")
+            append("#gallery.mode-scroll .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem;color:var(--muted);}")
+            append("#gallery.mode-files{display:flex;flex-direction:column;}")
+            append("#gallery.mode-files .card{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);}")
+            append("#gallery.mode-files .thumb{display:none;}")
+            append("#gallery.mode-files .foot{display:flex;flex:1;gap:12px;align-items:center;min-width:0;}")
+            append("#gallery.mode-files .cap{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}")
+            append("#lb{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.94);color:#fff;display:none;flex-direction:column;}")
+            append("#lb.open{display:flex;}")
+            append("#lb-top{display:flex;align-items:center;gap:10px;padding:10px 14px;background:rgba(0,0,0,.6);}")
+            append("#lb-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem;}")
+            append("#lb-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;user-select:none;}")
+            append("#lb-img{max-width:100%;max-height:100%;object-fit:contain;display:block;}")
+            append(".lb-nav{position:absolute;top:0;bottom:0;width:30%;display:flex;align-items:center;cursor:pointer;background:transparent;border:0;color:#fff;font-size:2rem;opacity:.6;padding:0 16px;}")
+            append(".lb-nav:hover{opacity:1;}")
+            append("#lb-prev{left:0;justify-content:flex-start;}#lb-next{right:0;justify-content:flex-end;}")
+            append("#lb .btn{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.25);color:#fff;}")
+            append("</style></head><body>")
+            append("<header>")
+            append("<h1>").append(escapeHtml(heading))
+            append("<span class=\"meta\">(").append(images.size).append(")</span></h1>")
+            append("<div class=\"bar\">")
+            append("<button type=\"button\" class=\"btn active\" id=\"mode-grid\">Grid</button>")
+            append("<button type=\"button\" class=\"btn\" id=\"mode-scroll\">Scroll</button>")
+            append("<button type=\"button\" class=\"btn\" id=\"mode-files\">Files</button>")
+            append("<button type=\"button\" class=\"btn\" id=\"dl-files\">Download</button>")
+            append("<a class=\"btn\" href=\"?dl=zip\">Download as zip</a>")
+            append("</div></header><main>")
+            if (showParent || dirs.isNotEmpty() || otherFiles.isNotEmpty()) {
+                append("<ul class=\"aux\">")
+                if (showParent) {
+                    append("<li><a class=\"name\" href=\"../\">..</a></li>")
+                }
+                for (name in dirs) {
+                    val href = encodeShareHref(name) + "/"
+                    append("<li><a class=\"name\" href=\"").append(href).append("\">")
+                    append(escapeHtml(name)).append("/</a></li>")
+                }
+                for (name in otherFiles) {
+                    val href = encodeShareHref(name)
+                    append("<li><a class=\"name\" href=\"").append(href).append("\">")
+                    append(escapeHtml(name)).append("</a>")
+                    append("<a class=\"file-dl btn\" href=\"").append(href).append("?dl=1\" download=\"")
+                    append(escapeHtml(name)).append("\">Download</a></li>")
+                }
+                append("</ul>")
+            }
+            append("<div id=\"gallery\" class=\"mode-grid\">")
+            for (i in images.indices) {
+                val name = images[i]
+                val href = encodeShareHref(name)
+                val escName = escapeHtml(name)
+                val prio = if (i < 6) " fetchpriority=\"high\"" else " loading=\"lazy\""
+                append("<div class=\"card\">")
+                append("<a class=\"thumb\" href=\"").append(href).append("\" data-i=\"").append(i).append("\">")
+                append("<img src=\"").append(href).append("\" alt=\"").append(escName).append("\" decoding=\"async\"").append(prio).append("/>")
+                append("</a><div class=\"foot\">")
+                append("<span class=\"cap\" title=\"").append(escName).append("\">").append(escName).append("</span>")
+                append("<a class=\"file-dl btn\" href=\"").append(href).append("?dl=1\" download=\"")
+                append(escName).append("\">Download</a>")
+                append("</div></div>")
+            }
+            append("</div></main>")
+            append("<div id=\"lb\" aria-hidden=\"true\">")
+            append("<div id=\"lb-top\">")
+            append("<span id=\"lb-pos\"></span>")
+            append("<span id=\"lb-title\"></span>")
+            append("<a class=\"btn\" id=\"lb-dl\" href=\"#\" download>Download</a>")
+            append("<button type=\"button\" class=\"btn\" id=\"lb-close\">Close</button>")
+            append("</div><div id=\"lb-stage\">")
+            append("<button type=\"button\" class=\"lb-nav\" id=\"lb-prev\" aria-label=\"Previous\">&#8249;</button>")
+            append("<img id=\"lb-img\" alt=\"\"/>")
+            append("<button type=\"button\" class=\"lb-nav\" id=\"lb-next\" aria-label=\"Next\">&#8250;</button>")
+            append("</div></div>")
+            append("<script>")
+            append("(function(){")
+            append("var gal=document.getElementById(\"gallery\");")
+            append("var modes={grid:document.getElementById(\"mode-grid\"),scroll:document.getElementById(\"mode-scroll\"),files:document.getElementById(\"mode-files\")};")
+            append("function setMode(m){gal.className=\"mode-\"+m;for(var k in modes){modes[k].classList.toggle(\"active\",k===m);}}")
+            append("modes.grid.onclick=function(){setMode(\"grid\");};")
+            append("modes.scroll.onclick=function(){setMode(\"scroll\");};")
+            append("modes.files.onclick=function(){setMode(\"files\");};")
+            append("document.getElementById(\"dl-files\").onclick=function(){")
+            append("var links=document.querySelectorAll(\"a.file-dl\");")
+            append("for(var i=0;i<links.length;i++){(function(el,delay){setTimeout(function(){el.click();},delay);})(links[i],i*300);}")
+            append("};")
+            append("var thumbs=Array.prototype.slice.call(document.querySelectorAll(\"#gallery a.thumb\"));")
+            append("var items=thumbs.map(function(a){var img=a.querySelector(\"img\");return{src:a.getAttribute(\"href\"),name:img?img.getAttribute(\"alt\"):\"\"};});")
+            append("var lb=document.getElementById(\"lb\"),lbImg=document.getElementById(\"lb-img\"),lbPos=document.getElementById(\"lb-pos\"),lbTitle=document.getElementById(\"lb-title\"),lbDl=document.getElementById(\"lb-dl\");")
+            append("var cur=-1;")
+            append("function preload(idx){if(idx>=0&&idx<items.length){var p=new Image();p.src=items[idx].src;}}")
+            append("function show(idx){if(!items.length)return;cur=(idx+items.length)%items.length;var it=items[cur];")
+            append("lbImg.src=it.src;lbImg.alt=it.name;lbPos.textContent=(cur+1)+\" / \"+items.length;lbTitle.textContent=it.name;")
+            append("lbDl.href=it.src+\"?dl=1\";lbDl.setAttribute(\"download\",it.name);lb.classList.add(\"open\");lb.setAttribute(\"aria-hidden\",\"false\");")
+            append("preload(cur+1);preload(cur-1);}")
+            append("function close(){lb.classList.remove(\"open\");lb.setAttribute(\"aria-hidden\",\"true\");cur=-1;}")
+            append("thumbs.forEach(function(a,i){a.onclick=function(e){e.preventDefault();show(i);};});")
+            append("document.getElementById(\"lb-prev\").onclick=function(){show(cur-1);};")
+            append("document.getElementById(\"lb-next\").onclick=function(){show(cur+1);};")
+            append("document.getElementById(\"lb-close\").onclick=close;")
+            append("document.addEventListener(\"keydown\",function(e){if(cur<0)return;if(e.key===\"Escape\")close();else if(e.key===\"ArrowRight\"||e.key===\" \")show(cur+1);else if(e.key===\"ArrowLeft\")show(cur-1);});")
+            append("var tx=0;var st=document.getElementById(\"lb-stage\");")
+            append("st.addEventListener(\"touchstart\",function(e){if(e.touches.length===1)tx=e.touches[0].clientX;},{passive:true});")
+            append("st.addEventListener(\"touchend\",function(e){if(cur<0||!e.changedTouches.length)return;var dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>40)show(dx<0?cur+1:cur-1);},{passive:true});")
+            append("})();")
+            append("</script></body></html>")
+        }
     }
 
     internal fun encodeShareHref(name: String): String = buildString {
@@ -1860,6 +2112,7 @@ object ExternalHttpStreamServer {
     private const val MAX_HEADER_COUNT = 64
     private const val MAX_REQUESTS_PER_CONNECTION = 100
     private const val KEEP_ALIVE_TIMEOUT_SEC = 60
+    private const val DIR_INDEX_CACHE_MS = 5_000L
 
     /** Idle timeout while reading request line + headers only. */
     private const val REQUEST_HEADER_TIMEOUT_MS = 15_000
