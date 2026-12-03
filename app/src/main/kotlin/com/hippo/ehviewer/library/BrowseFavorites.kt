@@ -40,6 +40,10 @@ object BrowseFavorites {
     fun isSmbFolderFavorite(sourceId: Long, relativePath: String): Boolean = smbFolderKey(sourceId, relativePath) in Settings.favoriteBrowseSources.value
     fun isWebDavFolderFavorite(sourceId: Long, relativePath: String): Boolean = webDavFolderKey(sourceId, relativePath) in Settings.favoriteBrowseSources.value
 
+    fun addLocal(rootId: Long) = add(localKey(rootId))
+    fun addSmb(sourceId: Long) = add(smbKey(sourceId))
+    fun addWebDav(sourceId: Long) = add(webDavKey(sourceId))
+
     fun toggleLocal(rootId: Long): Boolean = toggle(localKey(rootId))
     fun toggleSmb(sourceId: Long): Boolean = toggle(smbKey(sourceId))
     fun toggleWebDav(sourceId: Long): Boolean = toggle(webDavKey(sourceId))
@@ -55,6 +59,13 @@ object BrowseFavorites {
             .firstOrNull { it.startsWith(prefix) }
             ?.removePrefix(prefix)
             ?.takeIf { it.isNotBlank() }
+    }
+
+    private fun add(key: String) {
+        val cur = Settings.favoriteBrowseSources.value
+        if (key !in cur) {
+            Settings.favoriteBrowseSources.value = cur + key
+        }
     }
 
     /** @return true if now favourited, false if removed. */
