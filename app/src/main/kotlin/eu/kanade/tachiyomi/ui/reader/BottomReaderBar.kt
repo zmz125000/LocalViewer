@@ -33,7 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -45,6 +47,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.LandscapeCoverCycle
 import eu.kanade.tachiyomi.ui.reader.setting.PreferenceType
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeQuickSwitch
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.ScaleFitCycle
 
@@ -64,20 +67,38 @@ fun BottomReaderBar(
     horizontalArrangement = Arrangement.SpaceEvenly,
 ) {
     // 1. Reading mode
-    val readingMode by Settings.readingMode.collectAsState { ReadingModeType.fromPreference(it) }
-    val previousMode = if (onClickContents == null) {
-        val previous by Settings.previousReadingMode.collectAsState()
-        ReadingModeType.entries.find { it.prefValue == previous && it != readingMode }
+    val rawReadingMode by Settings.readingMode.collectAsState { ReadingModeType.fromPreference(it) }
+    val readingMode = if (onClickContents != null) {
+        ReadingModeType.fromPdfPreference(rawReadingMode.prefValue)
     } else {
-        null
+        rawReadingMode
     }
+    val quickSwitch by Settings.readingModeQuickSwitch.collectAsState {
+        ReadingModeQuickSwitch.fromPreference(it)
+    }
+    val previousPref by Settings.previousReadingMode.collectAsState()
+    val previousMode = ReadingModeType.entries.find {
+        it.prefValue == previousPref && it != rawReadingMode
+    }
+    val tapTarget = quickSwitch.resolveTapTarget(rawReadingMode, previousMode)
+    val openMenuOnLongClick = quickSwitch != ReadingModeQuickSwitch.MENU
     DropdownIconButton(
         label = stringResource(R.string.viewer),
         menuItems = ReadingModeType.entries,
         selectedItem = readingMode,
         onSelectedItemChange = { Settings.selectReadingMode(it.prefValue) },
         minMenuWidth = 192.dp,
-        onLongClick = previousMode?.let { mode -> { Settings.selectReadingMode(mode.prefValue) } },
+        onClickOverride = if (openMenuOnLongClick && tapTarget != null) {
+            { Settings.selectReadingMode(tapTarget.prefValue) }
+        } else {
+            null
+        },
+        openMenuOnLongClick = openMenuOnLongClick,
+        onLongClick = if (!openMenuOnLongClick) {
+            previousMode?.let { mode -> { Settings.selectReadingMode(mode.prefValue) } }
+        } else {
+            null
+        },
     )
     if (onClickContents != null) {
         ActionButton(
@@ -206,15 +227,19 @@ private fun DropdownIconButton(
     onSelectedItemChange: (PreferenceType) -> Unit,
     modifier: Modifier = Modifier,
     minMenuWidth: Dp = Dp.Unspecified,
+    onClickOverride: (() -> Unit)? = null,
+    openMenuOnLongClick: Boolean = false,
     onLongClick: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val useCombinedClickable = onClickOverride != null || openMenuOnLongClick || onLongClick != null
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = it },
         modifier = modifier,
     ) {
-        if (onLongClick == null) {
+        if (!useCombinedClickable) {
             ActionButton(
                 onClick = {},
                 imageVector = selectedItem.icon,
@@ -230,8 +255,21 @@ private fun DropdownIconButton(
                     .clip(IconButtonDefaults.mediumRoundShape)
                     .combinedClickable(
                         role = Role.Button,
-                        onClick = { expanded = true },
-                        onLongClick = onLongClick,
+                        onClick = {
+                            if (onClickOverride != null) {
+                                onClickOverride()
+                            } else {
+                                expanded = true
+                            }
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (openMenuOnLongClick) {
+                                expanded = true
+                            } else {
+                                onLongClick?.invoke()
+                            }
+                        },
                     ),
                 contentAlignment = Alignment.Center,
             ) {

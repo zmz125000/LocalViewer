@@ -1877,8 +1877,11 @@ object ExternalHttpStreamServer {
         val photoCount = files.count { isImageFileName(it) }
         val videoCount = files.count { isVideoFileName(it) }
         val otherCount = files.size - photoCount - videoCount
+        val categoryCount = (if (photoCount > 0) 1 else 0) +
+            (if (videoCount > 0) 1 else 0) +
+            (if (otherCount > 0) 1 else 0)
         val initialMode = if (galleryMode && photoCount > 0) "grid" else "files"
-        val showContentFilter = !galleryMode && files.isNotEmpty()
+        val showContentFilter = files.isNotEmpty() && (!galleryMode || showParent || categoryCount > 1)
         val showModeButtons = photoCount > 0
         return buildString(files.size * 240 + 5120) {
             append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/>")

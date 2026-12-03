@@ -149,6 +149,7 @@ import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.LocalGalleryCaptionMenu
 import com.hippo.ehviewer.ui.main.LocalGalleryGridItem
 import com.hippo.ehviewer.ui.main.LocalGalleryListItem
+import com.hippo.ehviewer.ui.main.LocalSquareGridModeOverride
 import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
@@ -1055,6 +1056,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
 
         val animateItems by Settings.animateItems.collectAsState()
+        val effectiveSquareGridMode = rememberLibrarySquareGridMode()
 
         fun LazyGridScope.recentSection(grid: Boolean) {
             if (!showRecent) return
@@ -1198,25 +1200,65 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             !showRecent &&
             !hasGalleries &&
             !hasVideos
-        Box(Modifier.fillMaxSize()) {
-            // Always keep the Lazy list/grid mounted so scroll state is not recreated when
-            // empty ↔ non-empty briefly flips (e.g. re-subscribe after pop back).
-            if (listMode == 0) {
-                // Rows stay full width. Section titles pick up the grid margin via
-                // LocalBrowseListHeaderInset, and the block starts at the same top inset as the grid.
-                val listPadding = PaddingValues(
-                    top = paddingValues.calculateTopPadding() + gridMargin,
-                    bottom = paddingValues.calculateBottomPadding() + gridMargin,
-                )
-                CompositionLocalProvider(LocalBrowseListHeaderInset provides gridMargin) {
+        CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+            Box(Modifier.fillMaxSize()) {
+                // Always keep the Lazy list/grid mounted so scroll state is not recreated when
+                // empty ↔ non-empty briefly flips (e.g. re-subscribe after pop back).
+                if (listMode == 0) {
+                    // Rows stay full width. Section titles pick up the grid margin via
+                    // LocalBrowseListHeaderInset, and the block starts at the same top inset as the grid.
+                    val listPadding = PaddingValues(
+                        top = paddingValues.calculateTopPadding() + gridMargin,
+                        bottom = paddingValues.calculateBottomPadding() + gridMargin,
+                    )
+                    CompositionLocalProvider(LocalBrowseListHeaderInset provides gridMargin) {
+                        FastScrollLazyVerticalGrid(
+                            columns = GalleryGridDefaults.listColumns(),
+                            modifier = Modifier.nestedScroll(searchBarConnection).fillMaxSize(),
+                            state = listState,
+                            contentPadding = listPadding,
+                        ) {
+                            recentSection(grid = false)
+                            favoritesSection(grid = false)
+                            if (showSectionHeader) {
+                                item(
+                                    key = "gal-hdr",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    BrowseSectionHeader(
+                                        sectionHeaderText,
+                                        onClick = { toggleLibrarySection() },
+                                        onLongClick = { toggleLibraryFlattenMode() },
+                                    )
+                                }
+                            }
+                            items(displayedGalleries, key = { it.id }) { gallery ->
+                                LocalGalleryListItem(
+                                    gallery = gallery,
+                                    onClick = { openLibraryItemPrimary(gallery) },
+                                    onLongClick = { openLibraryItemSecondary(gallery) },
+                                    showPages = showPages,
+                                    showProgress = showProgress,
+                                    captionMenu = libraryItemCaptionMenu(gallery),
+                                    modifier = Modifier
+                                        .thenIf(animateItems) { animateItem() }
+                                        .fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val gridSpacing = GalleryGridDefaults.spacedBy()
                     FastScrollLazyVerticalGrid(
-                        columns = GalleryGridDefaults.listColumns(),
+                        columns = GalleryGridDefaults.columns(),
                         modifier = Modifier.nestedScroll(searchBarConnection).fillMaxSize(),
-                        state = listState,
-                        contentPadding = listPadding,
+                        state = gridState,
+                        contentPadding = GalleryGridDefaults.contentPadding(paddingValues),
+                        verticalArrangement = gridSpacing,
+                        horizontalArrangement = gridSpacing,
                     ) {
-                        recentSection(grid = false)
-                        favoritesSection(grid = false)
+                        recentSection(grid = true)
+                        favoritesSection(grid = true)
                         if (showSectionHeader) {
                             item(
                                 key = "gal-hdr",
@@ -1230,94 +1272,56 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             }
                         }
                         items(displayedGalleries, key = { it.id }) { gallery ->
-                            LocalGalleryListItem(
+                            LocalGalleryGridItem(
                                 gallery = gallery,
                                 onClick = { openLibraryItemPrimary(gallery) },
                                 onLongClick = { openLibraryItemSecondary(gallery) },
                                 showPages = showPages,
                                 showProgress = showProgress,
                                 captionMenu = libraryItemCaptionMenu(gallery),
-                                modifier = Modifier
-                                    .thenIf(animateItems) { animateItem() }
-                                    .fillMaxWidth(),
+                                modifier = Modifier.thenIf(animateItems) { animateItem() },
                             )
                         }
                     }
                 }
-            } else {
-                val gridSpacing = GalleryGridDefaults.spacedBy()
-                FastScrollLazyVerticalGrid(
-                    columns = GalleryGridDefaults.columns(),
-                    modifier = Modifier.nestedScroll(searchBarConnection).fillMaxSize(),
-                    state = gridState,
-                    contentPadding = GalleryGridDefaults.contentPadding(paddingValues),
-                    verticalArrangement = gridSpacing,
-                    horizontalArrangement = gridSpacing,
-                ) {
-                    recentSection(grid = true)
-                    favoritesSection(grid = true)
-                    if (showSectionHeader) {
-                        item(
-                            key = "gal-hdr",
-                            span = { GridItemSpan(maxLineSpan) },
-                        ) {
-                            BrowseSectionHeader(
-                                sectionHeaderText,
-                                onClick = { toggleLibrarySection() },
-                                onLongClick = { toggleLibraryFlattenMode() },
+
+                // With no library sources, never wait on scan/prepare — show empty immediately.
+                val awaitingLibrary = hasLibrarySources || !rootsLoaded
+                if (isEmpty && !(awaitingLibrary && (scanning || preparingList)) && !refreshing) {
+                    Column(
+                        modifier = Modifier
+                            .padding(paddingValues)
+                            .padding(horizontal = marginH)
+                            .fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (hasLibrarySources || keyword.isNotBlank()) {
+                            Text(
+                                text = stringResource(
+                                    if (librarySection == LibrarySection.Videos) {
+                                        R.string.library_empty_videos
+                                    } else {
+                                        R.string.library_empty
+                                    },
+                                ),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    }
-                    items(displayedGalleries, key = { it.id }) { gallery ->
-                        LocalGalleryGridItem(
-                            gallery = gallery,
-                            onClick = { openLibraryItemPrimary(gallery) },
-                            onLongClick = { openLibraryItemSecondary(gallery) },
-                            showPages = showPages,
-                            showProgress = showProgress,
-                            captionMenu = libraryItemCaptionMenu(gallery),
-                            modifier = Modifier.thenIf(animateItems) { animateItem() },
-                        )
-                    }
-                }
-            }
-
-            // With no library sources, never wait on scan/prepare — show empty immediately.
-            val awaitingLibrary = hasLibrarySources || !rootsLoaded
-            if (isEmpty && !(awaitingLibrary && (scanning || preparingList)) && !refreshing) {
-                Column(
-                    modifier = Modifier
-                        .padding(paddingValues)
-                        .padding(horizontal = marginH)
-                        .fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (hasLibrarySources || keyword.isNotBlank()) {
-                        Text(
-                            text = stringResource(
-                                if (librarySection == LibrarySection.Videos) {
-                                    R.string.library_empty_videos
-                                } else {
-                                    R.string.library_empty
-                                },
-                            ),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (keyword.isBlank()) {
-                        Button(onClick = { showAddMediaSource = true }) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Text(stringResource(R.string.add_media_source), modifier = Modifier.padding(start = 8.dp))
+                        if (keyword.isBlank()) {
+                            Button(onClick = { showAddMediaSource = true }) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Text(stringResource(R.string.add_media_source), modifier = Modifier.padding(start = 8.dp))
+                            }
                         }
                     }
                 }
-            }
 
-            if (awaitingLibrary && (scanning || preparingList) && galleries.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularWavyProgressIndicator()
+                if (awaitingLibrary && (scanning || preparingList) && galleries.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularWavyProgressIndicator()
+                    }
                 }
             }
         }

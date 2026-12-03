@@ -67,6 +67,8 @@ class ScalerCacheTileTest {
     fun `upscale limit off bakes the enlarge kernel at the zoom`() {
         val pinched = scalerDrawPlan(1000, 1500, 500, 750, zoom = 3f, upMode = 6, downMode = 4, limitUpscale = false)
         assertEquals(ScalerDraw(6, 3000, 4500), pinched)
+        val deepPinch = scalerDrawPlan(1000, 1500, 500, 750, zoom = 8f, upMode = 6, downMode = 4, limitUpscale = false)
+        assertEquals(ScalerDraw(6, 4096, SCALER_UPSCALE_MAX_EDGE), deepPinch)
     }
 
     @Test

@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.BrowseSquareGridPersist
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.libraryBrowseRelative
 import com.hippo.ehviewer.library.naturalCompare
@@ -365,6 +367,16 @@ fun mergeOpenMtimes(primary: Map<String, Long>, fallback: Map<String, Long>): Ma
     return out
 }
 
+@Composable
+fun rememberLibrarySquareGridMode(): SquareGridMode {
+    val revision by BrowseSquareGridPersist.revision.collectAsState()
+    val saved by Settings.persistSquareGrid.collectAsState()
+    val global by Settings.squareGrid.collectAsState()
+    return remember(revision, saved, global) {
+        BrowseSquareGridPersist.effectiveForLibrary(saved, global)
+    }
+}
+
 /**
  * Library search-bar view menu (standalone from folder [BrowseViewModeMenu]):
  * - Top: Name / Date list sort + Last opened + Recent + Favorites + Photo sort by date
@@ -398,8 +410,15 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
     val photoMode = LibraryPhotoMode.fromPref(photoModePref)
     val useGrid = listMode == 1
     var photoGridMode by Settings.photoGridMode.asMutableState()
-    var squareGridPref by Settings.squareGrid.asMutableState()
-    val squareGridMode = SquareGridMode.fromPref(squareGridPref)
+    val squareGridRevision by BrowseSquareGridPersist.revision.collectAsState()
+    val squareGridSaved by Settings.persistSquareGrid.collectAsState()
+    val squareGridPref by Settings.squareGrid.collectAsState()
+    val squareGridLocked = remember(squareGridRevision, squareGridSaved) {
+        BrowseSquareGridPersist.isLibraryLocked(squareGridSaved)
+    }
+    val squareGridMode = remember(squareGridLocked, squareGridPref) {
+        if (squareGridLocked) SquareGridMode.Off else SquareGridMode.fromPref(squareGridPref)
+    }
     var browseZipAsDir by Settings.browseZipAsDir.asMutableState()
     var alwaysExitToDir by Settings.alwaysExitToDir.asMutableState()
     var showGalleryPages by Settings.showGalleryPages.asMutableState()
@@ -516,10 +535,15 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
                 checked = photoGridMode,
                 onClick = { photoGridMode = !photoGridMode },
             )
-            LibraryMenuToggleItem(
-                label = stringResource(R.string.settings_square_grid),
-                checked = squareGridMode == SquareGridMode.All,
-                onClick = { squareGridPref = squareGridMode.toggleOffAll().prefValue },
+            LibraryMenuMarkItem(
+                label = stringResource(R.string.browse_book_cover),
+                mark = when {
+                    squareGridLocked -> LibraryMenuMark.Lock
+                    squareGridMode != SquareGridMode.All -> LibraryMenuMark.Tick
+                    else -> LibraryMenuMark.None
+                },
+                onClick = { BrowseSquareGridPersist.toggleLibraryLock() },
+                onLongClick = { BrowseSquareGridPersist.toggleGlobal() },
             )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.library_photo_all),

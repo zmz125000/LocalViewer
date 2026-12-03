@@ -26,6 +26,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
 import eu.kanade.tachiyomi.ui.reader.setting.PageTransitionType
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeQuickSwitch
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.SlideshowPlaybackMode
 
@@ -48,6 +49,12 @@ fun ReaderModeSetting(
         field = readingMode,
         onSelected = Settings::selectReadingMode,
     )
+    SpinnerChoice(
+        title = stringResource(id = R.string.pref_reading_mode_quick_switch),
+        entries = ReadingModeQuickSwitch.entries.map { stringResource(it.stringRes) }.toTypedArray(),
+        values = ReadingModeQuickSwitch.entries.map { it.prefValue },
+        field = Settings.readingModeQuickSwitch.asMutableState(),
+    )
     if (supportsPageTransitions) {
         SpinnerChoice(
             title = stringResource(R.string.pref_reader_page_transition),
@@ -57,7 +64,7 @@ fun ReaderModeSetting(
         )
     }
     if (isWebtoon) {
-        if (readingMode.value != ReadingModeType.HORIZONTAL_STRIP.prefValue) {
+        if (isDocument || readingMode.value != ReadingModeType.HORIZONTAL_STRIP.prefValue) {
             val webtoonLandscapeMode = (if (isDocument) Settings.pdfWebtoonLandscapeMode else Settings.webtoonLandscapeMode).asMutableState()
             SpinnerChoice(
                 title = stringResource(id = R.string.pref_dual_page_landscape),
@@ -150,6 +157,10 @@ fun ReaderModeSetting(
         ),
         values = PRESS_HOLD_ZOOM_VALUES,
         field = pressHoldZoom,
+        onSelected = {
+            if (it > 0) Settings.lastPressHoldZoom.value = it
+            pressHoldZoom.value = it
+        },
     )
     AnimatedVisibility(visible = pressHoldZoom.value > 0) {
         SwitchChoice(
@@ -577,6 +588,16 @@ private fun ScreenWidgetSetting(slideshow: Boolean) = Column {
         ),
         values = listOf(0, 1, 2, 3, 4, 5),
         field = widgetPosition,
+        onSelected = {
+            if (it in 1..5) {
+                if (slideshow) {
+                    Settings.lastSlideshowScreenWidgetPosition.value = it
+                } else {
+                    Settings.lastReaderScreenWidgetPosition.value = it
+                }
+            }
+            widgetPosition.value = it
+        },
     )
     AnimatedVisibility(visible = widgetPosition.value != 0) {
         val showClock = (if (slideshow) Settings.slideshowShowClock else Settings.readerShowClock).asMutableState()

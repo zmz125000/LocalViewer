@@ -618,7 +618,7 @@ fun HistoryGridItem(
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     val captionMaxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio)
-    val nameHeight = captionBelowNameHeight(captionMaxLines)
+    val nameHeight = captionBelowNameHeight()
     val breakableTitle = remember(info.title) { breakableHistoryTitle(info.title.orEmpty()) }
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
     val coverKey = remember(info.gid, info.thumbKey, info.token, info.uploader) {
@@ -981,7 +981,7 @@ fun LocalGalleryGridItem(
     val isGallery = isLibraryGalleryKind(gallery.kind)
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
     val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
-    val nameHeight = captionBelowNameHeight(captionMaxLines)
+    val nameHeight = captionBelowNameHeight()
     CaptionBelowGridFrame(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -1106,7 +1106,7 @@ private fun HistoryGridItemCard(
     }
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     val captionMaxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio)
-    val nameHeight = GalleryGridDefaults.nameHeight(captionMaxLines)
+    val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
@@ -1161,7 +1161,7 @@ private fun HistoryGridItemCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(nameHeight)
+                    .heightIn(min = nameHeight)
                     .padding(horizontal = namePadH)
                     .then(
                         if (onCaptionLongClick != null) {
@@ -1180,7 +1180,7 @@ private fun HistoryGridItemCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = namePadBottom),
+                        .padding(vertical = namePadBottom),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -1226,7 +1226,7 @@ private fun LocalGalleryGridItemCard(
     val isGallery = isLibraryGalleryKind(gallery.kind)
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
     val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
-    val nameHeight = GalleryGridDefaults.nameHeight(captionMaxLines)
+    val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
@@ -1296,7 +1296,7 @@ private fun LocalGalleryGridItemCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(nameHeight)
+                    .heightIn(min = nameHeight)
                     .then(
                         if (captionMenu != null) {
                             Modifier.combinedClickable(
@@ -1325,7 +1325,7 @@ private fun LocalGalleryGridItemCard(
                     maxLines = captionMaxLines,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Start,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = namePadBottom),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = namePadBottom),
                 )
                 if (captionMenu != null) {
                     LocalGalleryCaptionDropdown(

@@ -1159,6 +1159,14 @@
     <string name="show_blocked_image">ブロックされた画像を表示</string>
     <!-- Tachiyomi Reader End-->
     <string name="slideshow_viewer">スライドショー</string>
+    <string name="pref_reading_mode_quick_switch">クイック切替</string>
+    <string name="quick_switch_menu">メニュー</string>
+    <string name="quick_switch_last_use">前回使用</string>
+    <string name="pref_two_finger_double_tap">2本指ダブルタップ</string>
+    <string name="pref_keep_screen_on_off">オフ</string>
+    <string name="pref_keep_screen_on_on">オン</string>
+    <string name="pref_keep_screen_on_minutes">%1$d 分</string>
+    <string name="pref_keep_screen_on_hours">%1$d 時間</string>
     <string name="scale_type_fill_screen">画面いっぱいに表示</string>
     <string name="pref_slideshow_display_time">写真の表示時間</string>
     <string name="pref_slideshow_seconds">%1$d 秒</string>

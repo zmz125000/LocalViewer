@@ -23,6 +23,7 @@ data class BrowseSquareGridMatch(
  * and [BrowseVirtualGalleryPersist].
  */
 object BrowseSquareGridPersist {
+    const val LIBRARY_KEY = "library"
     private val overrides = ConcurrentHashMap<String, SquareGridMode>()
     private val changes = MutableStateFlow(0)
     val revision: StateFlow<Int> = changes.asStateFlow()
@@ -59,6 +60,31 @@ object BrowseSquareGridPersist {
         ?: SquareGridMode.fromPref(Settings.squareGrid.value)
 
     fun isLockedOff(folder: BrowseFolderId?, skipAncestorKeys: Set<String> = emptySet()): Boolean = folder?.let { resolve(it, skipAncestorKeys)?.effective == SquareGridMode.Off } == true
+
+    fun isLibraryLocked(savedKeys: Set<String> = Settings.persistSquareGrid.value): Boolean = LIBRARY_KEY in savedKeys
+
+    fun effectiveForLibrary(
+        savedKeys: Set<String> = Settings.persistSquareGrid.value,
+        globalPref: Int = Settings.squareGrid.value,
+    ): SquareGridMode = if (isLibraryLocked(savedKeys)) {
+        SquareGridMode.Off
+    } else {
+        SquareGridMode.fromPref(globalPref)
+    }
+
+    /**
+     * Toggle the Library screen [SquareGridMode.Off] lock without changing
+     * the global [Settings.squareGrid] preference.
+     */
+    fun toggleLibraryLock() {
+        val current = Settings.persistSquareGrid.value
+        Settings.persistSquareGrid.value = if (LIBRARY_KEY in current) {
+            current - LIBRARY_KEY
+        } else {
+            current + LIBRARY_KEY
+        }
+        changes.update { it + 1 }
+    }
 
     /**
      * Toggle the per-folder [SquareGridMode.Off] lock for [folder] (and its subfolders)

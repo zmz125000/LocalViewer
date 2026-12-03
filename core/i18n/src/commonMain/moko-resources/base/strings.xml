@@ -1361,6 +1361,14 @@
     <string name="easytier_summary">Mesh VPN for reaching LAN / virtual SMB hosts</string>
     <string name="easytier_vpn_note">Uses Android VPN for this app only (split tunnel). Cannot run with another VPN app at the same time.</string>
     <string name="slideshow_viewer">Slideshow</string>
+    <string name="pref_reading_mode_quick_switch">Quick switch</string>
+    <string name="quick_switch_menu">Menu</string>
+    <string name="quick_switch_last_use">Last used</string>
+    <string name="pref_two_finger_double_tap">Two-finger double-tap</string>
+    <string name="pref_keep_screen_on_off">Off</string>
+    <string name="pref_keep_screen_on_on">On</string>
+    <string name="pref_keep_screen_on_minutes">%1$d min</string>
+    <string name="pref_keep_screen_on_hours">%1$dh</string>
     <string name="pref_slideshow_display_time">Photo display time</string>
     <string name="pref_slideshow_seconds">%1$d s</string>
     <string name="pref_slideshow_repeat">Repeat</string>

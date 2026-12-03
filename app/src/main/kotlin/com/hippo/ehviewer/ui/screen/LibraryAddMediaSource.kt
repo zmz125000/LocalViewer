@@ -28,6 +28,7 @@ import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.library.AddRootResult
+import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.displayNameForTreeUri
@@ -71,8 +72,9 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
 
     fun addDeviceMedia() {
         launchIO {
-            when (LocalLibrary.addMediaStoreRoot(deviceMediaName, LIBRARY_ROOT_ROLE_LIBRARY)) {
-                is AddRootResult.Created, is AddRootResult.UpgradedToLibrary -> Unit
+            when (val res = LocalLibrary.addMediaStoreRoot(deviceMediaName, LIBRARY_ROOT_ROLE_LIBRARY)) {
+                is AddRootResult.Created -> BrowseFavorites.addLocal(res.id)
+                is AddRootResult.UpgradedToLibrary -> BrowseFavorites.addLocal(res.id)
                 is AddRootResult.AlreadyExists -> launch { snackbar(alreadyAdded) }
             }
         }
@@ -91,8 +93,9 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
                 val path = documentUri.toOkioPath()
                 check(path.isDirectory) { "$path is not a directory" }
                 val name = context.displayNameForTreeUri(treeUri.toString())
-                when (LocalLibrary.addRoot(treeUri.toString(), name, LIBRARY_ROOT_ROLE_LIBRARY, accessMode)) {
-                    is AddRootResult.Created, is AddRootResult.UpgradedToLibrary -> Unit
+                when (val res = LocalLibrary.addRoot(treeUri.toString(), name, LIBRARY_ROOT_ROLE_LIBRARY, accessMode)) {
+                    is AddRootResult.Created -> BrowseFavorites.addLocal(res.id)
+                    is AddRootResult.UpgradedToLibrary -> BrowseFavorites.addLocal(res.id)
                     is AddRootResult.AlreadyExists -> launch { snackbar(alreadyAdded) }
                 }
             }.onFailure {
@@ -159,7 +162,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
             onSave = { saved, password ->
                 val (share, pathPrefix) = saved.resolvedShareAndPath()
                 launchIO {
-                    SmbRepository.add(
+                    val id = SmbRepository.add(
                         displayName = saved.resolvedDisplayName(),
                         host = saved.host,
                         port = saved.port.toIntOrNull() ?: 445,
@@ -169,6 +172,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
                         domain = saved.domain,
                         password = password,
                     )
+                    BrowseFavorites.addSmb(id)
                 }
                 smbEditor = null
             },
@@ -183,13 +187,14 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
             onDismiss = { webDavEditor = null },
             onSave = { saved, password ->
                 launchIO {
-                    WebDavRepository.add(
+                    val id = WebDavRepository.add(
                         displayName = saved.resolvedDisplayName(),
                         baseUrl = saved.baseUrl,
                         pathPrefix = saved.pathPrefix,
                         username = saved.username,
                         password = password,
                     )
+                    BrowseFavorites.addWebDav(id)
                 }
                 webDavEditor = null
             },

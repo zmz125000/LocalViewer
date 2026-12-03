@@ -60,7 +60,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
@@ -606,13 +605,15 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
     val volumeKeysInverted by Settings.readWithVolumeKeysInverted.collectAsState()
     val fullscreen by Settings.fullscreen.collectAsState()
     val cutoutShort by Settings.cutoutShort.collectAsState()
-    val keepScreenOnPref by Settings.keepScreenOn.collectAsState()
+    val keepScreenOnMode by Settings.keepScreenOnMode.collectAsState { KeepScreenOnMode.fromPreference(it) }
+    val twoFingerDoubleTapAction by Settings.readerTwoFingerDoubleTap.collectAsState {
+        TwoFingerDoubleTapAction.fromPreference(it)
+    }
     val dualPagePref by Settings.dualPageLandscape.collectAsState()
     val dualPageGap by Settings.dualPageGap.collectAsState()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val slideshow = readingMode == ReadingModeType.SLIDESHOW
     val slideshowKeepScreenOn by Settings.slideshowKeepScreenOn.collectAsState()
-    val keepScreenOn = keepScreenOnPref || (slideshow && slideshowKeepScreenOn)
     val slideshowDualPages by Settings.slideshowDualPages.collectAsState()
     val slideshowSeconds by Settings.slideshowDisplaySeconds.collectAsState()
     val slideshowAutoScroll by Settings.slideshowAutoScroll.collectAsState()
@@ -1083,7 +1084,10 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                     moveNextPage()
                 }
             },
-        ).focusRequester(focusRequester).focusable().thenIf(keepScreenOn) { keepScreenOn() },
+        ).focusRequester(focusRequester).focusable().readerKeepScreenOn(
+            mode = keepScreenOnMode,
+            forceOn = slideshow && slideshowKeepScreenOn,
+        ),
     ) {
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()
@@ -1216,7 +1220,9 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                             syncState.reset()
                             showNavigationOverlay = false
                         }
-                    }.fillMaxSize().windowInsetsPadding(insets),
+                    }
+                    .readerTwoFingerDoubleTap(twoFingerDoubleTapAction)
+                    .fillMaxSize().windowInsetsPadding(insets),
             )
         }
         ReaderFilterOverlay()

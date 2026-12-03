@@ -12,10 +12,14 @@ import androidx.compose.runtime.remember
 import com.ehviewer.core.preferences.DataStorePreferences
 import com.ehviewer.core.preferences.PrefDelegate
 import com.ehviewer.core.preferences.edit
+import com.hippo.ehviewer.ui.reader.DEFAULT_PRESS_HOLD_ZOOM
+import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
+import com.hippo.ehviewer.ui.reader.TwoFingerDoubleTapAction
 import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
 import eu.kanade.tachiyomi.ui.reader.setting.PageTransitionType
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeQuickSwitch
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.SlideshowPlaybackMode
 import java.util.Locale
@@ -927,6 +931,7 @@ object Settings : DataStorePreferences(null) {
     val customBrightness = boolPref("pref_custom_brightness_key", false)
     val customBrightnessValue = intPref("custom_brightness_value", 0)
     val readingMode = intPref("pref_default_reading_mode_key", ReadingModeType.WEBTOON.prefValue)
+    val readingModeQuickSwitch = intPref("reader_reading_mode_quick_switch", ReadingModeQuickSwitch.MENU.prefValue)
     internal val previousReadingMode = intPref("reader_previous_reading_mode", -1)
 
     internal fun selectReadingMode(mode: Int) = edit { prefs ->
@@ -1148,7 +1153,7 @@ object Settings : DataStorePreferences(null) {
      * When on, [readerUpscaleFilter] stops at the fitted image and a downscale stops
      * at the source pixels. Pinch past that uses GPU scale. Default on.
      */
-    val readerUpscaleLimit = boolPref("pref_reader_upscale_limit", true)
+    val readerUpscaleLimit = boolPref("pref_reader_upscale_limit", false)
 
     /**
      * Kernel used once when decode size is 1.5×–3×, and for the 4096 px hi-res
@@ -1324,7 +1329,8 @@ object Settings : DataStorePreferences(null) {
     }
     val fullscreen = boolPref("fullscreen", true)
     val cutoutShort = boolPref("cutout_short", true)
-    val keepScreenOn = boolPref("pref_keep_screen_on_key", true)
+    val readerTwoFingerDoubleTap = intPref("reader_two_finger_double_tap", TwoFingerDoubleTapAction.OFF.prefValue)
+    val keepScreenOnMode = intPref("reader_keep_screen_on_mode", KeepScreenOnMode.MIN_10.prefValue)
     val readerLongTapAction = boolPref("reader_long_tap", true)
     val pageTransition = intPref("reader_page_transition", 0)
 
@@ -1378,6 +1384,7 @@ object Settings : DataStorePreferences(null) {
     val slideshowAutoScrollSpeed = intPref("slideshow_auto_scroll_speed", 0)
 
     val readerScreenWidgetPosition = intPref("reader_screen_widget_position", 1)
+    internal val lastReaderScreenWidgetPosition = intPref("reader_last_screen_widget_position", 1)
     val readerShowClock = boolPref("reader_show_clock", true)
     val readerUseExifDate = boolPref("reader_use_exif_date", true)
     val readerShowImageInfo = boolPref("reader_show_image_info", true)
@@ -1391,6 +1398,7 @@ object Settings : DataStorePreferences(null) {
     // 0=off, 1=top left, 2=top right, 3=bottom left, 4=bottom right, 5=random.
     // Keep the stored position when upgrading from the clock-only widget.
     val slideshowScreenWidgetPosition = intPref("slideshow_clock_position", 5)
+    internal val lastSlideshowScreenWidgetPosition = intPref("slideshow_last_screen_widget_position", 5)
     val slideshowShowClock = boolPref("slideshow_show_clock", true)
     val slideshowUseExifDate = boolPref("slideshow_use_exif_date", true)
     val slideshowShowImageInfo = boolPref("slideshow_show_image_info", false)
@@ -1446,6 +1454,7 @@ object Settings : DataStorePreferences(null) {
 
     /** Press & hold zoom percentage: 0 = Off, 120..200 = 1.2x..2x. */
     val pressHoldZoom = intPref("pref_press_hold_zoom", 0)
+    internal val lastPressHoldZoom = intPref("pref_last_press_hold_zoom", DEFAULT_PRESS_HOLD_ZOOM)
 
     /** When on, long press toggles zoom on/off; when off, zooms only while held. */
     val pressHoldZoomToggle = boolPref("pref_press_hold_zoom_toggle", false)
