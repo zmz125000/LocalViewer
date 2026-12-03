@@ -606,6 +606,9 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
     val fullscreen by Settings.fullscreen.collectAsState()
     val cutoutShort by Settings.cutoutShort.collectAsState()
     val keepScreenOnMode by Settings.keepScreenOnMode.collectAsState { KeepScreenOnMode.fromPreference(it) }
+    val twoFingerDoubleTapAction by Settings.readerTwoFingerDoubleTap.collectAsState {
+        TwoFingerDoubleTapAction.fromPreference(it)
+    }
     val dualPagePref by Settings.dualPageLandscape.collectAsState()
     val dualPageGap by Settings.dualPageGap.collectAsState()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -1217,7 +1220,9 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                             syncState.reset()
                             showNavigationOverlay = false
                         }
-                    }.fillMaxSize().windowInsetsPadding(insets),
+                    }
+                    .readerTwoFingerDoubleTap(twoFingerDoubleTapAction)
+                    .fillMaxSize().windowInsetsPadding(insets),
             )
         }
         ReaderFilterOverlay()

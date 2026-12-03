@@ -1245,6 +1245,7 @@
     <string name="pref_reading_mode_quick_switch">快速切换</string>
     <string name="quick_switch_menu">菜单</string>
     <string name="quick_switch_last_use">上次使用</string>
+    <string name="pref_two_finger_double_tap">双指双击</string>
     <string name="pref_keep_screen_on_off">关闭</string>
     <string name="pref_keep_screen_on_on">开启</string>
     <string name="pref_keep_screen_on_minutes">%1$d 分钟</string>

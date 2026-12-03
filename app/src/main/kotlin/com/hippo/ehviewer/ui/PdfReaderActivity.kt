@@ -199,6 +199,7 @@ import com.hippo.ehviewer.ui.reader.ReaderFilterOverlay
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.hippo.ehviewer.ui.reader.SCROLL_FRACTION
 import com.hippo.ehviewer.ui.reader.SettingsPager
+import com.hippo.ehviewer.ui.reader.TwoFingerDoubleTapAction
 import com.hippo.ehviewer.ui.reader.WEBTOON_HORIZONTAL_CACHE_FRACTION
 import com.hippo.ehviewer.ui.reader.applyPagerContentAlignment
 import com.hippo.ehviewer.ui.reader.doubleTapAction
@@ -221,6 +222,7 @@ import com.hippo.ehviewer.ui.reader.readerPdfCacheKey
 import com.hippo.ehviewer.ui.reader.readerPhotoGridSheetMaxWidth
 import com.hippo.ehviewer.ui.reader.readerSettingsSheetBox
 import com.hippo.ehviewer.ui.reader.readerSheetBox
+import com.hippo.ehviewer.ui.reader.readerTwoFingerDoubleTap
 import com.hippo.ehviewer.ui.reader.rememberComicColorFilter
 import com.hippo.ehviewer.ui.reader.rememberPressHoldZoom
 import com.hippo.ehviewer.ui.reader.scrollDown
@@ -1953,6 +1955,9 @@ private fun PdfReaderScreen(
     }
     val fullscreen by Settings.fullscreen.collectAsState()
     val keepScreenOnMode by Settings.keepScreenOnMode.collectAsState { KeepScreenOnMode.fromPreference(it) }
+    val twoFingerDoubleTapAction by Settings.readerTwoFingerDoubleTap.collectAsState {
+        TwoFingerDoubleTapAction.fromPreference(it)
+    }
     val volumeKeysMode by Settings.readWithVolumeKeysMode.collectAsState()
     val volumeKeysInverted by Settings.readWithVolumeKeysInverted.collectAsState()
     val uiController = rememberSystemUiController()
@@ -2434,6 +2439,7 @@ private fun PdfReaderScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
+                        .readerTwoFingerDoubleTap(twoFingerDoubleTapAction, isDocument = true)
                         .onGloballyPositioned { viewportBoundsInRoot = it.boundsInRoot() },
                 ) {
                     val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }

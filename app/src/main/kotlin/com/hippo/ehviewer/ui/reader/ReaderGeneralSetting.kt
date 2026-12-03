@@ -192,6 +192,12 @@ fun ReaderGeneralSetting(
         field = Settings.readerLongTapAction.asMutableState(),
     )
     SpinnerChoice(
+        title = stringResource(id = R.string.pref_two_finger_double_tap),
+        entries = TwoFingerDoubleTapAction.entries.map { stringResource(id = it.stringRes) }.toTypedArray(),
+        values = TwoFingerDoubleTapAction.entries.map { it.prefValue },
+        field = Settings.readerTwoFingerDoubleTap.asMutableState(),
+    )
+    SpinnerChoice(
         title = stringResource(id = R.string.pref_keep_screen_on),
         entries = KeepScreenOnMode.entries.map { it.displayLabel() }.toTypedArray(),
         values = KeepScreenOnMode.entries.map { it.prefValue },

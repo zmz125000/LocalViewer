@@ -96,4 +96,42 @@ class SlideshowTest {
         )
         assertEquals(KeepScreenOnMode.MIN_10, KeepScreenOnMode.fromPreference(999))
     }
+
+    @Test
+    fun twoFingerDoubleTapHelpersResolveExpectedTargets() {
+        assertEquals(TwoFingerDoubleTapAction.OFF, TwoFingerDoubleTapAction.fromPreference(999))
+        assertEquals(
+            ReadingModeType.LEFT_TO_RIGHT,
+            resolveReadingModeDoubleTapTarget(
+                quickSwitch = ReadingModeQuickSwitch.MENU,
+                current = ReadingModeType.WEBTOON,
+                previous = ReadingModeType.LEFT_TO_RIGHT,
+            ),
+        )
+        assertNull(
+            resolveReadingModeDoubleTapTarget(
+                quickSwitch = ReadingModeQuickSwitch.MENU,
+                current = ReadingModeType.WEBTOON,
+                previous = null,
+            ),
+        )
+        assertEquals(
+            ReadingModeType.SLIDESHOW,
+            resolveReadingModeDoubleTapTarget(
+                quickSwitch = ReadingModeQuickSwitch.SLIDESHOW,
+                current = ReadingModeType.WEBTOON,
+                previous = ReadingModeType.LEFT_TO_RIGHT,
+            ),
+        )
+
+        // Press & hold zoom: defaults to 1.6x (160) when no previous value, otherwise toggles last used.
+        assertEquals(160 to 160, togglePressHoldZoomValue(current = 0, lastUsed = 0))
+        assertEquals(0 to 180, togglePressHoldZoomValue(current = 180, lastUsed = 160))
+        assertEquals(180 to 180, togglePressHoldZoomValue(current = 0, lastUsed = 180))
+
+        // Screen widget: toggles between off (0) and last used (or default).
+        assertEquals(0 to 3, toggleScreenWidgetPosition(current = 3, lastUsed = 1, defaultPosition = 1))
+        assertEquals(3 to 3, toggleScreenWidgetPosition(current = 0, lastUsed = 3, defaultPosition = 1))
+        assertEquals(5 to 5, toggleScreenWidgetPosition(current = 0, lastUsed = 0, defaultPosition = 5))
+    }
 }
