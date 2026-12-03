@@ -1204,6 +1204,10 @@
     <string name="pref_reading_mode_quick_switch">快速切換</string>
     <string name="quick_switch_menu">選單</string>
     <string name="quick_switch_last_use">上次使用</string>
+    <string name="pref_keep_screen_on_off">關閉</string>
+    <string name="pref_keep_screen_on_on">開啟</string>
+    <string name="pref_keep_screen_on_minutes">%1$d 分鐘</string>
+    <string name="pref_keep_screen_on_hours">%1$d 小時</string>
     <string name="scale_type_fill_screen">填滿螢幕</string>
     <string name="pref_slideshow_display_time">相片顯示時間</string>
     <string name="pref_slideshow_seconds">%1$d 秒</string>

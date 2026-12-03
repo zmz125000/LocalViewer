@@ -187,9 +187,11 @@ fun ReaderGeneralSetting(
             )
         }
     }
-    SwitchChoice(
+    SpinnerChoice(
         title = stringResource(id = R.string.pref_keep_screen_on),
-        field = Settings.keepScreenOn.asMutableState(),
+        entries = KeepScreenOnMode.entries.map { it.displayLabel() }.toTypedArray(),
+        values = KeepScreenOnMode.entries.map { it.prefValue },
+        field = Settings.keepScreenOnMode.asMutableState(),
     )
     SwitchChoice(
         title = stringResource(id = R.string.pref_read_with_long_tap),

@@ -81,4 +81,19 @@ class SlideshowTest {
         assertFalse(ReadingModeType.isWebtoon(ReadingModeType.SLIDESHOW))
         assertFalse(ReadingModeType.isVertical(ReadingModeType.SLIDESHOW))
     }
+
+    @Test
+    fun keepScreenOnModesMatchExpectedDurations() {
+        assertNull(KeepScreenOnMode.OFF.timeoutMs)
+        assertNull(KeepScreenOnMode.ON.timeoutMs)
+        assertEquals(60_000L, KeepScreenOnMode.MIN_1.timeoutMs)
+        assertEquals(30 * 60_000L, KeepScreenOnMode.MIN_30.timeoutMs)
+        assertEquals(60 * 60_000L, KeepScreenOnMode.HOUR_1.timeoutMs)
+        assertEquals(24 * 60 * 60_000L, KeepScreenOnMode.HOUR_24.timeoutMs)
+        assertEquals(
+            listOf(0, -1, 1, 5, 10, 20, 30, 60, 120, 300, 480, 720, 1440),
+            KeepScreenOnMode.entries.map { it.prefValue },
+        )
+        assertEquals(KeepScreenOnMode.MIN_10, KeepScreenOnMode.fromPreference(999))
+    }
 }

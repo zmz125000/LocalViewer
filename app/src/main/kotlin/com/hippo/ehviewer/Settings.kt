@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import com.ehviewer.core.preferences.DataStorePreferences
 import com.ehviewer.core.preferences.PrefDelegate
 import com.ehviewer.core.preferences.edit
+import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
@@ -1326,7 +1327,7 @@ object Settings : DataStorePreferences(null) {
     }
     val fullscreen = boolPref("fullscreen", true)
     val cutoutShort = boolPref("cutout_short", true)
-    val keepScreenOn = boolPref("pref_keep_screen_on_key", true)
+    val keepScreenOnMode = intPref("reader_keep_screen_on_mode", KeepScreenOnMode.MIN_10.prefValue)
     val readerLongTapAction = boolPref("reader_long_tap", true)
     val pageTransition = intPref("reader_page_transition", 0)
 
