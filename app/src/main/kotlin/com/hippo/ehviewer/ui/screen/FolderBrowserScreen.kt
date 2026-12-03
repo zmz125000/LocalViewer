@@ -3159,6 +3159,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         } else {
                             dirsRaw
                         }
+                        val currentGalleryRel = stack.lastOrNull()?.zipInnerRel
+                            ?.let(ZipAsDirListing::normalizePrefix)
+                            .orEmpty()
                         val galleries = sections.galleries.sortedForBrowseFolderUi(
                             browseSortMode,
                             browseSortAscending,
@@ -3167,6 +3170,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             sizeOf = { it.size },
                             virtualOnTop = virtualGalleryOnTop,
                             isVirtual = { it.virtual },
+                            pinToFront = { it is BrowseEntry.FolderGallery && it.relativeName == currentGalleryRel },
                         )
                         val videos = sections.videos
                             .filterIsInstance<BrowseEntry.VideoFile>()

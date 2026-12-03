@@ -154,6 +154,123 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="application/vnd.ms-photo" />
+            </intent-filter>
+
+            <!-- Image formats Android does not natively recognize (JPEG XR, JPEG XL, JPEG 2000, Camera RAW). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathSuffix=".jxr" />
+                <data android:pathSuffix=".JXR" />
+                <data android:pathSuffix=".wdp" />
+                <data android:pathSuffix=".WDP" />
+                <data android:pathSuffix=".hdp" />
+                <data android:pathSuffix=".HDP" />
+                <data android:pathSuffix=".jxl" />
+                <data android:pathSuffix=".JXL" />
+                <data android:pathSuffix=".ajxl" />
+                <data android:pathSuffix=".AJXL" />
+                <data android:pathSuffix=".jp2" />
+                <data android:pathSuffix=".JP2" />
+                <data android:pathSuffix=".j2k" />
+                <data android:pathSuffix=".J2K" />
+                <data android:pathSuffix=".j2c" />
+                <data android:pathSuffix=".J2C" />
+                <data android:pathSuffix=".jpc" />
+                <data android:pathSuffix=".JPC" />
+                <data android:pathSuffix=".jpx" />
+                <data android:pathSuffix=".JPX" />
+                <data android:pathSuffix=".dng" />
+                <data android:pathSuffix=".DNG" />
+                <data android:pathSuffix=".cr2" />
+                <data android:pathSuffix=".CR2" />
+                <data android:pathSuffix=".cr3" />
+                <data android:pathSuffix=".CR3" />
+                <data android:pathSuffix=".nef" />
+                <data android:pathSuffix=".NEF" />
+                <data android:pathSuffix=".nrw" />
+                <data android:pathSuffix=".NRW" />
+                <data android:pathSuffix=".arw" />
+                <data android:pathSuffix=".ARW" />
+                <data android:pathSuffix=".raf" />
+                <data android:pathSuffix=".RAF" />
+                <data android:pathSuffix=".orf" />
+                <data android:pathSuffix=".ORF" />
+                <data android:pathSuffix=".ori" />
+                <data android:pathSuffix=".ORI" />
+                <data android:pathSuffix=".rw2" />
+                <data android:pathSuffix=".RW2" />
+                <data android:pathSuffix=".pef" />
+                <data android:pathSuffix=".PEF" />
+                <data android:pathSuffix=".srw" />
+                <data android:pathSuffix=".SRW" />
+                <data android:pathSuffix=".raw" />
+                <data android:pathSuffix=".RAW" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathSuffix=".jxr" />
+                <data android:pathSuffix=".JXR" />
+                <data android:pathSuffix=".wdp" />
+                <data android:pathSuffix=".WDP" />
+                <data android:pathSuffix=".hdp" />
+                <data android:pathSuffix=".HDP" />
+                <data android:pathSuffix=".jxl" />
+                <data android:pathSuffix=".JXL" />
+                <data android:pathSuffix=".ajxl" />
+                <data android:pathSuffix=".AJXL" />
+                <data android:pathSuffix=".jp2" />
+                <data android:pathSuffix=".JP2" />
+                <data android:pathSuffix=".j2k" />
+                <data android:pathSuffix=".J2K" />
+                <data android:pathSuffix=".j2c" />
+                <data android:pathSuffix=".J2C" />
+                <data android:pathSuffix=".jpc" />
+                <data android:pathSuffix=".JPC" />
+                <data android:pathSuffix=".jpx" />
+                <data android:pathSuffix=".JPX" />
+                <data android:pathSuffix=".dng" />
+                <data android:pathSuffix=".DNG" />
+                <data android:pathSuffix=".cr2" />
+                <data android:pathSuffix=".CR2" />
+                <data android:pathSuffix=".cr3" />
+                <data android:pathSuffix=".CR3" />
+                <data android:pathSuffix=".nef" />
+                <data android:pathSuffix=".NEF" />
+                <data android:pathSuffix=".nrw" />
+                <data android:pathSuffix=".NRW" />
+                <data android:pathSuffix=".arw" />
+                <data android:pathSuffix=".ARW" />
+                <data android:pathSuffix=".raf" />
+                <data android:pathSuffix=".RAF" />
+                <data android:pathSuffix=".orf" />
+                <data android:pathSuffix=".ORF" />
+                <data android:pathSuffix=".ori" />
+                <data android:pathSuffix=".ORI" />
+                <data android:pathSuffix=".rw2" />
+                <data android:pathSuffix=".RW2" />
+                <data android:pathSuffix=".pef" />
+                <data android:pathSuffix=".PEF" />
+                <data android:pathSuffix=".srw" />
+                <data android:pathSuffix=".SRW" />
+                <data android:pathSuffix=".raw" />
+                <data android:pathSuffix=".RAW" />
             </intent-filter>
 
             <intent-filter>

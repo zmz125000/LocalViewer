@@ -82,6 +82,7 @@ fun <T> Iterable<T>.sortedForBrowseFolderUi(
     sizeOf: (T) -> Long = { 0L },
     virtualOnTop: Boolean = true,
     isVirtual: (T) -> Boolean = { false },
+    pinToFront: (T) -> Boolean = { false },
 ): List<T> {
     val nameCmp = Comparator<T> { a, b ->
         val rawA = nameOf(a)
@@ -102,7 +103,10 @@ fun <T> Iterable<T>.sortedForBrowseFolderUi(
             if (bySize != 0) bySize else nameCmp.compare(a, b)
         }
     }
-    return sortedWith(if (ascending) cmp else cmp.reversed())
+    val sorted = sortedWith(if (ascending) cmp else cmp.reversed())
+    if (sorted.size < 2) return sorted
+    val (pinned, rest) = sorted.partition(pinToFront)
+    return if (pinned.isEmpty()) sorted else pinned + rest
 }
 
 /**

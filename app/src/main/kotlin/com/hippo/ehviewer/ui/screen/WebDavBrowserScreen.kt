@@ -2668,6 +2668,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             sizeOf = { it.size },
                             virtualOnTop = virtualGalleryOnTop,
                             isVirtual = { it.virtual },
+                            pinToFront = { it is BrowseEntryRemote.FolderGallery && it.relativeName.isEmpty() },
                         )
                         val videos = sections.videos
                             .filterIsInstance<BrowseEntryRemote.VideoFile>()
