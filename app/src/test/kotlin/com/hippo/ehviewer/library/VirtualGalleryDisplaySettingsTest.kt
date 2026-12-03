@@ -354,4 +354,33 @@ class VirtualGalleryDisplaySettingsTest {
         )
         assertEquals(listOf("aboy", "@aboyb", "afox"), byDate.map { it.name })
     }
+
+    @Test
+    fun currentFolderGalleryPinnedBeforeSubfolderGalleries() {
+        data class GalleryRow(val name: String, val relativeName: String, val date: Long = 0L)
+
+        val rows = listOf(
+            GalleryRow("Alpha", relativeName = "Alpha", date = 300L),
+            GalleryRow("Zeta (current)", relativeName = "", date = 100L),
+            GalleryRow("Beta", relativeName = "Beta", date = 200L),
+        )
+
+        val byNameAsc = rows.sortedForBrowseFolderUi(
+            mode = BrowseSortMode.Name,
+            ascending = true,
+            nameOf = { it.name },
+            dateOf = { it.date },
+            pinToFront = { it.relativeName.isEmpty() },
+        )
+        assertEquals(listOf("Zeta (current)", "Alpha", "Beta"), byNameAsc.map { it.name })
+
+        val byNameDesc = rows.sortedForBrowseFolderUi(
+            mode = BrowseSortMode.Name,
+            ascending = false,
+            nameOf = { it.name },
+            dateOf = { it.date },
+            pinToFront = { it.relativeName.isEmpty() },
+        )
+        assertEquals(listOf("Zeta (current)", "Beta", "Alpha"), byNameDesc.map { it.name })
+    }
 }
