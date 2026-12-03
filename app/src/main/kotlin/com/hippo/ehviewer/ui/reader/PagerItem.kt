@@ -40,7 +40,10 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -143,17 +146,44 @@ fun PagerItem(
             val drawScale = LocalReaderDrawScale.current
             val zoomSettled = LocalReaderZoomSettled.current
             val scrollSettled = LocalReaderScrollSettled.current
+            val viewportBounds = LocalReaderViewportBounds.current
+            val viewportSettledTick = LocalReaderViewportSettledTick.current
+            var pageCoordinates by remember(page.index) { mutableStateOf<LayoutCoordinates?>(null) }
             // Kernel cache scale. Updated when the pinch and settle animation stop,
             // not on each zoom frame, so the shader does not run during the gesture.
+            // Off-screen pages stay at 1x so zoomed upscale only bakes pages in the viewport.
             val settledZoom = remember { mutableFloatStateOf(1f) }
-            LaunchedEffect(drawScale, zoomSettled) {
+            var inViewport by remember(page.index) { mutableStateOf(true) }
+            var painter by remember { mutableStateOf<Painter?>(null) }
+            LaunchedEffect(drawScale, zoomSettled, viewportBounds, viewportSettledTick) {
                 // Pinch changes scale every frame and does not set the animation flag.
                 // collectLatest drops that stream. A fling or double-tap keeps the flag
                 // set until the final scale, then one bake runs.
-                snapshotFlow { zoomSettled() to drawScale() }.collectLatest { (settled, scale) ->
+                snapshotFlow {
+                    val settled = zoomSettled()
+                    val scale = drawScale()
+                    val tick = viewportSettledTick()
+                    val bounds = viewportBounds()
+                    val visible = if (bounds.isEmpty) {
+                        inViewport
+                    } else {
+                        val coords = pageCoordinates
+                        coords != null && coords.isAttached && coords.boundsInRoot().overlaps(bounds)
+                    }
+                    Triple(settled, scale, visible to tick)
+                }.collectLatest { (settled, scale, visTick) ->
                     if (!settled) return@collectLatest
+                    val (visible, _) = visTick
                     delay(ZOOM_CACHE_SETTLE_MS)
-                    val zoom = scale?.takeIf { it.isFinite() && it > 0f } ?: 1f
+                    val rawZoom = scale?.takeIf { it.isFinite() && it > 0f } ?: 1f
+                    val zoom = if (rawZoom > ZOOM_UPSCALE_THRESHOLD) {
+                        if (visible) rawZoom else 1f
+                    } else {
+                        1f
+                    }
+                    if (settledZoom.floatValue > ZOOM_UPSCALE_THRESHOLD && zoom <= ZOOM_UPSCALE_THRESHOLD && !visible) {
+                        (painter as? BitmapPainter)?.releaseCache()
+                    }
                     if (settledZoom.floatValue != zoom) settledZoom.floatValue = zoom
                 }
             }
@@ -172,13 +202,11 @@ fun PagerItem(
             val fullFlow = remember(page.index, pageLoader) { pageLoader.hiResFullFlow(page.index) }
             val full by fullFlow.collectAsState()
             var zoomPast by remember(page.index) { mutableStateOf(false) }
-            var inViewport by remember(page.index) { mutableStateOf(true) }
             // File resolution stays beside the 4096 preview. Pinch switches painters.
             val display = if (zoomPast && full != null) full!! else image
             // Keep the previous painter until the replacement is ready. Clearing it
             // removes zoomable for a frame, and the pager turns the page.
             val shown = remember { ShownImage() }
-            var painter by remember { mutableStateOf<Painter?>(null) }
             val upscale by Settings.readerUpscaleFilter.collectAsState()
             val downscale by Settings.readerDownscaleFilter.collectAsState()
             val upscaleLimit by Settings.readerUpscaleLimit.collectAsState()
@@ -325,6 +353,7 @@ fun PagerItem(
                     colorFilter = colorFilter.takeIf { ditheredPainter == null },
                     horizontalStrip = horizontalStrip,
                     modifier = Modifier
+                        .onGloballyPositioned { pageCoordinates = it }
                         .onVisibilityChanged(
                             minDurationMs = 0,
                             minFractionVisible = MIN_ONSCREEN_FRACTION,

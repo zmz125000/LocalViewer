@@ -284,6 +284,9 @@ internal class PageScaler(bitmap: Bitmap, private val toneMapping: ReaderGpuTone
 /** GPU layer edge. Larger pages are split so a long webtoon strip still caches. */
 internal const val SCALER_CACHE_MAX_EDGE = 8192
 
+/** Upscale GPU layer cap when [Settings.readerUpscaleLimit] is off (matches PDF MAX_VECTOR_EDGE). */
+internal const val SCALER_UPSCALE_MAX_EDGE = 6144
+
 internal data class ScalerTile(val x: Int, val y: Int, val width: Int, val height: Int)
 
 /** ~1:1 draws skip both kernels and use the GPU blit. */
@@ -318,9 +321,16 @@ internal fun scalerDrawPlan(
     val fitEnlarges = enlargesSource(layoutW, layoutH, srcW, srcH, zoom = 1f)
     val (cacheW, cacheH) = if (limitUpscale && fitEnlarges) {
         layoutW to layoutH
-    } else {
+    } else if (limitUpscale) {
         val (w, h) = scalerCachePixelSize(layoutW, layoutH, z)
-        if (limitUpscale) capToSource(w, h, srcW, srcH) else w to h
+        capToSource(w, h, srcW, srcH)
+    } else {
+        val maxEdge = if (enlargesSource(layoutW, layoutH, srcW, srcH, z)) {
+            SCALER_UPSCALE_MAX_EDGE
+        } else {
+            SCALER_CACHE_MAX_EDGE
+        }
+        scalerCachePixelSize(layoutW, layoutH, z, maxEdge = maxEdge)
     }
     val mode = kernelForRatio(cacheW, cacheH, srcW, srcH, upMode, downMode)
     return if (mode <= 2) ScalerDraw(mode, layoutW, layoutH) else ScalerDraw(mode, cacheW, cacheH)

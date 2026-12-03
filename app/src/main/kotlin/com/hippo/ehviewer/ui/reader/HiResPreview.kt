@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.hippo.ehviewer.image.HI_RES_PREVIEW_EDGE
 import kotlin.math.abs
@@ -24,6 +25,17 @@ internal val LocalReaderZoomSettled = compositionLocalOf<() -> Boolean> { { true
  */
 internal val LocalReaderScrollSettled = compositionLocalOf<() -> Boolean> { { true } }
 
+internal const val ZOOM_UPSCALE_THRESHOLD = 1.05f
+
+/**
+ * Un-transformed viewport bounds in root coordinates for continuous strip viewers,
+ * used to restrict zoomed upscale baking to pages overlapping the visible viewport.
+ */
+internal val LocalReaderViewportBounds = compositionLocalOf<() -> Rect> { { Rect.Zero } }
+
+/** Incremented after zoom/pan/scroll settles so strip items re-check viewport overlap. */
+internal val LocalReaderViewportSettledTick = compositionLocalOf<() -> Int> { { 0 } }
+
 /** Graphics-layer scale applied by telephoto, or null until the gesture state exists. */
 internal fun ZoomableState.readerDrawScaleOrNull(): Float? {
     val transformation = contentTransformation
@@ -39,6 +51,8 @@ internal fun ZoomableState.readerZoomSettled(): Boolean = !isAnimationRunning
 internal fun readerDrawScaleProvider(
     state: ZoomableState,
     scrollSettled: () -> Boolean = { true },
+    viewportBounds: () -> Rect = { Rect.Zero },
+    viewportSettledTick: () -> Int = { 0 },
     content: @Composable () -> Unit,
 ) {
     val scale = remember(state) { { state.readerDrawScaleOrNull() } }
@@ -47,6 +61,8 @@ internal fun readerDrawScaleProvider(
         LocalReaderDrawScale provides scale,
         LocalReaderZoomSettled provides settled,
         LocalReaderScrollSettled provides scrollSettled,
+        LocalReaderViewportBounds provides viewportBounds,
+        LocalReaderViewportSettledTick provides viewportSettledTick,
         content = content,
     )
 }

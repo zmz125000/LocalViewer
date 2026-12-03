@@ -5,19 +5,25 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
@@ -29,6 +35,10 @@ import com.hippo.ehviewer.gallery.ReaderSession
 import eu.kanade.tachiyomi.ui.reader.viewer.NavigationRegions
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
 import eu.kanade.tachiyomi.ui.reader.viewer.getAction
+import kotlin.math.roundToInt
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.EnabledZoomGestures
 import me.saket.telephoto.zoomable.OverzoomEffect
@@ -133,7 +143,34 @@ fun WebtoonViewer(
         },
     )
 
+    var viewportBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var settledViewportTick by remember { mutableIntStateOf(0) }
+    @OptIn(FlowPreview::class)
+    LaunchedEffect(zoomableState, stripState) {
+        snapshotFlow {
+            val t = zoomableState.contentTransformation
+            val scale = if (!t.isSpecified) 1f else t.scale.scaleX.coerceAtLeast(1f)
+            if (scale <= ZOOM_UPSCALE_THRESHOLD) {
+                0L
+            } else {
+                val offset = if (!t.isSpecified) Offset.Zero else t.offset
+                val qx = (offset.x / 8f).roundToInt().toLong()
+                val qy = (offset.y / 8f).roundToInt().toLong()
+                val qScale = (scale * 100f).roundToInt().toLong()
+                val scroll = stripState.firstVisibleItemIndex.toLong() * 100_000L +
+                    (stripState.firstVisibleItemScrollOffset / 8).toLong()
+                (qScale shl 48) xor (qx shl 32) xor (qy shl 16) xor scroll
+            }
+        }
+            .distinctUntilChanged()
+            .debounce(120)
+            .collect {
+                settledViewportTick++
+            }
+    }
+
     val listModifier = modifier
+        .onGloballyPositioned { viewportBoundsInRoot = it.boundsInRoot() }
         .onSizeChanged { size ->
             if (size != viewportPx) viewportPx = size
         }
@@ -203,7 +240,12 @@ fun WebtoonViewer(
 
     // key axis/layout so vertical ↔ horizontal ↔ dual ↔ RTL swaps do not reuse incompatible item measure.
     val scrollSettled = remember(stripState) { { !stripState.isScrollInProgress } }
-    readerDrawScaleProvider(zoomableState, scrollSettled = scrollSettled) {
+    readerDrawScaleProvider(
+        state = zoomableState,
+        scrollSettled = scrollSettled,
+        viewportBounds = { viewportBoundsInRoot },
+        viewportSettledTick = { settledViewportTick },
+    ) {
         key(horizontal, isRtl, dualPage, landscapeCover) {
             WebtoonStrip(
                 state = stripState,
