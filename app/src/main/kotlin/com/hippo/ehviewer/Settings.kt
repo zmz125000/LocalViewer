@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
 import eu.kanade.tachiyomi.ui.reader.setting.PageTransitionType
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeQuickSwitch
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.SlideshowPlaybackMode
 import java.util.Locale
@@ -927,6 +928,7 @@ object Settings : DataStorePreferences(null) {
     val customBrightness = boolPref("pref_custom_brightness_key", false)
     val customBrightnessValue = intPref("custom_brightness_value", 0)
     val readingMode = intPref("pref_default_reading_mode_key", ReadingModeType.WEBTOON.prefValue)
+    val readingModeQuickSwitch = intPref("reader_reading_mode_quick_switch", ReadingModeQuickSwitch.MENU.prefValue)
     internal val previousReadingMode = intPref("reader_previous_reading_mode", -1)
 
     internal fun selectReadingMode(mode: Int) = edit { prefs ->

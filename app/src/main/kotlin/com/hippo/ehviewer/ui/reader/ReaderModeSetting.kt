@@ -26,6 +26,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
 import eu.kanade.tachiyomi.ui.reader.setting.PageTransitionType
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeQuickSwitch
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.SlideshowPlaybackMode
 
@@ -48,6 +49,12 @@ fun ReaderModeSetting(
         field = readingMode,
         onSelected = Settings::selectReadingMode,
     )
+    SpinnerChoice(
+        title = stringResource(id = R.string.pref_reading_mode_quick_switch),
+        entries = ReadingModeQuickSwitch.entries.map { stringResource(it.stringRes) }.toTypedArray(),
+        values = ReadingModeQuickSwitch.entries.map { it.prefValue },
+        field = Settings.readingModeQuickSwitch.asMutableState(),
+    )
     if (supportsPageTransitions) {
         SpinnerChoice(
             title = stringResource(R.string.pref_reader_page_transition),
@@ -57,7 +64,7 @@ fun ReaderModeSetting(
         )
     }
     if (isWebtoon) {
-        if (readingMode.value != ReadingModeType.HORIZONTAL_STRIP.prefValue) {
+        if (isDocument || readingMode.value != ReadingModeType.HORIZONTAL_STRIP.prefValue) {
             val webtoonLandscapeMode = (if (isDocument) Settings.pdfWebtoonLandscapeMode else Settings.webtoonLandscapeMode).asMutableState()
             SpinnerChoice(
                 title = stringResource(id = R.string.pref_dual_page_landscape),

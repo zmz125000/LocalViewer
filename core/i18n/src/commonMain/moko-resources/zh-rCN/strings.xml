@@ -1242,6 +1242,9 @@
     <string name="pref_slideshow_auto_scroll">自动滚动</string>
     <string name="pref_slideshow_relative_scroll_speed">相对滚动速度</string>
     <string name="slideshow_viewer">幻灯片</string>
+    <string name="pref_reading_mode_quick_switch">快速切换</string>
+    <string name="quick_switch_menu">菜单</string>
+    <string name="quick_switch_last_use">上次使用</string>
     <string name="scale_type_fill_screen">填满屏幕</string>
     <string name="pref_slideshow_display_time">照片显示时间</string>
     <string name="pref_slideshow_seconds">%1$d 秒</string>

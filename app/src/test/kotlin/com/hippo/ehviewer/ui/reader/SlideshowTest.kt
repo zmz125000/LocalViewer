@@ -2,9 +2,11 @@ package com.hippo.ehviewer.ui.reader
 
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeQuickSwitch
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,11 +27,51 @@ class SlideshowTest {
     }
 
     @Test
-    fun pdfSlideshowFallsBackToDefaultWithoutChangingOtherModes() {
+    fun pdfFallsBackForSlideshowAndHorizontalStripWithoutChangingOtherModes() {
         assertEquals(ReadingModeType.fromPdfPreference(0), ReadingModeType.fromPdfPreference(6))
         assertEquals(ReadingModeType.RIGHT_TO_LEFT, ReadingModeType.fromPdfPreference(6))
-        for (mode in ReadingModeType.entries.filter { it != ReadingModeType.DEFAULT && it != ReadingModeType.SLIDESHOW }) {
+        assertEquals(ReadingModeType.WEBTOON, ReadingModeType.fromPdfPreference(ReadingModeType.HORIZONTAL_STRIP.prefValue))
+        for (
+        mode in ReadingModeType.entries.filter {
+            it != ReadingModeType.DEFAULT &&
+                it != ReadingModeType.SLIDESHOW &&
+                it != ReadingModeType.HORIZONTAL_STRIP
+        }
+        ) {
             assertEquals(mode, ReadingModeType.fromPdfPreference(mode.prefValue))
+        }
+    }
+
+    @Test
+    fun quickSwitchCoversAllReadingModesAndResolvesTapTargets() {
+        assertNull(ReadingModeQuickSwitch.MENU.resolveTapTarget(ReadingModeType.WEBTOON, ReadingModeType.RIGHT_TO_LEFT))
+
+        // Last used: switches to previous mode or falls back to opening menu when unset.
+        assertEquals(
+            ReadingModeType.LEFT_TO_RIGHT,
+            ReadingModeQuickSwitch.LAST_USE.resolveTapTarget(ReadingModeType.WEBTOON, ReadingModeType.LEFT_TO_RIGHT),
+        )
+        assertNull(ReadingModeQuickSwitch.LAST_USE.resolveTapTarget(ReadingModeType.WEBTOON, null))
+        assertNull(ReadingModeQuickSwitch.LAST_USE.resolveTapTarget(ReadingModeType.WEBTOON, ReadingModeType.WEBTOON))
+
+        // Every ReadingModeType has a corresponding quick-switch entry.
+        val mappedTargets = ReadingModeQuickSwitch.entries.mapNotNull { it.targetMode }
+        assertEquals(ReadingModeType.entries, mappedTargets)
+
+        for (option in ReadingModeQuickSwitch.entries.filter { it.targetMode != null }) {
+            val target = option.targetMode!!
+            val other = if (target == ReadingModeType.RIGHT_TO_LEFT) {
+                ReadingModeType.LEFT_TO_RIGHT
+            } else {
+                ReadingModeType.RIGHT_TO_LEFT
+            }
+            // When not in target mode, tapping switches to target.
+            assertEquals(target, option.resolveTapTarget(current = other, previous = ReadingModeType.VERTICAL))
+            // When already in target mode, tapping switches back to previous.
+            assertEquals(other, option.resolveTapTarget(current = target, previous = other))
+            // When already in target mode with no previous, falls back to another mode.
+            val fallback = option.resolveTapTarget(current = target, previous = null)
+            assertTrue(fallback != null && fallback != target)
         }
     }
 
