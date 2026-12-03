@@ -187,15 +187,15 @@ fun ReaderGeneralSetting(
             )
         }
     }
+    SwitchChoice(
+        title = stringResource(id = R.string.pref_read_with_long_tap),
+        field = Settings.readerLongTapAction.asMutableState(),
+    )
     SpinnerChoice(
         title = stringResource(id = R.string.pref_keep_screen_on),
         entries = KeepScreenOnMode.entries.map { it.displayLabel() }.toTypedArray(),
         values = KeepScreenOnMode.entries.map { it.prefValue },
         field = Settings.keepScreenOnMode.asMutableState(),
-    )
-    SwitchChoice(
-        title = stringResource(id = R.string.pref_read_with_long_tap),
-        field = Settings.readerLongTapAction.asMutableState(),
     )
     val volumeMode = Settings.readWithVolumeKeysMode.asMutableState()
     SpinnerChoice(

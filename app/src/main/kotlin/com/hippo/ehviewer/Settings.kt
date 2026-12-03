@@ -1151,7 +1151,7 @@ object Settings : DataStorePreferences(null) {
      * When on, [readerUpscaleFilter] stops at the fitted image and a downscale stops
      * at the source pixels. Pinch past that uses GPU scale. Default on.
      */
-    val readerUpscaleLimit = boolPref("pref_reader_upscale_limit", true)
+    val readerUpscaleLimit = boolPref("pref_reader_upscale_limit", false)
 
     /**
      * Kernel used once when decode size is 1.5×–3×, and for the 4096 px hi-res
