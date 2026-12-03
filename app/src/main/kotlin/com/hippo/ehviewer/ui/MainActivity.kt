@@ -593,9 +593,24 @@ class MainActivity : AppCompatActivity() {
                             val (name, image) = withIOContext {
                                 val name = path.displayName
                                 val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
-                                name to (mime?.startsWith("image/") == true || com.hippo.ehviewer.library.isImageFileName(name))
+                                name to isExternalImageIntent(name, uri.lastPathSegment, mime)
                             }
-                            if (image) navToLocalImageReader(path.toString(), name) else navToReader(path.toString())
+                            if (image) {
+                                when (val target = withIOContext { resolveExternalImageTarget(this@MainActivity, uri, name) }) {
+                                    is ExternalImageTarget.FolderGallery -> navToLocalFolderReader(
+                                        path = target.dirPath,
+                                        page = target.startPage,
+                                        imageNames = target.imageNames,
+                                    )
+                                    is ExternalImageTarget.LargeImageList -> {
+                                        com.hippo.ehviewer.library.ReaderImageList.set(target.paths)
+                                        navToLocalImageListReader(page = target.startPage, title = target.title)
+                                    }
+                                    is ExternalImageTarget.SingleImage -> navToLocalImageReader(target.path, target.title)
+                                }
+                            } else {
+                                navToReader(path.toString())
+                            }
                         }
                         Intent.ACTION_SEND -> {
                             // Local viewer: only open shared files/archives if content URI present

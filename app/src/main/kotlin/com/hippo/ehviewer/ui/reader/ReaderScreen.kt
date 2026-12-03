@@ -595,12 +595,15 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
     val hideFab by Settings.readerHideFab.collectAsState()
     val hideTopBar by Settings.readerHideTopBar.collectAsState()
     val readerPhotoGrid by Settings.readerPhotoGrid.collectAsState()
-    val readingMode by Settings.readingMode.collectAsState {
+    val configuredReadingMode by Settings.readingMode.collectAsState {
         when (val mode = ReadingModeType.fromPreference(it)) {
             ReadingModeType.DEFAULT -> if (webtoon) ReadingModeType.WEBTOON else ReadingModeType.RIGHT_TO_LEFT
             else -> mode
         }
     }
+    // Single-image galleries / external single images always use default single-page mode
+    // without modifying the persisted reading mode preference.
+    val readingMode = if (pageLoader.size == 1) ReadingModeType.RIGHT_TO_LEFT else configuredReadingMode
     val volumeKeysMode by Settings.readWithVolumeKeysMode.collectAsState()
     val volumeKeysInverted by Settings.readWithVolumeKeysInverted.collectAsState()
     val fullscreen by Settings.fullscreen.collectAsState()
