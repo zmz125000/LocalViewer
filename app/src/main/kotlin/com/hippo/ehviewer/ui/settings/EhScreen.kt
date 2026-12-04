@@ -369,12 +369,22 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 summary = stringResource(id = R.string.settings_external_video_access_dir_summary),
                 state = externalVideoAccessDir,
             )
+            val passFolderPlaylist = Settings.externalVideoPassFolderPlaylist.asMutableState()
             AnimatedVisibility(visible = externalVideoAccessDir.value) {
-                SwitchPreference(
-                    title = stringResource(id = R.string.settings_external_video_pass_folder_playlist),
-                    summary = stringResource(id = R.string.settings_external_video_pass_folder_playlist_summary),
-                    state = Settings.externalVideoPassFolderPlaylist.asMutableState(),
-                )
+                Column {
+                    SwitchPreference(
+                        title = stringResource(id = R.string.settings_external_video_pass_folder_playlist),
+                        summary = stringResource(id = R.string.settings_external_video_pass_folder_playlist_summary),
+                        state = passFolderPlaylist,
+                    )
+                    AnimatedVisibility(visible = passFolderPlaylist.value) {
+                        SwitchPreference(
+                            title = stringResource(id = R.string.settings_external_video_playlist_include_previous),
+                            summary = stringResource(id = R.string.settings_external_video_playlist_include_previous_summary),
+                            state = Settings.externalVideoPlaylistIncludePrevious.asMutableState(),
+                        )
+                    }
+                }
             }
             SwitchPreference(
                 title = stringResource(id = R.string.settings_external_video_randomize_token),

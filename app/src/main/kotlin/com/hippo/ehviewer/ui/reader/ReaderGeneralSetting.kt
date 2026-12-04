@@ -1,23 +1,47 @@
 package com.hippo.ehviewer.ui.reader
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.image.hdr.ReaderToneMapper
+import com.hippo.ehviewer.library.ReaderGalleryPlaylist
+import com.hippo.ehviewer.library.ReaderGallerySortMode
 
 @Composable
 fun ReaderGeneralSetting(
@@ -191,6 +215,7 @@ fun ReaderGeneralSetting(
         title = stringResource(id = R.string.pref_read_with_long_tap),
         field = Settings.readerLongTapAction.asMutableState(),
     )
+    GallerySortingChoice()
     SpinnerChoice(
         title = stringResource(id = R.string.pref_two_finger_double_tap),
         entries = TwoFingerDoubleTapAction.entries.map { stringResource(id = it.stringRes) }.toTypedArray(),
@@ -223,6 +248,110 @@ fun ReaderGeneralSetting(
             title = stringResource(id = R.string.settings_read_reverse_volume),
             field = Settings.readWithVolumeKeysInverted.asMutableState(),
         )
+    }
+}
+
+@Composable
+private fun GallerySortingChoice() {
+    val modeField = Settings.readerGallerySortMode.asMutableState()
+    val ascendingField = Settings.readerGallerySortAscending.asMutableState()
+    val mode = ReaderGallerySortMode.fromPref(modeField.value)
+    val ascending = ascendingField.value
+    var expanded by remember { mutableStateOf(false) }
+
+    val nameLabel = stringResource(id = R.string.library_sort_name)
+    val dateLabel = stringResource(id = R.string.library_sort_date)
+    val randomLabel = stringResource(id = R.string.pref_slideshow_random)
+    val folderListingLabel = stringResource(id = R.string.pref_reader_gallery_sort_folder_listing)
+
+    val selectedLabel = when (mode) {
+        ReaderGallerySortMode.NAME -> nameLabel
+        ReaderGallerySortMode.DATE -> dateLabel
+        ReaderGallerySortMode.RANDOM -> randomLabel
+        ReaderGallerySortMode.FOLDER_LISTING -> folderListingLabel
+    }
+
+    fun selectSort(target: ReaderGallerySortMode) {
+        if (target.hasDirection) {
+            if (mode == target) {
+                ascendingField.value = !ascending
+            } else {
+                modeField.value = target.prefValue
+                ascendingField.value = target != ReaderGallerySortMode.DATE
+            }
+        } else {
+            modeField.value = target.prefValue
+            if (target == ReaderGallerySortMode.RANDOM) {
+                ReaderGalleryPlaylist.reshuffleRandom()
+            }
+            expanded = false
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clickable { expanded = true }
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(id = R.string.pref_reader_gallery_sorting),
+            modifier = Modifier.weight(0.5f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.weight(0.5f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = selectedLabel, modifier = Modifier.weight(1f))
+            if (mode.hasDirection) {
+                Icon(
+                    imageVector = if (ascending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+            )
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                val options = listOf(
+                    ReaderGallerySortMode.NAME to nameLabel,
+                    ReaderGallerySortMode.DATE to dateLabel,
+                    ReaderGallerySortMode.RANDOM to randomLabel,
+                    ReaderGallerySortMode.FOLDER_LISTING to folderListingLabel,
+                )
+                options.forEach { (option, label) ->
+                    val selected = mode == option
+                    DropdownMenuItem(
+                        text = { Text(text = label) },
+                        onClick = { selectSort(option) },
+                        modifier = Modifier.width(192.dp),
+                        trailingIcon = {
+                            Box(
+                                modifier = Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = when {
+                                            option.hasDirection && ascending -> Icons.Default.ArrowUpward
+                                            option.hasDirection -> Icons.Default.ArrowDownward
+                                            else -> Icons.Default.Check
+                                        },
+                                        contentDescription = null,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 

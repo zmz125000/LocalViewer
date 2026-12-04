@@ -1204,6 +1204,8 @@
     <string name="pref_reading_mode_quick_switch">快速切換</string>
     <string name="quick_switch_menu">選單</string>
     <string name="quick_switch_last_use">上次使用</string>
+    <string name="pref_reader_gallery_sorting">圖庫排序</string>
+    <string name="pref_reader_gallery_sort_folder_listing">資料夾列表</string>
     <string name="pref_two_finger_double_tap">雙指雙擊</string>
     <string name="pref_keep_screen_on_off">關閉</string>
     <string name="pref_keep_screen_on_on">開啟</string>

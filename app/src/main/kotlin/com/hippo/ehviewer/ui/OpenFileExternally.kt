@@ -1793,22 +1793,35 @@ object OpenFileExternally {
      * Simple progressive m3u8 (not HLS segments): absolute HTTP URLs per video.
      * Current file is listed first so players start there; remaining stay A–Z.
      */
+    internal fun orderM3u8PlaylistNames(
+        videoNames: List<String>,
+        startName: String,
+        includePrevious: Boolean,
+    ): List<String> {
+        val startIdx = videoNames.indexOfFirst { it.equals(startName, ignoreCase = true) }
+        if (startIdx < 0) return videoNames
+        if (!includePrevious) {
+            return videoNames.subList(startIdx, videoNames.size)
+        }
+        return buildList(videoNames.size) {
+            val start = videoNames[startIdx]
+            add(start)
+            for (n in videoNames) {
+                if (!n.equals(start, ignoreCase = true)) add(n)
+            }
+        }
+    }
+
     private fun buildM3u8Playlist(
         sessionId: String,
         videoNames: List<String>,
         startName: String,
     ): ByteArray {
-        val ordered = buildList {
-            val start = videoNames.firstOrNull { it.equals(startName, ignoreCase = true) }
-            if (start != null) {
-                add(start)
-                for (n in videoNames) {
-                    if (!n.equals(start, ignoreCase = true)) add(n)
-                }
-            } else {
-                addAll(videoNames)
-            }
-        }
+        val ordered = orderM3u8PlaylistNames(
+            videoNames = videoNames,
+            startName = startName,
+            includePrevious = Settings.externalVideoPlaylistIncludePrevious.value,
+        )
         val text = buildString(ordered.size * 96) {
             append("#EXTM3U\n")
             for (name in ordered) {

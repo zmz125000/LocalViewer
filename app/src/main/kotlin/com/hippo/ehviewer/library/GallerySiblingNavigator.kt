@@ -114,7 +114,7 @@ object GallerySiblingNavigator {
         val savedZip = saved?.let { ZipAsDirListing.parseZipGalleryRelative(it.relativePath)?.first }
         val root = saved?.takeIf { savedZip != null }?.let { LocalLibrary.loadRoot(it.rootId) }
         val parent = parentRelativeOfFile(args.innerRel)
-        val entries = LocalFolderListing.listZipVirtualDirectory(
+        val rawEntries = LocalFolderListing.listZipVirtualDirectory(
             rootId = root?.id ?: 0L,
             rootPath = root?.let { LocalLibrary.rootPath(it) },
             zipPath = path,
@@ -123,6 +123,15 @@ object GallerySiblingNavigator {
             currentDirName = parent.substringAfterLast('/').ifEmpty { path.name },
             preferMediaStore = root?.prefersMediaStore ?: true,
         ).orEmpty().filterIsInstance<BrowseEntry.FolderGallery>()
+        val entries = sortGallerySiblings(
+            items = rawEntries,
+            mode = ReaderGallerySortMode.fromPref(Settings.readerGallerySortMode.value),
+            ascending = Settings.readerGallerySortAscending.value,
+            nameOf = { it.name },
+            dateOf = { it.lastModifiedMs },
+            randomSeed = ReaderGalleryPlaylist.randomSeed,
+            hasFolderListing = false,
+        )
         val current = entries.indexOfFirst { it.relativeName == args.innerRel }
         if (current < 0) return null
         val target = selectOpenable(entries, current, next, slideshow) { false } ?: return null
@@ -177,7 +186,7 @@ object GallerySiblingNavigator {
         }
         val effectivePath = resolveBrowsePath(parent, preferMedia).resolveRelative(path.name)
         fun matches(path: okio.Path): Boolean = path.toString() == currentPath || path == effectivePath
-        val openable = listing.mapNotNull { e ->
+        val rawOpenable = listing.mapNotNull { e ->
             when (e) {
                 is BrowseEntry.FolderGallery -> e
                 is BrowseEntry.ArchiveGallery -> e
@@ -188,7 +197,16 @@ object GallerySiblingNavigator {
                 -> null
             }
         }
-        if (openable.isEmpty()) return null
+        if (rawOpenable.isEmpty()) return null
+        val openable = sortGallerySiblings(
+            items = rawOpenable,
+            mode = ReaderGallerySortMode.fromPref(Settings.readerGallerySortMode.value),
+            ascending = Settings.readerGallerySortAscending.value,
+            nameOf = { it.name },
+            dateOf = { it.lastModifiedMs },
+            randomSeed = ReaderGalleryPlaylist.randomSeed,
+            hasFolderListing = false,
+        )
         val idx = openable.indexOfFirst { e ->
             when (e) {
                 is BrowseEntry.FolderGallery -> matches(e.path)
@@ -271,7 +289,7 @@ object GallerySiblingNavigator {
                 SmbGateway.listDirectory(source, password, dir, useCache = true)
             },
         )
-        val openable = listing.mapNotNull { e ->
+        val rawOpenable = listing.mapNotNull { e ->
             when (e) {
                 is BrowseEntryRemote.FolderGallery -> e
                 is BrowseEntryRemote.ArchiveGallery ->
@@ -281,7 +299,16 @@ object GallerySiblingNavigator {
                 else -> null
             }
         }
-        if (openable.isEmpty()) return null
+        if (rawOpenable.isEmpty()) return null
+        val openable = sortGallerySiblings(
+            items = rawOpenable,
+            mode = ReaderGallerySortMode.fromPref(Settings.readerGallerySortMode.value),
+            ascending = Settings.readerGallerySortAscending.value,
+            nameOf = { it.name },
+            dateOf = { it.lastModifiedMs },
+            randomSeed = ReaderGalleryPlaylist.randomSeed,
+            hasFolderListing = false,
+        )
 
         fun remoteOf(e: BrowseEntryRemote): String = when (e) {
             is BrowseEntryRemote.FolderGallery -> if (e.relativeName.isEmpty()) {
@@ -381,7 +408,7 @@ object GallerySiblingNavigator {
                 WebDavGateway.listDirectory(source, password, dir, useCache = true)
             },
         )
-        val openable = listing.mapNotNull { e ->
+        val rawOpenable = listing.mapNotNull { e ->
             when (e) {
                 is BrowseEntryRemote.FolderGallery -> e
                 is BrowseEntryRemote.ArchiveGallery ->
@@ -391,7 +418,16 @@ object GallerySiblingNavigator {
                 else -> null
             }
         }
-        if (openable.isEmpty()) return null
+        if (rawOpenable.isEmpty()) return null
+        val openable = sortGallerySiblings(
+            items = rawOpenable,
+            mode = ReaderGallerySortMode.fromPref(Settings.readerGallerySortMode.value),
+            ascending = Settings.readerGallerySortAscending.value,
+            nameOf = { it.name },
+            dateOf = { it.lastModifiedMs },
+            randomSeed = ReaderGalleryPlaylist.randomSeed,
+            hasFolderListing = false,
+        )
 
         fun remoteOf(e: BrowseEntryRemote): String = when (e) {
             is BrowseEntryRemote.FolderGallery -> if (e.relativeName.isEmpty()) {
