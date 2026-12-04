@@ -195,6 +195,8 @@
     <string name="settings_external_video_access_dir_summary">Allow external apps to access the current folder over local HTTP for video playlist support</string>
     <string name="settings_external_video_pass_folder_playlist">Pass folder as playlist</string>
     <string name="settings_external_video_pass_folder_playlist_summary">Open folder videos as an m3u8 playlist in the external player</string>
+    <string name="settings_external_video_playlist_include_previous">Include previous videos</string>
+    <string name="settings_external_video_playlist_include_previous_summary">Include videos before the current file in the playlist</string>
     <string name="settings_external_video_randomize_token">Randomize video player token</string>
     <string name="settings_external_video_randomize_token_summary">Use a random local HTTP session token and port instead of stable values for external video playback</string>
     <string name="browse_menu_photo_grid">Photo grid</string>
@@ -857,7 +859,7 @@
     <string name="settings_privacy_show_ebook_as_gallery">History list ebook as gallery</string>
     <string name="settings_privacy_show_ebook_as_gallery_summary">Also list EPUB, PDF, MOBI, and similar ebooks in the History gallery filter. Off keeps them in the ebook filter only.</string>
     <string name="settings_general_back_to_upper_dir">Back to upper dir</string>
-    <string name="settings_general_back_to_upper_dir_summary">When opening a folder or gallery from History, Library, or Favourites, system back walks to the parent directory. Turn off (default) to return to that list instead.</string>
+    <string name="settings_general_back_to_upper_dir_summary">When opening a folder from History, Library, or Favourites, system back walks to the parent directory. Turn off (default) to return to that list instead.</string>
     <string name="settings_general_history_dir_back_to_upper">History dir back to upper</string>
     <string name="settings_general_history_dir_back_to_upper_summary">When Back to upper dir is off: folders opened from History still walk parent directories on back (default on). Turning Back to upper dir on also turns this on.</string>
     <string name="settings_general_side_panel_dir_back_to_upper">Side panel dir back to upper</string>
@@ -1364,6 +1366,8 @@
     <string name="pref_reading_mode_quick_switch">Quick switch</string>
     <string name="quick_switch_menu">Menu</string>
     <string name="quick_switch_last_use">Last used</string>
+    <string name="pref_reader_gallery_sorting">Gallery sorting</string>
+    <string name="pref_reader_gallery_sort_folder_listing">Folder listing</string>
     <string name="pref_two_finger_double_tap">Two-finger double-tap</string>
     <string name="pref_keep_screen_on_off">Off</string>
     <string name="pref_keep_screen_on_on">On</string>

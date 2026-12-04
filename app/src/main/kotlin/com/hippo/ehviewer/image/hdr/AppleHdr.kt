@@ -44,22 +44,53 @@ internal object AppleHdr {
         return false
     }
 
+    class DecodedGainmap(
+        val bitmap: Bitmap,
+        val headroom: Float,
+    ) {
+        fun recycle() {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    fun decodeGainmap(path: Path): DecodedGainmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        return withStillInput(path) { decodeGainmap(it) }
+    }
+
+    fun decodeGainmap(input: ByteBuffer): DecodedGainmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val heic = input.slice()
+        if (!looksLike(heic)) return null
+        val gain = HeifContainer.parse(heic)?.appleGainMap() ?: return null
+        val gray = AppleGainMapDecode.decode(gain) ?: return null
+        return DecodedGainmap(gray, gain.headroom)
+    }
+
+    /** Attach a pre-decoded gain map to [base]; takes ownership of [decoded] (recycles on failure). */
+    fun attachDecoded(base: Bitmap, decoded: DecodedGainmap): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            base.isRecycled || decoded.bitmap.isRecycled
+        ) {
+            decoded.recycle()
+            return null
+        }
+        return runCatching { attach(base, decoded.bitmap, decoded.headroom) }
+            .onFailure {
+                decoded.recycle()
+                Log.e(TAG, "attach failed", it)
+            }
+            .getOrNull()
+    }
+
     fun attachOrCopy(base: Bitmap, heic: ByteArray): Bitmap? = attachOrCopy(base, ByteBuffer.wrap(heic))
 
     fun attachOrCopy(base: Bitmap, path: Path): Bitmap? = withStillInput(path) { attachOrCopy(base, it) }
 
     fun attachOrCopy(base: Bitmap, input: ByteBuffer): Bitmap? {
-        val heic = input.slice()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
-        if (base.isRecycled || !looksLike(heic)) return null
-        val gain = HeifContainer.parse(heic)?.appleGainMap() ?: return null
-        val gray = AppleGainMapDecode.decode(gain) ?: return null
-        return runCatching { attach(base, gray, gain.headroom) }
-            .onFailure {
-                gray.recycle()
-                Log.e(TAG, "attach failed", it)
-            }
-            .getOrNull()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || base.isRecycled) return null
+        val decoded = decodeGainmap(input) ?: return null
+        return attachDecoded(base, decoded)
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

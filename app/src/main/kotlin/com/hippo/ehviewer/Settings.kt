@@ -245,6 +245,13 @@ object Settings : DataStorePreferences(null) {
     val externalVideoPassFolderPlaylist = boolPref("external_video_pass_folder_playlist", false)
 
     /**
+     * When [externalVideoPassFolderPlaylist] is on: if true, include videos before the
+     * current file in the generated m3u8 playlist (current file first, then remaining videos).
+     * If false, include only the current file and videos after it.
+     */
+    val externalVideoPlaylistIncludePrevious = boolPref("external_video_playlist_include_previous", false)
+
+    /**
      * When true, external HTTP video sessions use the previous random UUID token.
      * Default false: derive a stable opaque SHA-256 token so external players can match
      * the same playback URL for resume.
@@ -639,10 +646,11 @@ object Settings : DataStorePreferences(null) {
     val clearSearchOnStartup = boolPref("privacy_clear_search_on_startup", false)
 
     /**
-     * Back to upper directory when opening from History / Library / Favourites.
-     * On: system back from reader or a dir pin walks the parent browse path.
+     * Back to upper directory when opening a folder from History / Library / Favourites / side panel.
+     * Applies to folder opens only (not photo-grid or reader opens).
+     * On: system back from an opened folder walks the parent browse path.
      * Off (default): back returns to History/Library (or the prior stack), except
-     * History folder pins when [historyDirBackToUpper] is on, and side-panel folder
+     * History folder opens when [historyDirBackToUpper] is on, and side-panel folder
      * opens when [sidePanelDirBackToUpper] is on.
      * Turning this on also forces [historyDirBackToUpper] and [sidePanelDirBackToUpper]
      * on (one-way follow).
@@ -1329,6 +1337,8 @@ object Settings : DataStorePreferences(null) {
     }
     val fullscreen = boolPref("fullscreen", true)
     val cutoutShort = boolPref("cutout_short", true)
+    val readerGallerySortMode = intPref("reader_gallery_sort_mode", 0)
+    val readerGallerySortAscending = boolPref("reader_gallery_sort_ascending", true)
     val readerTwoFingerDoubleTap = intPref("reader_two_finger_double_tap", TwoFingerDoubleTapAction.OFF.prefValue)
     val keepScreenOnMode = intPref("reader_keep_screen_on_mode", KeepScreenOnMode.MIN_10.prefValue)
     val readerLongTapAction = boolPref("reader_long_tap", true)

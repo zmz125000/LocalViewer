@@ -392,6 +392,29 @@ internal external fun renderHevcTileBuffer(
     sourceBt2020: Boolean,
 ): Float
 
+/**
+ * Parallel native decode + render for multi-tile HEIC grids.
+ * Geometry: columns, cellW, cellH, sourceW, sourceH, outW, outH.
+ * Returns peak >= 1f on success, or < 0f to fall back to per-tile decode.
+ */
+internal external fun decodeAndRenderHevcGridBuffer(
+    csds: Array<ByteArray>,
+    pictures: Array<ByteArray>,
+    tileBitDepths: IntArray,
+    output: ByteBuffer,
+    geometry: IntArray,
+    transfer: FloatArray?,
+    hasNclx: Boolean,
+    fullRange: Boolean,
+    matrix: Int,
+    primaries: Int,
+    gamut: Int,
+    encoded: Boolean,
+    hlg: Boolean,
+    preserveEncodedColor: Boolean,
+    sourceBt2020: Boolean,
+): Float
+
 internal external fun captureStillBitmap(bitmap: android.graphics.Bitmap): ByteArray?
 
 /** Read EXIF boxes without decoding image pixels. */

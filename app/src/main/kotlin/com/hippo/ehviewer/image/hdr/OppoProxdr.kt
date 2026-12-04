@@ -56,6 +56,65 @@ object OppoProxdr {
         val maskHeight: Int,
     )
 
+    class DecodedGainmap(
+        val bitmap: Bitmap,
+        val maxContentBoost: Float,
+        val displayRatioForFullHdr: Float,
+    ) {
+        fun recycle() {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    private data class CatalogSlice(
+        val maskOffsetFromCatalog: Int,
+        val maskLength: Int,
+        val metaOffsetFromCatalog: Int,
+        val metaLength: Int,
+    )
+
+    private val CATALOG_OBJ_REGEX = Regex("""\{[^{}]*\}""")
+    private val CATALOG_NAME_REGEX = Regex(""""name"\s*:\s*"([^"]+)"""")
+    private val CATALOG_OFFSET_REGEX = Regex(""""offset"\s*:\s*(\d+)""")
+    private val CATALOG_LENGTH_REGEX = Regex(""""length"\s*:\s*(\d+)""")
+
+    private fun parseCatalog(tail: ByteArray, catalogRel: Int, jxrsRel: Int): CatalogSlice? {
+        if (catalogRel < 0 || jxrsRel <= catalogRel || jxrsRel > tail.size) return null
+        val json = String(tail, catalogRel, jxrsRel - catalogRel, Charsets.US_ASCII)
+        var maskOffset = -1
+        var maskLength = -1
+        var metaOffset = -1
+        var metaLength = -1
+        for (match in CATALOG_OBJ_REGEX.findAll(json)) {
+            val obj = match.value
+            val name = CATALOG_NAME_REGEX.find(obj)?.groupValues?.get(1) ?: continue
+            val offset = CATALOG_OFFSET_REGEX.find(obj)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+            val length = CATALOG_LENGTH_REGEX.find(obj)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+            when (name) {
+                "local.hdr.linear.mask" -> {
+                    maskOffset = offset
+                    maskLength = length
+                }
+                "local.hdr.meta.data" -> {
+                    metaOffset = offset
+                    metaLength = length
+                }
+            }
+        }
+        if (maskOffset <= 0 || maskLength <= 4 || metaOffset < META_SIZE || metaLength < META_SIZE) return null
+        return CatalogSlice(maskOffset, maskLength, metaOffset, metaLength)
+    }
+
+    private fun preadFully(fd: java.io.FileDescriptor, dst: ByteArray, fileOffset: Long): Boolean {
+        var done = 0
+        while (done < dst.size) {
+            val n = Os.pread(fd, dst, done, dst.size - done, fileOffset + done)
+            if (n <= 0) return false
+            done += n
+        }
+        return true
+    }
+
     fun looksLike(bytes: ByteArray, length: Int = bytes.size): Boolean {
         if (length < 256) return false
         val n = minOf(length, bytes.size)
@@ -107,14 +166,98 @@ object OppoProxdr {
 
     fun parse(bytes: ByteArray): Payload? = parse(ByteBuffer.wrap(bytes))
 
+    fun parse(path: Path): Payload? {
+        val metaLen = runCatching { path.metadataOrNull()?.size }.getOrNull()
+        val fast = runCatching {
+            path.openFileDescriptor("r").use { pfd ->
+                val fd = pfd.fileDescriptor
+                val len = metaLen?.takeIf { it > 0L }
+                    ?: runCatching { Os.fstat(fd).st_size }.getOrDefault(-1L)
+                if (len < 256L) return@use null
+                val tailLen = minOf(768L, len).toInt()
+                val tailOffset = len - tailLen
+                val tail = ByteArray(tailLen)
+                if (!preadFully(fd, tail, tailOffset)) return@use null
+                if (!looksLike(tail, tailLen)) return@use null
+                val jxrsRel = lastIndexOf(tail, MAGIC_JXRS, tailLen)
+                if (jxrsRel < 0) return@use null
+                val catalogRel = lastIndexOfAscii(tail, 0, jxrsRel, "[{")
+                if (catalogRel < 0) return@use null
+                val slice = parseCatalog(tail, catalogRel, jxrsRel) ?: return@use null
+                val catalogAbs = tailOffset + catalogRel
+                val soiAbs = catalogAbs - slice.maskOffsetFromCatalog
+                val metaAbs = catalogAbs - slice.metaOffsetFromCatalog
+                if (soiAbs < HEADER_TO_JPEG || metaAbs < soiAbs || metaAbs + META_SIZE > catalogAbs) return@use null
+                val regionLen = (catalogAbs - soiAbs).toInt()
+                if (regionLen <= META_SIZE || regionLen > 32 * 1024 * 1024) return@use null
+                val region = ByteArray(regionLen)
+                if (!preadFully(fd, region, soiAbs)) return@use null
+                if (region[0] != 0xff.toByte() || region[1] != 0xd8.toByte() || region[2] != 0xff.toByte()) {
+                    return@use null
+                }
+                val metaRel = (metaAbs - soiAbs).toInt()
+                val maskEndLimit = minOf(slice.maskLength, metaRel)
+                val eoiRel = lastIndexOf(region, byteArrayOf(0xff.toByte(), 0xd9.toByte()), maskEndLimit)
+                if (eoiRel <= 2) return@use null
+                buildPayload(
+                    maskJpeg = ByteBuffer.wrap(region, 0, eoiRel + 2).slice(),
+                    meta = region.copyOfRange(metaRel, metaRel + META_SIZE),
+                )
+            }
+        }.onFailure {
+            Log.w(TAG, "fast parse failed for $path", it)
+        }.getOrNull()
+        if (fast != null) return fast
+        if (probeTrailer(path) == false) return null
+        return runCatching {
+            withStillInput(path) { buf ->
+                val p = parse(buf) ?: return@withStillInput null
+                // Copy maskJpeg out of mmap'd buffer before unmapping.
+                val copy = ByteArray(p.maskJpeg.remaining()).also { p.maskJpeg.duplicate().get(it) }
+                p.copy(maskJpeg = ByteBuffer.wrap(copy))
+            }
+        }.getOrNull()
+    }
+
     fun parse(input: ByteBuffer): Payload? {
         val bytes = input.slice()
-        if (!looksLike(bytes)) return null
-        val jxrs = lastIndexOf(bytes, MAGIC_JXRS)
-        if (jxrs < 0) return null
+        val total = bytes.limit()
+        if (total < 256) return null
+        val tailLen = minOf(768, total)
+        val tailStart = total - tailLen
+        val tail = bytes.copyOfRange(tailStart, total)
+        if (!looksLike(tail, tailLen)) return null
+        val jxrsRel = lastIndexOf(tail, MAGIC_JXRS, tailLen)
+        if (jxrsRel < 0) return null
+        val catalogRel = lastIndexOfAscii(tail, 0, jxrsRel, "[{")
+        if (catalogRel < 0) return null
+        val catalog = tailStart + catalogRel
 
-        val catalog = lastIndexOfAscii(bytes, 0, jxrs, "[{")
-        if (catalog < 0) return null
+        // Fast O(1) path using the JSON catalog offsets.
+        val slice = parseCatalog(tail, catalogRel, jxrsRel)
+        if (slice != null) {
+            val soi = catalog - slice.maskOffsetFromCatalog
+            val metaStart = catalog - slice.metaOffsetFromCatalog
+            if (soi >= HEADER_TO_JPEG && metaStart > soi && metaStart + META_SIZE <= catalog &&
+                bytes[soi] == 0xff.toByte() && bytes[soi + 1] == 0xd8.toByte() && bytes[soi + 2] == 0xff.toByte()
+            ) {
+                val searchEnd = minOf(soi + slice.maskLength, metaStart)
+                val searchStart = max(soi, searchEnd - 64)
+                val eoiWindow = bytes.copyOfRange(searchStart, searchEnd)
+                val eoiRel = lastIndexOf(eoiWindow, byteArrayOf(0xff.toByte(), 0xd9.toByte()), eoiWindow.size)
+                if (eoiRel >= 0) {
+                    val eoi = searchStart + eoiRel
+                    val maskJpeg = bytes.duplicate().apply {
+                        position(soi)
+                        limit(eoi + 2)
+                    }.slice()
+                    val meta = bytes.copyOfRange(metaStart, metaStart + META_SIZE)
+                    return buildPayload(maskJpeg, meta)
+                }
+            }
+        }
+
+        // Fallback backwards scan when catalog offsets are absent or unexpected.
         val eoi = lastIndexOf(bytes, byteArrayOf(0xff.toByte(), 0xd9.toByte()), catalog)
         if (eoi < 0) return null
         val soi = lastIndexOf(bytes, byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()), eoi)
@@ -133,6 +276,10 @@ object OppoProxdr {
             return null
         }
         val meta = bytes.copyOfRange(metaStart, metaStart + META_SIZE)
+        return buildPayload(maskJpeg, meta)
+    }
+
+    private fun buildPayload(maskJpeg: ByteBuffer, meta: ByteArray): Payload? {
         val bb = ByteBuffer.wrap(meta).order(ByteOrder.LITTLE_ENDIAN)
 
         val maxBoost = bb.getFloat(4 * 4).let { v ->
@@ -150,15 +297,17 @@ object OppoProxdr {
             maskH = sof?.second ?: 0
         }
         if (maskW <= 0 || maskH <= 0) {
-            Log.e(TAG, "bad mask dimensions")
+            runCatching { Log.e(TAG, "bad mask dimensions") }
             return null
         }
 
-        Log.i(
-            TAG,
-            "parsed ProXDR mask=${maskW}x$maskH jpeg=${maskJpeg.remaining()}b " +
-                "maxBoost=$maxBoost displayRatio=$displayRatio",
-        )
+        runCatching {
+            Log.i(
+                TAG,
+                "parsed ProXDR mask=${maskW}x$maskH jpeg=${maskJpeg.remaining()}b " +
+                    "maxBoost=$maxBoost displayRatio=$displayRatio",
+            )
+        }
         return Payload(
             maskJpeg = maskJpeg,
             maxContentBoost = maxBoost,
@@ -168,39 +317,84 @@ object OppoProxdr {
         )
     }
 
-    /** Attach to the existing bitmap, including immutable and HARDWARE bases. */
-    fun attachToDecodedBase(base: Bitmap, path: Path): Boolean = attachOrCopy(base, path) != null
-
-    fun attachToDecodedBase(base: Bitmap, heicBytes: ByteArray): Boolean = attachOrCopy(base, heicBytes) != null
-
-    /** Reject ordinary files using a small tail read before loading the HEIC. */
-    fun attachOrCopy(base: Bitmap, path: Path): Bitmap? {
-        if (!isAtLeastU || base.isRecycled || probeTrailer(path) == false) return null
-        return runCatching { withStillInput(path) { attachOrCopy(base, it) } }.getOrNull()
+    /** Decode the ProXDR gain map JPEG independently so it can overlap with HEIC base decode. */
+    fun decodeGainmap(
+        path: Path,
+        targetBaseWidth: Int = 0,
+        targetBaseHeight: Int = 0,
+    ): DecodedGainmap? {
+        if (!isAtLeastU) return null
+        val payload = parse(path) ?: return null
+        return decodePayload(payload, targetBaseWidth, targetBaseHeight)
     }
 
-    fun attachOrCopy(base: Bitmap, heicBytes: ByteArray): Bitmap? = attachOrCopy(base, ByteBuffer.wrap(heicBytes))
-
-    fun attachOrCopy(base: Bitmap, heicBytes: ByteBuffer): Bitmap? {
-        if (!isAtLeastU || base.isRecycled) return null
+    fun decodeGainmap(
+        heicBytes: ByteBuffer,
+        targetBaseWidth: Int = 0,
+        targetBaseHeight: Int = 0,
+    ): DecodedGainmap? {
+        if (!isAtLeastU) return null
         val payload = parse(heicBytes) ?: return null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
-        var ownedMap: Bitmap? = null
+        return decodePayload(payload, targetBaseWidth, targetBaseHeight)
+    }
+
+    private fun decodePayload(
+        payload: Payload,
+        targetBaseWidth: Int,
+        targetBaseHeight: Int,
+    ): DecodedGainmap? = runCatching {
+        val sampleSize = if (targetBaseWidth > 0 && targetBaseHeight > 0) {
+            var s = 1
+            val maxW = max(1, targetBaseWidth / 2)
+            val maxH = max(1, targetBaseHeight / 2)
+            while (payload.maskWidth / (s * 2) >= maxW && payload.maskHeight / (s * 2) >= maxH) {
+                s *= 2
+            }
+            s
+        } else {
+            1
+        }
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inScaled = false
+            inSampleSize = sampleSize
+        }
+        val buf = payload.maskJpeg.slice()
+        val map = if (buf.hasArray()) {
+            BitmapFactory.decodeByteArray(
+                buf.array(),
+                buf.arrayOffset() + buf.position(),
+                buf.remaining(),
+                opts,
+            )
+        } else {
+            val copy = ByteArray(buf.remaining()).also { buf.get(it) }
+            BitmapFactory.decodeByteArray(copy, 0, copy.size, opts)
+        } ?: return@runCatching null
+        DecodedGainmap(
+            bitmap = map,
+            maxContentBoost = payload.maxContentBoost,
+            displayRatioForFullHdr = payload.displayRatioForFullHdr,
+        )
+    }.onFailure {
+        Log.e(TAG, "decodePayload failed", it)
+    }.getOrNull()
+
+    /** Attach a pre-decoded gain map to [base]; takes ownership of [decoded] (recycles on failure). */
+    fun attachDecoded(base: Bitmap, decoded: DecodedGainmap): Bitmap? {
+        if (!isAtLeastU || base.isRecycled || decoded.bitmap.isRecycled ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        ) {
+            decoded.recycle()
+            return null
+        }
+        var ownedMap: Bitmap? = decoded.bitmap
         return runCatching {
-            val map = BitmapFactory.decodeStream(
-                StillBufferInputStream(payload.maskJpeg.slice()),
-                null,
-                BitmapFactory.Options().apply {
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                    inScaled = false
-                },
-            ) ?: return@runCatching null
-            ownedMap = map
-            val mapForGain = shrinkGainmap(map, base)
+            val mapForGain = shrinkGainmap(decoded.bitmap, base)
             ownedMap = mapForGain
             val gm = Gainmap(mapForGain)
-            val maxB = payload.maxContentBoost
-            val disp = payload.displayRatioForFullHdr
+            val maxB = decoded.maxContentBoost
+            val disp = decoded.displayRatioForFullHdr
             gm.setRatioMax(maxB, maxB, maxB)
             gm.setRatioMin(1f, 1f, 1f)
             gm.setGamma(1f, 1f, 1f)
@@ -220,8 +414,28 @@ object OppoProxdr {
             base
         }.onFailure {
             ownedMap?.recycle()
-            Log.e(TAG, "attachOrCopy failed", it)
+            Log.e(TAG, "attachDecoded failed", it)
         }.getOrNull()
+    }
+
+    /** Attach to the existing bitmap, including immutable and HARDWARE bases. */
+    fun attachToDecodedBase(base: Bitmap, path: Path): Boolean = attachOrCopy(base, path) != null
+
+    fun attachToDecodedBase(base: Bitmap, heicBytes: ByteArray): Boolean = attachOrCopy(base, heicBytes) != null
+
+    /** Reject ordinary files using a small tail read before loading the HEIC. */
+    fun attachOrCopy(base: Bitmap, path: Path): Bitmap? {
+        if (!isAtLeastU || base.isRecycled) return null
+        val decoded = decodeGainmap(path, base.width, base.height) ?: return null
+        return attachDecoded(base, decoded)
+    }
+
+    fun attachOrCopy(base: Bitmap, heicBytes: ByteArray): Bitmap? = attachOrCopy(base, ByteBuffer.wrap(heicBytes))
+
+    fun attachOrCopy(base: Bitmap, heicBytes: ByteBuffer): Bitmap? {
+        if (!isAtLeastU || base.isRecycled) return null
+        val decoded = decodeGainmap(heicBytes, base.width, base.height) ?: return null
+        return attachDecoded(base, decoded)
     }
 
     /** Bound map memory for reduced previews without enlarging or stretching it. */

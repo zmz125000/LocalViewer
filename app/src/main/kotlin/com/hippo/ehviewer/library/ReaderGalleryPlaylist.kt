@@ -6,6 +6,70 @@ import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.screen.BrowseSortMode
+import com.hippo.ehviewer.ui.screen.sortedForBrowseFolderUi
+import kotlin.random.Random
+
+/**
+ * Sibling gallery sort order for reader prev/next and slideshow gallery hopping.
+ */
+enum class ReaderGallerySortMode(val prefValue: Int) {
+    NAME(0),
+    DATE(1),
+    RANDOM(2),
+    FOLDER_LISTING(3),
+    ;
+
+    val hasDirection: Boolean
+        get() = this == NAME || this == DATE
+
+    companion object {
+        fun fromPref(value: Int): ReaderGallerySortMode = entries.firstOrNull { it.prefValue == value } ?: NAME
+    }
+}
+
+/**
+ * Sort sibling galleries according to [mode] and [ascending].
+ *
+ * - [ReaderGallerySortMode.FOLDER_LISTING]: keeps the collected folder/library listing order
+ *   when [hasFolderListing] is true; otherwise falls back to ascending natural name order.
+ * - [ReaderGallerySortMode.NAME]: natural name order (ascending or descending).
+ * - [ReaderGallerySortMode.DATE]: modified timestamp order with natural name tie-break.
+ * - [ReaderGallerySortMode.RANDOM]: deterministic shuffle using [randomSeed] so prev/next
+ *   walks a consistent random sequence during a session.
+ */
+internal fun <T> sortGallerySiblings(
+    items: List<T>,
+    mode: ReaderGallerySortMode,
+    ascending: Boolean,
+    nameOf: (T) -> String,
+    dateOf: (T) -> Long,
+    randomSeed: Long,
+    hasFolderListing: Boolean,
+): List<T> {
+    if (items.size < 2) return items
+    return when (mode) {
+        ReaderGallerySortMode.FOLDER_LISTING -> {
+            if (hasFolderListing) {
+                items
+            } else {
+                items.sortedWith { a, b -> naturalCompare(nameOf(a), nameOf(b)) }
+            }
+        }
+        ReaderGallerySortMode.NAME -> {
+            val cmp = Comparator<T> { a, b -> naturalCompare(nameOf(a), nameOf(b)) }
+            items.sortedWith(if (ascending) cmp else cmp.reversed())
+        }
+        ReaderGallerySortMode.DATE -> {
+            val cmp = Comparator<T> { a, b ->
+                val byDate = dateOf(a).compareTo(dateOf(b))
+                if (byDate != 0) byDate else naturalCompare(nameOf(a), nameOf(b))
+            }
+            items.sortedWith(if (ascending) cmp else cmp.reversed())
+        }
+        ReaderGallerySortMode.RANDOM -> items.shuffled(Random(randomSeed))
+    }
+}
 
 /**
  * Ordered gallery list for double-tap prev/next in the reader.
@@ -17,10 +81,15 @@ import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
  */
 object ReaderGalleryPlaylist {
     sealed interface Item {
+        val sortName: String
+        val lastModifiedMs: Long
+
         data class LocalFolder(
             val path: String,
             val info: BaseGalleryInfo? = null,
             val imageNames: List<String> = emptyList(),
+            override val sortName: String = info?.title ?: path.substringAfterLast('/'),
+            override val lastModifiedMs: Long = 0L,
         ) : Item
 
         data class SmbFolder(
@@ -28,6 +97,8 @@ object ReaderGalleryPlaylist {
             val remoteDir: String,
             val imageNames: List<String>,
             val info: BaseGalleryInfo? = null,
+            override val sortName: String = info?.title ?: remoteDir.substringAfterLast('/'),
+            override val lastModifiedMs: Long = 0L,
         ) : Item
 
         data class WebDavFolder(
@@ -35,9 +106,15 @@ object ReaderGalleryPlaylist {
             val remoteDir: String,
             val imageNames: List<String>,
             val info: BaseGalleryInfo? = null,
+            override val sortName: String = info?.title ?: remoteDir.substringAfterLast('/'),
+            override val lastModifiedMs: Long = 0L,
         ) : Item
 
-        data class Archive(val path: String) : Item
+        data class Archive(
+            val path: String,
+            override val sortName: String = path.substringAfterLast('/'),
+            override val lastModifiedMs: Long = 0L,
+        ) : Item
 
         /** On-device zip/cbz opened as a gallery (zip-as-dir). */
         data class LocalZipFolder(
@@ -45,6 +122,8 @@ object ReaderGalleryPlaylist {
             val innerRel: String,
             val imageNames: List<String>,
             val info: BaseGalleryInfo? = null,
+            override val sortName: String = info?.title ?: innerRel.substringAfterLast('/').ifEmpty { zipPath.substringAfterLast('/') },
+            override val lastModifiedMs: Long = 0L,
         ) : Item
 
         /** SMB archive or document (ZIP/TAR stream, solid RAR/7z, PDF/EPUB). */
@@ -52,6 +131,8 @@ object ReaderGalleryPlaylist {
             val sourceId: Long,
             val remotePath: String,
             val info: BaseGalleryInfo? = null,
+            override val sortName: String = info?.title ?: remotePath.substringAfterLast('/'),
+            override val lastModifiedMs: Long = 0L,
         ) : Item
 
         /** WebDAV archive or document (ZIP/TAR stream, solid RAR/7z, PDF/EPUB). */
@@ -59,11 +140,21 @@ object ReaderGalleryPlaylist {
             val sourceId: Long,
             val remotePath: String,
             val info: BaseGalleryInfo? = null,
+            override val sortName: String = info?.title ?: remotePath.substringAfterLast('/'),
+            override val lastModifiedMs: Long = 0L,
         ) : Item
     }
 
     @Volatile
     private var items: List<Item> = emptyList()
+
+    @Volatile
+    internal var randomSeed: Long = Random.nextLong()
+        private set
+
+    fun reshuffleRandom() {
+        randomSeed = Random.nextLong()
+    }
 
     fun clear() {
         items = emptyList()
@@ -71,22 +162,24 @@ object ReaderGalleryPlaylist {
 
     fun set(list: List<Item>) {
         items = list
+        reshuffleRandom()
     }
 
     fun setFromLibrary(galleries: List<LocalGalleryEntity>) {
         items = galleries.map { g ->
             if (g.kind == LOCAL_GALLERY_KIND_ARCHIVE) {
-                Item.Archive(g.contentPath)
+                Item.Archive(g.contentPath, sortName = g.title, lastModifiedMs = g.mtime)
             } else {
                 val zip = ZipPaths.parseGallery(g.contentPath)
                 if (zip != null) {
                     val (zipAbs, inner) = zip
-                    Item.LocalZipFolder(zipAbs, inner, emptyList(), g.toBaseGalleryInfo())
+                    Item.LocalZipFolder(zipAbs, inner, emptyList(), g.toBaseGalleryInfo(), sortName = g.title, lastModifiedMs = g.mtime)
                 } else {
-                    Item.LocalFolder(g.contentPath, g.toBaseGalleryInfo())
+                    Item.LocalFolder(g.contentPath, g.toBaseGalleryInfo(), sortName = g.title, lastModifiedMs = g.mtime)
                 }
             }
         }
+        reshuffleRandom()
     }
 
     fun setFromLocalBrowse(
@@ -95,7 +188,15 @@ object ReaderGalleryPlaylist {
         parentRelative: String,
         entries: List<BrowseEntry>,
     ) {
-        items = entries.mapNotNull { e ->
+        val sortedEntries = entries.sortedForBrowseFolderUi(
+            mode = BrowseSortMode.fromPref(Settings.browseSortMode.value),
+            ascending = Settings.browseSortAscending.value,
+            nameOf = { it.name },
+            dateOf = { it.lastModifiedMs },
+            sizeOf = { it.size },
+            pinToFront = { it is BrowseEntry.FolderGallery && it.path.toString() == parentPath },
+        )
+        items = sortedEntries.mapNotNull { e ->
             when (e) {
                 is BrowseEntry.FolderGallery -> {
                     zipAsDirPlaylistItem(rootId, parentRelative, e)
@@ -129,21 +230,22 @@ object ReaderGalleryPlaylist {
                                     galleryDir = normRel,
                                 ).orEmpty()
                             }
-                            Item.LocalFolder(e.path.toString(), info, names)
+                            Item.LocalFolder(e.path.toString(), info, names, sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                         }
                 }
-                is BrowseEntry.ArchiveGallery -> Item.Archive(e.path.toString())
+                is BrowseEntry.ArchiveGallery -> Item.Archive(e.path.toString(), sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                 is BrowseEntry.RegularFile -> {
                     if (!isEbookFileName(e.name) && !isEbookFileName(e.path.name)) {
                         return@mapNotNull null
                     }
-                    Item.Archive(e.path.toString())
+                    Item.Archive(e.path.toString(), sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                 }
                 is BrowseEntry.Directory,
                 is BrowseEntry.VideoFile,
                 -> null
             }
         }
+        reshuffleRandom()
     }
 
     fun setFromSmbBrowse(
@@ -151,7 +253,15 @@ object ReaderGalleryPlaylist {
         parentRelative: String,
         entries: List<BrowseEntryRemote>,
     ) {
-        items = entries.mapNotNull { e ->
+        val sortedEntries = entries.sortedForBrowseFolderUi(
+            mode = BrowseSortMode.fromPref(Settings.browseSortMode.value),
+            ascending = Settings.browseSortAscending.value,
+            nameOf = { it.name },
+            dateOf = { it.lastModifiedMs },
+            sizeOf = { it.size },
+            pinToFront = { it is BrowseEntryRemote.FolderGallery && it.relativeName.isEmpty() },
+        )
+        items = sortedEntries.mapNotNull { e ->
             when (e) {
                 is BrowseEntryRemote.FolderGallery -> {
                     val remote = if (e.relativeName.isEmpty()) {
@@ -180,7 +290,7 @@ object ReaderGalleryPlaylist {
                         category = 2,
                     )
                     val names = if (e.pageCountCapped) emptyList() else e.imageFileNames
-                    Item.SmbFolder(sourceId, remote, names, info)
+                    Item.SmbFolder(sourceId, remote, names, info, sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                 }
                 is BrowseEntryRemote.ArchiveGallery -> {
                     // Stream ZIP/TAR, solid RAR/7z, PDF/EPUB, and every ebook
@@ -204,7 +314,7 @@ object ReaderGalleryPlaylist {
                         uploader = "$sourceId\u0000$remote",
                         category = 1,
                     )
-                    Item.SmbStreamArchive(sourceId, remote, info)
+                    Item.SmbStreamArchive(sourceId, remote, info, sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                 }
                 is BrowseEntryRemote.RegularFile -> {
                     if (!isEbookFileName(e.fileName) && !isEbookFileName(e.name)) {
@@ -222,13 +332,14 @@ object ReaderGalleryPlaylist {
                         uploader = "$sourceId\u0000$remote",
                         category = 1,
                     )
-                    Item.SmbStreamArchive(sourceId, remote, info)
+                    Item.SmbStreamArchive(sourceId, remote, info, sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                 }
                 is BrowseEntryRemote.Directory,
                 is BrowseEntryRemote.VideoFile,
                 -> null
             }
         }
+        reshuffleRandom()
     }
 
     fun setFromWebDavBrowse(
@@ -236,7 +347,15 @@ object ReaderGalleryPlaylist {
         parentRelative: String,
         entries: List<BrowseEntryRemote>,
     ) {
-        items = entries.mapNotNull { e ->
+        val sortedEntries = entries.sortedForBrowseFolderUi(
+            mode = BrowseSortMode.fromPref(Settings.browseSortMode.value),
+            ascending = Settings.browseSortAscending.value,
+            nameOf = { it.name },
+            dateOf = { it.lastModifiedMs },
+            sizeOf = { it.size },
+            pinToFront = { it is BrowseEntryRemote.FolderGallery && it.relativeName.isEmpty() },
+        )
+        items = sortedEntries.mapNotNull { e ->
             when (e) {
                 is BrowseEntryRemote.FolderGallery -> {
                     val remote = if (e.relativeName.isEmpty()) {
@@ -265,7 +384,7 @@ object ReaderGalleryPlaylist {
                         category = 3,
                     )
                     val names = if (e.pageCountCapped) emptyList() else e.imageFileNames
-                    Item.WebDavFolder(sourceId, remote, names, info)
+                    Item.WebDavFolder(sourceId, remote, names, info, sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                 }
                 is BrowseEntryRemote.ArchiveGallery -> {
                     if (!isSiblingHopArchive(e.fileName, e.name)) {
@@ -287,7 +406,7 @@ object ReaderGalleryPlaylist {
                         uploader = "$sourceId\u0000$remote",
                         category = 1,
                     )
-                    Item.WebDavStreamArchive(sourceId, remote, info)
+                    Item.WebDavStreamArchive(sourceId, remote, info, sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                 }
                 is BrowseEntryRemote.RegularFile -> {
                     if (!isEbookFileName(e.fileName) && !isEbookFileName(e.name)) {
@@ -305,13 +424,14 @@ object ReaderGalleryPlaylist {
                         uploader = "$sourceId\u0000$remote",
                         category = 1,
                     )
-                    Item.WebDavStreamArchive(sourceId, remote, info)
+                    Item.WebDavStreamArchive(sourceId, remote, info, sortName = e.name, lastModifiedMs = e.lastModifiedMs)
                 }
                 is BrowseEntryRemote.Directory,
                 is BrowseEntryRemote.VideoFile,
                 -> null
             }
         }
+        reshuffleRandom()
     }
 
     fun keyOf(args: ReaderScreenArgs): String? = when (args) {
@@ -381,14 +501,31 @@ object ReaderGalleryPlaylist {
             uploader = "$rootId\u0000$histRel",
             category = 0,
         )
-        return Item.LocalZipFolder(e.path.toString(), inner, emptyList(), info)
+        return Item.LocalZipFolder(
+            e.path.toString(),
+            inner,
+            emptyList(),
+            info,
+            sortName = e.name,
+            lastModifiedMs = e.lastModifiedMs,
+        )
     }
+
+    private fun orderedItems(): List<Item> = sortGallerySiblings(
+        items = items,
+        mode = ReaderGallerySortMode.fromPref(Settings.readerGallerySortMode.value),
+        ascending = Settings.readerGallerySortAscending.value,
+        nameOf = { it.sortName },
+        dateOf = { it.lastModifiedMs },
+        randomSeed = randomSeed,
+        hasFolderListing = true,
+    )
 
     /**
      * Adjacent item in the playlist, or null if no playlist / only one entry / unknown current.
      */
     fun sibling(args: ReaderScreenArgs, next: Boolean): ReaderScreenArgs? {
-        val list = items
+        val list = orderedItems()
         if (list.size < 2) return null
         val key = keyOf(args) ?: return null
         val idx = list.indexOfFirst { keyOf(it) == key }
@@ -404,7 +541,7 @@ object ReaderGalleryPlaylist {
      * [SlideshowHop.Unresolved] when the playlist does not contain [args].
      */
     internal fun slideshowHop(args: ReaderScreenArgs): SlideshowHop {
-        val list = items
+        val list = orderedItems()
         if (list.isEmpty()) return SlideshowHop.Unresolved
         val key = keyOf(args) ?: return SlideshowHop.Unresolved
         val idx = list.indexOfFirst { keyOf(it) == key }
