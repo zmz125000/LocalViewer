@@ -327,6 +327,7 @@ class Image private constructor(
             NONE,
             GENERIC,
             OPPO_PROXDR,
+            APPLE_HDR,
         }
 
         /**
@@ -344,6 +345,9 @@ class Image private constructor(
                         if (n <= 0) return@runCatching HdrGainMapSniff.NONE
                         val bytes = ByteArray(n)
                         dup.get(bytes)
+                        if (Settings.readerHdrDisplay.value && AppleHdr.looksLike(bytes, n)) {
+                            return@runCatching HdrGainMapSniff.APPLE_HDR
+                        }
                         if (bytes.containsHdrGainMapMarker(n)) return@runCatching HdrGainMapSniff.GENERIC
                         // Trailer lives in the last 768 bytes — never copy a 20 MiB page.
                         if (Settings.readerOppoProxdr.value && OppoProxdr.looksLike(src.value.source)) {
@@ -366,7 +370,9 @@ class Image private constructor(
                         path.read {
                             val bytes = ByteArray(GAINMAP_SNIFF_BYTES)
                             val n = readAtMostTo(bytes)
-                            if (n > 0 && bytes.containsHdrGainMapMarker(n)) {
+                            if (n > 0 && Settings.readerHdrDisplay.value && AppleHdr.looksLike(bytes, n)) {
+                                HdrGainMapSniff.APPLE_HDR
+                            } else if (n > 0 && bytes.containsHdrGainMapMarker(n)) {
                                 HdrGainMapSniff.GENERIC
                             } else {
                                 HdrGainMapSniff.NONE
@@ -395,6 +401,28 @@ class Image private constructor(
                 return image
             }
             val withMap = OppoProxdr.attachDecoded(bi.bitmap, decoded) ?: return image
+            withMap.prepareToDraw()
+            return BitmapImageWithExtraInfo(image = withMap.asImage(), hasGainmap = true)
+        }
+
+        private fun decodeAppleHdrGainmap(
+            src: Either<ByteBufferSource, PathSource>,
+        ): AppleHdr.DecodedGainmap? = when (src) {
+            is Either.Right -> AppleHdr.decodeGainmap(src.value.source)
+            is Either.Left -> AppleHdr.decodeGainmap(src.value.source.asReadOnlyBuffer())
+        }
+
+        private fun attachDecodedAppleHdr(
+            image: CoilImage,
+            decoded: AppleHdr.DecodedGainmap?,
+        ): CoilImage {
+            if (decoded == null) return image
+            val bi = image.asBitmapImage()
+            if (bi == null || bi.detectGainmap()) {
+                decoded.recycle()
+                return image
+            }
+            val withMap = AppleHdr.attachDecoded(bi.bitmap, decoded) ?: return image
             withMap.prepareToDraw()
             return BitmapImageWithExtraInfo(image = withMap.asImage(), hasGainmap = true)
         }
@@ -889,43 +917,65 @@ class Image private constructor(
                 }
             }
 
-            var image = if (hdrSniff == HdrGainMapSniff.OPPO_PROXDR) {
-                // Overlap ProXDR gain-map JPEG decode with Coil's HEIC base decode.
-                coroutineScope {
-                    val proxdrDeferred = async(Dispatchers.IO) { decodeOppoProxdrGainmap(this@decodeCoil) }
-                    try {
-                        val baseImage = runDecode(effectiveMode, hdrSafe, platformHbd)
-                        val decodedGainmap = proxdrDeferred.await()
-                        attachDecodedOppoProxdr(baseImage, decodedGainmap)
-                    } catch (error: Throwable) {
-                        proxdrDeferred.cancel()
-                        runCatching {
-                            if (proxdrDeferred.isCompleted && !proxdrDeferred.isCancelled) {
-                                proxdrDeferred.getCompleted()?.recycle()
+            var image = when (hdrSniff) {
+                HdrGainMapSniff.OPPO_PROXDR -> {
+                    // Overlap ProXDR gain-map JPEG decode with Coil's HEIC base decode.
+                    coroutineScope {
+                        val proxdrDeferred = async(Dispatchers.IO) { decodeOppoProxdrGainmap(this@decodeCoil) }
+                        try {
+                            val baseImage = runDecode(effectiveMode, hdrSafe, platformHbd)
+                            val decodedGainmap = proxdrDeferred.await()
+                            attachDecodedOppoProxdr(baseImage, decodedGainmap)
+                        } catch (error: Throwable) {
+                            proxdrDeferred.cancel()
+                            runCatching {
+                                if (proxdrDeferred.isCompleted && !proxdrDeferred.isCancelled) {
+                                    proxdrDeferred.getCompleted()?.recycle()
+                                }
                             }
+                            throw error
                         }
-                        throw error
                     }
                 }
-            } else {
-                var decoded = runDecode(effectiveMode, hdrSafe, platformHbd)
-
-                // Sniff miss: a downscale can still attach a gain map. Redo at file
-                // resolution only while HDR display is on. Off keeps the reduced decode.
-                if (isAtLeastU && (comicRendering || !effectiveMode.isOriginal) && Settings.readerHdrDisplay.value) {
-                    val bm = decoded.asBitmapImage()
-                    if (bm != null && bm.detectGainmap()) {
-                        decoded.recycleBitmaps()
-                        decoded = runDecode(DecodeSizeType.ORIGIN, hdr = true, hbd = false)
+                HdrGainMapSniff.APPLE_HDR -> {
+                    // Overlap Apple auxiliary HEVC gain-map decode with Coil's HEIC base decode.
+                    coroutineScope {
+                        val appleDeferred = async(Dispatchers.IO) { decodeAppleHdrGainmap(this@decodeCoil) }
+                        try {
+                            val baseImage = runDecode(effectiveMode, hdrSafe, platformHbd)
+                            val decodedGainmap = appleDeferred.await()
+                            attachDecodedAppleHdr(baseImage, decodedGainmap)
+                        } catch (error: Throwable) {
+                            appleDeferred.cancel()
+                            runCatching {
+                                if (appleDeferred.isCompleted && !appleDeferred.isCancelled) {
+                                    appleDeferred.getCompleted()?.recycle()
+                                }
+                            }
+                            throw error
+                        }
                     }
                 }
+                else -> {
+                    var decoded = runDecode(effectiveMode, hdrSafe, platformHbd)
 
-                // ProXDR: Coil only sees the SDR HEIC base — attach OEM gain map (platform path).
-                decoded = tryAttachOppoProxdr(this, decoded)
-                decoded
+                    // Sniff miss: a downscale can still attach a gain map. Redo at file
+                    // resolution only while HDR display is on. Off keeps the reduced decode.
+                    if (isAtLeastU && (comicRendering || !effectiveMode.isOriginal) && Settings.readerHdrDisplay.value) {
+                        val bm = decoded.asBitmapImage()
+                        if (bm != null && bm.detectGainmap()) {
+                            decoded.recycleBitmaps()
+                            decoded = runDecode(DecodeSizeType.ORIGIN, hdr = true, hbd = false)
+                        }
+                    }
+
+                    // ProXDR: Coil only sees the SDR HEIC base — attach OEM gain map (platform path).
+                    decoded = tryAttachOppoProxdr(this, decoded)
+                    // Apple gain-map HEIC: ImageDecoder does not attach urn:com:apple:photo:2020:aux:hdrgainmap.
+                    decoded = tryAttachAppleHdr(this, decoded)
+                    decoded
+                }
             }
-            // Apple gain-map HEIC: ImageDecoder does not attach urn:com:apple:photo:2020:aux:hdrgainmap.
-            image = tryAttachAppleHdr(this, image)
 
             if (platformHbd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 image = image.presentPlatformHbdLikeLibDirect()

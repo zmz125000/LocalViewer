@@ -281,17 +281,60 @@ struct JxlGainMap {
     float alt_headroom() const { return float(metadata.alternateHdrHeadroomN) / metadata.alternateHdrHeadroomD; }
 };
 
-bool reconstruct_gain_map(const JxlGainMap& gain, std::vector<float>& base, unsigned width, unsigned height,
-                          uhdr_color_gamut_t& gamut, float base_scale, JxlRsWork work, const std::vector<uint8_t>& base_icc) {
+struct DecodedJxlGainMap {
+    std::vector<uint16_t> codes;
+    unsigned xsize = 0;
+    unsigned ysize = 0;
+    bool ok = false;
+};
+
+DecodedJxlGainMap decode_jxl_gain_map_pixels(const JxlGainMap& gain, JxlRsWork work) {
+    DecodedJxlGainMap out;
     JxlRsReader decoder(gain.codestream, gain.codestream_size, work);
-    if (!decoder) return false;
+    if (!decoder) return out;
     const auto& info = decoder.info();
     const size_t count = size_t(info.xsize) * info.ysize;
     if (!count || count > 80000000 || info.animated || info.has_black ||
-        !decoder.set_format(JxlRsFormat::u16)) return false;
-    std::vector<uint16_t> codes(count * 4);
+        !decoder.set_format(JxlRsFormat::u16)) return out;
+    out.codes.resize(count * 4);
     double duration = 0;
-    if (decoder.next(codes.data(), codes.size() * sizeof(uint16_t), duration) != 1) return false;
+    if (decoder.next(out.codes.data(), out.codes.size() * sizeof(uint16_t), duration) != 1) {
+        out.codes.clear();
+        return out;
+    }
+    out.xsize = info.xsize;
+    out.ysize = info.ysize;
+    out.ok = true;
+    return out;
+}
+
+bool parallel_skcms_f32(float* pixels, size_t count, const skcms_ICCProfile* src, const skcms_ICCProfile* dst) {
+    const unsigned jobs = hdr_pixel_jobs(count);
+    std::atomic<bool> ok{true};
+    hdr_parallel_pixels(count, jobs, [&](size_t begin, size_t end, unsigned) {
+        if (end <= begin) return;
+        if (!skcms_Transform(pixels + begin * 4, skcms_PixelFormat_RGBA_ffff, skcms_AlphaFormat_Unpremul, src,
+                             pixels + begin * 4, skcms_PixelFormat_RGBA_ffff, skcms_AlphaFormat_Unpremul, dst,
+                             end - begin)) {
+            ok.store(false, std::memory_order_relaxed);
+        }
+    });
+    return ok.load(std::memory_order_relaxed);
+}
+
+bool reconstruct_gain_map(const JxlGainMap& gain, std::vector<float>& base, unsigned width, unsigned height,
+                          uhdr_color_gamut_t& gamut, float base_scale, JxlRsWork work, const std::vector<uint8_t>& base_icc,
+                          const DecodedJxlGainMap* predecoded = nullptr) {
+    DecodedJxlGainMap local;
+    const DecodedJxlGainMap* decoded = predecoded;
+    if (!decoded) {
+        local = decode_jxl_gain_map_pixels(gain, work);
+        decoded = &local;
+    }
+    if (!decoded->ok || !decoded->xsize || !decoded->ysize) return false;
+    const auto& codes = decoded->codes;
+    const unsigned gm_w = decoded->xsize;
+    const unsigned gm_h = decoded->ysize;
 
     auto math_gamut = gamut;
     skcms_ICCProfile from{}, math_profile{}, destination{};
@@ -322,9 +365,7 @@ bool reconstruct_gain_map(const JxlGainMap& gain, std::vector<float>& base, unsi
         skcms_SetTransferFunction(&math_profile, skcms_Identity_TransferFunction());
         if (!make_linear_output_profile(gamut, &from) || !make_linear_output_profile(math_gamut, &destination) ||
             !skcms_MakeUsableAsDestination(&math_profile) ||
-            !skcms_Transform(base.data(), skcms_PixelFormat_RGBA_ffff, skcms_AlphaFormat_Unpremul,
-                &from, base.data(), skcms_PixelFormat_RGBA_ffff, skcms_AlphaFormat_Unpremul,
-                &math_profile, size_t(width) * height)) return false;
+            !parallel_skcms_f32(base.data(), size_t(width) * height, &from, &math_profile)) return false;
     }
     float min_log[3], max_log[3], gamma_inv[3], base_offset[3], alt_offset[3];
     const auto& m = gain.metadata;
@@ -336,31 +377,58 @@ bool reconstruct_gain_map(const JxlGainMap& gain, std::vector<float>& base, unsi
         alt_offset[c] = float(m.alternateOffsetN[c]) / m.alternateOffsetD[c];
     }
     const float direction = gain.alt_headroom() < gain.base_headroom() ? -1.f : 1.f;
+    // Precompute gain multiplier LUT per channel to avoid millions of pow()+exp2() calls.
+    constexpr unsigned kGainLutSize = 4096;
+    std::array<std::array<float, kGainLutSize + 1>, 3> gain_lut{};
+    for (unsigned c = 0; c < 3; ++c) {
+        const float min_l = min_log[c];
+        const float span_l = max_log[c] - min_log[c];
+        const float ginv = gamma_inv[c];
+        for (unsigned i = 0; i <= kGainLutSize; ++i) {
+            const float v = float(i) / kGainLutSize;
+            const float curved = ginv == 1.f ? v : std::pow(v, ginv);
+            const float log_gain = min_l + span_l * curved;
+            gain_lut[c][i] = std::exp2(std::clamp(log_gain * direction, -32.f, 32.f));
+        }
+    }
+    const float inv_65535 = 1.f / 65535.f;
+    const float sx_scale = float(gm_w) / width;
+    const float sy_scale = float(gm_h) / height;
+    const float max_sx = float(gm_w - 1);
+    const float max_sy = float(gm_h - 1);
     hdr_parallel_pixels(height, hdr_pixel_jobs(size_t(width) * height), [&](size_t begin, size_t end, unsigned) {
         for (size_t y = begin; y < end; ++y) {
-            const float sy = std::clamp((float(y) + .5f) * info.ysize / height - .5f, 0.f, float(info.ysize - 1));
-            const unsigned y0 = unsigned(sy), y1 = std::min(y0 + 1, info.ysize - 1);
+            const float sy = std::clamp((float(y) + .5f) * sy_scale - .5f, 0.f, max_sy);
+            const unsigned y0 = unsigned(sy), y1 = std::min(y0 + 1, gm_h - 1);
+            const float fy = sy - y0;
+            const float fy0 = 1.f - fy;
+            const uint16_t* row0 = codes.data() + size_t(y0) * gm_w * 4;
+            const uint16_t* row1 = codes.data() + size_t(y1) * gm_w * 4;
+            float* out_row = base.data() + y * width * 4;
             for (unsigned x = 0; x < width; ++x) {
-                const float sx = std::clamp((float(x) + .5f) * info.xsize / width - .5f, 0.f, float(info.xsize - 1));
-                const unsigned x0 = unsigned(sx), x1 = std::min(x0 + 1, info.xsize - 1);
-                const float fx = sx - x0, fy = sy - y0;
-                auto* pixel = base.data() + (y * width + x) * 4;
+                const float sx = std::clamp((float(x) + .5f) * sx_scale - .5f, 0.f, max_sx);
+                const unsigned x0 = unsigned(sx), x1 = std::min(x0 + 1, gm_w - 1);
+                const float fx = sx - x0;
+                const float fx0 = 1.f - fx;
+                const uint16_t* p00 = row0 + size_t(x0) * 4;
+                const uint16_t* p10 = row0 + size_t(x1) * 4;
+                const uint16_t* p01 = row1 + size_t(x0) * 4;
+                const uint16_t* p11 = row1 + size_t(x1) * 4;
+                float* pixel = out_row + size_t(x) * 4;
                 for (unsigned c = 0; c < 3; ++c) {
-                    const auto sample = [&](unsigned col, unsigned row) { return codes[(size_t(row) * info.xsize + col) * 4 + c] / 65535.f; };
-                    const float top = sample(x0, y0) * (1.f - fx) + sample(x1, y0) * fx;
-                    const float bottom = sample(x0, y1) * (1.f - fx) + sample(x1, y1) * fx;
-                    const float value = top * (1.f - fy) + bottom * fy;
-                    const float log_gain = min_log[c] + (max_log[c] - min_log[c]) * std::pow(value, gamma_inv[c]);
-                    pixel[c] = (pixel[c] * base_scale + base_offset[c]) *
-                        std::exp2(std::clamp(log_gain * direction, -32.f, 32.f)) - alt_offset[c];
+                    const float top = p00[c] * fx0 + p10[c] * fx;
+                    const float bottom = p01[c] * fx0 + p11[c] * fx;
+                    const float value = std::clamp((top * fy0 + bottom * fy) * inv_65535, 0.f, 1.f);
+                    const float pos = value * kGainLutSize;
+                    const unsigned idx = std::min(unsigned(pos), kGainLutSize - 1);
+                    const float mult = gain_lut[c][idx] + (gain_lut[c][idx + 1] - gain_lut[c][idx]) * (pos - idx);
+                    pixel[c] = (pixel[c] * base_scale + base_offset[c]) * mult - alt_offset[c];
                 }
             }
         }
     });
     if (transform) {
-        skcms_Transform(base.data(), skcms_PixelFormat_RGBA_ffff, skcms_AlphaFormat_Unpremul,
-            &math_profile, base.data(), skcms_PixelFormat_RGBA_ffff, skcms_AlphaFormat_Unpremul,
-            &destination, size_t(width) * height);
+        parallel_skcms_f32(base.data(), size_t(width) * height, &math_profile, &destination);
     }
     gamut = math_gamut;
     return true;
@@ -438,6 +506,38 @@ int decode_jxl_to_linear(const uint8_t* data, size_t len, std::vector<Sample>& o
     const auto icc = already_linear ? std::vector<uint8_t>{} : decoder.icc();
     const bool cmyk = icc.size() >= 20 && !memcmp(icc.data() + 16, "CMYK", 4);
     if (cmyk && !info.has_black) return -13;
+
+    // Parse jhgm gain-map metadata before decoding the base so the gain-map
+    // codestream can decode concurrently with the base image.
+    GainMapBox gain_storage;
+    JxlGainMap parsed_gain;
+    bool has_parsed_gain = false;
+    bool will_apply_gain = false;
+    DecodedJxlGainMap predecoded_gain;
+    struct ThreadJoiner {
+        std::thread thread;
+        ~ThreadJoiner() {
+            if (thread.joinable()) thread.join();
+        }
+    } gain_thread;
+    if (reader_gainmap && !info.animated) {
+        gain_storage = find_gain_map(data, len);
+        has_parsed_gain = parsed_gain.parse(gain_storage);
+        if (has_parsed_gain) {
+            const bool want_hdr = reader_gainmap == 2;
+            const bool alternate_hdr = parsed_gain.alt_headroom() > parsed_gain.base_headroom();
+            will_apply_gain = want_hdr == alternate_hdr && parsed_gain.alt_headroom() != parsed_gain.base_headroom();
+            if (will_apply_gain) {
+                try {
+                    gain_thread.thread = std::thread([&] {
+                        predecoded_gain = decode_jxl_gain_map_pixels(parsed_gain, work);
+                    });
+                } catch (const std::system_error&) {
+                    // Fall back to synchronous decode inside reconstruct_gain_map.
+                }
+            }
+        }
+    }
 
     size_t pixels_n = static_cast<size_t>(w) * h;
     std::vector<float> pixels(pixels_n * 4);
@@ -584,34 +684,31 @@ int decode_jxl_to_linear(const uint8_t* data, size_t len, std::vector<Sample>& o
         else scale = scrgb ? 80.f / kSdrWhiteNits : std::clamp(peak_nits / kSdrWhiteNits, 1.f, kMaxLinear);
     }
 
-    if (reader_gainmap && !info.animated) {
-        const auto storage = find_gain_map(data, len);
-        JxlGainMap gain;
-        if (gain.parse(storage)) {
-            if (source) {
-                source->gainmap = true;
-                source->source_hdr = declared_hdr || std::max(gain.base_headroom(), gain.alt_headroom()) > 0.f ? 2 : 1;
+    if (has_parsed_gain) {
+        if (source) {
+            source->gainmap = true;
+            source->source_hdr = declared_hdr || std::max(parsed_gain.base_headroom(), parsed_gain.alt_headroom()) > 0.f ? 2 : 1;
+        }
+        if (gain_thread.thread.joinable()) gain_thread.thread.join();
+        const bool alternate_hdr = parsed_gain.alt_headroom() > parsed_gain.base_headroom();
+        auto gain_gamut = to_bt2020 ? UHDR_CG_BT_709 : cg;
+        const bool known_base = have_src && (src_encoding.color_space == JXL_COLOR_SPACE_GRAY ||
+            (src_encoding.white_point == JXL_WHITE_POINT_D65 &&
+                linear_gamut(src_encoding, true, false) == gain_gamut &&
+                src_encoding.primaries != JXL_PRIMARIES_CUSTOM));
+        if (will_apply_gain &&
+            reconstruct_gain_map(parsed_gain, pixels, w, h, gain_gamut, scale, work,
+                known_base ? std::vector<uint8_t>{} : decoder.icc(true),
+                predecoded_gain.ok ? &predecoded_gain : nullptr)) {
+            if (!to_bt2020 || gain_gamut != UHDR_CG_BT_709) {
+                cg = gain_gamut;
+                to_bt2020 = false;
             }
-            const bool want_hdr = reader_gainmap == 2;
-            const bool alternate_hdr = gain.alt_headroom() > gain.base_headroom();
-            auto gain_gamut = to_bt2020 ? UHDR_CG_BT_709 : cg;
-            const bool known_base = have_src && (src_encoding.color_space == JXL_COLOR_SPACE_GRAY ||
-                (src_encoding.white_point == JXL_WHITE_POINT_D65 &&
-                    linear_gamut(src_encoding, true, false) == gain_gamut &&
-                    src_encoding.primaries != JXL_PRIMARIES_CUSTOM));
-            if (want_hdr == alternate_hdr && gain.alt_headroom() != gain.base_headroom() &&
-                reconstruct_gain_map(gain, pixels, w, h, gain_gamut, scale, work,
-                    known_base ? std::vector<uint8_t>{} : decoder.icc(true))) {
-                if (!to_bt2020 || gain_gamut != UHDR_CG_BT_709) {
-                    cg = gain_gamut;
-                    to_bt2020 = false;
-                }
-                scale = 1.f;
-                declared_hdr = alternate_hdr;
-                if (out_force_hdr) *out_force_hdr = declared_hdr;
-                if (out_cg) *out_cg = cg;
-                if (out_transfer_cicp) *out_transfer_cicp = 0;
-            }
+            scale = 1.f;
+            declared_hdr = alternate_hdr;
+            if (out_force_hdr) *out_force_hdr = declared_hdr;
+            if (out_cg) *out_cg = cg;
+            if (out_transfer_cicp) *out_transfer_cicp = 0;
         }
     }
 
