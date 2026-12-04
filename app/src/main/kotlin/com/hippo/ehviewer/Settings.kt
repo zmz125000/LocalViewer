@@ -646,10 +646,11 @@ object Settings : DataStorePreferences(null) {
     val clearSearchOnStartup = boolPref("privacy_clear_search_on_startup", false)
 
     /**
-     * Back to upper directory when opening from History / Library / Favourites.
-     * On: system back from reader or a dir pin walks the parent browse path.
+     * Back to upper directory when opening a folder from History / Library / Favourites / side panel.
+     * Applies to folder opens only (not photo-grid or reader opens).
+     * On: system back from an opened folder walks the parent browse path.
      * Off (default): back returns to History/Library (or the prior stack), except
-     * History folder pins when [historyDirBackToUpper] is on, and side-panel folder
+     * History folder opens when [historyDirBackToUpper] is on, and side-panel folder
      * opens when [sidePanelDirBackToUpper] is on.
      * Turning this on also forces [historyDirBackToUpper] and [sidePanelDirBackToUpper]
      * on (one-way follow).

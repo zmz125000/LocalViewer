@@ -51,7 +51,6 @@ import com.hippo.ehviewer.ui.navToSmbFolderReader
 import com.hippo.ehviewer.ui.navToSmbStreamArchiveReader
 import com.hippo.ehviewer.ui.navToWebDavFolderReader
 import com.hippo.ehviewer.ui.navToWebDavStreamArchiveReader
-import com.hippo.ehviewer.ui.openFromHistoryWithBackStack
 import com.hippo.ehviewer.ui.openLocalBrowseDir
 import com.hippo.ehviewer.ui.openLocalFolderPhotoGrid
 import com.hippo.ehviewer.ui.openSmbBrowseDir
@@ -137,26 +136,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                             return@launch
                         }
                         val gi = local.toBaseGalleryInfo()
-                        val parentRel = ZipAsDirListing.parentBrowseRelative(local.relativePath)
-                        val root = withIOContext { LocalLibrary.loadRoot(local.rootId) }
-                        val rootPath = root?.let { LocalLibrary.rootPath(it) }
-                        openFromHistoryWithBackStack(
-                            pushParentDir = {
-                                if (root != null && rootPath != null) {
-                                    openLocalBrowseDir(
-                                        rootId = root.id,
-                                        rootDisplayName = root.displayName,
-                                        rootPath = rootPath,
-                                        relativePath = parentRel,
-                                        preferMediaStore = root.prefersMediaStore,
-                                        fromHistory = true,
-                                    )
-                                }
-                            },
-                            openContent = {
-                                navToLocalZipFolderReader(zipAbs, inner, names, gi)
-                            },
-                        )
+                        navToLocalZipFolderReader(zipAbs, inner, names, gi)
                         return@launch
                     }
                     if (Settings.photoGridMode.value) {
@@ -290,22 +270,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                         uploader = "${target.rootId}\u0000${target.relativePath.trim('/')}",
                         category = 0,
                     )
-                    val parentRel = ZipAsDirListing.parentBrowseRelative(target.relativePath)
-                    openFromHistoryWithBackStack(
-                        pushParentDir = {
-                            openLocalBrowseDir(
-                                rootId = root.id,
-                                rootDisplayName = root.displayName,
-                                rootPath = rootPath,
-                                relativePath = parentRel,
-                                preferMediaStore = root.prefersMediaStore,
-                                fromHistory = true,
-                            )
-                        },
-                        openContent = {
-                            navToLocalZipFolderReader(zipAbs, inner, names, gi)
-                        },
-                    )
+                    navToLocalZipFolderReader(zipAbs, inner, names, gi)
                     return@launch
                 }
                 val fullStack = buildLocalBrowseStack(
@@ -316,7 +281,6 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                     preferMediaStore = root.prefersMediaStore,
                 )
                 val galleryPath = fullStack.last().path
-                val parentRel = parentRelativeOfFile(target.relativePath)
                 // Same identity as browse openFolderGallery so progress stubs keep path.
                 val rel = target.relativePath.trim('/')
                 val title = info.title ?: rel.substringAfterLast('/').ifEmpty { "Folder" }
@@ -344,19 +308,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                     uploader = "${target.rootId}\u0000$rel",
                     category = 0,
                 )
-                openFromHistoryWithBackStack(
-                    pushParentDir = {
-                        openLocalBrowseDir(
-                            rootId = root.id,
-                            rootDisplayName = root.displayName,
-                            rootPath = rootPath,
-                            relativePath = parentRel,
-                            preferMediaStore = root.prefersMediaStore,
-                            fromHistory = true,
-                        )
-                    },
-                    openContent = { navToLocalFolderReader(galleryPath, gi) },
-                )
+                navToLocalFolderReader(galleryPath, gi)
             }
             is LocalHistoryTarget.SmbFolderGallery -> {
                 val source = withIOContext { SmbRepository.load(target.sourceId) }
@@ -374,7 +326,6 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                     )
                     return@launch
                 }
-                val parentRel = parentRelativeOfFile(remote)
                 val gi = BaseGalleryInfo(
                     gid = info.gid,
                     token = SMB_FOLDER_TOKEN,
@@ -391,17 +342,8 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                     SmbGateway.sourceConfigKey(source),
                     remote,
                 ).orEmpty()
-                openFromHistoryWithBackStack(
-                    pushParentDir = {
-                        openSmbBrowseDir(
-                            sourceId = source.id,
-                            remoteDir = parentRel,
-                            fromHistory = true,
-                        )
-                    },
-                    // Same names the folder view would pass; empty → reader uses index again.
-                    openContent = { navToSmbFolderReader(source.id, remote, names, gi) },
-                )
+                // Same names the folder view would pass; empty → reader uses index again.
+                navToSmbFolderReader(source.id, remote, names, gi)
             }
             is LocalHistoryTarget.WebDavFolderGallery -> {
                 val source = withIOContext { WebDavRepository.load(target.sourceId) }
@@ -419,7 +361,6 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                     )
                     return@launch
                 }
-                val parentRel = parentRelativeOfFile(remote)
                 val gi = BaseGalleryInfo(
                     gid = info.gid,
                     token = WEBDAV_FOLDER_TOKEN,
@@ -436,16 +377,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                     WebDavGateway.sourceConfigKey(source),
                     remote,
                 ).orEmpty()
-                openFromHistoryWithBackStack(
-                    pushParentDir = {
-                        openWebDavBrowseDir(
-                            sourceId = source.id,
-                            remoteDir = parentRel,
-                            fromHistory = true,
-                        )
-                    },
-                    openContent = { navToWebDavFolderReader(source.id, remote, names, gi) },
-                )
+                navToWebDavFolderReader(source.id, remote, names, gi)
             }
             is LocalHistoryTarget.LocalArchive -> {
                 val ebookName = info.title
@@ -460,31 +392,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                         )
                     }
                 }
-                // Optional parent browse path under alwaysExitToDir
-                // (fromHistory FAB still jumps straight to History).
-                val parent = withIOContext {
-                    LocalLibrary.resolveArchiveBrowseParent(target.path)
-                }
-                val parentPrefersMediaStore = if (parent != null) {
-                    withIOContext { LocalLibrary.loadRoot(parent.rootId)?.prefersMediaStore } ?: false
-                } else {
-                    false
-                }
-                openFromHistoryWithBackStack(
-                    pushParentDir = {
-                        if (parent != null) {
-                            openLocalBrowseDir(
-                                rootId = parent.rootId,
-                                rootDisplayName = parent.rootDisplayName,
-                                rootPath = parent.rootPath,
-                                relativePath = parent.parentRelativePath,
-                                preferMediaStore = parentPrefersMediaStore,
-                                fromHistory = true,
-                            )
-                        }
-                    },
-                    openContent = { navToReader(target.path) },
-                )
+                navToReader(target.path)
             }
             is LocalHistoryTarget.SmbStreamArchive -> {
                 val source = withIOContext { SmbRepository.load(target.sourceId) }
@@ -494,7 +402,6 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                     return@launch
                 }
                 val remote = target.remotePath.trim('/')
-                val parentRel = parentRelativeOfFile(remote)
                 // Always smba: (progress gid). Drop legacy smb-archive: history row if present.
                 val progressGid = stableGalleryId(source.id, "smba:$remote")
                 if (info.gid != progressGid) {
@@ -523,16 +430,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                         )
                     }
                 }
-                openFromHistoryWithBackStack(
-                    pushParentDir = {
-                        openSmbBrowseDir(
-                            sourceId = source.id,
-                            remoteDir = parentRel,
-                            fromHistory = true,
-                        )
-                    },
-                    openContent = { navToSmbStreamArchiveReader(source.id, remote, gi) },
-                )
+                navToSmbStreamArchiveReader(source.id, remote, gi)
             }
             is LocalHistoryTarget.WebDavStreamArchive -> {
                 val source = withIOContext { WebDavRepository.load(target.sourceId) }
@@ -542,7 +440,6 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                     return@launch
                 }
                 val remote = target.remotePath.trim('/')
-                val parentRel = parentRelativeOfFile(remote)
                 val progressGid = stableGalleryId(source.id, "dava:$remote")
                 if (info.gid != progressGid) {
                     withIOContext { EhDB.deleteHistoryInfo(info) }
@@ -570,16 +467,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                         )
                     }
                 }
-                openFromHistoryWithBackStack(
-                    pushParentDir = {
-                        openWebDavBrowseDir(
-                            sourceId = source.id,
-                            remoteDir = parentRel,
-                            fromHistory = true,
-                        )
-                    },
-                    openContent = { navToWebDavStreamArchiveReader(source.id, remote, gi) },
-                )
+                navToWebDavStreamArchiveReader(source.id, remote, gi)
             }
             // Videos / regular files: open or play in place; stay on History so
             // leaving the external app returns here (no helper browse stack).

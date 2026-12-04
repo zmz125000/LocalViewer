@@ -1415,7 +1415,6 @@ private fun DestinationsNavigator.openGalleryFavorite(
             fromHistory = navTab.fromHistoryFlag(),
             fromLibrary = navTab.fromLibraryFlag(),
             fromSidePanel = navTab == null,
-            sidePanelOpen = true,
         )
         bindOpenedWindow(navTab)
         return

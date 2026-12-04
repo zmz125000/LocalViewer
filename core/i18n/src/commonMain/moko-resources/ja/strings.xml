@@ -331,7 +331,7 @@
     <string name="settings_privacy_save_gallery_history">ギャラリー履歴を保存</string>
     <string name="settings_privacy_save_gallery_history_summary">開いたライブラリ／フォルダギャラリーを記録します。オフのときは親フォルダも記録しません。</string>
     <string name="settings_general_back_to_upper_dir">上位ディレクトリに戻る</string>
-    <string name="settings_general_back_to_upper_dir_summary">履歴・ライブラリ・お気に入りからフォルダ/ギャラリーを開いたとき、システム戻るで親フォルダに戻ります。オフ（既定）では一覧に戻ります。</string>
+    <string name="settings_general_back_to_upper_dir_summary">履歴・ライブラリ・お気に入りからフォルダを開いたとき、システム戻るで親フォルダに戻ります。オフ（既定）では一覧に戻ります。</string>
     <string name="settings_general_history_dir_back_to_upper">履歴フォルダは上位へ</string>
     <string name="settings_general_history_dir_back_to_upper_summary">「上位ディレクトリに戻る」がオフのとき: 履歴から開いたフォルダは戻るで親フォルダへ進みます（既定オン）。親をオンにすると本項目もオンになります。</string>
     <string name="settings_general_side_panel_dir_back_to_upper">サイドパネルのフォルダは上位へ</string>

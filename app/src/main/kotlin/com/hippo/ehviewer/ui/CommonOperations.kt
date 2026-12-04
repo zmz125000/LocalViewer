@@ -139,7 +139,8 @@ private fun navToReader(args: ReaderScreenArgs) {
 }
 
 /**
- * Whether folder / photo-grid back should walk parent directories for this open.
+ * Whether folder-open back should walk parent directories for this open
+ * ([openLocalBrowseDir] / [openSmbBrowseDir] / [openWebDavBrowseDir]).
  *
  * - [Settings.alwaysExitToDir] on → always walk parents (History, Library, Fav, side panel).
  * - Off + [sidePanelOpen] → [Settings.sidePanelDirBackToUpper] only (ignores the nav tab).
@@ -168,27 +169,6 @@ private fun leaveBrowserOnBack(
     if (walkParents) return false
     if (sidePanelOpen) return true
     return (fromHistory || fromLibrary) && !fromSidePanel
-}
-
-/**
- * Open content from History with an optional parent-directory back stack.
- *
- * When [Settings.alwaysExitToDir] is on, [pushParentDir] runs first (set
- * [com.hippo.ehviewer.library.BrowseSession] + navigate to Folder/SMB/WebDAV browser
- * with `fromHistory = true`) so system back from the reader lands on that directory.
- * When off, only [openContent] runs and back returns to History (or the prior stack).
- *
- * Use this for every History → reader path that can land on a parent dir; pure dir
- * opens use [openLocalBrowseDir] / [openSmbBrowseDir] / [openWebDavBrowseDir] instead.
- */
-inline fun openFromHistoryWithBackStack(
-    pushParentDir: () -> Unit,
-    openContent: () -> Unit,
-) {
-    if (Settings.alwaysExitToDir.value) {
-        pushParentDir()
-    }
-    openContent()
 }
 
 /**
@@ -289,7 +269,7 @@ fun openWebDavBrowseDir(
 
 /**
  * Open a local folder gallery as the photo-grid virtual folder (History / Library tap).
- * When walking parents: parent frames + photo-grid frame → back lands on parent dir.
+ * Always leaf-only so system back returns to History / Library.
  */
 context(nav: DestinationsNavigator)
 fun openLocalFolderPhotoGrid(
@@ -302,7 +282,6 @@ fun openLocalFolderPhotoGrid(
     fromHistory: Boolean = false,
     fromLibrary: Boolean = false,
     fromSidePanel: Boolean = false,
-    sidePanelOpen: Boolean = false,
 ) {
     val galleryStack = buildLocalBrowseStack(
         rootId = rootId,
@@ -316,21 +295,8 @@ fun openLocalFolderPhotoGrid(
         photoGridStartsWithDateSort = fromLibrary && Settings.libraryPhotoSortByDate.value,
         title = title?.takeIf { it.isNotBlank() } ?: galleryStack.last().title,
     )
-    val walkParents = walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
     ExplorerWindows.prepareSpawn()
-    BrowseSession.localStack = if (walkParents) {
-        val parentRel = parentRelativeOfFile(relativePath)
-        val parentStack = buildLocalBrowseStack(
-            rootId = rootId,
-            rootDisplayName = rootDisplayName,
-            rootPath = rootPath,
-            relativePath = parentRel,
-            preferMediaStore = preferMediaStore,
-        )
-        parentStack + galleryFrame
-    } else {
-        listOf(galleryFrame)
-    }
+    BrowseSession.localStack = listOf(galleryFrame)
     ExplorerWindows.finishLocalSpawn(rootDisplayName, fromHistory, fromLibrary, fromSidePanel)
     rememberNavTabWindow(fromHistory, fromLibrary, fromSidePanel)
     nav.navigate(FolderBrowserScreenDestination(fromHistory = fromHistory && !fromSidePanel, fromLibrary = fromLibrary && !fromSidePanel)) {
@@ -340,7 +306,7 @@ fun openLocalFolderPhotoGrid(
 
 /**
  * Open a local video folder as a Video-filter overlay (Library tap).
- * Same stack idea as [openLocalFolderPhotoGrid]: does not write global content mode.
+ * Same stack idea as [openLocalFolderPhotoGrid]: leaf-only, does not write global content mode.
  */
 context(nav: DestinationsNavigator)
 fun openLocalVideoFolder(
@@ -353,7 +319,6 @@ fun openLocalVideoFolder(
     fromHistory: Boolean = false,
     fromLibrary: Boolean = false,
     fromSidePanel: Boolean = false,
-    sidePanelOpen: Boolean = false,
 ) {
     val folderStack = buildLocalBrowseStack(
         rootId = rootId,
@@ -366,21 +331,8 @@ fun openLocalVideoFolder(
         videoFolder = true,
         title = title?.takeIf { it.isNotBlank() } ?: folderStack.last().title,
     )
-    val walkParents = walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
     ExplorerWindows.prepareSpawn()
-    BrowseSession.localStack = if (walkParents) {
-        val parentRel = parentRelativeOfFile(relativePath)
-        val parentStack = buildLocalBrowseStack(
-            rootId = rootId,
-            rootDisplayName = rootDisplayName,
-            rootPath = rootPath,
-            relativePath = parentRel,
-            preferMediaStore = preferMediaStore,
-        )
-        parentStack + overlayFrame
-    } else {
-        listOf(overlayFrame)
-    }
+    BrowseSession.localStack = listOf(overlayFrame)
     ExplorerWindows.finishLocalSpawn(rootDisplayName, fromHistory, fromLibrary, fromSidePanel)
     rememberNavTabWindow(fromHistory, fromLibrary, fromSidePanel)
     nav.navigate(FolderBrowserScreenDestination(fromHistory = fromHistory && !fromSidePanel, fromLibrary = fromLibrary && !fromSidePanel)) {
@@ -390,6 +342,7 @@ fun openLocalVideoFolder(
 
 /**
  * Open an SMB folder gallery as photo-grid (History / Library tap).
+ * Always exits back to the caller on system back.
  */
 context(nav: DestinationsNavigator)
 fun openSmbFolderPhotoGrid(
@@ -398,20 +351,17 @@ fun openSmbFolderPhotoGrid(
     fromHistory: Boolean = false,
     fromLibrary: Boolean = false,
     fromSidePanel: Boolean = false,
-    sidePanelOpen: Boolean = false,
 ) {
     val remote = remoteDir.trim('/').let { if (it == ".") "" else it }
     val segments = remote.split('/').filter { it.isNotEmpty() }
-    val walkParents = walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
-    val leaveOnBack = leaveBrowserOnBack(fromHistory, fromLibrary, fromSidePanel, sidePanelOpen, walkParents)
     ExplorerWindows.prepareSpawn()
     BrowseSession.setSmbSegments(sourceId, segments)
     BrowseSession.setSmbExitToOrigin(sourceId, false)
     BrowseSession.setSmbPhotoGrid(
         sourceId,
         remote,
-        enteredFromParent = walkParents && remote.isNotEmpty(),
-        exitToOrigin = leaveOnBack,
+        enteredFromParent = false,
+        exitToOrigin = true,
     )
     ExplorerWindows.finishSmbSpawn(sourceId, "", fromHistory, fromLibrary, fromSidePanel)
     rememberNavTabWindow(fromHistory, fromLibrary, fromSidePanel)
@@ -425,7 +375,10 @@ fun openSmbFolderPhotoGrid(
     ) { launchSingleTop = true }
 }
 
-/** Open a WebDAV folder gallery as photo-grid (History / Library tap). */
+/**
+ * Open a WebDAV folder gallery as photo-grid (History / Library tap).
+ * Always exits back to the caller on system back.
+ */
 context(nav: DestinationsNavigator)
 fun openWebDavFolderPhotoGrid(
     sourceId: Long,
@@ -433,20 +386,17 @@ fun openWebDavFolderPhotoGrid(
     fromHistory: Boolean = false,
     fromLibrary: Boolean = false,
     fromSidePanel: Boolean = false,
-    sidePanelOpen: Boolean = false,
 ) {
     val remote = remoteDir.trim('/').let { if (it == ".") "" else it }
     val segments = remote.split('/').filter { it.isNotEmpty() }
-    val walkParents = walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
-    val leaveOnBack = leaveBrowserOnBack(fromHistory, fromLibrary, fromSidePanel, sidePanelOpen, walkParents)
     ExplorerWindows.prepareSpawn()
     BrowseSession.setWebDavSegments(sourceId, segments)
     BrowseSession.setWebDavExitToOrigin(sourceId, false)
     BrowseSession.setWebDavPhotoGrid(
         sourceId,
         remote,
-        enteredFromParent = walkParents && remote.isNotEmpty(),
-        exitToOrigin = leaveOnBack,
+        enteredFromParent = false,
+        exitToOrigin = true,
     )
     ExplorerWindows.finishWebDavSpawn(sourceId, "", fromHistory, fromLibrary, fromSidePanel)
     rememberNavTabWindow(fromHistory, fromLibrary, fromSidePanel)

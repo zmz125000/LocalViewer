@@ -608,7 +608,7 @@
     <string name="settings_privacy_save_gallery_history">保存图库历史</string>
     <string name="settings_privacy_save_gallery_history_summary">记录打开的库图库与文件夹图库。关闭后不记录父文件夹。</string>
     <string name="settings_general_back_to_upper_dir">返回上级目录</string>
-    <string name="settings_general_back_to_upper_dir_summary">从历史、图库或收藏打开文件夹/图库时，系统返回会回到上级目录。关闭（默认）则回到列表。</string>
+    <string name="settings_general_back_to_upper_dir_summary">从历史、图库或收藏打开文件夹时，系统返回会回到上级目录。关闭（默认）则回到列表。</string>
     <string name="settings_general_history_dir_back_to_upper">历史文件夹返回上级</string>
     <string name="settings_general_history_dir_back_to_upper_summary">在“返回上级目录”关闭时：从历史打开的文件夹返回仍先回到上级目录（默认开启）。打开“返回上级目录”时会一并开启本项。</string>
     <string name="settings_general_side_panel_dir_back_to_upper">侧栏文件夹返回上级</string>
