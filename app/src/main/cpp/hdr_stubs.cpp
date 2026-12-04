@@ -230,6 +230,11 @@ Java_com_hippo_ehviewer_jni_HdrConvertKt_renderHevcTileBuffer(JNIEnv*, jclass,
         jobject, jobject, jobject, jobject, jintArray, jfloatArray, jboolean, jint, jint, jint,
         jboolean, jboolean, jboolean, jboolean) { return -1.f; }
 
+extern "C" JNIEXPORT jfloat JNICALL
+Java_com_hippo_ehviewer_jni_HdrConvertKt_decodeAndRenderHevcGridBuffer(JNIEnv*, jclass,
+        jobjectArray, jobjectArray, jintArray, jobject, jintArray, jfloatArray, jboolean, jboolean,
+        jint, jint, jint, jboolean, jboolean, jboolean, jboolean) { return -1.f; }
+
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_hippo_ehviewer_jni_HdrConvertKt_extractJxlExif(JNIEnv*, jclass, jobject) { return nullptr; }
 

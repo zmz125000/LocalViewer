@@ -126,10 +126,6 @@ internal fun ImageSource.readMetadata(
     decodedHeight: Int? = null,
     decodedColorSpaceKnown: Boolean = false,
 ): ImageMetadata {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    if (decodedWidth == null || decodedHeight == null || !decodedColorSpaceKnown) {
-        runCatching { metadataStream().use { BitmapFactory.decodeStream(it, null, bounds) } }
-    }
     val header = runCatching {
         metadataStream().use { input ->
             val bytes = ByteArray(HeifPrecisionProbe.HEADER_BYTES)
@@ -152,6 +148,20 @@ internal fun ImageSource.readMetadata(
         HeifPrecisionProbe.thumbnailMemory(ByteBuffer.wrap(header))?.dimensions ?: 0L
     } else {
         0L
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    // HEIF/AVIF dimensions and CICP are already parsed from the 64 KiB header above;
+    // avoid BitmapFactory.decodeStream(), which buffers the full HEIC via MediaExtractor.
+    val heifHeaderComplete = heif != null && (decodedWidth != null && decodedHeight != null || dimensions != 0L)
+    if (!heifHeaderComplete && (decodedWidth == null || decodedHeight == null || !decodedColorSpaceKnown)) {
+        runCatching {
+            when (this) {
+                is PathSource -> source.openFileDescriptor("r").use {
+                    BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, bounds)
+                }
+                is ByteBufferSource -> metadataStream().use { BitmapFactory.decodeStream(it, null, bounds) }
+            }
+        }
     }
     val extension = fileName?.substringAfterLast('.', "")?.lowercase()
     val kind = when {

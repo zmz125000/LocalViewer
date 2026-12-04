@@ -3,6 +3,7 @@ package com.hippo.ehviewer.image.hdr
 import android.util.Log
 import com.ehviewer.core.util.isAtLeastU
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.jni.decodeAndRenderHevcGridBuffer
 import com.hippo.ehviewer.jni.linearizeHeifIccBuffer
 import com.hippo.ehviewer.jni.renderHevcTileBuffer
 import java.nio.ByteBuffer
@@ -84,112 +85,137 @@ internal object HevcHdrDecode {
             val cellW = hdr.tiles.first().width
             val cellH = hdr.tiles.first().height
             var peak = 1f
-            for ((index, tile) in hdr.tiles.withIndex()) {
-                val picture = HevcDecoder.decode(tile, preferSoftware = true) ?: return null
-                picture.use {
-                    if (picture.bitDepth < tile.bitDepth) {
-                        Log.w(TAG, "HEVC decoder returned ${picture.bitDepth}-bit for a ${tile.bitDepth}-bit stream")
-                        return null
-                    }
-                    val col = index % hdr.columns
-                    val row = index / hdr.columns
-                    val x0 = col * cellW
-                    val y0 = row * cellH
-                    val copyW = minOf(picture.width, hdr.width - x0)
-                    val copyH = minOf(picture.height, hdr.height - y0)
-                    if (copyW <= 0 || copyH <= 0) return null
-                    // Native software decode exposes direct planes. Convert directly
-                    // into the final buffer, keeping ICC/alpha/rotation stages below.
-                    // MediaCodec's heap-backed fallback retains the Kotlin renderer.
-                    val tilePeak = if (picture.y.isDirect && picture.cb.isDirect && picture.cr.isDirect) {
-                        renderHevcTileBuffer(
-                            picture.y, picture.cb, picture.cr, pixels.buffer,
-                            intArrayOf(
-                                picture.width, picture.height, picture.chromaWidth, picture.chromaHeight, picture.bitDepth,
-                                hdr.width, hdr.height, outW, outH, x0, y0, copyW, copyH,
-                            ),
-                            transfer?.nativeTable(),
-                            if (hdr.hasNclx) hdr.fullRange else picture.fullRange ?: hdr.fullRange,
-                            if (hdr.hasNclx) hdr.matrix else picture.matrix ?: hdr.matrix,
-                            hdr.primaries, gamut, encodedRgb, hdr.transfer == 18, icc != null, bt2020,
-                        )
-                    } else {
-                        -1f
-                    }
-                    if (tilePeak >= 1f) {
-                        peak = max(peak, tilePeak)
-                        return@use
-                    }
-                    val chromaXShift = if (picture.chromaWidth == picture.width) 0 else 1
-                    val chromaYShift = if (picture.chromaHeight == picture.height) 0 else 1
-                    for (y in 0 until copyH) {
-                        val oy = ((y0 + y).toLong() * outH / hdr.height).toInt().coerceIn(0, outH - 1)
-                        if (y0 + y + 1 < hdr.height && (y0 + y + 1).toLong() * outH / hdr.height == oy.toLong()) continue
-                        for (x in 0 until copyW) {
-                            val ox = ((x0 + x).toLong() * outW / hdr.width).toInt().coerceIn(0, outW - 1)
-                            if (x0 + x + 1 < hdr.width && (x0 + x + 1).toLong() * outW / hdr.width == ox.toLong()) continue
-                            val yCode = picture.y[y * picture.width + x].toInt() and 0xffff
-                            val cx = minOf(x shr chromaXShift, picture.chromaWidth - 1)
-                            val cy = minOf(y shr chromaYShift, picture.chromaHeight - 1)
-                            val cAt = cy * picture.chromaWidth + cx
-                            val cb = picture.cb[cAt].toInt() and 0xffff
-                            val cr = picture.cr[cAt].toInt() and 0xffff
-                            yuvToLinear(
-                                yCode, cb, cr, picture.bitDepth,
+            val gridPeak = if (hdr.tiles.size > 1) {
+                decodeAndRenderHevcGridBuffer(
+                    Array(hdr.tiles.size) { hdr.tiles[it].csd },
+                    Array(hdr.tiles.size) { hdr.tiles[it].picture },
+                    IntArray(hdr.tiles.size) { hdr.tiles[it].bitDepth },
+                    pixels.buffer,
+                    intArrayOf(hdr.columns, cellW, cellH, hdr.width, hdr.height, outW, outH),
+                    transfer?.nativeTable(),
+                    hdr.hasNclx,
+                    hdr.fullRange,
+                    hdr.matrix,
+                    hdr.primaries,
+                    gamut,
+                    encodedRgb,
+                    hdr.transfer == 18,
+                    icc != null,
+                    bt2020,
+                )
+            } else {
+                -1f
+            }
+            if (gridPeak >= 1f) {
+                peak = gridPeak
+            } else {
+                for ((index, tile) in hdr.tiles.withIndex()) {
+                    val picture = HevcDecoder.decode(tile, preferSoftware = true) ?: return null
+                    picture.use {
+                        if (picture.bitDepth < tile.bitDepth) {
+                            Log.w(TAG, "HEVC decoder returned ${picture.bitDepth}-bit for a ${tile.bitDepth}-bit stream")
+                            return null
+                        }
+                        val col = index % hdr.columns
+                        val row = index / hdr.columns
+                        val x0 = col * cellW
+                        val y0 = row * cellH
+                        val copyW = minOf(picture.width, hdr.width - x0)
+                        val copyH = minOf(picture.height, hdr.height - y0)
+                        if (copyW <= 0 || copyH <= 0) return null
+                        // Native software decode exposes direct planes. Convert directly
+                        // into the final buffer, keeping ICC/alpha/rotation stages below.
+                        // MediaCodec's heap-backed fallback retains the Kotlin renderer.
+                        val tilePeak = if (picture.y.isDirect && picture.cb.isDirect && picture.cr.isDirect) {
+                            renderHevcTileBuffer(
+                                picture.y, picture.cb, picture.cr, pixels.buffer,
+                                intArrayOf(
+                                    picture.width, picture.height, picture.chromaWidth, picture.chromaHeight, picture.bitDepth,
+                                    hdr.width, hdr.height, outW, outH, x0, y0, copyW, copyH,
+                                ),
+                                transfer?.nativeTable(),
                                 if (hdr.hasNclx) hdr.fullRange else picture.fullRange ?: hdr.fullRange,
                                 if (hdr.hasNclx) hdr.matrix else picture.matrix ?: hdr.matrix,
-                                hdr.primaries, transfer, rgb,
+                                hdr.primaries, gamut, encodedRgb, hdr.transfer == 18, icc != null, bt2020,
                             )
-                            if (!encodedRgb && hdr.transfer == 18) {
-                                // HLG LUT is 12 * scene RGB. Apply BT.2100's reference
-                                // 1000-nit display OOTF, then express light in 203-nit units.
-                                val yr = when (hdr.primaries) {
-                                    9 -> 0.2627f
-                                    12 -> 0.2289746f
-                                    else -> 0.2126f
+                        } else {
+                            -1f
+                        }
+                        if (tilePeak >= 1f) {
+                            peak = max(peak, tilePeak)
+                            return@use
+                        }
+                        val chromaXShift = if (picture.chromaWidth == picture.width) 0 else 1
+                        val chromaYShift = if (picture.chromaHeight == picture.height) 0 else 1
+                        for (y in 0 until copyH) {
+                            val oy = ((y0 + y).toLong() * outH / hdr.height).toInt().coerceIn(0, outH - 1)
+                            if (y0 + y + 1 < hdr.height && (y0 + y + 1).toLong() * outH / hdr.height == oy.toLong()) continue
+                            for (x in 0 until copyW) {
+                                val ox = ((x0 + x).toLong() * outW / hdr.width).toInt().coerceIn(0, outW - 1)
+                                if (x0 + x + 1 < hdr.width && (x0 + x + 1).toLong() * outW / hdr.width == ox.toLong()) continue
+                                val yCode = picture.y[y * picture.width + x].toInt() and 0xffff
+                                val cx = minOf(x shr chromaXShift, picture.chromaWidth - 1)
+                                val cy = minOf(y shr chromaYShift, picture.chromaHeight - 1)
+                                val cAt = cy * picture.chromaWidth + cx
+                                val cb = picture.cb[cAt].toInt() and 0xffff
+                                val cr = picture.cr[cAt].toInt() and 0xffff
+                                yuvToLinear(
+                                    yCode, cb, cr, picture.bitDepth,
+                                    if (hdr.hasNclx) hdr.fullRange else picture.fullRange ?: hdr.fullRange,
+                                    if (hdr.hasNclx) hdr.matrix else picture.matrix ?: hdr.matrix,
+                                    hdr.primaries, transfer, rgb,
+                                )
+                                if (!encodedRgb && hdr.transfer == 18) {
+                                    // HLG LUT is 12 * scene RGB. Apply BT.2100's reference
+                                    // 1000-nit display OOTF, then express light in 203-nit units.
+                                    val yr = when (hdr.primaries) {
+                                        9 -> 0.2627f
+                                        12 -> 0.2289746f
+                                        else -> 0.2126f
+                                    }
+                                    val yb = when (hdr.primaries) {
+                                        9 -> 0.0593f
+                                        12 -> 0.0792869f
+                                        else -> 0.0722f
+                                    }
+                                    val sceneY = (yr * rgb[0] + (1f - yr - yb) * rgb[1] + yb * rgb[2]) / 12f
+                                    val displayScale = sceneY.coerceAtLeast(0f).pow(0.2f) * (1000f / (12f * 203f))
+                                    for (channel in 0..2) rgb[channel] *= displayScale
                                 }
-                                val yb = when (hdr.primaries) {
-                                    9 -> 0.0593f
-                                    12 -> 0.0792869f
-                                    else -> 0.0722f
+                                val r: Float
+                                val g: Float
+                                val b: Float
+                                if (encodedRgb || icc != null) {
+                                    r = rgb[0]
+                                    g = rgb[1]
+                                    b = rgb[2]
+                                } else if (gamut != 0) {
+                                    r = rgb[0].coerceAtLeast(0f)
+                                    g = rgb[1].coerceAtLeast(0f)
+                                    b = rgb[2].coerceAtLeast(0f)
+                                } else if (bt2020) {
+                                    r = 1.6604910021f * rgb[0] - 0.5876411388f * rgb[1] - 0.0728498633f * rgb[2]
+                                    g = -0.1245504745f * rgb[0] + 1.1328998971f * rgb[1] - 0.0083494226f * rgb[2]
+                                    b = -0.0181507634f * rgb[0] - 0.1005788980f * rgb[1] + 1.1187296614f * rgb[2]
+                                } else if (hdr.primaries == 12) {
+                                    r = 1.2249401763f * rgb[0] - 0.2249401763f * rgb[1]
+                                    g = -0.0420569547f * rgb[0] + 1.0420569547f * rgb[1]
+                                    b = -0.0196375546f * rgb[0] - 0.0786360456f * rgb[1] + 1.0982736001f * rgb[2]
+                                } else {
+                                    r = rgb[0]
+                                    g = rgb[1]
+                                    b = rgb[2]
                                 }
-                                val sceneY = (yr * rgb[0] + (1f - yr - yb) * rgb[1] + yb * rgb[2]) / 12f
-                                val displayScale = sceneY.coerceAtLeast(0f).pow(0.2f) * (1000f / (12f * 203f))
-                                for (channel in 0..2) rgb[channel] *= displayScale
-                            }
-                            val r: Float
-                            val g: Float
-                            val b: Float
-                            if (encodedRgb || icc != null) {
-                                r = rgb[0]
-                                g = rgb[1]
-                                b = rgb[2]
-                            } else if (gamut != 0) {
-                                r = rgb[0].coerceAtLeast(0f)
-                                g = rgb[1].coerceAtLeast(0f)
-                                b = rgb[2].coerceAtLeast(0f)
-                            } else if (bt2020) {
-                                r = 1.6604910021f * rgb[0] - 0.5876411388f * rgb[1] - 0.0728498633f * rgb[2]
-                                g = -0.1245504745f * rgb[0] + 1.1328998971f * rgb[1] - 0.0083494226f * rgb[2]
-                                b = -0.0181507634f * rgb[0] - 0.1005788980f * rgb[1] + 1.1187296614f * rgb[2]
-                            } else if (hdr.primaries == 12) {
-                                r = 1.2249401763f * rgb[0] - 0.2249401763f * rgb[1]
-                                g = -0.0420569547f * rgb[0] + 1.0420569547f * rgb[1]
-                                b = -0.0196375546f * rgb[0] - 0.0786360456f * rgb[1] + 1.0982736001f * rgb[2]
-                            } else {
-                                r = rgb[0]
-                                g = rgb[1]
-                                b = rgb[2]
-                            }
-                            peak = max(peak, max(r, max(g, b)))
-                            if (encodedRgb) {
-                                val at = (oy * outW + ox) * 8
-                                pixels.buffer.putShort(at, (r.coerceIn(0f, 1f) * 65535f).roundToInt().toShort())
-                                pixels.buffer.putShort(at + 2, (g.coerceIn(0f, 1f) * 65535f).roundToInt().toShort())
-                                pixels.buffer.putShort(at + 4, (b.coerceIn(0f, 1f) * 65535f).roundToInt().toShort())
-                                pixels.buffer.putShort(at + 6, (-1).toShort())
-                            } else {
-                                writePixel(pixels, oy * outW + ox, r, g, b)
+                                peak = max(peak, max(r, max(g, b)))
+                                if (encodedRgb) {
+                                    val at = (oy * outW + ox) * 8
+                                    pixels.buffer.putShort(at, (r.coerceIn(0f, 1f) * 65535f).roundToInt().toShort())
+                                    pixels.buffer.putShort(at + 2, (g.coerceIn(0f, 1f) * 65535f).roundToInt().toShort())
+                                    pixels.buffer.putShort(at + 4, (b.coerceIn(0f, 1f) * 65535f).roundToInt().toShort())
+                                    pixels.buffer.putShort(at + 6, (-1).toShort())
+                                } else {
+                                    writePixel(pixels, oy * outW + ox, r, g, b)
+                                }
                             }
                         }
                     }
