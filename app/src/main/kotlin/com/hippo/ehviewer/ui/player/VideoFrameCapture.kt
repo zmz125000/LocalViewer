@@ -14,6 +14,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Process
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -277,8 +278,47 @@ private suspend fun extractHdrP010ToJxl(
 
         // ByteBuffer mode only (never ImageReader Surface: Qualcomm/vendor Gralloc can
         // negotiate UBWC-compressed tiled P010 on Surfaces and expose raw tiles to CPU).
-        val decoderName = findP010ByteBufferDecoder(codecMime, trackWidth, trackHeight)
-            ?: return@withIOContext null
+        val candidates = findP010ByteBufferDecoders(codecMime, trackWidth, trackHeight)
+        if (candidates.isEmpty()) return@withIOContext null
+
+        val targetUs = positionMs.coerceAtLeast(0L) * 1_000L
+        for (decoderName in candidates) {
+            currentCoroutineContext().ensureActive()
+            val decoded = decodeP010WithDecoder(
+                context = context,
+                extractor = extractor,
+                trackFormat = MediaFormat(trackFormat),
+                videoFormat = videoFormat,
+                decoderName = decoderName,
+                targetUs = targetUs,
+                rotation = rotation,
+            )
+            if (decoded != null) return@withIOContext decoded
+        }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    } finally {
+        runCatching { extractor.release() }
+        runCatching { networkSource?.close() }
+    }
+}
+
+@UnstableApi
+private suspend fun decodeP010WithDecoder(
+    context: Context,
+    extractor: MediaExtractor,
+    trackFormat: MediaFormat,
+    videoFormat: Format?,
+    decoderName: String,
+    targetUs: Long,
+    rotation: Int,
+): EncodedVideoFrame? {
+    var codec: MediaCodec? = null
+    var outFile: File? = null
+    try {
         val decoder = MediaCodec.createByCodecName(decoderName)
         codec = decoder
         trackFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT, COLOR_FORMAT_YUV_P010)
@@ -292,7 +332,6 @@ private suspend fun extractHdrP010ToJxl(
         }
         decoder.start()
 
-        val targetUs = positionMs.coerceAtLeast(0L) * 1_000L
         extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
         var outputFormat: MediaFormat? = null
@@ -305,7 +344,7 @@ private suspend fun extractHdrP010ToJxl(
             if (!inputDone) {
                 val inIndex = decoder.dequeueInputBuffer(P010_DEQUEUE_TIMEOUT_US)
                 if (inIndex >= 0) {
-                    val inBuf = decoder.getInputBuffer(inIndex) ?: return@withIOContext null
+                    val inBuf = decoder.getInputBuffer(inIndex) ?: return null
                     val sampleSize = extractor.readSampleData(inBuf, 0)
                     val sampleTime = extractor.sampleTime
                     if (sampleSize < 0 || sampleTime < 0L || sampleTime > targetUs + P010_REORDER_RUNWAY_US) {
@@ -327,6 +366,14 @@ private suspend fun extractHdrP010ToJxl(
             when {
                 outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     outputFormat = decoder.outputFormat
+                    // Fast reject if the decoder explicitly downgraded to non-P010 in ByteBuffer mode.
+                    val outColorFmt = outputFormat.getInteger(MediaFormat.KEY_COLOR_FORMAT, -1)
+                    if (outColorFmt != -1 && outColorFmt != COLOR_FORMAT_YUV_P010 &&
+                        outColorFmt != MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                    ) {
+                        Log.d("VideoFrameCapture", "Decoder $decoderName output colorFormat=$outColorFmt (not P010), trying next")
+                        return null
+                    }
                 }
                 outIndex >= 0 -> {
                     val isEos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
@@ -341,18 +388,20 @@ private suspend fun extractHdrP010ToJxl(
                     val transfer = resolveCicpTransfer(outputFormat, trackFormat, videoFormat)
                     if (transfer != 16 && transfer != 18) {
                         decoder.releaseOutputBuffer(outIndex, false)
-                        return@withIOContext null
+                        return null
                     }
                     val fullRange = resolveFullRange(outputFormat, trackFormat, videoFormat)
 
                     val image: Image? = decoder.getOutputImage(outIndex)
                     try {
                         if (image == null || image.format != IMAGE_FORMAT_YCBCR_P010 || image.planes.size < 3) {
-                            return@withIOContext null
+                            Log.d("VideoFrameCapture", "Decoder $decoderName output image format=${image?.format} (need P010), trying next")
+                            return null
                         }
                         val planes = image.planes
                         if (planes[0].pixelStride < 2 || planes[1].pixelStride < 2 || planes[2].pixelStride < 2) {
-                            return@withIOContext null
+                            Log.d("VideoFrameCapture", "Decoder $decoderName pixelStride=${planes[0].pixelStride} (not 10-bit), trying next")
+                            return null
                         }
                         val crop = image.cropRect
                         val cropLeft = crop.left.coerceAtLeast(0)
@@ -381,13 +430,14 @@ private suspend fun extractHdrP010ToJxl(
                             encoded.absolutePath,
                         )
                         if (rc != 0 || encoded.length() <= 0L) {
+                            Log.d("VideoFrameCapture", "encodeYuv10FrameJxl failed rc=$rc for $decoderName")
                             encoded.delete()
                             outFile = null
-                            return@withIOContext null
+                            return null
                         }
                         val result = EncodedVideoFrame(encoded, info.presentationTimeUs.coerceAtLeast(0L) / 1_000L)
                         outFile = null // ownership transferred to caller
-                        return@withIOContext result
+                        return result
                     } finally {
                         runCatching { image?.close() }
                         runCatching { decoder.releaseOutputBuffer(outIndex, false) }
@@ -395,33 +445,45 @@ private suspend fun extractHdrP010ToJxl(
                 }
             }
         }
-        null
+        return null
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Throwable) {
-        null
+    } catch (e: Throwable) {
+        Log.d("VideoFrameCapture", "P010 decode failed on $decoderName: ${e.message}")
+        return null
     } finally {
         runCatching { outFile?.delete() }
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
-        runCatching { extractor.release() }
-        runCatching { networkSource?.close() }
     }
 }
 
-private fun findP010ByteBufferDecoder(mime: String, width: Int, height: Int): String? {
+private fun findP010ByteBufferDecoders(mime: String, width: Int, height: Int): List<String> {
     val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
     return list.codecInfos
         .asSequence()
         .filter { !it.isEncoder && it.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) } }
-        .filter { info ->
-            val caps = runCatching { info.getCapabilitiesForType(mime) }.getOrNull() ?: return@filter false
+        .mapNotNull { info ->
+            val caps = runCatching { info.getCapabilitiesForType(mime) }.getOrNull() ?: return@mapNotNull null
             val supportsSize = caps.videoCapabilities?.isSizeSupported(width, height) ?: true
-            supportsSize && COLOR_FORMAT_YUV_P010 in caps.colorFormats
+            if (!supportsSize) return@mapNotNull null
+            val formats = caps.colorFormats
+            val hasP010 = COLOR_FORMAT_YUV_P010 in formats
+            val hasFlex = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible in formats
+            if (!hasP010 && !hasFlex) return@mapNotNull null
+            val rank = when {
+                info.isHardwareAccelerated && hasP010 -> 0
+                !info.isHardwareAccelerated && hasP010 -> 1
+                info.isHardwareAccelerated -> 2
+                else -> 3
+            }
+            rank to info.name
         }
-        .sortedBy { if (it.isHardwareAccelerated) 0 else 1 }
-        .map { it.name }
-        .firstOrNull()
+        .sortedBy { it.first }
+        .map { it.second }
+        .distinct()
+        .take(3)
+        .toList()
 }
 
 private fun resolveCicpTransfer(
