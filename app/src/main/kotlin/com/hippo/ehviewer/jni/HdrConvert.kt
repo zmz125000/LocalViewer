@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 internal external fun beginNativeReaderPixels(): Long
 internal external fun beginNativeExportPixels(keepSdrBase: Boolean, float32Processing: Boolean = false, preserveScRgb: Boolean = false): Long
 internal external fun captureExportBitmap(bitmap: Bitmap): ByteArray?
+internal external fun encodeHlgFrameJxl(bitmap: Bitmap, path: String): Int
 
 /** CPU modes map in place; GPU modes return the peak in nits and the midtone adjustment. */
 internal external fun toneMapReaderPixels(

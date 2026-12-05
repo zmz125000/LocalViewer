@@ -2096,6 +2096,63 @@ int encode_still_export_f32(float* src,unsigned w,unsigned h,int gamut,int mode,
 }
 
 extern "C" JNIEXPORT jint JNICALL
+Java_com_hippo_ehviewer_jni_HdrConvertKt_encodeHlgFrameJxl(JNIEnv* env, jclass, jobject bitmap, jstring path) try {
+    AndroidBitmapInfo info{};
+    if (!bitmap || !path || AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return -51;
+    const bool f16 = info.format == ANDROID_BITMAP_FORMAT_RGBA_F16;
+    const size_t count = size_t(info.width) * info.height;
+    if ((!f16 && info.format != ANDROID_BITMAP_FORMAT_RGBA_1010102) ||
+        !count || count > 80000000u || info.stride < size_t(info.width) * (f16 ? 8 : 4)) return -51;
+    ThumbnailOutputPath output(env, path);
+    if (!output.get()) return -55;
+    std::vector<uint16_t> rgb(count * 3);
+    {
+        void* pixels = nullptr;
+        if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) return -53;
+        struct Unlock {
+            JNIEnv* env;
+            jobject bitmap;
+            ~Unlock() { AndroidBitmap_unlockPixels(env, bitmap); }
+        } unlock{env, bitmap};
+        if (!pixels) return -53;
+        hdr_parallel_pixels(info.height, hdr_pixel_jobs(count), [&](size_t begin, size_t end, unsigned) {
+            for (size_t y = begin; y < end; ++y) {
+                const auto* row = static_cast<const uint8_t*>(pixels) + y * info.stride;
+                auto* destination = rgb.data() + y * info.width * 3;
+                for (unsigned x = 0; x < info.width; ++x) {
+                    if (f16) {
+                        uint16_t source[4];
+                        std::memcpy(source, row + size_t(x) * sizeof(source), sizeof(source));
+                        for (unsigned c = 0; c < 3; ++c) {
+                            const float code = half_to_float(source[c]);
+                            destination[c] = uint16_t(std::lround((std::isfinite(code) ? std::clamp(code, 0.f, 1.f) : 0.f) * 65535.f));
+                        }
+                    } else {
+                        uint32_t packed;
+                        std::memcpy(&packed, row + size_t(x) * sizeof(packed), sizeof(packed));
+                        for (unsigned c = 0; c < 3; ++c) {
+                            const unsigned code = (packed >> (10 * c)) & 1023;
+                            destination[c] = uint16_t((code * 65535u + 511) / 1023);
+                        }
+                    }
+                    destination += 3;
+                }
+            }
+        });
+    }
+    // Media3 delivers transfer-encoded HLG here. Keep its codes and gamut
+    // rather than applying a second HDR display or transfer conversion.
+    StillSourceColor color;
+    color.bits = f16 ? 16 : 10;
+    color.channels = 3;
+    color.primaries = 9;
+    color.transfer = 18;
+    return encode_jxl_source(info.width, info.height, rgb.data(), true, color, output.get(), StillEncodeQuality(1));
+} catch (...) {
+    return -59;
+}
+
+extern "C" JNIEXPORT jint JNICALL
 Java_com_hippo_ehviewer_jni_HdrConvertKt_encodeNativeStillExport(JNIEnv* env, jclass, jobject jPixels,
                                                                jint width, jint height, jint format,
                                                                jint gamut, jint mode, jboolean premultiplied,

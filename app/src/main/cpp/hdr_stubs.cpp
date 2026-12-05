@@ -15,6 +15,11 @@ constexpr jint kUnsupportedAbi = -100;
 }  // namespace
 
 extern "C" JNIEXPORT jint JNICALL
+Java_com_hippo_ehviewer_jni_HdrConvertKt_encodeHlgFrameJxl(JNIEnv*, jclass, jobject, jstring) {
+    return kUnsupportedAbi;
+}
+
+extern "C" JNIEXPORT jint JNICALL
 Java_com_hippo_ehviewer_jni_HdrConvertKt_convertJxrToUltraHdr(JNIEnv*, jclass, jstring, jstring) {
     return kUnsupportedAbi;
 }

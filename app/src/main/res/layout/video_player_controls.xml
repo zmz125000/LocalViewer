@@ -144,6 +144,16 @@
                 android:orientation="horizontal">
 
                 <ImageButton
+                    android:id="@+id/video_frame_grab"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/video_frame_grab"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_video_frame_grab"
+                    android:tint="@android:color/white" />
+
+                <ImageButton
                     android:id="@+id/video_playlist"
                     android:layout_width="48dp"
                     android:layout_height="48dp"

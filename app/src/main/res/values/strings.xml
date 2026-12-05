@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="video_playlist">Playlist</string>
+    <string name="video_frame_grab">Grab frame</string>
+    <string name="video_frame_grab_hdr_unavailable">HDR frame capture requires Android 14 or later and JPEG XL encoding.</string>
     <string name="video_loop">Loop mode</string>
     <string name="video_loop_off">Off</string>
     <string name="video_loop_video">Video</string>

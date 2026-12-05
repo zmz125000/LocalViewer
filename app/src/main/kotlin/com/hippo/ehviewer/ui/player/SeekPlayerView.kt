@@ -405,6 +405,7 @@ class SeekPlayerView @JvmOverloads constructor(
         val portrait = playerWidth < playerHeight
         val tabletPortrait = portrait && isTablet
         val phonePortrait = portrait && !tabletPortrait
+        findViewById<View>(R.id.video_frame_grab).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_playlist).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_loop).visibility = if (phonePortrait) GONE else VISIBLE
         val portraitPlaylist = findViewById<View>(R.id.video_portrait_playlist)
