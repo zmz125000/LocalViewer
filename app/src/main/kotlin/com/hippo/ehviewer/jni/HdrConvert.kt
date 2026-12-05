@@ -10,6 +10,26 @@ internal external fun beginNativeExportPixels(keepSdrBase: Boolean, float32Proce
 internal external fun captureExportBitmap(bitmap: Bitmap): ByteArray?
 internal external fun encodeHlgFrameJxl(bitmap: Bitmap, path: String): Int
 
+internal external fun encodeYuv10FrameJxl(
+    yBuf: ByteBuffer,
+    yRowStride: Int,
+    yPixelStride: Int,
+    uBuf: ByteBuffer,
+    uRowStride: Int,
+    uPixelStride: Int,
+    vBuf: ByteBuffer,
+    vRowStride: Int,
+    vPixelStride: Int,
+    cropLeft: Int,
+    cropTop: Int,
+    width: Int,
+    height: Int,
+    fullRange: Boolean,
+    transfer: Int,
+    rotationDegrees: Int,
+    path: String,
+): Int
+
 /** CPU modes map in place; GPU modes return the peak in nits and the midtone adjustment. */
 internal external fun toneMapReaderPixels(
     pixels: ByteArray,

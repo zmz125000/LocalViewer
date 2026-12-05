@@ -643,7 +643,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val format = exo.videoFormat ?: return
         if (grabbingFrame || changingItem) return
         val hdr = ColorInfo.isTransferHdr(format.colorInfo) || format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
-        if (hdr && (Build.VERSION.SDK_INT < 34 || !StillExportTarget.JxlHlg.available)) {
+        if (hdr && !StillExportTarget.JxlHlg.available) {
             showPlayerToast(getString(R.string.video_frame_grab_hdr_unavailable))
             return
         }
@@ -657,7 +657,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         updatePipParams()
         lifecycleScope.launch {
             try {
-                val path = saveVideoFrame(this@VideoPlayerActivity, item, name, positionMs, hdr) { message ->
+                val path = saveVideoFrame(this@VideoPlayerActivity, item, name, positionMs, hdr, videoFormat = format) { message ->
                     showPlayerToast(getString(message))
                 }
                 if (path != null) {
