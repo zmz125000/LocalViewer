@@ -131,6 +131,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playlistDiscovery: Job? = null
     private var changingItem = false
     private var rotateWithVideo = true
+    private var manualScreenRotation = false
     private var lastVideoSize: VideoSize = VideoSize.UNKNOWN
     private var pipControlRegistered = false
     private var grabbingFrame = false
@@ -159,7 +160,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val pipControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!isInPictureInPictureMode) return
-            val exo = player ?: return
+            if (player == null) return
             when (intent.action) {
                 ACTION_PIP_PREVIOUS -> {
                     moveInPlaylist(-1)
@@ -172,14 +173,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 ACTION_PIP_PLAY_PAUSE -> Unit
                 else -> return
             }
-            when {
-                exo.playbackState == Player.STATE_ENDED -> {
-                    exo.seekTo(0L)
-                    exo.play()
-                }
-                exo.isPlaying -> exo.pause()
-                else -> exo.play()
-            }
+            togglePlayback()
         }
     }
 
@@ -403,6 +397,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.playlistSwipeMinutes = Settings.videoScrollToNext.value
         playerView?.swapLevelGestures = Settings.media3SwapLevelGestures.value
         playerView?.onPlaylistScroll = { delta -> moveInPlaylist(delta) }
+        playerView?.onTwoFingerTap = ::togglePlayback
+        playerView?.onVideoPinch = ::setVideoFit
+        playerView?.onTwoFingerSwipe = { up -> if (up) rotateScreen() else enterPip() }
         playerView?.onTrackSelectionChanged = { type, subtitleLanguage ->
             if (pendingTrackDefaults) manualTrackChoicesBeforeRestore += type
             if (type == C.TRACK_TYPE_TEXT) subtitleChoiceFromHistory = false
@@ -701,6 +698,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun toggleRotateWithVideo() {
+        manualScreenRotation = false
         rotateWithVideo = !rotateWithVideo
         Settings.videoRotateWithVideo.value = rotateWithVideo
         refreshRotateButton()
@@ -720,9 +718,33 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun toggleVideoFit() {
         val view = playerView ?: return
-        val cropped = view.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        setVideoFit(view.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_ZOOM)
+    }
+
+    private fun setVideoFit(cropped: Boolean) {
         applyVideoFit(cropped)
         storePlayerSettings { it[Settings.media3PlayerCrop] = cropped }
+    }
+
+    private fun rotateScreen() {
+        manualScreenRotation = true
+        requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    private fun togglePlayback() {
+        val exo = player ?: return
+        when {
+            exo.playbackState == Player.STATE_ENDED -> {
+                exo.seekTo(0L)
+                exo.play()
+            }
+            exo.playWhenReady -> exo.pause()
+            else -> exo.play()
+        }
     }
 
     private fun applyVideoFit(cropped: Boolean) {
@@ -1165,7 +1187,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun applySystemOrientationForVideo(videoSize: VideoSize) {
-        if (!rotateWithVideo || isInPictureInPictureMode) return
+        if (!rotateWithVideo || manualScreenRotation || isInPictureInPictureMode) return
         if (videoSize.width <= 0 || videoSize.height <= 0) return
         // Media3 applies rotation internally; width/height are already display size.
         val target = when {

@@ -30,6 +30,7 @@ import com.hippo.ehviewer.util.FileUtils
 import com.hippo.ehviewer.util.awaitPickerReturn
 import com.hippo.ehviewer.util.displayPath
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -76,7 +77,9 @@ internal suspend fun saveVideoFrame(
     val target = if (hdr) StillExportTarget.JxlHlg else StillExportTarget.Jpeg
     check(target.available) { "Video frame export target is unavailable" }
     val stem = FileUtils.getNameFromFilename(name)?.takeIf { it.isNotBlank() } ?: "video"
-    val filename = FileUtils.sanitizeFilename("${stem}_frame_${frame.presentationTimeMs.coerceAtLeast(0)}ms.${target.fileExtension()}")
+    val seconds = frame.presentationTimeMs.coerceAtLeast(0) / 1000
+    val timecode = String.format(Locale.ROOT, "%02d-%02d-%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    val filename = FileUtils.sanitizeFilename("${stem}_frame_$timecode.${target.fileExtension()}")
     val directory = with(context) { BrowseSaveAs.pickConvertDirectory(onPickerError) } ?: return null
     with(context) { awaitPickerReturn() }
     return withIOContext {

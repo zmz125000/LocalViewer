@@ -44,6 +44,7 @@ import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOW
 import com.ehviewer.core.i18n.R as I18nR
 import com.hippo.ehviewer.R
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
@@ -76,6 +77,9 @@ class SeekPlayerView @JvmOverloads constructor(
 
     internal var onTrackSelectionChanged: ((type: Int, subtitleLanguage: String?) -> Unit)? = null
     internal var levelAdjustment: ((VideoLevelControl) -> VideoLevelAdjustment)? = null
+    internal var onTwoFingerTap: (() -> Unit)? = null
+    internal var onVideoPinch: ((fillScreen: Boolean) -> Unit)? = null
+    internal var onTwoFingerSwipe: ((up: Boolean) -> Unit)? = null
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val edgeGuardPx = 32f * resources.displayMetrics.density
@@ -91,6 +95,9 @@ class SeekPlayerView @JvmOverloads constructor(
     private var controllerGesture = false
     private var shownOnThisTap = false
     private var canStartDrag = false
+    private var multiTouch = false
+    private var twoFingerGesture: TwoFingerGesture? = null
+    private var twoFingerAction: TwoFingerAction? = null
 
     private var controlMenu: PopupWindow? = null
     private var levelMenuRefresh: ((Int, Int?) -> Unit)? = null
@@ -379,7 +386,7 @@ class SeekPlayerView @JvmOverloads constructor(
 
     private fun scheduleAutoHide() {
         removeCallbacks(autoHideRunnable)
-        if (controlMenu != null || levelDrag != null || seeking || previewPlayer != null || autoHideTimeoutMs <= 0 || hiding) return
+        if (controlMenu != null || levelDrag != null || seeking || previewPlayer != null || multiTouch || autoHideTimeoutMs <= 0 || hiding) return
         if (!shouldAutoHide()) return
         postDelayed(autoHideRunnable, autoHideTimeoutMs.toLong())
     }
@@ -690,6 +697,8 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     internal fun cancelSurfaceDrag() {
+        twoFingerGesture = null
+        twoFingerAction = null
         clearLevelDrag()
         finishSeekDrag()
         if (previewPlayer != null) scrubTimeBar?.cancelScrub()
@@ -824,9 +833,12 @@ class SeekPlayerView @JvmOverloads constructor(
                 return true
             }
 
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                if (seeking) return true
-                onClosePlayer?.invoke()
+            override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_UP &&
+                    hypot(e.x - downX, e.y - downY) <= touchSlop
+                ) {
+                    onClosePlayer?.invoke()
+                }
                 return true
             }
 
@@ -880,6 +892,7 @@ class SeekPlayerView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            multiTouch = false
             downX = event.x
             downY = event.y
             val insets = rootWindowInsets?.getInsets(WindowInsets.Type.systemGestures())
@@ -902,6 +915,11 @@ class SeekPlayerView @JvmOverloads constructor(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scheduleAutoHide()
             }
             return handled
+        }
+
+        if (multiTouch || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            handleTwoFingerTouch(event)
+            return true
         }
 
         val handled = gestures.onTouchEvent(event)
@@ -934,6 +952,52 @@ class SeekPlayerView @JvmOverloads constructor(
         }
         if (seeking) return true
         return handled || super.onTouchEvent(event)
+    }
+
+    private fun handleTwoFingerTouch(event: MotionEvent) {
+        if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            if (multiTouch) {
+                twoFingerGesture = null
+                twoFingerAction = null
+                return
+            }
+            multiTouch = true
+            val first = 1 - event.actionIndex
+            val canTap = hypot(event.getX(first) - downX, event.getY(first) - downY) <= touchSlop &&
+                !seeking && !scrollingNext && levelDrag == null
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            gestures.onTouchEvent(cancel)
+            cancel.recycle()
+            cancelSurfaceDrag()
+            removeCallbacks(autoHideRunnable)
+            if (useController && event.pointerCount == 2) {
+                twoFingerGesture = TwoFingerGesture(event, canTap)
+            }
+            return
+        }
+        val gesture = twoFingerGesture
+        gesture?.trackTap(event, touchSlop)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_UP -> {
+                twoFingerAction = gesture?.classify(event, touchSlop, scrubStartPx)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val action = twoFingerAction.takeIf { event.actionMasked == MotionEvent.ACTION_UP && useController }
+                multiTouch = false
+                twoFingerGesture = null
+                twoFingerAction = null
+                when (action) {
+                    TwoFingerAction.TAP -> if (gesture?.canTap == true) onTwoFingerTap?.invoke()
+                    TwoFingerAction.FILL -> onVideoPinch?.invoke(true)
+                    TwoFingerAction.FIT -> onVideoPinch?.invoke(false)
+                    TwoFingerAction.SWIPE_UP -> onTwoFingerSwipe?.invoke(true)
+                    TwoFingerAction.SWIPE_DOWN -> onTwoFingerSwipe?.invoke(false)
+                    null -> Unit
+                }
+                if (isControllerFullyVisible) scheduleAutoHide()
+            }
+        }
     }
 
     private val scrubTimeBar: VideoScrubTimeBar?
@@ -974,6 +1038,51 @@ class SeekPlayerView @JvmOverloads constructor(
     companion object {
         private const val FADE_MS = 120L
         private const val LEVEL_OVERLAY_FADE_MS = 100L
+    }
+}
+
+private enum class TwoFingerAction { TAP, FILL, FIT, SWIPE_UP, SWIPE_DOWN }
+
+private class TwoFingerGesture(event: MotionEvent, canTap: Boolean) {
+    private val firstId = event.getPointerId(0)
+    private val secondId = event.getPointerId(1)
+    private val firstX = event.getX(0)
+    private val firstY = event.getY(0)
+    private val secondX = event.getX(1)
+    private val secondY = event.getY(1)
+    private val initialSpan = hypot(secondX - firstX, secondY - firstY)
+    var canTap = canTap
+        private set
+
+    fun trackTap(event: MotionEvent, touchSlop: Int) {
+        if (!canTap) return
+        val first = event.findPointerIndex(firstId)
+        val second = event.findPointerIndex(secondId)
+        canTap = event.eventTime - event.downTime <= ViewConfiguration.getTapTimeout() * 2L &&
+            (first < 0 || hypot(event.getX(first) - firstX, event.getY(first) - firstY) <= touchSlop) &&
+            (second < 0 || hypot(event.getX(second) - secondX, event.getY(second) - secondY) <= touchSlop)
+    }
+
+    fun classify(event: MotionEvent, touchSlop: Int, swipeDistance: Float): TwoFingerAction? {
+        val first = event.findPointerIndex(firstId)
+        val second = event.findPointerIndex(secondId)
+        if (first < 0 || second < 0) return null
+        val dx1 = event.getX(first) - firstX
+        val dy1 = event.getY(first) - firstY
+        val dx2 = event.getX(second) - secondX
+        val dy2 = event.getY(second) - secondY
+        val dx = (dx1 + dx2) / 2f
+        val dy = (dy1 + dy2) / 2f
+        val spanDelta = hypot(event.getX(second) - event.getX(first), event.getY(second) - event.getY(first)) - initialSpan
+        return when {
+            abs(spanDelta) >= maxOf(touchSlop * 2f, initialSpan * 0.15f, hypot(dx, dy)) ->
+                if (spanDelta > 0f) TwoFingerAction.FILL else TwoFingerAction.FIT
+            abs(dy) >= swipeDistance && abs(dy) > abs(dx) * 1.5f && dy1 * dy2 > 0f &&
+                minOf(abs(dy1), abs(dy2)) >= touchSlop ->
+                if (dy < 0f) TwoFingerAction.SWIPE_UP else TwoFingerAction.SWIPE_DOWN
+            canTap -> TwoFingerAction.TAP
+            else -> null
+        }
     }
 }
 
