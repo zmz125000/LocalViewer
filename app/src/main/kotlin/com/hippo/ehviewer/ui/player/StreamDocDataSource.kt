@@ -209,6 +209,11 @@ internal object CurrentNetworkVideoPlay {
 
     fun acquire(token: String, open: () -> ArchiveByteSource): ArchiveByteSource = holder.acquire(token, reason = "streamdoc:$token", open = open)
 
+    fun cachedSource(token: String): VideoDirectLinkByteSource? {
+        if (holder.currentToken() != token) return null
+        return holder.currentSource() as? VideoDirectLinkByteSource
+    }
+
     fun touch() = holder.touch()
 
     fun evictIfToken(token: String) = holder.evictIfToken(token)

@@ -40,8 +40,60 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val frameQuality = StillExportQuality(1, .5f, 95, false)
-private const val FRAME_EXTRACT_BLOCK_BYTES = 512 * 1024
-private const val FRAME_EXTRACT_MAX_BLOCKS = 16
+private const val FRAME_EXTRACT_BLOCK_BYTES = VideoDirectLinkByteSource.SEEK_STARTUP_CHUNK
+private const val FRAME_EXTRACT_MAX_BLOCKS = 32
+
+/**
+ * Network source for frame extraction: serves bytes already buffered in the live
+ * player's [VideoDirectLinkByteSource] with zero network I/O and zero impact on
+ * playback prefetch, and lazily opens an independent 256 KiB-windowed source only
+ * on cache misses (never 4-8 MiB pipeline reads).
+ */
+private class FrameGrabNetworkByteSource(
+    private val token: String,
+    private val openSource: () -> ArchiveByteSource,
+    knownSize: Long,
+) : ArchiveByteSource {
+    private val lock = Any()
+    private var fallback: VideoDirectLinkByteSource? = null
+    private var closed = false
+    private val knownSize = knownSize
+
+    override val size: Long by lazy {
+        knownSize.takeIf { it > 0L }
+            ?: CurrentNetworkVideoPlay.cachedSource(token)?.size
+            ?: ensureFallback().size
+    }
+
+    override val isRandomAccess: Boolean = true
+
+    override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
+        if (len <= 0) return 0
+        val cached = CurrentNetworkVideoPlay.cachedSource(token)?.readCachedOnly(offset, buf, off, len) ?: 0
+        if (cached > 0) return cached
+        return ensureFallback().readAt(offset, buf, off, len)
+    }
+
+    private fun ensureFallback(): VideoDirectLinkByteSource = synchronized(lock) {
+        check(!closed) { "Frame capture source is closed" }
+        fallback ?: VideoDirectLinkByteSource(
+            demand = openSource(),
+            knownSize = knownSize,
+            blockSize = FRAME_EXTRACT_BLOCK_BYTES,
+            maxBlocks = FRAME_EXTRACT_MAX_BLOCKS,
+            prefetchAhead = 0,
+            pipelineBytes = FRAME_EXTRACT_BLOCK_BYTES,
+        ).also { fallback = it }
+    }
+
+    override fun close() {
+        val toClose = synchronized(lock) {
+            closed = true
+            fallback.also { fallback = null }
+        }
+        runCatching { toClose?.close() }
+    }
+}
 
 private data class CapturedVideoFrame(
     val bitmap: Bitmap,
@@ -108,21 +160,15 @@ private suspend fun extractSdrFrameWithRetriever(
 ): CapturedVideoFrame? = withIOContext {
     val uri = item.localConfiguration?.uri ?: return@withIOContext null
     val retriever = MediaMetadataRetriever()
-    var buffered: VideoDirectLinkByteSource? = null
+    var networkSource: FrameGrabNetworkByteSource? = null
     try {
         when (uri.scheme) {
             StreamDocDataSource.URI_SCHEME -> {
                 val token = StreamDocDataSource.tokenFrom(uri)
                 val entry = StreamDocumentRegistry.get(token) ?: return@withIOContext null
                 val openSource = entry.openSource ?: return@withIOContext null
-                val source = VideoDirectLinkByteSource(
-                    demand = openSource(),
-                    knownSize = entry.sizeBytes,
-                    blockSize = FRAME_EXTRACT_BLOCK_BYTES,
-                    maxBlocks = FRAME_EXTRACT_MAX_BLOCKS,
-                    prefetchAhead = 0,
-                )
-                buffered = source
+                val source = FrameGrabNetworkByteSource(token, openSource, entry.sizeBytes)
+                networkSource = source
                 retriever.setDataSource(
                     object : MediaDataSource() {
                         override fun getSize(): Long = source.size
@@ -156,7 +202,7 @@ private suspend fun extractSdrFrameWithRetriever(
         null
     } finally {
         runCatching { retriever.release() }
-        runCatching { buffered?.close() }
+        runCatching { networkSource?.close() }
     }
 }
 
@@ -171,28 +217,20 @@ private suspend fun extractVideoFrame(
     val builder = FrameExtractor.Builder(appContext, item.buildUpon().setSubtitleConfigurations(emptyList()).build())
         .setMediaCodecSelector(MediaCodecSelector.DEFAULT)
     if (expectHdr && Build.VERSION.SDK_INT >= 34) builder.setExtractHdrFrames(true)
-    var sharedBufferedSource: VideoDirectLinkByteSource? = null
+    var networkSource: FrameGrabNetworkByteSource? = null
     try {
         val uri = item.localConfiguration?.uri
         if (uri?.scheme == StreamDocDataSource.URI_SCHEME) {
-            // A second seek must not disturb the player's read-ahead lane, but still buffer
-            // reads in RAM so container probes and NAL reads don't pay per-read network RTTs.
             val token = StreamDocDataSource.tokenFrom(uri)
             val entry = StreamDocumentRegistry.get(token)
             val openSource = entry?.openSource
             checkNotNull(openSource) { "Video stream is no longer available" }
-            val buffered = VideoDirectLinkByteSource(
-                demand = openSource(),
-                knownSize = entry.sizeBytes,
-                blockSize = FRAME_EXTRACT_BLOCK_BYTES,
-                maxBlocks = FRAME_EXTRACT_MAX_BLOCKS,
-                prefetchAhead = 0,
-            )
-            sharedBufferedSource = buffered
+            val source = FrameGrabNetworkByteSource(token, openSource, entry.sizeBytes)
+            networkSource = source
             val nonClosingView = object : ArchiveByteSource {
-                override val size: Long get() = buffered.size
-                override val isRandomAccess: Boolean get() = buffered.isRandomAccess
-                override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int = buffered.readAt(offset, buf, off, len)
+                override val size: Long get() = source.size
+                override val isRandomAccess: Boolean get() = source.isRandomAccess
+                override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int = source.readAt(offset, buf, off, len)
                 override fun close() = Unit
             }
             val streamFactory = StreamDocDataSource.Factory(fixedToken = token, openIndependentSource = { nonClosingView })
@@ -214,7 +252,7 @@ private suspend fun extractVideoFrame(
         }
         CapturedVideoFrame(frame.bitmap, frame.presentationTimeMs)
     } finally {
-        runCatching { sharedBufferedSource?.close() }
+        runCatching { networkSource?.close() }
     }
 }
 
