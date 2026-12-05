@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.GestureDetector
@@ -28,10 +29,10 @@ import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -43,6 +44,7 @@ import androidx.media3.ui.PlayerView
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
 import com.ehviewer.core.i18n.R as I18nR
 import com.hippo.ehviewer.R
+import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -77,6 +79,7 @@ class SeekPlayerView @JvmOverloads constructor(
 
     internal var onTrackSelectionChanged: ((type: Int, subtitleLanguage: String?) -> Unit)? = null
     internal var levelAdjustment: ((VideoLevelControl) -> VideoLevelAdjustment)? = null
+    internal var onPlayerMessage: ((String) -> Unit)? = null
     internal var onTwoFingerTap: (() -> Unit)? = null
     internal var onVideoPinch: ((fillScreen: Boolean) -> Unit)? = null
     internal var onTwoFingerSwipe: ((up: Boolean) -> Unit)? = null
@@ -101,6 +104,7 @@ class SeekPlayerView @JvmOverloads constructor(
 
     private var controlMenu: PopupWindow? = null
     private var levelMenuRefresh: ((Int, Int?) -> Unit)? = null
+    private var speedMenuRefresh: ((Float) -> Unit)? = null
     private var levelDrag: LevelDrag? = null
     private var fadingLevelPanel: View? = null
     private val captions = context.getSystemService(CaptioningManager::class.java)
@@ -127,6 +131,10 @@ class SeekPlayerView @JvmOverloads constructor(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             onPlaybackUiChanged()
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            speedMenuRefresh?.invoke(playbackParameters.speed)
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -166,6 +174,10 @@ class SeekPlayerView @JvmOverloads constructor(
         }
         findViewById<View>(R.id.video_subtitle)?.setOnClickListener {
             showTrackMenu(it, C.TRACK_TYPE_TEXT)
+        }
+        findViewById<View>(R.id.video_playback_speed)?.apply {
+            tooltipText = contentDescription
+            setOnClickListener(::showPlaybackSpeedMenu)
         }
         subtitleView?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutSubtitles() }
     }
@@ -264,7 +276,7 @@ class SeekPlayerView @JvmOverloads constructor(
         try {
             context.startActivity(Intent(Settings.ACTION_CAPTIONING_SETTINGS))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, I18nR.string.browse_action_not_supported, Toast.LENGTH_SHORT).show()
+            onPlayerMessage?.invoke(context.getString(I18nR.string.browse_action_not_supported))
         }
     }
 
@@ -273,7 +285,9 @@ class SeekPlayerView @JvmOverloads constructor(
         val captionPreferences = if (isSubtitle) context.getString(R.string.video_caption_preferences) else null
         val current = player
         if (current == null || !current.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) {
-            if (captionPreferences != null) showControlMenu(anchor, listOf(captionPreferences), -1) { openCaptionPreferences() }
+            if (captionPreferences != null) {
+                showControlMenu(anchor, listOf(captionPreferences), -1, wrapText = true) { openCaptionPreferences() }
+            }
             return
         }
         val nameProvider = DefaultTrackNameProvider(resources)
@@ -306,7 +320,7 @@ class SeekPlayerView @JvmOverloads constructor(
                 }
             }
         }
-        showControlMenu(anchor, labels, selected, captionPreferences) { choice ->
+        showControlMenu(anchor, labels, selected, captionPreferences, wrapText = true) { choice ->
             if (choice == labels.size) {
                 openCaptionPreferences()
             } else if (player === current && current.currentMediaItem == mediaItem) {
@@ -409,9 +423,15 @@ class SeekPlayerView @JvmOverloads constructor(
         val buttonWidth = more.layoutParams.width
         var transportWidth = 0
         for (index in 0 until transport.childCount) transportWidth += transport.getChildAt(index).layoutParams.width
+        val rewind = findViewById<View>(R.id.video_rewind)
+        val forward = findViewById<View>(R.id.video_forward)
+        val minTransportWidth = transportWidth - rewind.layoutParams.width - forward.layoutParams.width
         val portrait = playerWidth < playerHeight
-        val tabletPortrait = portrait && isTablet
-        val phonePortrait = portrait && !tabletPortrait
+        val tablet = isTablet
+        val tabletPortrait = portrait && tablet
+        val phonePortrait = portrait && !tablet
+        val canShowSteps = tablet && !portrait
+        if (!canShowSteps) transportWidth = minTransportWidth
         findViewById<View>(R.id.video_frame_grab).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_playlist).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_loop).visibility = if (phonePortrait) GONE else VISIBLE
@@ -426,13 +446,10 @@ class SeekPlayerView @JvmOverloads constructor(
         val expandedRightWidth = rightWidthWithoutFit + fit.layoutParams.width
         val compact = !tabletPortrait &&
             (portrait || available < transportWidth + 2 * maxOf(expandedLeftWidth, expandedRightWidth))
-        val rewind = findViewById<View>(R.id.video_rewind)
-        val forward = findViewById<View>(R.id.video_forward)
-        val minTransportWidth = transportWidth - rewind.layoutParams.width - forward.layoutParams.width
         val showFit = tabletPortrait || (!portrait && available >= minTransportWidth + buttonWidth + expandedRightWidth)
         fit.visibility = if (showFit) VISIBLE else GONE
         val rightWidth = if (showFit) expandedRightWidth else rightWidthWithoutFit
-        val showSteps = !portrait && (!compact || available >= transportWidth + buttonWidth + rightWidth)
+        val showSteps = canShowSteps && (!compact || available >= transportWidth + buttonWidth + rightWidth)
         left.visibility = if (compact) GONE else VISIBLE
         compactButtons.visibility = if (compact) VISIBLE else GONE
         rewind.visibility = if (showSteps) VISIBLE else GONE
@@ -469,6 +486,7 @@ class SeekPlayerView @JvmOverloads constructor(
         actionLabel: String? = null,
         widthDp: Int? = null,
         rowGapDp: Int = 0,
+        wrapText: Boolean = false,
         onSelection: (Int) -> Unit,
     ) {
         if (!anchor.isAttachedToWindow) return
@@ -476,11 +494,17 @@ class SeekPlayerView @JvmOverloads constructor(
         val gap = (8 * density).toInt()
 
         val itemLayout = if (selected in labels.indices) {
-            android.R.layout.simple_list_item_single_choice
+            R.layout.video_control_menu_choice
         } else {
             android.R.layout.simple_list_item_1
         }
-        val adapter = ArrayAdapter(context, itemLayout, labels)
+        val adapter = object : ArrayAdapter<String>(context, itemLayout, labels) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val item = super.getView(position, convertView, parent) as TextView
+                if (convertView == null) item.applyControlMenuRowStyle(wrapText)
+                return item
+            }
+        }
         val list = ListView(context).apply {
             divider = if (rowGapDp > 0) ColorDrawable(Color.TRANSPARENT) else null
             dividerHeight = (rowGapDp * density).roundToInt()
@@ -488,6 +512,7 @@ class SeekPlayerView @JvmOverloads constructor(
         }
         if (actionLabel != null) {
             val action = LayoutInflater.from(context).inflate(android.R.layout.simple_list_item_1, list, false) as TextView
+            action.applyControlMenuRowStyle(wrapText)
             action.text = actionLabel
             list.addFooterView(action, null, true)
         }
@@ -520,6 +545,86 @@ class SeekPlayerView @JvmOverloads constructor(
         }
     }
 
+    private fun TextView.applyControlMenuTextSize() {
+        if (!isTablet) setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.video_phone_menu_text_size))
+    }
+
+    private fun TextView.applyControlMenuRowStyle(wrapText: Boolean) {
+        if (!wrapText) {
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        if (isTablet) return
+        applyControlMenuTextSize()
+        setPaddingRelative(dp(16), dp(6), dp(16), dp(6))
+        val rowHeight = dp(36)
+        minHeight = rowHeight
+        minimumHeight = rowHeight
+    }
+
+    internal fun showPlaybackSpeedMenu(anchor: View) {
+        val current = player ?: return
+        if (!current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return
+        val panel = LayoutInflater.from(context).inflate(R.layout.video_level_popup, null)
+        fun setSpeed(speed: Float) {
+            val active = player ?: return
+            if (active.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) active.setPlaybackSpeed(speed)
+        }
+        panel.findViewById<ImageView>(R.id.video_level_icon).apply {
+            setImageResource(androidx.media3.ui.R.drawable.exo_ic_speed)
+            contentDescription = context.getString(R.string.video_speed_reset)
+            setOnClickListener { setSpeed(1f) }
+        }
+        val value = panel.findViewById<TextView>(R.id.video_level_value).apply {
+            applyControlMenuTextSize()
+            isFocusable = true
+            setOnClickListener { setSpeed(1f) }
+        }
+        val slider = panel.findViewById<SeekBar>(R.id.video_level_slider)
+        val format = NumberFormat.getNumberInstance(resources.configuration.locales[0]).apply {
+            minimumFractionDigits = 1
+            maximumFractionDigits = 2
+        }
+        value.minWidth = value.paint.measureText("${format.format(0.25f)}×").roundToInt() + value.paddingLeft + value.paddingRight
+        fun renderSpeed(speed: Float) {
+            slider.progress = if (speed < 0.3f) 2 else (speed * 10).roundToInt().coerceIn(3, 40)
+            value.text = "${format.format(speed)}×"
+            slider.stateDescription = value.text
+        }
+
+        // Keep 1× on the tenths grid and include 0.25× as the first stop.
+        slider.min = 2
+        slider.max = 40
+        slider.contentDescription = anchor.contentDescription
+        renderSpeed(current.playbackParameters.speed)
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) setSpeed(if (progress == 2) 0.25f else progress / 10f)
+            }
+        })
+        val volumeMax = levelAdjustment?.invoke(VideoLevelControl.VOLUME)?.range?.last ?: 100
+        if (showControlsPopup(anchor, panel, levelPopupWidth(anchor, levelValueWidth(value, volumeMax))) != null) {
+            speedMenuRefresh = ::renderSpeed
+        }
+    }
+
+    private fun levelValueWidth(label: TextView, maxLevel: Int): Int = maxOf(
+        label.paint.measureText(context.getString(R.string.video_level_system_short)),
+        label.paint.measureText(maxOf(100, maxLevel).toString()),
+    ).roundToInt() + 2 * dp(12)
+
+    private fun referenceSliderWidth(availableWidth: Int, valueWidth: Int): Int = (minOf(dp(264), availableWidth) - dp(48) - valueWidth).coerceAtLeast(1)
+
+    private fun levelPopupWidth(anchor: View, valueWidth: Int): Int {
+        val frame = Rect()
+        anchor.getWindowVisibleDisplayFrame(frame)
+        val trackWidth = referenceSliderWidth(frame.width() - 2 * dp(8), valueWidth)
+        return dp(48) + valueWidth + (trackWidth * 3f / 5).roundToInt()
+    }
+
     private inner class LevelPanel(
         private val control: VideoLevelControl,
         private val adjustment: VideoLevelAdjustment,
@@ -537,20 +642,17 @@ class SeekPlayerView @JvmOverloads constructor(
         private val valueWidth: Int
 
         init {
+            value.applyControlMenuTextSize()
             slider.contentDescription = context.getString(control.title)
             slider.min = adjustment.range.first
             slider.max = adjustment.range.last
             slider.isEnabled = adjustment.adjustable
-            val widestValue = maxOf(
-                value.paint.measureText(shortSystemLabel),
-                value.paint.measureText(maxOf(100, adjustment.range.last).toString()),
-            )
-            valueWidth = widestValue.roundToInt() + 2 * dp(12)
+            valueWidth = levelValueWidth(value, adjustment.range.last)
             if (!vertical) value.minWidth = valueWidth
             render(adjustment.level)
         }
 
-        fun popupWidth(availableWidth: Int): Int = dp(48) + valueWidth + (referenceSliderWidth(availableWidth) * 3f / 5).roundToInt()
+        fun popupWidth(anchor: View): Int = levelPopupWidth(anchor, valueWidth)
 
         fun sizeVerticalTrack(availableWidth: Int, availableHeight: Int) {
             value.measure(
@@ -558,14 +660,12 @@ class SeekPlayerView @JvmOverloads constructor(
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
             )
             val availableTrackHeight = availableHeight - icon.layoutParams.height - value.measuredHeight
-            val length = (referenceSliderWidth(availableWidth) * .5f).roundToInt()
+            val length = (referenceSliderWidth(availableWidth, valueWidth) * .5f).roundToInt()
                 .coerceIn(1, availableTrackHeight.coerceAtLeast(1))
             val track = view.findViewById<View>(R.id.video_level_track)
             track.layoutParams = track.layoutParams.apply { height = length }
             slider.layoutParams = slider.layoutParams.apply { width = length }
         }
-
-        private fun referenceSliderWidth(availableWidth: Int): Int = (minOf(dp(264), availableWidth) - dp(48) - valueWidth).coerceAtLeast(1)
 
         fun render(current: Int?) {
             val effective = (current ?: adjustment.systemLevel()).coerceIn(adjustment.range)
@@ -618,9 +718,7 @@ class SeekPlayerView @JvmOverloads constructor(
         val adjustment = levelAdjustment?.invoke(control) ?: return
         val panel = LevelPanel(control, adjustment)
         panel.enableControls()
-        val frame = Rect()
-        anchor.getWindowVisibleDisplayFrame(frame)
-        if (showControlsPopup(anchor, panel.view, panel.popupWidth(frame.width() - 2 * dp(8))) == null) return
+        if (showControlsPopup(anchor, panel.view, panel.popupWidth(anchor)) == null) return
         levelMenuRefresh = { anchorId, current ->
             if (anchorId == anchor.id) panel.render(current)
         }
@@ -758,6 +856,7 @@ class SeekPlayerView @JvmOverloads constructor(
             if (controlMenu === popup) {
                 controlMenu = null
                 levelMenuRefresh = null
+                speedMenuRefresh = null
             }
             scheduleAutoHide()
         }
@@ -979,8 +1078,16 @@ class SeekPlayerView @JvmOverloads constructor(
         val gesture = twoFingerGesture
         gesture?.trackTap(event, touchSlop)
         when (event.actionMasked) {
-            MotionEvent.ACTION_POINTER_UP -> {
-                twoFingerAction = gesture?.classify(event, touchSlop, scrubStartPx)
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_UP -> {
+                val action = gesture?.classify(event, touchSlop, scrubStartPx)
+                if (useController && (action == TwoFingerAction.FILL || action == TwoFingerAction.FIT)) {
+                    // Apply once and consume the rest of this touch sequence.
+                    twoFingerGesture = null
+                    twoFingerAction = null
+                    onVideoPinch?.invoke(action == TwoFingerAction.FILL)
+                } else if (event.actionMasked == MotionEvent.ACTION_POINTER_UP) {
+                    twoFingerAction = action
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val action = twoFingerAction.takeIf { event.actionMasked == MotionEvent.ACTION_UP && useController }
@@ -989,11 +1096,9 @@ class SeekPlayerView @JvmOverloads constructor(
                 twoFingerAction = null
                 when (action) {
                     TwoFingerAction.TAP -> if (gesture?.canTap == true) onTwoFingerTap?.invoke()
-                    TwoFingerAction.FILL -> onVideoPinch?.invoke(true)
-                    TwoFingerAction.FIT -> onVideoPinch?.invoke(false)
                     TwoFingerAction.SWIPE_UP -> onTwoFingerSwipe?.invoke(true)
                     TwoFingerAction.SWIPE_DOWN -> onTwoFingerSwipe?.invoke(false)
-                    null -> Unit
+                    TwoFingerAction.FILL, TwoFingerAction.FIT, null -> Unit
                 }
                 if (isControllerFullyVisible) scheduleAutoHide()
             }

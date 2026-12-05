@@ -115,6 +115,12 @@
     <string name="settings_media3_playback_resume_auto">自动（超过 3 分钟）</string>
     <string name="settings_media3_playback_resume_on">开</string>
     <string name="settings_media3_playback_resume_off">关</string>
+    <string name="settings_media3_audio_downmixing">音频下混</string>
+    <string name="settings_media3_audio_off">关闭（原始声道布局）</string>
+    <string name="settings_media3_audio_device">设备输出声道布局</string>
+    <string name="settings_media3_audio_stereo">立体声</string>
+    <string name="settings_media3_audio_passthrough">直通输出</string>
+    <string name="video_audio_auto">自动</string>
     <string name="settings_pdf_reader">PDF 阅读器</string>
     <string name="settings_pdf_reader_summary">%s 是当前默认阅读器。</string>
     <string name="settings_pdf_reader_mode_auto">自动</string>

@@ -91,6 +91,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -129,6 +130,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playlistIndex: Int = 0
     private var loopMode = VideoLoopMode.NEXT
     private var playlistDiscovery: Job? = null
+    private var playerToastJob: Job? = null
     private var changingItem = false
     private var rotateWithVideo = true
     private var manualScreenRotation = false
@@ -200,6 +202,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         view.controllerAutoShow = false
 
         view.onClosePlayer = { finish() }
+        view.onPlayerMessage = ::showPlayerToast
         bindControls()
         hideSystemBars()
         if (!applyPlayIntent(intent, replacePlaylist = false)) {
@@ -597,6 +600,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.id.video_subtitle,
             R.id.video_audio_boost,
             R.id.video_audio_output,
+            R.id.video_playback_speed,
             R.id.video_hdr,
         ).map { findViewById<ImageButton>(it) }.filter { it.isEnabled && it.visibility == View.VISIBLE }.toMutableList()
         for (id in listOf(R.id.video_frame_grab, R.id.video_loop, R.id.video_fit)) {
@@ -611,10 +615,24 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_subtitle -> view.showTrackMenu(anchor, C.TRACK_TYPE_TEXT)
                 R.id.video_audio_boost -> showAudioBoostMenu(anchor)
                 R.id.video_audio_output -> showAudioOutputMenu(anchor)
+                R.id.video_playback_speed -> view.showPlaybackSpeedMenu(anchor)
                 R.id.video_hdr -> showHdrMenu(anchor)
                 R.id.video_frame_grab -> grabFrame()
                 R.id.video_loop -> showLoopMenu(anchor)
                 R.id.video_fit -> toggleVideoFit()
+            }
+        }
+    }
+
+    private fun showPlayerToast(message: String) {
+        playerToastJob?.cancel()
+        playerToastJob = lifecycleScope.launch {
+            val toast = Toast.makeText(this@VideoPlayerActivity, message, Toast.LENGTH_SHORT)
+            toast.show()
+            try {
+                delay(1_000L)
+            } finally {
+                toast.cancel()
             }
         }
     }
@@ -626,7 +644,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (grabbingFrame || changingItem) return
         val hdr = ColorInfo.isTransferHdr(format.colorInfo) || format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
         if (hdr && (Build.VERSION.SDK_INT < 34 || !StillExportTarget.JxlHlg.available)) {
-            Toast.makeText(this, R.string.video_frame_grab_hdr_unavailable, Toast.LENGTH_LONG).show()
+            showPlayerToast(getString(R.string.video_frame_grab_hdr_unavailable))
             return
         }
         val name = currentSource()?.displayName ?: streamToken?.let(StreamDocumentRegistry::get)?.displayName
@@ -640,16 +658,16 @@ class VideoPlayerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val path = saveVideoFrame(this@VideoPlayerActivity, item, name, positionMs, hdr) { message ->
-                    Toast.makeText(this@VideoPlayerActivity, message, Toast.LENGTH_LONG).show()
+                    showPlayerToast(getString(message))
                 }
                 if (path != null) {
-                    Toast.makeText(this@VideoPlayerActivity, getString(com.ehviewer.core.i18n.R.string.image_saved, path), Toast.LENGTH_LONG).show()
+                    showPlayerToast(getString(com.ehviewer.core.i18n.R.string.image_saved, path))
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w("VideoPlayer", "Unable to save the video frame", error)
-                Toast.makeText(this@VideoPlayerActivity, com.ehviewer.core.i18n.R.string.error_cant_save_image, Toast.LENGTH_LONG).show()
+                showPlayerToast(getString(com.ehviewer.core.i18n.R.string.error_cant_save_image))
             } finally {
                 grabbingFrame = false
                 camera.setEnabledAppearance(true)
@@ -790,6 +808,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             playlistIndex,
             widthDp = 360,
             rowGapDp = 4,
+            wrapText = true,
         ) { index ->
             if (playlistSessionId == session.id) openPlaylistItem(index)
         }
@@ -827,7 +846,9 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun moveInPlaylist(delta: Int) {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
-        loopMode.adjacentIndex(playlistIndex, session.items.size, delta)?.let(::openPlaylistItem)
+        val target = loopMode.adjacentIndex(playlistIndex, session.items.size, delta) ?: return
+        val showFilename = (player?.duration ?: C.TIME_UNSET) > PLAYLIST_TOAST_MIN_DURATION_MS
+        openPlaylistItem(target, showFilename)
     }
 
     private fun onVideoEnded(exo: ExoPlayer) {
@@ -849,7 +870,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun openPlaylistItem(target: Int) {
+    private fun openPlaylistItem(target: Int, showFilename: Boolean = false) {
         if (changingItem || target == playlistIndex) return
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val source = session.items.getOrNull(target) ?: return
@@ -859,6 +880,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 switchToPrepared(target, source, OpenFileExternally.prepareInternalVideo(source))
+                if (showFilename) showPlayerToast(source.displayName)
                 // Next/prev (and end-of-file auto-next) skips browse open — record here.
                 // Parent browse-dir pin is bumped inside putHistoryInfo.
                 OpenFileExternally.scheduleRecordVideoPlaybackHistory(source)
@@ -1136,8 +1158,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         try {
             if (preservePlaybackSettings && previous != null) {
                 exo.trackSelectionParameters = previous.trackSelectionParameters
-                exo.playbackParameters = previous.playbackParameters
             }
+            previous?.let { exo.playbackParameters = it.playbackParameters }
             exo.repeatMode = videoRepeatMode()
             exo.setMediaItem(mediaItem, positionMs)
             if (hdrMode != Settings.MEDIA3_HDR) {
@@ -1465,6 +1487,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         private const val CONTROLLER_TIMEOUT_MS = 2_800
         private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
+        private const val PLAYLIST_TOAST_MIN_DURATION_MS = 10 * 60_000L
         private const val RESUME_AUTO_MIN_MS = 3 * 60 * 1000L
         private const val RESUME_END_MARGIN_MS = 3_000L
         private const val ACTION_PIP_PLAY_PAUSE = "com.hippo.ehviewer.action.PIP_PLAY_PAUSE"

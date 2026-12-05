@@ -19,6 +19,8 @@
     <string name="video_crop_to_fill">Crop to fill</string>
     <string name="video_volume">Volume</string>
     <string name="video_brightness">Brightness</string>
+    <string name="video_playback_speed">Playback speed</string>
+    <string name="video_speed_reset">Reset playback speed</string>
     <string name="video_level_system">System</string>
     <string name="video_level_system_short" translatable="false">A</string>
     <string name="video_volume_mute">Mute</string>

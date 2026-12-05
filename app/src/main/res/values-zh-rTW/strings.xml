@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_playlist">播放清單</string>
+    <string name="video_frame_grab">擷取目前影格</string>
+    <string name="video_frame_grab_hdr_unavailable">擷取 HDR 影格需要 Android 14 或更高版本及 JPEG XL 編碼支援。</string>
+    <string name="video_loop">循環模式</string>
+    <string name="video_loop_off">關閉</string>
+    <string name="video_loop_video">單片循環</string>
+    <string name="video_loop_next">播放下一個</string>
+    <string name="video_loop_exit">播完退出</string>
+    <string name="video_rotate_with_video">隨影片旋轉</string>
+    <string name="video_picture_in_picture">子母畫面</string>
+    <string name="video_audio_boost">音量增強</string>
+    <string name="video_audio_boost_off">關閉</string>
+    <string name="video_audio_boost_gain">+%1$d dB</string>
+    <string name="settings_media3_hdr_tone_mapping">HDR 色調映射</string>
+    <string name="video_caption_preferences">字幕偏好設定</string>
+    <string name="video_fit_to_screen">符合螢幕</string>
+    <string name="video_crop_to_fill">裁切填滿</string>
+    <string name="video_volume">音量</string>
+    <string name="video_brightness">亮度</string>
+    <string name="video_playback_speed">播放速度</string>
+    <string name="video_speed_reset">重設播放速度</string>
+    <string name="video_level_system">系統</string>
+    <string name="video_volume_mute">靜音</string>
+    <string name="video_level_reset_system">恢復系統設定</string>
+    <string name="video_level_percent">%1$d%%</string>
+</resources>

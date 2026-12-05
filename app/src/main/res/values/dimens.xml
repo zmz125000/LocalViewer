@@ -16,8 +16,15 @@
 
 <resources>
 
-    <dimen name="video_transport_height">56dp</dimen>
-    <dimen name="video_action_height">48dp</dimen>
+    <dimen name="video_transport_height">48dp</dimen>
+    <dimen name="video_action_size">48dp</dimen>
+    <dimen name="video_action_height">44dp</dimen>
+    <dimen name="video_action_icon_padding">13dp</dimen>
+    <dimen name="video_action_icon_padding_vertical">12dp</dimen>
+    <dimen name="video_play_icon_padding">8dp</dimen>
+    <dimen name="video_controls_bottom_padding">6dp</dimen>
+    <dimen name="video_chrome_text_size">13sp</dimen>
+    <dimen name="video_phone_menu_text_size">14dp</dimen>
 
     <dimen name="signinscreen_landscape_caption_frame_width">480dp</dimen>
     <dimen name="gallery_detail_card_landscape_width">480dp</dimen>
