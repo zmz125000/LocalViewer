@@ -2096,6 +2096,185 @@ int encode_still_export_f32(float* src,unsigned w,unsigned h,int gamut,int mode,
 }
 
 extern "C" JNIEXPORT jint JNICALL
+Java_com_hippo_ehviewer_jni_HdrConvertKt_encodeHlgFrameJxl(JNIEnv* env, jclass, jobject bitmap, jstring path) try {
+    AndroidBitmapInfo info{};
+    if (!bitmap || !path || AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return -51;
+    const bool f16 = info.format == ANDROID_BITMAP_FORMAT_RGBA_F16;
+    const size_t count = size_t(info.width) * info.height;
+    if ((!f16 && info.format != ANDROID_BITMAP_FORMAT_RGBA_1010102) ||
+        !count || count > 80000000u || info.stride < size_t(info.width) * (f16 ? 8 : 4)) return -51;
+    ThumbnailOutputPath output(env, path);
+    if (!output.get()) return -55;
+    std::vector<uint16_t> rgb(count * 3);
+    {
+        void* pixels = nullptr;
+        if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) return -53;
+        struct Unlock {
+            JNIEnv* env;
+            jobject bitmap;
+            ~Unlock() { AndroidBitmap_unlockPixels(env, bitmap); }
+        } unlock{env, bitmap};
+        if (!pixels) return -53;
+        hdr_parallel_pixels(info.height, hdr_pixel_jobs(count), [&](size_t begin, size_t end, unsigned) {
+            for (size_t y = begin; y < end; ++y) {
+                const auto* row = static_cast<const uint8_t*>(pixels) + y * info.stride;
+                auto* destination = rgb.data() + y * info.width * 3;
+                for (unsigned x = 0; x < info.width; ++x) {
+                    if (f16) {
+                        uint16_t source[4];
+                        std::memcpy(source, row + size_t(x) * sizeof(source), sizeof(source));
+                        for (unsigned c = 0; c < 3; ++c) {
+                            const float code = half_to_float(source[c]);
+                            destination[c] = uint16_t(std::lround((std::isfinite(code) ? std::clamp(code, 0.f, 1.f) : 0.f) * 65535.f));
+                        }
+                    } else {
+                        uint32_t packed;
+                        std::memcpy(&packed, row + size_t(x) * sizeof(packed), sizeof(packed));
+                        for (unsigned c = 0; c < 3; ++c) {
+                            const unsigned code = (packed >> (10 * c)) & 1023;
+                            destination[c] = uint16_t((code * 65535u + 511) / 1023);
+                        }
+                    }
+                    destination += 3;
+                }
+            }
+        });
+    }
+    // Media3 delivers transfer-encoded HLG here. Keep its codes and gamut
+    // rather than applying a second HDR display or transfer conversion.
+    StillSourceColor color;
+    color.bits = f16 ? 16 : 10;
+    color.channels = 3;
+    color.primaries = 9;
+    color.transfer = 18;
+    return encode_jxl_source(info.width, info.height, rgb.data(), true, color, output.get(), StillEncodeQuality(1));
+} catch (...) {
+    return -59;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_hippo_ehviewer_jni_HdrConvertKt_encodeYuv10FrameJxl(
+        JNIEnv* env, jclass,
+        jobject yBuf, jint yRowStride, jint yPixelStride,
+        jobject uBuf, jint uRowStride, jint uPixelStride,
+        jobject vBuf, jint vRowStride, jint vPixelStride,
+        jint cropLeft, jint cropTop, jint width, jint height,
+        jboolean fullRange, jint transfer, jint rotationDegrees, jstring path) try {
+    if (!yBuf || !uBuf || !vBuf || !path) return -51;
+    if (width <= 0 || height <= 0 || cropLeft < 0 || cropTop < 0) return -51;
+    if (yRowStride <= 0 || yPixelStride < 2 || uRowStride <= 0 || uPixelStride < 2 || vRowStride <= 0 || vPixelStride < 2) return -51;
+    if (transfer != 16 && transfer != 18) return -51;
+    const size_t count = size_t(width) * size_t(height);
+    if (!count || count > 80000000u) return -51;
+
+    const auto* yPtr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(yBuf));
+    const auto* uPtr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(uBuf));
+    const auto* vPtr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(vBuf));
+    const jlong yCap = env->GetDirectBufferCapacity(yBuf);
+    const jlong uCap = env->GetDirectBufferCapacity(uBuf);
+    const jlong vCap = env->GetDirectBufferCapacity(vBuf);
+    if (!yPtr || !uPtr || !vPtr || yCap <= 0 || uCap <= 0 || vCap <= 0) return -52;
+
+    const int maxLx = cropLeft + width - 1;
+    const int maxLy = cropTop + height - 1;
+    const int cMinX = cropLeft / 2;
+    const int cMinY = cropTop / 2;
+    const int cMaxX = maxLx / 2;
+    const int cMaxY = maxLy / 2;
+
+    const size_t yNeed = size_t(maxLy) * size_t(yRowStride) + size_t(maxLx) * size_t(yPixelStride) + 2;
+    const size_t uNeed = size_t(cMaxY) * size_t(uRowStride) + size_t(cMaxX) * size_t(uPixelStride) + 2;
+    const size_t vNeed = size_t(cMaxY) * size_t(vRowStride) + size_t(cMaxX) * size_t(vPixelStride) + 2;
+    if (size_t(yCap) < yNeed || size_t(uCap) < uNeed || size_t(vCap) < vNeed) return -52;
+
+    ThumbnailOutputPath output(env, path);
+    if (!output.get()) return -55;
+
+    const int rot = ((rotationDegrees % 360) + 360) % 360;
+    const int outW = (rot == 90 || rot == 270) ? height : width;
+    const int outH = (rot == 90 || rot == 270) ? width : height;
+    std::vector<uint16_t> rgb(count * 3);
+
+    const auto readP010 = [](const uint8_t* base, int rowStride, int pixelStride, int x, int y) -> float {
+        uint16_t raw;
+        std::memcpy(&raw, base + size_t(y) * size_t(rowStride) + size_t(x) * size_t(pixelStride), sizeof(raw));
+        return float(raw >> 6);
+    };
+
+    const bool full = fullRange != JNI_FALSE;
+    const float yOff = full ? 0.f : 64.f;
+    const float yScale = full ? (1.f / 1023.f) : (1.f / 876.f);
+    const float cScale = full ? (1.f / 1023.f) : (1.f / 896.f);
+
+    hdr_parallel_pixels(size_t(height), hdr_pixel_jobs(count), [&](size_t begin, size_t end, unsigned) {
+        for (size_t y = begin; y < end; ++y) {
+            const int ly = cropTop + int(y);
+            const float fy = 0.5f * float(ly);
+            const int cy0 = std::clamp(int(fy), cMinY, cMaxY);
+            const int cy1 = std::min(cy0 + 1, cMaxY);
+            const float wy = std::clamp(fy - float(cy0), 0.f, 1.f);
+            for (int x = 0; x < width; ++x) {
+                const int lx = cropLeft + x;
+                const float fx = 0.5f * float(lx);
+                const int cx0 = std::clamp(int(fx), cMinX, cMaxX);
+                const int cx1 = std::min(cx0 + 1, cMaxX);
+                const float wx = std::clamp(fx - float(cx0), 0.f, 1.f);
+
+                const float y10 = readP010(yPtr, yRowStride, yPixelStride, lx, ly);
+                const float u00 = readP010(uPtr, uRowStride, uPixelStride, cx0, cy0);
+                const float u10 = readP010(uPtr, uRowStride, uPixelStride, cx1, cy0);
+                const float u01 = readP010(uPtr, uRowStride, uPixelStride, cx0, cy1);
+                const float u11 = readP010(uPtr, uRowStride, uPixelStride, cx1, cy1);
+                const float uVal = (u00 * (1.f - wx) + u10 * wx) * (1.f - wy) + (u01 * (1.f - wx) + u11 * wx) * wy;
+
+                const float v00 = readP010(vPtr, vRowStride, vPixelStride, cx0, cy0);
+                const float v10 = readP010(vPtr, vRowStride, vPixelStride, cx1, cy0);
+                const float v01 = readP010(vPtr, vRowStride, vPixelStride, cx0, cy1);
+                const float v11 = readP010(vPtr, vRowStride, vPixelStride, cx1, cy1);
+                const float vVal = (v00 * (1.f - wx) + v10 * wx) * (1.f - wy) + (v01 * (1.f - wx) + v11 * wx) * wy;
+
+                const float Y = (y10 - yOff) * yScale;
+                const float Cb = (uVal - 512.f) * cScale;
+                const float Cr = (vVal - 512.f) * cScale;
+
+                // Exact ITU-R BT.2020 NCL Y'CbCr -> R'G'B' (no transfer conversion).
+                const float R = std::clamp(Y + 1.4746f * Cr, 0.f, 1.f);
+                const float G = std::clamp(Y - 0.16455313f * Cb - 0.57135313f * Cr, 0.f, 1.f);
+                const float B = std::clamp(Y + 1.8814f * Cb, 0.f, 1.f);
+
+                int dx, dy;
+                if (rot == 90) {
+                    dx = height - 1 - int(y);
+                    dy = x;
+                } else if (rot == 180) {
+                    dx = width - 1 - x;
+                    dy = height - 1 - int(y);
+                } else if (rot == 270) {
+                    dx = int(y);
+                    dy = width - 1 - x;
+                } else {
+                    dx = x;
+                    dy = int(y);
+                }
+                auto* dst = rgb.data() + (size_t(dy) * size_t(outW) + size_t(dx)) * 3;
+                dst[0] = uint16_t(std::lround(R * 65535.f));
+                dst[1] = uint16_t(std::lround(G * 65535.f));
+                dst[2] = uint16_t(std::lround(B * 65535.f));
+            }
+        }
+    });
+
+    StillSourceColor color;
+    color.bits = 10;
+    color.channels = 3;
+    color.primaries = 9;
+    color.transfer = transfer;
+    return encode_jxl_source(outW, outH, rgb.data(), true, color, output.get(), StillEncodeQuality(1));
+} catch (...) {
+    return -59;
+}
+
+extern "C" JNIEXPORT jint JNICALL
 Java_com_hippo_ehviewer_jni_HdrConvertKt_encodeNativeStillExport(JNIEnv* env, jclass, jobject jPixels,
                                                                jint width, jint height, jint format,
                                                                jint gamut, jint mode, jboolean premultiplied,

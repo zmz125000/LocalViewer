@@ -281,11 +281,15 @@ object BrowseSaveAs {
     }
 
     context(_: SnackbarHostState, ctx: Context)
-    private suspend fun pickTreeDir(): Path? {
+    private suspend fun pickTreeDir(): Path? = pickTreeDir { snackbar(string(it)) }
+
+    context(ctx: Context)
+    private suspend fun pickTreeDir(onError: suspend (Int) -> Unit): Path? {
         val treeUri = runSuspendCatching {
             awaitActivityResult(ActivityResultContracts.OpenDocumentTree(), null)
         }.onFailure {
-            snackbar(string(R.string.error_cant_find_activity))
+            if (it is CancellationException) throw it
+            onError(R.string.error_cant_find_activity)
         }.getOrNull() ?: return null
         val path = runCatching {
             withIOContext {
@@ -298,7 +302,7 @@ object BrowseSaveAs {
             }
         }.getOrElse {
             if (it is CancellationException) throw it
-            snackbar(string(R.string.browse_save_failed))
+            onError(R.string.browse_save_failed)
             return null
         }
         return path
@@ -306,10 +310,13 @@ object BrowseSaveAs {
 
     /** Use the configured conversion folder or ask for a destination. */
     context(_: SnackbarHostState, _: Context)
-    internal suspend fun pickConvertDirectory(): Path? = if (!Settings.browseAskWhereToSave.value) {
-        configuredConvertDirectory() ?: pickTreeDir()
+    internal suspend fun pickConvertDirectory(): Path? = pickConvertDirectory { snackbar(string(it)) }
+
+    context(_: Context)
+    internal suspend fun pickConvertDirectory(onError: suspend (Int) -> Unit): Path? = if (!Settings.browseAskWhereToSave.value) {
+        configuredConvertDirectory() ?: pickTreeDir(onError)
     } else {
-        pickTreeDir()
+        pickTreeDir(onError)
     }
 
     internal suspend fun configuredConvertDirectory(): Path? = withIOContext {

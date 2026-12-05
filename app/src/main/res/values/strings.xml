@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="video_playlist">Playlist</string>
+    <string name="video_frame_grab">Grab frame</string>
+    <string name="video_frame_grab_hdr_unavailable">HDR frame capture requires Android 14 or later and JPEG XL encoding.</string>
     <string name="video_loop">Loop mode</string>
     <string name="video_loop_off">Off</string>
     <string name="video_loop_video">Video</string>
@@ -17,6 +19,8 @@
     <string name="video_crop_to_fill">Crop to fill</string>
     <string name="video_volume">Volume</string>
     <string name="video_brightness">Brightness</string>
+    <string name="video_playback_speed">Playback speed</string>
+    <string name="video_speed_reset">Reset playback speed</string>
     <string name="video_level_system">System</string>
     <string name="video_level_system_short" translatable="false">A</string>
     <string name="video_volume_mute">Mute</string>

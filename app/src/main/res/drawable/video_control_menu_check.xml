@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <layer-list>
+            <item>
+                <shape android:shape="oval">
+                    <size android:width="@dimen/video_menu_check_size" android:height="@dimen/video_menu_check_size" />
+                    <stroke android:width="@dimen/video_menu_check_stroke" android:color="?android:attr/colorControlActivated" />
+                </shape>
+            </item>
+            <item android:width="@dimen/video_menu_check_dot_size" android:height="@dimen/video_menu_check_dot_size" android:gravity="center">
+                <shape android:shape="oval">
+                    <solid android:color="?android:attr/colorControlActivated" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <size android:width="@dimen/video_menu_check_size" android:height="@dimen/video_menu_check_size" />
+            <stroke android:width="@dimen/video_menu_check_stroke" android:color="?android:attr/colorControlNormal" />
+        </shape>
+    </item>
+</selector>

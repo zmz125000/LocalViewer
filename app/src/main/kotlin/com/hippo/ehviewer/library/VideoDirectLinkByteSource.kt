@@ -204,6 +204,47 @@ class VideoDirectLinkByteSource(
         }
     }
 
+    /**
+     * Read-only cache peek for frame capture: copies already-buffered bytes at [offset]
+     * from [blocks] or [seekChunk] without touching network I/O, [lastDemandBlock],
+     * [epoch], or playback prefetch. Returns 0 on cache miss.
+     */
+    fun readCachedOnly(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
+        if (len <= 0 || offset < 0L || closed.get()) return 0
+        if (off < 0 || off > buf.size || len > buf.size - off) return 0
+        if (size <= 0L || offset >= size) return 0
+        val want = minOf(len.toLong(), size - offset).toInt()
+        var copied = 0
+        synchronized(lock) {
+            if (closed.get()) return 0
+            while (copied < want) {
+                val abs = offset + copied
+                val blockIndex = abs / blockSize
+                val inBlock = (abs - blockIndex * blockSize).toInt()
+                val slot = blocks[blockIndex]
+                if (slot != null && inBlock < slot.length) {
+                    val n = minOf(want - copied, slot.length - inBlock)
+                    System.arraycopy(slot.bytes, inBlock, buf, off + copied, n)
+                    copied += n
+                    continue
+                }
+                val chunkBytes = seekChunk.bytes
+                val chunkBase = seekChunk.offset
+                val chunkLen = seekChunk.length
+                if (chunkBytes != null && chunkBase >= 0L && chunkLen > 0 && abs >= chunkBase && abs < chunkBase + chunkLen) {
+                    val n = minOf((want - copied).toLong(), chunkBase + chunkLen - abs).toInt()
+                    if (n > 0) {
+                        System.arraycopy(chunkBytes, (abs - chunkBase).toInt(), buf, off + copied, n)
+                        copied += n
+                        continue
+                    }
+                }
+                break
+            }
+        }
+        return copied
+    }
+
     /** Copy a prefix of the last seek fetch. 0 when [absolute] is outside that span. */
     private fun copySeekChunk(absolute: Long, buf: ByteArray, off: Int, need: Int): Int {
         if (need <= 0) return 0

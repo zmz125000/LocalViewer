@@ -12,22 +12,24 @@
         android:layout_gravity="bottom"
         android:background="@drawable/video_player_controls_gradient"
         android:orientation="vertical"
-        android:paddingBottom="8dp">
+        android:paddingBottom="@dimen/video_controls_bottom_padding">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/video_action_height"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="8dp">
 
             <ImageButton
                 android:id="@+id/video_volume"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="@dimen/video_action_size"
+                android:layout_height="@dimen/video_action_height"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/video_volume"
-                android:padding="12dp"
+                android:paddingHorizontal="@dimen/video_action_icon_padding"
+                android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                android:scaleType="centerInside"
                 android:src="@drawable/ic_video_volume"
                 android:tint="@android:color/white" />
 
@@ -39,7 +41,7 @@
                 android:fontFeatureSettings="tnum"
                 android:gravity="center"
                 android:textColor="@android:color/white"
-                android:textSize="13sp" />
+                android:textSize="@dimen/video_chrome_text_size" />
 
             <!-- The track already has a 10dp inset for the dragged scrubber. -->
             <com.hippo.ehviewer.ui.player.VideoScrubTimeBar
@@ -52,7 +54,7 @@
                 app:bar_height="3dp"
                 app:scrubber_dragged_size="20dp"
                 app:scrubber_enabled_size="16dp"
-                app:touch_target_height="48dp" />
+                app:touch_target_height="@dimen/video_action_height" />
 
             <TextView
                 android:id="@id/exo_duration"
@@ -62,15 +64,17 @@
                 android:fontFeatureSettings="tnum"
                 android:gravity="center"
                 android:textColor="@android:color/white"
-                android:textSize="13sp" />
+                android:textSize="@dimen/video_chrome_text_size" />
 
             <ImageButton
                 android:id="@+id/video_brightness"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="@dimen/video_action_size"
+                android:layout_height="@dimen/video_action_height"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/video_brightness"
-                android:padding="12dp"
+                android:paddingHorizontal="@dimen/video_action_icon_padding"
+                android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                android:scaleType="centerInside"
                 android:src="@drawable/ic_video_brightness"
                 android:tint="@android:color/white" />
 
@@ -80,7 +84,7 @@
             android:id="@+id/video_controls_buttons"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingBottom="8dp"
+            android:paddingBottom="@dimen/video_controls_bottom_padding"
             android:paddingHorizontal="4dp">
 
             <LinearLayout
@@ -94,42 +98,74 @@
                 <ImageButton
                     android:id="@id/exo_audio_track"
                     style="@style/ExoStyledControls.Button.Bottom.AudioTrack"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:layout_marginHorizontal="0dp"
+                    android:paddingLeft="@dimen/video_action_icon_padding"
+                    android:paddingTop="@dimen/video_action_icon_padding_vertical"
+                    android:paddingRight="@dimen/video_action_icon_padding"
+                    android:paddingBottom="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_music" />
 
                 <ImageButton
                     android:id="@+id/video_subtitle"
                     style="@style/ExoStyledControls.Button.Bottom.CC"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:layout_marginHorizontal="0dp"
+                    android:paddingLeft="@dimen/video_action_icon_padding"
+                    android:paddingTop="@dimen/video_action_icon_padding_vertical"
+                    android:paddingRight="@dimen/video_action_icon_padding"
+                    android:paddingBottom="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:contentDescription="@string/video_subtitle_tracks" />
 
                 <ImageButton
                     android:id="@+id/video_audio_boost"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/video_audio_boost"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_audio_boost"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@+id/video_audio_output"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/settings_media3_audio_downmixing"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_audio_output"
                     android:tint="@android:color/white" />
 
                 <ImageButton
+                    android:id="@+id/video_playback_speed"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/video_playback_speed"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/exo_ic_speed"
+                    android:tint="@android:color/white" />
+
+                <ImageButton
                     android:id="@+id/video_hdr"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/settings_media3_hdr_tone_mapping"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_hdr"
                     android:tint="@android:color/white" />
 
@@ -144,53 +180,75 @@
                 android:orientation="horizontal">
 
                 <ImageButton
+                    android:id="@+id/video_frame_grab"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/video_frame_grab"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_video_frame_grab"
+                    android:tint="@android:color/white" />
+
+                <ImageButton
                     android:id="@+id/video_playlist"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/video_playlist"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_playlist"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@+id/video_loop"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/video_loop"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_loop"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@+id/video_rotate"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/video_rotate_with_video"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_rotate"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@+id/video_fit"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/video_crop_to_fill"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/exo_styled_controls_fullscreen_enter"
                     android:tint="@android:color/white"
                     android:visibility="gone" />
 
                 <ImageButton
                     android:id="@+id/video_pip"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/video_picture_in_picture"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_pip"
                     android:tint="@android:color/white" />
 
@@ -206,21 +264,25 @@
 
                 <ImageButton
                     android:id="@+id/video_more"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/abc_action_menu_overflow_description"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_more"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@+id/video_portrait_playlist"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/video_playlist"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_playlist"
                     android:tint="@android:color/white"
                     android:visibility="gone" />
@@ -237,54 +299,63 @@
 
                 <ImageButton
                     android:id="@+id/video_rewind"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/exo_controls_rewind_description"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_rewind"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@+id/video_previous"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:layout_weight="1"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/exo_controls_previous_description"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_previous"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@id/exo_play_pause"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="@dimen/video_transport_height"
+                    android:layout_height="@dimen/video_transport_height"
                     android:layout_weight="1"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/exo_controls_play_description"
-                    android:padding="14dp"
+                    android:padding="@dimen/video_play_icon_padding"
+                    android:scaleType="centerInside"
                     android:src="@drawable/exo_icon_play"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@+id/video_next"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:layout_weight="1"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/exo_controls_next_description"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_next"
                     android:tint="@android:color/white" />
 
                 <ImageButton
                     android:id="@+id/video_forward"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/exo_controls_fastforward_description"
-                    android:padding="12dp"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_video_fastforward"
                     android:tint="@android:color/white" />
 

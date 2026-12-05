@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicLong
 @UnstableApi
 class StreamDocDataSource(
     private val fixedToken: String? = null,
+    private val openIndependentSource: (() -> ArchiveByteSource)? = null,
 ) : BaseDataSource(true) { // isNetwork
     private var source: ArchiveByteSource? = null
     private var uri: Uri? = null
@@ -39,6 +40,7 @@ class StreamDocDataSource(
     private var bytesRemaining = 0L
     private var opened = false
     private var retainedToken: String? = null
+    private val independent get() = openIndependentSource != null
 
     /** Latest long open. Short probes must not move this or arm the seek window. */
     private val playhead = AtomicLong(Long.MIN_VALUE)
@@ -47,17 +49,16 @@ class StreamDocDataSource(
     override fun open(dataSpec: DataSpec): Long {
         if (opened || retainedToken != null) close()
         val token = fixedToken ?: tokenFrom(dataSpec.uri)
-        val entry = StreamDocumentRegistry.get(token)
-            ?: throw IOException("stream token expired or unknown")
-        val openLane = entry.openSource
-            ?: throw IOException("stream token is not a network source")
-        CurrentNetworkVideoPlay.ensureRegistered()
         val video = try {
-            CurrentNetworkVideoPlay.acquire(token) {
-                VideoDirectLinkByteSource.open(
-                    openLane = openLane,
-                    knownSize = entry.sizeBytes,
-                )
+            openIndependentSource?.invoke() ?: run {
+                val entry = StreamDocumentRegistry.get(token)
+                    ?: throw IOException("stream token expired or unknown")
+                val openLane = entry.openSource
+                    ?: throw IOException("stream token is not a network source")
+                CurrentNetworkVideoPlay.ensureRegistered()
+                CurrentNetworkVideoPlay.acquire(token) {
+                    VideoDirectLinkByteSource.open(openLane = openLane, knownSize = entry.sizeBytes)
+                }
             }
         } catch (e: Throwable) {
             throw IOException("open network video failed: ${e.message}", e)
@@ -66,11 +67,12 @@ class StreamDocDataSource(
         uri = dataSpec.uri
         val size = video.size.coerceAtLeast(0L)
         if (size < 1L) {
-            CurrentNetworkVideoPlay.evictIfToken(token)
+            if (independent) video.close() else CurrentNetworkVideoPlay.evictIfToken(token)
             source = null
             throw IOException("empty network video")
         }
         if (dataSpec.position < 0L || dataSpec.position > size) {
+            if (independent) video.close()
             source = null
             throw IOException("position ${dataSpec.position} out of range (size=$size)")
         }
@@ -95,7 +97,7 @@ class StreamDocDataSource(
                 )
             }
         }
-        CurrentNetworkVideoPlay.touch()
+        if (!independent) CurrentNetworkVideoPlay.touch()
         if (video is VideoDirectLinkByteSource && !video.isBuffered(readPosition)) {
             runCatching {
                 video.warm(
@@ -106,8 +108,10 @@ class StreamDocDataSource(
         }
         // Direct Media3 playback must count as an open network stream too. Otherwise the
         // limited keep-alive policy can prune this live token after 20 minutes.
-        StreamDocumentRegistry.retain(token)
-        retainedToken = token
+        if (!independent) {
+            StreamDocumentRegistry.retain(token)
+            retainedToken = token
+        }
         opened = true
         transferStarted(dataSpec)
         return bytesRemaining
@@ -118,7 +122,7 @@ class StreamDocDataSource(
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val src = source ?: return C.RESULT_END_OF_INPUT
         val toRead = minOf(length.toLong(), bytesRemaining).toInt()
-        CurrentNetworkVideoPlay.touch()
+        if (!independent) CurrentNetworkVideoPlay.touch()
         val n = try {
             src.readAt(readPosition, buffer, offset, toRead)
         } catch (e: Throwable) {
@@ -147,19 +151,22 @@ class StreamDocDataSource(
         } finally {
             val token = retainedToken
             retainedToken = null
-            // Detach only — token backend stays for seek / rebuffer.
+            val previousSource = source
+            // Playback detaches from its shared backend. Frame capture owns its source.
             source = null
             uri = null
             readPosition = 0L
             bytesRemaining = 0L
+            if (independent) previousSource?.close()
             token?.let { StreamDocumentRegistry.release(it) }
         }
     }
 
     class Factory(
         private val fixedToken: String? = null,
+        private val openIndependentSource: (() -> ArchiveByteSource)? = null,
     ) : DataSource.Factory {
-        override fun createDataSource(): DataSource = StreamDocDataSource(fixedToken)
+        override fun createDataSource(): DataSource = StreamDocDataSource(fixedToken, openIndependentSource)
     }
 
     companion object {
@@ -173,7 +180,7 @@ class StreamDocDataSource(
             .appendPath(token)
             .build()
 
-        private fun tokenFrom(uri: Uri): String {
+        internal fun tokenFrom(uri: Uri): String {
             if (uri.scheme != URI_SCHEME || uri.authority != URI_AUTHORITY) {
                 throw IOException("invalid network stream URI: $uri")
             }
@@ -201,6 +208,11 @@ internal object CurrentNetworkVideoPlay {
     }
 
     fun acquire(token: String, open: () -> ArchiveByteSource): ArchiveByteSource = holder.acquire(token, reason = "streamdoc:$token", open = open)
+
+    fun cachedSource(token: String): VideoDirectLinkByteSource? {
+        if (holder.currentToken() != token) return null
+        return holder.currentSource() as? VideoDirectLinkByteSource
+    }
 
     fun touch() = holder.touch()
 

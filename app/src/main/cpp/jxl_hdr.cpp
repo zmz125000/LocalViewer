@@ -377,19 +377,9 @@ bool reconstruct_gain_map(const JxlGainMap& gain, std::vector<float>& base, unsi
         alt_offset[c] = float(m.alternateOffsetN[c]) / m.alternateOffsetD[c];
     }
     const float direction = gain.alt_headroom() < gain.base_headroom() ? -1.f : 1.f;
-    // Precompute gain multiplier LUT per channel to avoid millions of pow()+exp2() calls.
-    constexpr unsigned kGainLutSize = 4096;
-    std::array<std::array<float, kGainLutSize + 1>, 3> gain_lut{};
+    float log_span[3];
     for (unsigned c = 0; c < 3; ++c) {
-        const float min_l = min_log[c];
-        const float span_l = max_log[c] - min_log[c];
-        const float ginv = gamma_inv[c];
-        for (unsigned i = 0; i <= kGainLutSize; ++i) {
-            const float v = float(i) / kGainLutSize;
-            const float curved = ginv == 1.f ? v : std::pow(v, ginv);
-            const float log_gain = min_l + span_l * curved;
-            gain_lut[c][i] = std::exp2(std::clamp(log_gain * direction, -32.f, 32.f));
-        }
+        log_span[c] = max_log[c] - min_log[c];
     }
     const float inv_65535 = 1.f / 65535.f;
     const float sx_scale = float(gm_w) / width;
@@ -419,9 +409,9 @@ bool reconstruct_gain_map(const JxlGainMap& gain, std::vector<float>& base, unsi
                     const float top = p00[c] * fx0 + p10[c] * fx;
                     const float bottom = p01[c] * fx0 + p11[c] * fx;
                     const float value = std::clamp((top * fy0 + bottom * fy) * inv_65535, 0.f, 1.f);
-                    const float pos = value * kGainLutSize;
-                    const unsigned idx = std::min(unsigned(pos), kGainLutSize - 1);
-                    const float mult = gain_lut[c][idx] + (gain_lut[c][idx + 1] - gain_lut[c][idx]) * (pos - idx);
+                    const float curved = gamma_inv[c] == 1.f ? value : std::pow(value, gamma_inv[c]);
+                    const float log_gain = min_log[c] + log_span[c] * curved;
+                    const float mult = std::exp2(std::clamp(log_gain * direction, -32.f, 32.f));
                     pixel[c] = (pixel[c] * base_scale + base_offset[c]) * mult - alt_offset[c];
                 }
             }

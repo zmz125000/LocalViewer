@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_playlist">プレイリスト</string>
+    <string name="video_frame_grab">フレームを保存</string>
+    <string name="video_frame_grab_hdr_unavailable">HDR フレームの保存には Android 14 以降と JPEG XL エンコードが必要です。</string>
+    <string name="video_loop">ループモード</string>
+    <string name="video_loop_off">オフ</string>
+    <string name="video_loop_video">動画</string>
+    <string name="video_loop_next">次へ</string>
+    <string name="video_loop_exit">終了</string>
+    <string name="video_rotate_with_video">動画に合わせて回転</string>
+    <string name="video_picture_in_picture">ピクチャーインピクチャー</string>
+    <string name="video_audio_boost">音声ブースト</string>
+    <string name="video_audio_boost_off">オフ</string>
+    <string name="video_audio_boost_gain">+%1$d dB</string>
+    <string name="settings_media3_hdr_tone_mapping">HDR トーンマッピング</string>
+    <string name="video_caption_preferences">字幕の設定</string>
+    <string name="video_fit_to_screen">画面に合わせる</string>
+    <string name="video_crop_to_fill">画面いっぱいに切り抜く</string>
+    <string name="video_volume">音量</string>
+    <string name="video_brightness">明るさ</string>
+    <string name="video_playback_speed">再生速度</string>
+    <string name="video_speed_reset">再生速度をリセット</string>
+    <string name="video_level_system">システム</string>
+    <string name="video_volume_mute">ミュート</string>
+    <string name="video_level_reset_system">システム設定に戻す</string>
+    <string name="video_level_percent">%1$d%%</string>
+</resources>
