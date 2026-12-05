@@ -40,6 +40,7 @@ import com.hippo.ehviewer.jni.encodeYuv10FrameJxl
 import com.hippo.ehviewer.jni.endNativeReaderPixels
 import com.hippo.ehviewer.jni.releaseNativeReaderPixels
 import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.library.ReadAheadArchiveByteSource
 import com.hippo.ehviewer.library.VideoDirectLinkByteSource
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.main.BrowseSaveAs
@@ -48,6 +49,7 @@ import com.hippo.ehviewer.util.awaitPickerReturn
 import com.hippo.ehviewer.util.displayPath
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -55,20 +57,21 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val frameQuality = StillExportQuality(1, .5f, 95, false)
-private const val FRAME_EXTRACT_BLOCK_BYTES = VideoDirectLinkByteSource.SEEK_STARTUP_CHUNK
-private const val FRAME_EXTRACT_MAX_BLOCKS = 32
+private const val FRAME_EXTRACT_RANDOM_BYTES = VideoDirectLinkByteSource.SEEK_STARTUP_CHUNK
+private const val FRAME_EXTRACT_SEQ_BYTES = 2 * 1024 * 1024
 private const val IMAGE_FORMAT_YCBCR_P010 = 54
 private const val COLOR_FORMAT_YUV_P010 = 54
 private const val P010_DECODE_TIMEOUT_MS = 15_000L
 private const val P010_DEQUEUE_TIMEOUT_US = 10_000L
 private const val P010_REORDER_RUNWAY_US = 500_000L
 private const val P010_PTS_TOLERANCE_US = 16_000L
+private val rejectedP010Decoders = ConcurrentHashMap.newKeySet<String>()
 
 /**
  * Network source for frame extraction: serves bytes already buffered in the live
  * player's [VideoDirectLinkByteSource] with zero network I/O and zero impact on
- * playback prefetch, and lazily opens an independent 256 KiB-windowed source only
- * on cache misses (never 4-8 MiB pipeline reads).
+ * playback prefetch, and lazily opens an adaptive [ReadAheadArchiveByteSource] only
+ * on cache misses (256 KiB for random probes, pipelined 4 MiB for sequential moov/Cues/GOP).
  */
 private class FrameGrabNetworkByteSource(
     private val token: String,
@@ -76,7 +79,7 @@ private class FrameGrabNetworkByteSource(
     knownSize: Long,
 ) : ArchiveByteSource {
     private val lock = Any()
-    private var fallback: VideoDirectLinkByteSource? = null
+    private var fallback: ArchiveByteSource? = null
     private var closed = false
     private val knownSize = knownSize
 
@@ -95,15 +98,14 @@ private class FrameGrabNetworkByteSource(
         return ensureFallback().readAt(offset, buf, off, len)
     }
 
-    private fun ensureFallback(): VideoDirectLinkByteSource = synchronized(lock) {
+    private fun ensureFallback(): ArchiveByteSource = synchronized(lock) {
         check(!closed) { "Frame capture source is closed" }
-        fallback ?: VideoDirectLinkByteSource(
-            demand = openSource(),
-            knownSize = knownSize,
-            blockSize = FRAME_EXTRACT_BLOCK_BYTES,
-            maxBlocks = FRAME_EXTRACT_MAX_BLOCKS,
-            prefetchAhead = 0,
-            pipelineBytes = FRAME_EXTRACT_BLOCK_BYTES,
+        fallback ?: ReadAheadArchiveByteSource(
+            inner = openSource(),
+            sequentialWindow = FRAME_EXTRACT_SEQ_BYTES,
+            randomWindow = FRAME_EXTRACT_RANDOM_BYTES,
+            preferSequential = true,
+            pipeline = false,
         ).also { fallback = it }
     }
 
@@ -216,8 +218,6 @@ private suspend fun extractHdrP010ToJxl(
     val uri = item.localConfiguration?.uri ?: return@withIOContext null
     val extractor = MediaExtractor()
     var networkSource: FrameGrabNetworkByteSource? = null
-    var codec: MediaCodec? = null
-    var outFile: File? = null
     try {
         when (uri.scheme) {
             StreamDocDataSource.URI_SCHEME -> {
@@ -289,6 +289,7 @@ private suspend fun extractHdrP010ToJxl(
                 extractor = extractor,
                 trackFormat = MediaFormat(trackFormat),
                 videoFormat = videoFormat,
+                codecMime = codecMime,
                 decoderName = decoderName,
                 targetUs = targetUs,
                 rotation = rotation,
@@ -312,10 +313,12 @@ private suspend fun decodeP010WithDecoder(
     extractor: MediaExtractor,
     trackFormat: MediaFormat,
     videoFormat: Format?,
+    codecMime: String,
     decoderName: String,
     targetUs: Long,
     rotation: Int,
 ): EncodedVideoFrame? {
+    val rejectKey = "$codecMime:$decoderName"
     var codec: MediaCodec? = null
     var outFile: File? = null
     try {
@@ -333,9 +336,16 @@ private suspend fun decodeP010WithDecoder(
         decoder.start()
 
         extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        val seekStartUs = extractor.sampleTime
+        Log.d(
+            "VideoFrameCapture",
+            "P010 seek targetMs=${targetUs / 1000} keyframeMs=${seekStartUs / 1000} deltaMs=${(targetUs - seekStartUs) / 1000} decoder=$decoderName",
+        )
 
         var outputFormat: MediaFormat? = null
         var inputDone = false
+        var queuedFrames = 0
+        var verifiedP010 = false
         val info = MediaCodec.BufferInfo()
         val deadlineNs = System.nanoTime() + P010_DECODE_TIMEOUT_MS * 1_000_000L
 
@@ -347,7 +357,7 @@ private suspend fun decodeP010WithDecoder(
                     val inBuf = decoder.getInputBuffer(inIndex) ?: return null
                     val sampleSize = extractor.readSampleData(inBuf, 0)
                     val sampleTime = extractor.sampleTime
-                    if (sampleSize < 0 || sampleTime < 0L || sampleTime > targetUs + P010_REORDER_RUNWAY_US) {
+                    if (sampleSize < 0 || sampleTime < 0L || (queuedFrames > 0 && sampleTime > targetUs + P010_REORDER_RUNWAY_US)) {
                         decoder.queueInputBuffer(inIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true
                     } else {
@@ -357,6 +367,7 @@ private suspend fun decodeP010WithDecoder(
                             0
                         }
                         decoder.queueInputBuffer(inIndex, 0, sampleSize, sampleTime, flags)
+                        queuedFrames++
                         extractor.advance()
                     }
                 }
@@ -371,6 +382,7 @@ private suspend fun decodeP010WithDecoder(
                     if (outColorFmt != -1 && outColorFmt != COLOR_FORMAT_YUV_P010 &&
                         outColorFmt != MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
                     ) {
+                        rejectedP010Decoders.add(rejectKey)
                         Log.d("VideoFrameCapture", "Decoder $decoderName output colorFormat=$outColorFmt (not P010), trying next")
                         return null
                     }
@@ -380,7 +392,27 @@ private suspend fun decodeP010WithDecoder(
                     val hasFrame = info.size > 0
                     val matched = hasFrame && (info.presentationTimeUs >= targetUs - P010_PTS_TOLERANCE_US || isEos)
                     if (!matched) {
-                        decoder.releaseOutputBuffer(outIndex, false)
+                        // Verify P010 on the very first decoded frame so a decoder that silently
+                        // downgrades to 8-bit YUV_420_888 is rejected immediately instead of
+                        // decoding the entire GOP first.
+                        if (hasFrame && !verifiedP010) {
+                            val probeImage = decoder.getOutputImage(outIndex)
+                            val ok = probeImage != null &&
+                                probeImage.format == IMAGE_FORMAT_YCBCR_P010 &&
+                                probeImage.planes.size >= 3 &&
+                                probeImage.planes[0].pixelStride >= 2
+                            val fmt = probeImage?.format
+                            runCatching { probeImage?.close() }
+                            decoder.releaseOutputBuffer(outIndex, false)
+                            if (!ok) {
+                                rejectedP010Decoders.add(rejectKey)
+                                Log.d("VideoFrameCapture", "Decoder $decoderName first frame format=$fmt (need P010), trying next")
+                                return null
+                            }
+                            verifiedP010 = true
+                        } else {
+                            decoder.releaseOutputBuffer(outIndex, false)
+                        }
                         if (isEos) break
                         continue
                     }
@@ -395,11 +427,13 @@ private suspend fun decodeP010WithDecoder(
                     val image: Image? = decoder.getOutputImage(outIndex)
                     try {
                         if (image == null || image.format != IMAGE_FORMAT_YCBCR_P010 || image.planes.size < 3) {
+                            rejectedP010Decoders.add(rejectKey)
                             Log.d("VideoFrameCapture", "Decoder $decoderName output image format=${image?.format} (need P010), trying next")
                             return null
                         }
                         val planes = image.planes
                         if (planes[0].pixelStride < 2 || planes[1].pixelStride < 2 || planes[2].pixelStride < 2) {
+                            rejectedP010Decoders.add(rejectKey)
                             Log.d("VideoFrameCapture", "Decoder $decoderName pixelStride=${planes[0].pixelStride} (not 10-bit), trying next")
                             return null
                         }
@@ -462,7 +496,7 @@ private fun findP010ByteBufferDecoders(mime: String, width: Int, height: Int): L
     val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
     return list.codecInfos
         .asSequence()
-        .filter { !it.isEncoder && it.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) } }
+        .filter { !it.isEncoder && "$mime:${it.name}" !in rejectedP010Decoders && it.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) } }
         .mapNotNull { info ->
             val caps = runCatching { info.getCapabilitiesForType(mime) }.getOrNull() ?: return@mapNotNull null
             val supportsSize = caps.videoCapabilities?.isSizeSupported(width, height) ?: true
