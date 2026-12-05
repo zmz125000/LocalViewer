@@ -748,7 +748,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun onVideoEnded(exo: ExoPlayer) {
-        if (changingItem || isFinishing || !exo.playWhenReady) return
+        if (changingItem || isFinishing || !exo.playWhenReady || exo.isScrubbingModeEnabled) return
         when (loopMode) {
             VideoLoopMode.OFF -> exo.pause()
             VideoLoopMode.EXIT -> finish()
@@ -878,6 +878,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         // Start on the direct path. The selected video track enables tone mapping only if it is HDR.
         val boost = boostFolder?.let { sessionAudioBoostByFolder[it] } ?: 0
         player?.takeIf { playerUsesNetworkSource == network && playerHdrMode == Settings.MEDIA3_HDR && audioBoostDb == boost }?.let { existing ->
+            playerView?.cancelSurfaceDrag()
             existing.playWhenReady = false
             existing.trackSelectionParameters = defaultTrackSelection
             existing.setMediaItem(mediaItem)
@@ -1192,7 +1193,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val gid = progressGid
         if (gid == 0L || pendingResumeGid == gid) return
         val exo = player ?: return
-        if (exo.currentTracks.isEmpty) return
+        if (exo.isScrubbingModeEnabled || exo.currentTracks.isEmpty) return
         val progress = ProgressInfo(
             gid,
             storedPositionMs(exo),

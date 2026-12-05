@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -37,6 +36,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.DefaultTrackNameProvider
 import androidx.media3.ui.PlayerView
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
@@ -85,7 +86,8 @@ class SeekPlayerView @JvmOverloads constructor(
     private var seeking = false
     private var scrollingNext = false
     private var lastSeekMs = C.TIME_UNSET
-    private var lastSeekAt = 0L
+    private var previewPlayer: ExoPlayer? = null
+    private var previousSeekParameters: SeekParameters? = null
     private var controllerGesture = false
     private var shownOnThisTap = false
     private var canStartDrag = false
@@ -130,6 +132,17 @@ class SeekPlayerView @JvmOverloads constructor(
     init {
         // Media3's default chrome animation slides the bottom bar. Fade instead.
         setControllerAnimationEnabled(false)
+        scrubTimeBar?.apply {
+            onPreviewStart = { position ->
+                beginSeekPreview()
+                previewSeek(position)
+            }
+            onPreviewMove = ::previewSeek
+            onPreviewStop = {
+                endSeekPreview()
+                scheduleAutoHide()
+            }
+        }
         // Stock layout lifts exo_progress by exo_styled_progress_margin_bottom (52dp) so it
         // clears a separate bottom bar. That margin is reapplied on controller width changes.
         // Our clocks sit beside the bar, so a non-zero margin stretches the row.
@@ -366,7 +379,7 @@ class SeekPlayerView @JvmOverloads constructor(
 
     private fun scheduleAutoHide() {
         removeCallbacks(autoHideRunnable)
-        if (controlMenu != null || levelDrag != null || seeking || autoHideTimeoutMs <= 0 || hiding) return
+        if (controlMenu != null || levelDrag != null || seeking || previewPlayer != null || autoHideTimeoutMs <= 0 || hiding) return
         if (!shouldAutoHide()) return
         postDelayed(autoHideRunnable, autoHideTimeoutMs.toLong())
     }
@@ -678,6 +691,8 @@ class SeekPlayerView @JvmOverloads constructor(
     internal fun cancelSurfaceDrag() {
         clearLevelDrag()
         finishSeekDrag()
+        if (previewPlayer != null) scrubTimeBar?.cancelScrub()
+        endSeekPreview()
         scrollingNext = false
         canStartDrag = false
     }
@@ -838,13 +853,11 @@ class SeekPlayerView @JvmOverloads constructor(
                 if (!seeking) {
                     if (abs(totalX) < scrubStartPx || abs(totalX) <= abs(totalY) * 1.5f) return false
                     val duration = current.duration
-                    if (duration <= 0L || duration == C.TIME_UNSET) return false
+                    if (duration <= 0L || !current.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) return false
                     seeking = true
                     seekStartMs = current.currentPosition
                     lastSeekMs = C.TIME_UNSET
-                    lastSeekAt = 0L
-                    // Hold chrome (if any) while scrubbing.
-                    removeCallbacks(autoHideRunnable)
+                    beginSeekPreview()
                 }
                 val duration = current.duration
                 if (duration <= 0L || duration == C.TIME_UNSET) return true
@@ -857,7 +870,8 @@ class SeekPlayerView @JvmOverloads constructor(
                     )
                     ).coerceIn(0L, duration)
                 scrubTimeBar?.showDragPosition(target)
-                dispatchSeek(current, target)
+                lastSeekMs = target
+                previewSeek(target)
                 return true
             }
         },
@@ -873,7 +887,6 @@ class SeekPlayerView @JvmOverloads constructor(
             cancelSurfaceDrag()
             canStartDrag = downX in left..(width - right)
             lastSeekMs = C.TIME_UNSET
-            lastSeekAt = 0L
             shownOnThisTap = false
             controllerGesture = isControllerFullyVisible &&
                 hitsView(findViewById(androidx.media3.ui.R.id.exo_bottom_bar), event)
@@ -910,10 +923,9 @@ class SeekPlayerView @JvmOverloads constructor(
                 }
                 if (seeking) {
                     val current = player
-                    if (event.actionMasked == MotionEvent.ACTION_UP && lastSeekMs != C.TIME_UNSET) {
-                        current?.seekTo(lastSeekMs)
-                    }
-                    finishSeekDrag(current?.currentPosition)
+                    val target = lastSeekMs.takeIf { event.actionMasked == MotionEvent.ACTION_UP && it != C.TIME_UNSET }
+                    finishSeekDrag(target ?: current?.currentPosition)
+                    target?.let { current?.seekTo(it) }
                     if (isControllerFullyVisible) scheduleAutoHide()
                     return true
                 }
@@ -930,19 +942,35 @@ class SeekPlayerView @JvmOverloads constructor(
         if (!seeking) return
         seeking = false
         lastSeekMs = C.TIME_UNSET
+        endSeekPreview()
         scrubTimeBar?.finishDrag(positionMs)
     }
 
-    private fun dispatchSeek(current: Player, targetMs: Long) {
-        lastSeekMs = targetMs
-        val now = SystemClock.uptimeMillis()
-        if (now - lastSeekAt < SCRUB_INTERVAL_MS) return
-        lastSeekAt = now
-        current.seekTo(targetMs)
+    private fun beginSeekPreview() {
+        val current = player as? ExoPlayer ?: return
+        if (previewPlayer != null || !current.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) return
+        previewPlayer = current
+        previousSeekParameters = current.seekParameters
+        removeCallbacks(autoHideRunnable)
+        current.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        current.setScrubbingModeEnabled(true)
+    }
+
+    private fun previewSeek(targetMs: Long) {
+        val current = previewPlayer ?: return
+        // Leave seeking to the end of the video to the final seek on release.
+        if (current.duration > 0) current.seekTo(targetMs.coerceIn(0L, current.duration - 1))
+    }
+
+    private fun endSeekPreview() {
+        val current = previewPlayer ?: return
+        previewPlayer = null
+        current.setSeekParameters(previousSeekParameters)
+        previousSeekParameters = null
+        current.setScrubbingModeEnabled(false)
     }
 
     companion object {
-        private const val SCRUB_INTERVAL_MS = 120L
         private const val FADE_MS = 120L
         private const val LEVEL_OVERLAY_FADE_MS = 100L
     }
