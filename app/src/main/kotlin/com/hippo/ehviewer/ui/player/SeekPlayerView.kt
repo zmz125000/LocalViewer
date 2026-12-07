@@ -1002,11 +1002,14 @@ class SeekPlayerView @JvmOverloads constructor(
             multiTouch = false
             downX = event.x
             downY = event.y
-            val insets = rootWindowInsets?.getInsets(WindowInsets.Type.systemGestures())
-            val left = maxOf(edgeGuardPx, (insets?.left ?: 0).toFloat())
-            val right = maxOf(edgeGuardPx, (insets?.right ?: 0).toFloat())
+            val gestureInsets = rootWindowInsets?.getInsets(WindowInsets.Type.systemGestures())
+            val barInsets = rootWindowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+            val left = maxOf(edgeGuardPx, (gestureInsets?.left ?: 0).toFloat())
+            val right = maxOf(edgeGuardPx, (gestureInsets?.right ?: 0).toFloat())
+            val top = maxOf(edgeGuardPx, (gestureInsets?.top ?: 0).toFloat(), (barInsets?.top ?: 0).toFloat())
+            val bottom = maxOf(edgeGuardPx, (gestureInsets?.bottom ?: 0).toFloat(), (barInsets?.bottom ?: 0).toFloat())
             cancelSurfaceDrag()
-            canStartDrag = downX in left..(width - right)
+            canStartDrag = downX in left..(width - right) && downY in top..(height - bottom)
             lastSeekMs = C.TIME_UNSET
             shownOnThisTap = false
             controllerGesture = isControllerFullyVisible &&
