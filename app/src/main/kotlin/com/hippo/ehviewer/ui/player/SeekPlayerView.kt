@@ -36,6 +36,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
@@ -141,6 +142,13 @@ class SeekPlayerView @JvmOverloads constructor(
             updateSubtitleButton()
             updateAudioTrackButton()
             post { updateAudioTrackButton() }
+        }
+
+        override fun onCues(cueGroup: CueGroup) {
+            val merged = mergeCoincidentPositionedCues(cueGroup.cues)
+            if (merged !== cueGroup.cues) {
+                subtitleView?.setCues(merged)
+            }
         }
     }
 
