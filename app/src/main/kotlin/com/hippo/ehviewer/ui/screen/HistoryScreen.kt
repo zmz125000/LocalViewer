@@ -70,6 +70,8 @@ import com.hippo.ehviewer.library.libraryBrowseRelative
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.ExplorerGestureEnabled
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.TabReselectHandler
+import com.hippo.ehviewer.ui.destinations.HistoryScreenDestination
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.HistoryDirectoryGridItem
 import com.hippo.ehviewer.ui.main.HistoryGridItem
@@ -211,9 +213,17 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val directoryItems = remember(allDirectoryItems, directoriesExpanded, directoryCollapsedLimit) {
         if (directoriesExpanded) allDirectoryItems else allDirectoryItems.take(directoryCollapsedLimit)
     }
-    // Back collapses the dir strip before leaving History.
-    BackHandler(enabled = directoriesExpanded) {
+    fun collapseDirectories() {
         directoriesExpanded = false
+    }
+    BackHandler(enabled = directoriesExpanded, onBack = ::collapseDirectories)
+    TabReselectHandler(HistoryScreenDestination) {
+        if (directoriesExpanded) {
+            collapseDirectories()
+            true
+        } else {
+            false
+        }
     }
 
     fun openEntry(info: GalleryEntity) {

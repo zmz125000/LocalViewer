@@ -129,6 +129,8 @@ import com.hippo.ehviewer.ui.ExplorerGestureEnabled
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.TabReselectHandler
+import com.hippo.ehviewer.ui.destinations.LibraryScreenDestination
 import com.hippo.ehviewer.ui.main.BrowseFolderListItem
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseGridPlaceholderIconSize
@@ -1000,25 +1002,24 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val favoritesCanExpand = favorites.size > stripPreviewLimit
     // Back collapses the expanded strip before leaving Library. SearchBarScreen
     // registers its own handler later, so a focused search still clears first.
-    // Favorites is registered after Recent so it collapses first when both are open.
     // Do not auto-clear expand when the strip fits in one preview: writing false into
     // BrowseSession would override the persisted lock for the rest of the process.
-    BackHandler(
-        enabled = showRecent &&
-            recentPreviewExpanded &&
-            recentCanExpand &&
-            BrowseFolderSection.Recent !in collapsedSections,
-    ) {
-        setRecentPreviewExpanded(false)
+    val canCollapseRecent = showRecent && recentPreviewExpanded && recentCanExpand &&
+        BrowseFolderSection.Recent !in collapsedSections
+    val canCollapseFavorites = showFavorites && favoritesPreviewExpanded && favoritesCanExpand &&
+        BrowseFolderSection.Favorites !in collapsedSections
+    fun collapsePreview(): Boolean {
+        when {
+            canCollapseFavorites -> setFavoritesPreviewExpanded(false)
+            canCollapseRecent -> setRecentPreviewExpanded(false)
+            else -> return false
+        }
+        return true
     }
-    BackHandler(
-        enabled = showFavorites &&
-            favoritesPreviewExpanded &&
-            favoritesCanExpand &&
-            BrowseFolderSection.Favorites !in collapsedSections,
-    ) {
-        setFavoritesPreviewExpanded(false)
+    BackHandler(enabled = canCollapseFavorites || canCollapseRecent) {
+        collapsePreview()
     }
+    TabReselectHandler(LibraryScreenDestination, ::collapsePreview)
 
     SearchBarScreen(
         onFilterChange = { keyword = it },
