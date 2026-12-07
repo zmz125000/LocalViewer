@@ -1325,6 +1325,7 @@
     <string name="pref_screen_widget_clock_and_exif">Clock and EXIF</string>
     <string name="pref_slideshow_show_clock">Clock</string>
     <string name="pref_slideshow_use_exif_date">Use EXIF date</string>
+    <string name="pref_screen_widget_small_clock">Small clock</string>
     <string name="pref_slideshow_show_image_info">Image info</string>
     <string name="pref_slideshow_show_color_space">Color space</string>
     <string name="pref_slideshow_show_exif_info">EXIF info</string>

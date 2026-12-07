@@ -1201,6 +1201,7 @@
     <string name="pref_screen_widget_clock_and_exif">時計と EXIF</string>
     <string name="pref_slideshow_show_clock">時計</string>
     <string name="pref_slideshow_use_exif_date">EXIF の日時を使用</string>
+    <string name="pref_screen_widget_small_clock">小さい時計</string>
     <string name="pref_slideshow_show_image_info">画像情報</string>
     <string name="pref_slideshow_show_color_space">色空間</string>
     <string name="pref_slideshow_show_exif_info">EXIF 情報</string>
