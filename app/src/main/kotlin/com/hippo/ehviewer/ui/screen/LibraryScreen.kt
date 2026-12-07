@@ -1008,18 +1008,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         BrowseFolderSection.Recent !in collapsedSections
     val canCollapseFavorites = showFavorites && favoritesPreviewExpanded && favoritesCanExpand &&
         BrowseFolderSection.Favorites !in collapsedSections
-    fun collapsePreview(): Boolean {
-        when {
-            canCollapseFavorites -> setFavoritesPreviewExpanded(false)
-            canCollapseRecent -> setRecentPreviewExpanded(false)
-            else -> return false
-        }
-        return true
-    }
     BackHandler(enabled = canCollapseFavorites || canCollapseRecent) {
-        collapsePreview()
+        if (canCollapseFavorites) setFavoritesPreviewExpanded(false) else setRecentPreviewExpanded(false)
     }
-    TabReselectHandler(LibraryScreenDestination, ::collapsePreview)
+    TabReselectHandler(LibraryScreenDestination) {
+        if (canCollapseFavorites) setFavoritesPreviewExpanded(false)
+        if (canCollapseRecent) setRecentPreviewExpanded(false)
+    }
 
     SearchBarScreen(
         onFilterChange = { keyword = it },

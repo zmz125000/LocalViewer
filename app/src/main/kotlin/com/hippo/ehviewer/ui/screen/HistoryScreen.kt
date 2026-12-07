@@ -217,14 +217,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         directoriesExpanded = false
     }
     BackHandler(enabled = directoriesExpanded, onBack = ::collapseDirectories)
-    TabReselectHandler(HistoryScreenDestination) {
-        if (directoriesExpanded) {
-            collapseDirectories()
-            true
-        } else {
-            false
-        }
-    }
+    TabReselectHandler(HistoryScreenDestination, ::collapseDirectories)
 
     fun openEntry(info: GalleryEntity) {
         openHistoryRecord(context, info, filterQuery)

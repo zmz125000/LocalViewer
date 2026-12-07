@@ -707,9 +707,8 @@ class MainActivity : AppCompatActivity() {
                 previousDestination = currentDestination
                 clearNavTabOnReturn(previous, currentDestination)
             }
-            val tabReselectActions = remember { mutableMapOf<DestinationSpec, () -> Boolean>() }
+            val tabReselectActions = remember { mutableMapOf<DestinationSpec, () -> Unit>() }
             fun onMainNavClick(item: MainNavItem) {
-                if (currentDestination == item.destination && tabReselectActions[item.destination]?.invoke() == true) return
                 if (isFolderNavDestination(currentDestination)) folderExitHistory.record()
                 val tab = navTabOf(item.direction)
                 if (isFolderNavDestination(currentDestination) && tab != ownerTabOf(fromHistoryArg, fromLibraryArg)) {
@@ -741,11 +740,13 @@ class MainActivity : AppCompatActivity() {
                         }
                         item.direction == LibraryScreenDestination &&
                             currentDestination == LibraryScreenDestination -> {
+                            tabReselectActions[item.destination]?.invoke()
                             toggleLibrarySection()
                             return
                         }
                         item.direction == HistoryScreenDestination &&
                             currentDestination == HistoryScreenDestination -> {
+                            tabReselectActions[item.destination]?.invoke()
                             toggleHistorySection()
                             return
                         }
@@ -1114,11 +1115,10 @@ val LocalExplorerGesture = compositionLocalOf<SnapshotStateList<Long>> { error("
 val LocalSnackBarHostState = compositionLocalOf<SnackbarHostState> { error("CompositionLocal LocalSnackBarHostState not present!") }
 val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope> { error("CompositionLocal LocalSharedTransitionScope not present!") }
 
-private val LocalTabReselectActions = compositionLocalOf<MutableMap<DestinationSpec, () -> Boolean>?> { null }
+private val LocalTabReselectActions = compositionLocalOf<MutableMap<DestinationSpec, () -> Unit>?> { null }
 
-/** Return true when the active tab handled the tap. */
 @Composable
-internal fun TabReselectHandler(destination: DestinationSpec, onReselect: () -> Boolean) {
+internal fun TabReselectHandler(destination: DestinationSpec, onReselect: () -> Unit) {
     val actions = LocalTabReselectActions.current ?: return
     val currentAction by rememberUpdatedState(onReselect)
     DisposableEffect(actions, destination) {
