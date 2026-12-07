@@ -1368,4 +1368,12 @@
     <string name="http_share_access_always">永遠允許</string>
     <string name="settings_privacy_clear_http_share_access">清除 HTTP 分享存取控制</string>
     <string name="http_share_access_cleared">已清除透過 HTTP 分享的存取控制清單</string>
+    <string name="settings_media3_frame_grab">Media3 影格擷取</string>
+    <string name="settings_media3_frame_grab_off">關</string>
+    <string name="settings_media3_frame_grab_on">開</string>
+    <string name="settings_media3_frame_grab_hidden_long_press">隱藏檔案（長按）</string>
+    <string name="settings_media3_frame_grab_hidden_off">隱藏檔案（關）</string>
+    <string name="video_frame_grab_off">影格擷取已關閉。</string>
+    <string name="video_frame_grab_hidden_off">隱藏影片的影格擷取已關閉。</string>
+    <string name="video_frame_grab_hidden_hint">長按影格擷取按鈕，即可儲存這部隱藏影片的目前影格。</string>
 </resources>

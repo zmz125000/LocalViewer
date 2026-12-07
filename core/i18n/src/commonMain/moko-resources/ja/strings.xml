@@ -1334,4 +1334,12 @@
     <string name="http_share_access_always">常に許可</string>
     <string name="settings_privacy_clear_http_share_access">HTTP 共有のアクセス許可をクリア</string>
     <string name="http_share_access_cleared">HTTP 共有のアクセス許可をクリアしました</string>
+    <string name="settings_media3_frame_grab">Media3 フレーム保存</string>
+    <string name="settings_media3_frame_grab_off">オフ</string>
+    <string name="settings_media3_frame_grab_on">オン</string>
+    <string name="settings_media3_frame_grab_hidden_long_press">非表示ファイル（長押し）</string>
+    <string name="settings_media3_frame_grab_hidden_off">非表示ファイル（オフ）</string>
+    <string name="video_frame_grab_off">フレーム保存はオフです。</string>
+    <string name="video_frame_grab_hidden_off">非表示の動画ではフレーム保存はオフです。</string>
+    <string name="video_frame_grab_hidden_hint">この非表示の動画のフレームを保存するには、フレーム保存ボタンを長押ししてください。</string>
 </resources>

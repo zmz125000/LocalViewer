@@ -651,7 +651,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun requestFrameGrab(longPress: Boolean) {
         val mode = Settings.media3FrameGrab.value
         if (mode == Settings.MEDIA3_FRAME_GRAB_OFF) {
-            showPlayerToast(getString(R.string.video_frame_grab_off))
+            showPlayerToast(getString(com.ehviewer.core.i18n.R.string.video_frame_grab_off))
             return
         }
         val exo = player ?: return
@@ -680,9 +680,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             if (player !== exo || exo.currentMediaItem !== item || changingItem || Settings.media3FrameGrab.value != mode) return@launch
             when {
                 hidden && mode == Settings.MEDIA3_FRAME_GRAB_HIDDEN_OFF ->
-                    showPlayerToast(getString(R.string.video_frame_grab_hidden_off))
+                    showPlayerToast(getString(com.ehviewer.core.i18n.R.string.video_frame_grab_hidden_off))
                 hidden && !longPress ->
-                    showPlayerToast(getString(R.string.video_frame_grab_hidden_hint))
+                    showPlayerToast(getString(com.ehviewer.core.i18n.R.string.video_frame_grab_hidden_hint))
                 hidden || !longPress -> grabFrame(positionMs)
             }
         }

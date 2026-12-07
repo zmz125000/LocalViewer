@@ -1404,4 +1404,12 @@
     <string name="http_share_access_always">始终允许</string>
     <string name="settings_privacy_clear_http_share_access">清除 HTTP 分享访问控制</string>
     <string name="http_share_access_cleared">已清除通过 HTTP 分享的访问控制列表</string>
+    <string name="settings_media3_frame_grab">Media3 帧截取</string>
+    <string name="settings_media3_frame_grab_off">关</string>
+    <string name="settings_media3_frame_grab_on">开</string>
+    <string name="settings_media3_frame_grab_hidden_long_press">隐藏文件（长按）</string>
+    <string name="settings_media3_frame_grab_hidden_off">隐藏文件（关）</string>
+    <string name="video_frame_grab_off">帧截取已关闭。</string>
+    <string name="video_frame_grab_hidden_off">隐藏视频的帧截取已关闭。</string>
+    <string name="video_frame_grab_hidden_hint">长按帧截取按钮，保存此隐藏视频的当前帧。</string>
 </resources>

@@ -861,6 +861,9 @@
     <string name="settings_media3_frame_grab_on">On</string>
     <string name="settings_media3_frame_grab_hidden_long_press">Hidden files (long press)</string>
     <string name="settings_media3_frame_grab_hidden_off">Hidden files (off)</string>
+    <string name="video_frame_grab_off">Frame grab is off.</string>
+    <string name="video_frame_grab_hidden_off">Frame grab is off for hidden videos.</string>
+    <string name="video_frame_grab_hidden_hint">Long-press the frame grab button to save a frame from this hidden video.</string>
     <string name="settings_privacy_show_ebook_as_gallery_summary">Also list EPUB, PDF, MOBI, and similar ebooks in the History gallery filter. Off keeps them in the ebook filter only.</string>
     <string name="settings_general_back_to_upper_dir">Back to upper dir</string>
     <string name="settings_general_back_to_upper_dir_summary">When opening a folder from History, Library, or Favourites, system back walks to the parent directory. Turn off (default) to return to that list instead.</string>
