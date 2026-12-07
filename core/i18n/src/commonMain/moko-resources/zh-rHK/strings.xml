@@ -620,4 +620,12 @@
     <string name="pref_press_hold_zoom">長按縮放</string>
     <string name="pref_press_hold_zoom_off">關閉</string>
     <string name="pref_press_hold_zoom_toggle">長按切換縮放</string>
+    <string name="settings_media3_frame_grab">Media3 影格擷取</string>
+    <string name="settings_media3_frame_grab_off">關</string>
+    <string name="settings_media3_frame_grab_on">開</string>
+    <string name="settings_media3_frame_grab_hidden_long_press">隱藏檔案（長按）</string>
+    <string name="settings_media3_frame_grab_hidden_off">隱藏檔案（關）</string>
+    <string name="video_frame_grab_off">影格擷取已關閉。</string>
+    <string name="video_frame_grab_hidden_off">隱藏影片的影格擷取已關閉。</string>
+    <string name="video_frame_grab_hidden_hint">長按影格擷取按鈕，即可儲存這段隱藏影片的目前影格。</string>
 </resources>

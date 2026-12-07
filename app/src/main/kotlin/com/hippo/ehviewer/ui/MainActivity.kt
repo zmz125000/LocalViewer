@@ -709,6 +709,7 @@ class MainActivity : AppCompatActivity() {
                 previousDestination = currentDestination
                 clearNavTabOnReturn(previous, currentDestination)
             }
+            val tabReselectActions = remember { mutableMapOf<DestinationSpec, () -> Unit>() }
             fun onMainNavClick(item: MainNavItem) {
                 if (isFolderNavDestination(currentDestination)) folderExitHistory.record()
                 val tab = navTabOf(item.direction)
@@ -741,11 +742,13 @@ class MainActivity : AppCompatActivity() {
                         }
                         item.direction == LibraryScreenDestination &&
                             currentDestination == LibraryScreenDestination -> {
+                            tabReselectActions[item.destination]?.invoke()
                             toggleLibrarySection()
                             return
                         }
                         item.direction == HistoryScreenDestination &&
                             currentDestination == HistoryScreenDestination -> {
+                            tabReselectActions[item.destination]?.invoke()
                             toggleHistorySection()
                             return
                         }
@@ -767,6 +770,7 @@ class MainActivity : AppCompatActivity() {
             UsbDriveHost(navigator)
             HttpShareAccessPromptDialog()
             CompositionLocalProvider(
+                LocalTabReselectActions provides tabReselectActions,
                 LocalExplorerPanel provides explorerPanel,
                 LocalFolderExitHistory provides folderExitHistory,
                 LocalNavDrawerState provides navDrawerState,
@@ -1112,6 +1116,19 @@ val LocalDrawerHandle = compositionLocalOf<SnapshotStateList<Long>> { error("Com
 val LocalExplorerGesture = compositionLocalOf<SnapshotStateList<Long>> { error("CompositionLocal LocalExplorerGesture not present!") }
 val LocalSnackBarHostState = compositionLocalOf<SnackbarHostState> { error("CompositionLocal LocalSnackBarHostState not present!") }
 val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope> { error("CompositionLocal LocalSharedTransitionScope not present!") }
+
+private val LocalTabReselectActions = compositionLocalOf<MutableMap<DestinationSpec, () -> Unit>?> { null }
+
+@Composable
+internal fun TabReselectHandler(destination: DestinationSpec, onReselect: () -> Unit) {
+    val actions = LocalTabReselectActions.current ?: return
+    val currentAction by rememberUpdatedState(onReselect)
+    DisposableEffect(actions, destination) {
+        val action = { currentAction() }
+        actions[destination] = action
+        onDispose { actions.remove(destination, action) }
+    }
+}
 
 @Composable
 fun DrawerHandle(enabled: Boolean) {

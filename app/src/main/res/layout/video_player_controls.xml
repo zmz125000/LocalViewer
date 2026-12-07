@@ -275,15 +275,15 @@
                     android:tint="@android:color/white" />
 
                 <ImageButton
-                    android:id="@+id/video_portrait_playlist"
+                    android:id="@+id/video_portrait_frame_grab"
                     android:layout_width="@dimen/video_action_size"
                     android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/video_playlist"
+                    android:contentDescription="@string/video_frame_grab"
                     android:paddingHorizontal="@dimen/video_action_icon_padding"
                     android:paddingVertical="@dimen/video_action_icon_padding_vertical"
                     android:scaleType="centerInside"
-                    android:src="@drawable/ic_video_playlist"
+                    android:src="@drawable/ic_video_frame_grab"
                     android:tint="@android:color/white"
                     android:visibility="gone" />
 
@@ -330,7 +330,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/exo_controls_play_description"
                     android:padding="@dimen/video_play_icon_padding"
-                    android:scaleType="centerInside"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/exo_icon_play"
                     android:tint="@android:color/white" />
 

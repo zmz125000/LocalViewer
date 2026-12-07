@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.player
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -29,6 +30,8 @@ import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -36,15 +39,20 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.DefaultTrackNameProvider
+import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
 import com.ehviewer.core.i18n.R as I18nR
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.ui.theme.resolveEhColorScheme
 import java.text.NumberFormat
+import java.util.Formatter
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -52,7 +60,7 @@ import kotlin.math.sign
 
 /**
  * Stock [PlayerView] plus surface gestures: tap toggles chrome, double-tap closes the player,
- * horizontal drag seeks (rate-limited, with more travel in landscape and on long videos). Touches on the
+ * horizontal drag seeks (with more travel in landscape and on long videos). Touches on the
  * visible bottom bar go to Media3.
  *
  * Media3's built-in chrome animation slides the bottom bar; we disable it and fade alpha
@@ -117,6 +125,9 @@ class SeekPlayerView @JvmOverloads constructor(
     /** Caller-facing auto-hide timeout; Media3's own timer is kept at 0 (see [setControllerShowTimeoutMs]). */
     private var autoHideTimeoutMs = 0
     private var hiding = false
+    private var showingSeekRowOnly = false
+    private val seekClockBuffer = StringBuilder()
+    private val seekClockFormatter = Formatter(seekClockBuffer)
 
     private val autoHideRunnable = Runnable {
         if (isControllerFullyVisible && !hiding) {
@@ -142,11 +153,21 @@ class SeekPlayerView @JvmOverloads constructor(
             updateAudioTrackButton()
             post { updateAudioTrackButton() }
         }
+
+        override fun onCues(cueGroup: CueGroup) {
+            val merged = mergeCoincidentPositionedCues(cueGroup.cues)
+            if (merged !== cueGroup.cues) {
+                subtitleView?.setCues(merged)
+            }
+        }
     }
 
     init {
         // Media3's default chrome animation slides the bottom bar. Fade instead.
         setControllerAnimationEnabled(false)
+        findViewById<PlayerControlView>(androidx.media3.ui.R.id.exo_controller)?.setProgressUpdateListener { _, _ ->
+            if (seeking && lastSeekMs != C.TIME_UNSET) updateSeekClock()
+        }
         scrubTimeBar?.apply {
             onPreviewStart = { position ->
                 beginSeekPreview()
@@ -155,7 +176,7 @@ class SeekPlayerView @JvmOverloads constructor(
             onPreviewMove = ::previewSeek
             onPreviewStop = {
                 endSeekPreview()
-                scheduleAutoHide()
+                hideScrubChrome()
             }
         }
         // Stock layout lifts exo_progress by exo_styled_progress_margin_bottom (52dp) so it
@@ -320,7 +341,7 @@ class SeekPlayerView @JvmOverloads constructor(
                 }
             }
         }
-        showControlMenu(anchor, labels, selected, captionPreferences, wrapText = true) { choice ->
+        showControlMenu(anchor, labels, selected, captionPreferences, spacedRows = true, wrapText = true) { choice ->
             if (choice == labels.size) {
                 openCaptionPreferences()
             } else if (player === current && current.currentMediaItem == mediaItem) {
@@ -360,6 +381,11 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     override fun showController() {
+        restoreFullChrome()
+        showChromeWithFade()
+    }
+
+    private fun showChromeWithFade() {
         hiding = false
         removeCallbacks(autoHideRunnable)
         val bar = controllerView
@@ -382,16 +408,18 @@ class SeekPlayerView @JvmOverloads constructor(
         if (bar == null || bar.visibility != VISIBLE || hiding) {
             hiding = false
             super.hideController()
+            restoreFullChrome()
             return
         }
         hiding = true
         bar.animate().cancel()
         bar.animate()
             .alpha(0f)
-            .setDuration(FADE_MS)
+            .setDuration(if (showingSeekRowOnly) LEVEL_OVERLAY_FADE_MS else FADE_MS)
             .withEndAction {
                 hiding = false
                 super.hideController()
+                restoreFullChrome()
                 // Reset so the next show starts from a clean fully-opaque controller.
                 bar.alpha = 1f
             }
@@ -400,9 +428,40 @@ class SeekPlayerView @JvmOverloads constructor(
 
     private fun scheduleAutoHide() {
         removeCallbacks(autoHideRunnable)
-        if (controlMenu != null || levelDrag != null || seeking || previewPlayer != null || multiTouch || autoHideTimeoutMs <= 0 || hiding) return
+        if (controlMenu != null || levelDrag != null || seeking || previewPlayer != null || multiTouch ||
+            showingSeekRowOnly || autoHideTimeoutMs <= 0 || hiding
+        ) {
+            return
+        }
         if (!shouldAutoHide()) return
         postDelayed(autoHideRunnable, autoHideTimeoutMs.toLong())
+    }
+
+    private fun showSeekRow() {
+        if (isControllerFullyVisible && !hiding) return
+        val buttons = findViewById<View>(R.id.video_controls_buttons) ?: return
+        showingSeekRowOnly = true
+        buttons.visibility = GONE
+        showChromeWithFade()
+    }
+
+    private fun restoreFullChrome() {
+        if (!showingSeekRowOnly) return
+        showingSeekRowOnly = false
+        findViewById<View>(R.id.video_controls_buttons)?.visibility = VISIBLE
+    }
+
+    private fun hideScrubChrome() {
+        if (showingSeekRowOnly) {
+            hideController()
+        } else if (isControllerFullyVisible) {
+            scheduleAutoHide()
+        }
+    }
+
+    private fun updateSeekClock() {
+        findViewById<TextView>(androidx.media3.ui.R.id.exo_position)?.text =
+            Util.getStringForTime(seekClockBuffer, seekClockFormatter, lastSeekMs)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -435,8 +494,8 @@ class SeekPlayerView @JvmOverloads constructor(
         findViewById<View>(R.id.video_frame_grab).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_playlist).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_loop).visibility = if (phonePortrait) GONE else VISIBLE
-        val portraitPlaylist = findViewById<View>(R.id.video_portrait_playlist)
-        portraitPlaylist.visibility = if (phonePortrait) VISIBLE else GONE
+        val portraitFrameGrab = findViewById<View>(R.id.video_portrait_frame_grab)
+        portraitFrameGrab.visibility = if (phonePortrait) VISIBLE else GONE
         val fit = findViewById<View>(R.id.video_fit)
         val expandedLeftWidth = (0 until left.childCount).sumOf { left.getChildAt(it).layoutParams.width }
         val rightWidthWithoutFit = (0 until right.childCount).sumOf { index ->
@@ -457,7 +516,7 @@ class SeekPlayerView @JvmOverloads constructor(
         if (!showSteps) transportWidth = minTransportWidth
 
         val leftWidth = when {
-            phonePortrait -> buttonWidth + portraitPlaylist.layoutParams.width
+            phonePortrait -> buttonWidth + portraitFrameGrab.layoutParams.width
             compact -> buttonWidth
             else -> expandedLeftWidth
         }
@@ -485,7 +544,7 @@ class SeekPlayerView @JvmOverloads constructor(
         selected: Int,
         actionLabel: String? = null,
         widthDp: Int? = null,
-        rowGapDp: Int = 0,
+        spacedRows: Boolean = false,
         wrapText: Boolean = false,
         onSelection: (Int) -> Unit,
     ) {
@@ -506,8 +565,8 @@ class SeekPlayerView @JvmOverloads constructor(
             }
         }
         val list = ListView(context).apply {
-            divider = if (rowGapDp > 0) ColorDrawable(Color.TRANSPARENT) else null
-            dividerHeight = (rowGapDp * density).roundToInt()
+            divider = if (spacedRows) ColorDrawable(Color.TRANSPARENT) else null
+            dividerHeight = if (spacedRows) dp(4) else 0
             setPadding(0, gap, 0, gap)
         }
         if (actionLabel != null) {
@@ -550,6 +609,7 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     private fun TextView.applyControlMenuRowStyle(wrapText: Boolean) {
+        setTextColor(controlMenuColorScheme().onSurface.toArgb())
         if (!wrapText) {
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
@@ -801,14 +861,26 @@ class SeekPlayerView @JvmOverloads constructor(
         finishSeekDrag()
         if (previewPlayer != null) scrubTimeBar?.cancelScrub()
         endSeekPreview()
+        if (showingSeekRowOnly) {
+            controllerView?.let {
+                it.animate().cancel()
+                it.alpha = 1f
+            }
+            hiding = false
+            super.hideController()
+            restoreFullChrome()
+        }
         scrollingNext = false
         canStartDrag = false
     }
 
+    private fun controlMenuColorScheme(): ColorScheme {
+        val useDarkTheme = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        return resolveEhColorScheme(context, useDarkTheme)
+    }
+
     private fun controlMenuBackground(): GradientDrawable {
-        val colors = context.obtainStyledAttributes(intArrayOf(android.R.attr.colorBackgroundFloating))
-        val color = colors.getColor(0, context.getColor(android.R.color.background_dark))
-        colors.recycle()
+        val color = controlMenuColorScheme().surfaceContainer.toArgb()
         return GradientDrawable().apply {
             cornerRadius = 12 * resources.displayMetrics.density
             setColor(color)
@@ -969,6 +1041,7 @@ class SeekPlayerView @JvmOverloads constructor(
                     seeking = true
                     seekStartMs = current.currentPosition
                     lastSeekMs = C.TIME_UNSET
+                    showSeekRow()
                     beginSeekPreview()
                 }
                 val duration = current.duration
@@ -983,6 +1056,7 @@ class SeekPlayerView @JvmOverloads constructor(
                     ).coerceIn(0L, duration)
                 scrubTimeBar?.showDragPosition(target)
                 lastSeekMs = target
+                updateSeekClock()
                 previewSeek(target)
                 return true
             }
@@ -994,11 +1068,14 @@ class SeekPlayerView @JvmOverloads constructor(
             multiTouch = false
             downX = event.x
             downY = event.y
-            val insets = rootWindowInsets?.getInsets(WindowInsets.Type.systemGestures())
-            val left = maxOf(edgeGuardPx, (insets?.left ?: 0).toFloat())
-            val right = maxOf(edgeGuardPx, (insets?.right ?: 0).toFloat())
+            val gestureInsets = rootWindowInsets?.getInsets(WindowInsets.Type.systemGestures())
+            val barInsets = rootWindowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+            val left = maxOf(edgeGuardPx, (gestureInsets?.left ?: 0).toFloat())
+            val right = maxOf(edgeGuardPx, (gestureInsets?.right ?: 0).toFloat())
+            val top = maxOf(edgeGuardPx, (gestureInsets?.top ?: 0).toFloat(), (barInsets?.top ?: 0).toFloat())
+            val bottom = maxOf(edgeGuardPx, (gestureInsets?.bottom ?: 0).toFloat(), (barInsets?.bottom ?: 0).toFloat())
             cancelSurfaceDrag()
-            canStartDrag = downX in left..(width - right)
+            canStartDrag = downX in left..(width - right) && downY in top..(height - bottom)
             lastSeekMs = C.TIME_UNSET
             shownOnThisTap = false
             controllerGesture = isControllerFullyVisible &&
@@ -1044,7 +1121,7 @@ class SeekPlayerView @JvmOverloads constructor(
                     val target = lastSeekMs.takeIf { event.actionMasked == MotionEvent.ACTION_UP && it != C.TIME_UNSET }
                     finishSeekDrag(target ?: current?.currentPosition)
                     target?.let { current?.seekTo(it) }
-                    if (isControllerFullyVisible) scheduleAutoHide()
+                    hideScrubChrome()
                     return true
                 }
             }
@@ -1122,6 +1199,7 @@ class SeekPlayerView @JvmOverloads constructor(
         previewPlayer = current
         previousSeekParameters = current.seekParameters
         removeCallbacks(autoHideRunnable)
+        setShowBuffering(SHOW_BUFFERING_NEVER)
         current.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         current.setScrubbingModeEnabled(true)
     }
@@ -1138,6 +1216,7 @@ class SeekPlayerView @JvmOverloads constructor(
         current.setSeekParameters(previousSeekParameters)
         previousSeekParameters = null
         current.setScrubbingModeEnabled(false)
+        setShowBuffering(SHOW_BUFFERING_WHEN_PLAYING)
     }
 
     companion object {

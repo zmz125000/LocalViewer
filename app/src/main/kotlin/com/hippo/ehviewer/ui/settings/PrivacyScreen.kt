@@ -135,6 +135,7 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 title = stringResource(id = R.string.settings_privacy_show_ebook_as_gallery),
                 state = Settings.showEbookFilesAsGallery.asMutableState(),
             )
+            Media3FrameGrabPreference()
             // Turning master history off also wipes browse history and device search history.
             LaunchedEffect(saveHistory.value) {
                 if (previousSaveHistory && !saveHistory.value) {

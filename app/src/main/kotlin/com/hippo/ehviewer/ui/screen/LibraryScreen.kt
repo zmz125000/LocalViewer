@@ -132,6 +132,8 @@ import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.EasyTierScreenDestination
 import com.hippo.ehviewer.ui.easytier.EasyTierDialog
 import com.hippo.ehviewer.ui.easytier.rememberEasyTierStartButtonAction
+import com.hippo.ehviewer.ui.TabReselectHandler
+import com.hippo.ehviewer.ui.destinations.LibraryScreenDestination
 import com.hippo.ehviewer.ui.main.BrowseFolderListItem
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseGridPlaceholderIconSize
@@ -753,16 +755,17 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     }
 
     /** All-videos list only. Long-press is the other player. A video folder keeps the main switch. */
-    fun libraryVideoFileInApp(longPress: Boolean): Boolean = libraryVideoFileUsesMedia3(
+    fun libraryVideoFileInApp(fileName: String, longPress: Boolean): Boolean = libraryVideoFileUsesMedia3(
         media3 = Settings.useMedia3Player.value,
         media3ForLibrary = Settings.useMedia3PlayerForLibrary.value,
         videoMode = LibraryVideoMode.fromPref(Settings.libraryVideoMode.value),
         longPress = longPress,
+        skipUnsupported = shouldSkipMedia3UnsupportedVideo(fileName),
     )
 
     fun openLibraryItemPrimary(item: LocalGalleryEntity) {
         when (item.kind) {
-            LOCAL_GALLERY_KIND_VIDEO_FILE -> openVideoFile(item, inApp = libraryVideoFileInApp(longPress = false))
+            LOCAL_GALLERY_KIND_VIDEO_FILE -> openVideoFile(item, inApp = libraryVideoFileInApp(item.title, longPress = false))
             LOCAL_GALLERY_KIND_VIDEO_FOLDER -> openVideoFolder(item)
             LOCAL_GALLERY_KIND_IMAGE_FILE -> openAllPhotosReader(item)
             else -> openGalleryPrimary(item)
@@ -771,7 +774,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
 
     fun openLibraryItemSecondary(item: LocalGalleryEntity) {
         when (item.kind) {
-            LOCAL_GALLERY_KIND_VIDEO_FILE -> openVideoFile(item, inApp = libraryVideoFileInApp(longPress = true))
+            LOCAL_GALLERY_KIND_VIDEO_FILE -> openVideoFile(item, inApp = libraryVideoFileInApp(item.title, longPress = true))
             LOCAL_GALLERY_KIND_VIDEO_FOLDER -> openVideoFolder(item)
             LOCAL_GALLERY_KIND_IMAGE_FILE -> openImageFile(item, photoGrid = !Settings.photoGridMode.value)
             else -> openGallerySecondary(item)
@@ -1004,24 +1007,18 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val favoritesCanExpand = favorites.size > stripPreviewLimit
     // Back collapses the expanded strip before leaving Library. SearchBarScreen
     // registers its own handler later, so a focused search still clears first.
-    // Favorites is registered after Recent so it collapses first when both are open.
     // Do not auto-clear expand when the strip fits in one preview: writing false into
     // BrowseSession would override the persisted lock for the rest of the process.
-    BackHandler(
-        enabled = showRecent &&
-            recentPreviewExpanded &&
-            recentCanExpand &&
-            BrowseFolderSection.Recent !in collapsedSections,
-    ) {
-        setRecentPreviewExpanded(false)
+    val canCollapseRecent = showRecent && recentPreviewExpanded && recentCanExpand &&
+        BrowseFolderSection.Recent !in collapsedSections
+    val canCollapseFavorites = showFavorites && favoritesPreviewExpanded && favoritesCanExpand &&
+        BrowseFolderSection.Favorites !in collapsedSections
+    BackHandler(enabled = canCollapseFavorites || canCollapseRecent) {
+        if (canCollapseFavorites) setFavoritesPreviewExpanded(false) else setRecentPreviewExpanded(false)
     }
-    BackHandler(
-        enabled = showFavorites &&
-            favoritesPreviewExpanded &&
-            favoritesCanExpand &&
-            BrowseFolderSection.Favorites !in collapsedSections,
-    ) {
-        setFavoritesPreviewExpanded(false)
+    TabReselectHandler(LibraryScreenDestination) {
+        if (canCollapseFavorites) setFavoritesPreviewExpanded(false)
+        if (canCollapseRecent) setRecentPreviewExpanded(false)
     }
 
     SearchBarScreen(

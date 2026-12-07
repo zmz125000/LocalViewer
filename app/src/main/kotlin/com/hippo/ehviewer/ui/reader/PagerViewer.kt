@@ -366,13 +366,17 @@ private fun DualPageContainer(
 
     val currentOnTap by rememberUpdatedState(onTap)
     val pressHoldZoom = rememberPressHoldZoom(zoomableState, onFallbackLongClick = onLongClick)
-    val currentFallbackLongClick by rememberUpdatedState(if (pressHoldZoom.enabled) null else onLongClick)
+    val hasLongClick = pressHoldZoom.onLongClick != null
+    val currentFallbackLongClick by rememberUpdatedState(pressHoldZoom.onLongClick)
     readerDrawScaleProvider(zoomableState) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(onLongPress = { currentFallbackLongClick?.invoke(it) }, onTap = { currentOnTap(null, it) })
+                .pointerInput(hasLongClick) {
+                    detectTapGestures(
+                        onLongPress = if (hasLongClick) ({ currentFallbackLongClick?.invoke(it) }) else null,
+                        onTap = { currentOnTap(null, it) },
+                    )
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -561,7 +565,8 @@ private fun PageContainer(
     }
     val currentOnTap by rememberUpdatedState(onTap)
     val pressHoldZoom = rememberPressHoldZoom(zoomableState, onFallbackLongClick = onLongClick)
-    val currentFallbackLongClick by rememberUpdatedState(if (pressHoldZoom.enabled) null else onLongClick)
+    val hasLongClick = pressHoldZoom.onLongClick != null
+    val currentFallbackLongClick by rememberUpdatedState(pressHoldZoom.onLongClick)
     readerDrawScaleProvider(zoomableState) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             PagerItem(
@@ -569,8 +574,11 @@ private fun PageContainer(
                 pageLoader = pageLoader,
                 contentScale = ContentScale.Inside,
                 viewportSize = layoutSize,
-                modifier = Modifier.pointerInput(Unit) {
-                    detectTapGestures(onLongPress = { currentFallbackLongClick?.invoke(it) }, onTap = { currentOnTap(null, it) })
+                modifier = Modifier.pointerInput(hasLongClick) {
+                    detectTapGestures(
+                        onLongPress = if (hasLongClick) ({ currentFallbackLongClick?.invoke(it) }) else null,
+                        onTap = { currentOnTap(null, it) },
+                    )
                 },
                 contentModifier = pressHoldZoom.releaseModifier.zoomable(
                     state = zoomableState,

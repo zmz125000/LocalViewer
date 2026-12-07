@@ -602,6 +602,7 @@ private fun ScreenWidgetSetting(slideshow: Boolean) = Column {
     AnimatedVisibility(visible = widgetPosition.value != 0) {
         val showClock = (if (slideshow) Settings.slideshowShowClock else Settings.readerShowClock).asMutableState()
         val useExifDate = (if (slideshow) Settings.slideshowUseExifDate else Settings.readerUseExifDate).asMutableState()
+        val smallClock = (if (slideshow) Settings.slideshowSmallClock else Settings.readerSmallClock).asMutableState()
         val showImageInfo = (if (slideshow) Settings.slideshowShowImageInfo else Settings.readerShowImageInfo).asMutableState()
         val showColorSpace = (if (slideshow) Settings.slideshowShowColorSpace else Settings.readerShowColorSpace).asMutableState()
         val showExifInfo = (if (slideshow) Settings.slideshowShowExifInfo else Settings.readerShowExifInfo).asMutableState()
@@ -621,7 +622,10 @@ private fun ScreenWidgetSetting(slideshow: Boolean) = Column {
             ),
             options = buildList {
                 add(stringResource(R.string.pref_slideshow_show_clock) to showClock)
-                if (showClock.value) add(stringResource(R.string.pref_slideshow_use_exif_date) to useExifDate)
+                if (showClock.value) {
+                    add(stringResource(R.string.pref_slideshow_use_exif_date) to useExifDate)
+                    add(stringResource(R.string.pref_screen_widget_small_clock) to smallClock)
+                }
                 add(stringResource(R.string.pref_slideshow_show_image_info) to showImageInfo)
                 add(stringResource(R.string.pref_slideshow_show_color_space) to showColorSpace)
                 if (showColorSpace.value) add(stringResource(R.string.pref_screen_widget_raw_strings) to useRawStrings)
@@ -631,7 +635,7 @@ private fun ScreenWidgetSetting(slideshow: Boolean) = Column {
                 add(stringResource(R.string.pref_screen_widget_auto_align) to autoAlign)
             },
             onOptionChanged = { field, checked ->
-                if (field !== autoAlign && field !== showClock && field !== useExifDate) {
+                if (field !== autoAlign && field !== showClock && field !== useExifDate && field !== smallClock) {
                     // Preference-backed state may still contain the value before this click.
                     val infoFields = listOf(showImageInfo, showColorSpace, showExifInfo, showFileName)
                     autoAlign.value = checked || infoFields.any { option ->

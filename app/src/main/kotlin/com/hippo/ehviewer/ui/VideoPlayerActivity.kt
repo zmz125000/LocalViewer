@@ -56,11 +56,13 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import com.ehviewer.core.database.model.ProgressInfo
 import com.ehviewer.core.preferences.MutableSnapshot
 import com.ehviewer.core.util.logcat
+import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withNonCancellableContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.hdr.StillExportTarget
+import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
@@ -77,6 +79,7 @@ import com.hippo.ehviewer.ui.player.VideoLevelControl
 import com.hippo.ehviewer.ui.player.VideoLoopMode
 import com.hippo.ehviewer.ui.player.applyVideoSubtitleHistory
 import com.hippo.ehviewer.ui.player.audioBoostFolder
+import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
@@ -84,6 +87,7 @@ import com.hippo.ehviewer.ui.player.saveVideoFrame
 import com.hippo.ehviewer.ui.player.siblingTrackChoice
 import com.hippo.ehviewer.ui.player.supportsHdrToneMapping
 import com.hippo.ehviewer.ui.player.updateVideoSubtitleHistory
+import com.hippo.ehviewer.ui.player.videoExtractorsFactory
 import com.hippo.ehviewer.ui.player.videoTrackKey
 import com.hippo.ehviewer.util.setReaderColorMode
 import com.hippo.ehviewer.util.supportsWideColorGamut
@@ -359,9 +363,19 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun bindControls() {
         findViewById<ImageButton>(R.id.video_previous).setOnClickListener { moveInPlaylist(-1) }
         findViewById<ImageButton>(R.id.video_next).setOnClickListener { moveInPlaylist(1) }
-        findViewById<ImageButton>(R.id.video_frame_grab).apply {
-            tooltipText = contentDescription
-            setOnClickListener { grabFrame() }
+        for (id in listOf(R.id.video_frame_grab, R.id.video_portrait_frame_grab)) {
+            findViewById<ImageButton>(id).apply {
+                tooltipText = contentDescription
+                setOnClickListener { requestFrameGrab(longPress = false) }
+                setOnLongClickListener {
+                    if (Settings.media3FrameGrab.value == Settings.MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS) {
+                        requestFrameGrab(longPress = true)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
         }
         findViewById<ImageButton>(R.id.video_rewind).setOnClickListener { seekByStep(forward = false) }
         findViewById<ImageButton>(R.id.video_forward).setOnClickListener { seekByStep(forward = true) }
@@ -419,11 +433,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             savePlaybackProgress()
         }
-        for (id in listOf(R.id.video_playlist, R.id.video_portrait_playlist)) {
-            findViewById<ImageButton>(id).apply {
-                tooltipText = contentDescription
-                setOnClickListener(::showPlaylist)
-            }
+        findViewById<ImageButton>(R.id.video_playlist).apply {
+            tooltipText = contentDescription
+            setOnClickListener(::showPlaylist)
         }
         findViewById<ImageButton>(R.id.video_loop).apply {
             tooltipText = contentDescription
@@ -603,7 +615,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.id.video_playback_speed,
             R.id.video_hdr,
         ).map { findViewById<ImageButton>(it) }.filter { it.isEnabled && it.visibility == View.VISIBLE }.toMutableList()
-        for (id in listOf(R.id.video_frame_grab, R.id.video_loop, R.id.video_fit)) {
+        for (id in listOf(R.id.video_playlist, R.id.video_loop, R.id.video_fit)) {
             val button = findViewById<ImageButton>(id)
             if (button.isEnabled && button.visibility == View.GONE) buttons += button
         }
@@ -617,7 +629,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_audio_output -> showAudioOutputMenu(anchor)
                 R.id.video_playback_speed -> view.showPlaybackSpeedMenu(anchor)
                 R.id.video_hdr -> showHdrMenu(anchor)
-                R.id.video_frame_grab -> grabFrame()
+                R.id.video_playlist -> showPlaylist(anchor)
                 R.id.video_loop -> showLoopMenu(anchor)
                 R.id.video_fit -> toggleVideoFit()
             }
@@ -637,7 +649,47 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun grabFrame() {
+    private fun requestFrameGrab(longPress: Boolean) {
+        val mode = Settings.media3FrameGrab.value
+        if (mode == Settings.MEDIA3_FRAME_GRAB_OFF) {
+            showPlayerToast(getString(com.ehviewer.core.i18n.R.string.video_frame_grab_off))
+            return
+        }
+        val exo = player ?: return
+        val item = exo.currentMediaItem ?: return
+        if (grabbingFrame || changingItem) return
+        val maxPosition = if (exo.duration > 0) exo.duration - 1 else Long.MAX_VALUE
+        val positionMs = exo.currentPosition.coerceIn(0L, maxPosition)
+        if (mode == Settings.MEDIA3_FRAME_GRAB_ON) {
+            grabFrame(positionMs)
+            return
+        }
+        val source = currentSource() ?: item.localConfiguration?.uri?.takeIf { it.scheme == "file" }
+            ?.path?.let { InternalVideoSource.Local(it) }
+        lifecycleScope.launch {
+            val hidden = try {
+                withIOContext { source?.isHiddenForFrameGrab() == true }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("VideoPlayer", "Unable to check frame grab privacy", e)
+                if (player === exo && exo.currentMediaItem === item) {
+                    showPlayerToast(getString(com.ehviewer.core.i18n.R.string.error_cant_save_image))
+                }
+                return@launch
+            }
+            if (player !== exo || exo.currentMediaItem !== item || changingItem || Settings.media3FrameGrab.value != mode) return@launch
+            when {
+                hidden && mode == Settings.MEDIA3_FRAME_GRAB_HIDDEN_OFF ->
+                    showPlayerToast(getString(com.ehviewer.core.i18n.R.string.video_frame_grab_hidden_off))
+                hidden && !longPress ->
+                    showPlayerToast(getString(com.ehviewer.core.i18n.R.string.video_frame_grab_hidden_hint))
+                hidden || !longPress -> grabFrame(positionMs)
+            }
+        }
+    }
+
+    private fun grabFrame(positionMs: Long) {
         val exo = player ?: return
         val item = exo.currentMediaItem ?: return
         val format = exo.videoFormat ?: return
@@ -649,11 +701,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         val name = currentSource()?.displayName ?: streamToken?.let(StreamDocumentRegistry::get)?.displayName
             ?: exo.mediaMetadata.title?.toString() ?: "video"
-        val maxPosition = if (exo.duration > 0) exo.duration - 1 else Long.MAX_VALUE
-        val positionMs = exo.currentPosition.coerceIn(0L, maxPosition)
         grabbingFrame = true
-        val camera = findViewById<ImageButton>(R.id.video_frame_grab)
-        camera.setEnabledAppearance(false)
+        val cameras = listOf(
+            findViewById<ImageButton>(R.id.video_frame_grab),
+            findViewById<ImageButton>(R.id.video_portrait_frame_grab),
+        )
+        cameras.forEach { it.setEnabledAppearance(false) }
         updatePipParams()
         lifecycleScope.launch {
             try {
@@ -670,7 +723,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 showPlayerToast(getString(com.ehviewer.core.i18n.R.string.error_cant_save_image))
             } finally {
                 grabbingFrame = false
-                camera.setEnabledAppearance(true)
+                cameras.forEach { it.setEnabledAppearance(true) }
                 updatePipParams()
             }
         }
@@ -807,7 +860,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             session.items.map { it.displayName },
             playlistIndex,
             widthDp = 360,
-            rowGapDp = 4,
+            spacedRows = true,
             wrapText = true,
         ) { index ->
             if (playlistSessionId == session.id) openPlaylistItem(index)
@@ -844,9 +897,16 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun videoRepeatMode() = if (loopMode == VideoLoopMode.VIDEO) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
 
+    private fun adjacentPlaylistIndex(items: List<InternalVideoSource>, delta: Int): Int? {
+        val skipUnsupported = Settings.useMedia3Player.value && Settings.media3SkipUnsupportedFormats.value
+        return loopMode.adjacentIndex(playlistIndex, items.size, delta) { index ->
+            skipUnsupported && isMedia3UnsupportedVideoFileName(items[index].displayName)
+        }
+    }
+
     private fun moveInPlaylist(delta: Int) {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
-        val target = loopMode.adjacentIndex(playlistIndex, session.items.size, delta) ?: return
+        val target = adjacentPlaylistIndex(session.items, delta) ?: return
         val showFilename = (player?.duration ?: C.TIME_UNSET) > PLAYLIST_TOAST_MIN_DURATION_MS
         openPlaylistItem(target, showFilename)
     }
@@ -860,7 +920,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             VideoLoopMode.NEXT, VideoLoopMode.PLAYLIST -> {
                 val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
                 if (session?.discoverSiblings == true) return
-                val target = loopMode.adjacentIndex(playlistIndex, session?.items?.size ?: 0, 1)
+                val target = session?.items?.let { adjacentPlaylistIndex(it, 1) }
                 if (target != null) {
                     openPlaylistItem(target)
                 } else if (loopMode == VideoLoopMode.PLAYLIST) {
@@ -1061,8 +1121,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setHandleAudioBecomingNoisy(true)
             .setDeviceVolumeControlEnabled(true)
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(this)
-            .setSubtitleParserFactory(Media3SubtitleParserFactory())
+        val subtitles = Media3SubtitleParserFactory()
+        val mediaSourceFactory = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles))
+            .setSubtitleParserFactory(subtitles)
         if (network) {
             mediaSourceFactory.setDataSourceFactory(DefaultDataSource.Factory(this, StreamDocDataSource.Factory()))
         }
@@ -1349,15 +1410,15 @@ class VideoPlayerActivity : AppCompatActivity() {
             lastVideoSize.height,
             lastVideoSize.pixelWidthHeightRatio,
         )
-        val count = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.size ?: 0
+        val items = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items.orEmpty()
         val builder = PictureInPictureParams.Builder()
             .setAutoEnterEnabled(autoEnter)
             .setActions(
                 buildList {
                     if (player != null) {
-                        if (count > 1) add(pipPlaylistAction(-1, count))
+                        if (items.size > 1) add(pipPlaylistAction(-1, items))
                         pipPlayPauseAction()?.let(::add)
-                        if (count > 1) add(pipPlaylistAction(1, count))
+                        if (items.size > 1) add(pipPlaylistAction(1, items))
                     }
                 },
             )
@@ -1421,14 +1482,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         return RemoteAction(icon, title, title, pending)
     }
 
-    private fun pipPlaylistAction(delta: Int, count: Int): RemoteAction {
+    private fun pipPlaylistAction(delta: Int, items: List<InternalVideoSource>): RemoteAction {
         val previous = delta < 0
         val title = getString(if (previous) androidx.media3.ui.R.string.exo_controls_previous_description else androidx.media3.ui.R.string.exo_controls_next_description)
         val icon = Icon.createWithResource(this, if (previous) R.drawable.ic_video_previous else R.drawable.ic_video_next)
         val intent = Intent(if (previous) ACTION_PIP_PREVIOUS else ACTION_PIP_NEXT).setPackage(packageName)
         val pending = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return RemoteAction(icon, title, title, pending).apply {
-            isEnabled = !changingItem && loopMode.adjacentIndex(playlistIndex, count, delta) != null
+            isEnabled = !changingItem && adjacentPlaylistIndex(items, delta) != null
         }
     }
 
@@ -1451,14 +1512,13 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun updatePlaylistButtons() {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
-        val count = session?.items?.size ?: 0
-        val previousEnabled = !changingItem && loopMode.adjacentIndex(playlistIndex, count, -1) != null
-        val nextEnabled = !changingItem && loopMode.adjacentIndex(playlistIndex, count, 1) != null
+        val items = session?.items.orEmpty()
+        val previousEnabled = !changingItem && adjacentPlaylistIndex(items, -1) != null
+        val nextEnabled = !changingItem && adjacentPlaylistIndex(items, 1) != null
         findViewById<ImageButton>(R.id.video_previous).setEnabledAppearance(previousEnabled)
         findViewById<ImageButton>(R.id.video_next).setEnabledAppearance(nextEnabled)
         val playlistEnabled = !changingItem && session?.discoverSiblings == false
         findViewById<ImageButton>(R.id.video_playlist).setEnabledAppearance(playlistEnabled)
-        findViewById<ImageButton>(R.id.video_portrait_playlist).setEnabledAppearance(playlistEnabled)
         updatePipParams()
     }
 

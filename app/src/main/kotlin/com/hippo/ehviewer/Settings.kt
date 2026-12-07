@@ -176,6 +176,13 @@ object Settings : DataStorePreferences(null) {
      * Settings → General.
      */
     val useMedia3Player = boolPref("use_media3_player", true)
+    val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
+
+    const val MEDIA3_FRAME_GRAB_OFF = 0
+    const val MEDIA3_FRAME_GRAB_ON = 1
+    const val MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS = 2
+    const val MEDIA3_FRAME_GRAB_HIDDEN_OFF = 3
+    val media3FrameGrab = intPref("media3_frame_grab", MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS)
 
     /**
      * Shown when [useMedia3Player] is off. On: a video opened from the library
@@ -189,8 +196,8 @@ object Settings : DataStorePreferences(null) {
      */
     val useMedia3PlayerForLocalFiles = boolPref("use_media3_player_for_local_files", true)
 
-    // Maximum video length in minutes for playlist swipes.
-    val videoScrollToNext = intPref("video_scroll_to_next_mode", 5)
+    // Maximum video length in minutes for playlist swipes (-1 = always, 0 = off).
+    val videoScrollToNext = intPref("video_scroll_to_next_mode", -1)
     val media3SwapLevelGestures = boolPref("media3_swap_level_gestures", true)
 
     /**
@@ -1339,7 +1346,7 @@ object Settings : DataStorePreferences(null) {
     val cutoutShort = boolPref("cutout_short", true)
     val readerGallerySortMode = intPref("reader_gallery_sort_mode", 0)
     val readerGallerySortAscending = boolPref("reader_gallery_sort_ascending", true)
-    val readerTwoFingerDoubleTap = intPref("reader_two_finger_double_tap", TwoFingerDoubleTapAction.OFF.prefValue)
+    val readerTwoFingerDoubleTap = intPref("reader_two_finger_double_tap", TwoFingerDoubleTapAction.FIRST_PAGE.prefValue)
     val keepScreenOnMode = intPref("reader_keep_screen_on_mode", KeepScreenOnMode.MIN_10.prefValue)
     val readerLongTapAction = boolPref("reader_long_tap", true)
     val pageTransition = intPref("reader_page_transition", 0)
@@ -1397,6 +1404,7 @@ object Settings : DataStorePreferences(null) {
     internal val lastReaderScreenWidgetPosition = intPref("reader_last_screen_widget_position", 1)
     val readerShowClock = boolPref("reader_show_clock", true)
     val readerUseExifDate = boolPref("reader_use_exif_date", true)
+    val readerSmallClock = boolPref("reader_small_clock", false)
     val readerShowImageInfo = boolPref("reader_show_image_info", true)
     val readerShowColorSpace = boolPref("reader_show_color_space", true)
     val readerShowExifInfo = boolPref("reader_show_exif_info", true)
@@ -1411,6 +1419,7 @@ object Settings : DataStorePreferences(null) {
     internal val lastSlideshowScreenWidgetPosition = intPref("slideshow_last_screen_widget_position", 5)
     val slideshowShowClock = boolPref("slideshow_show_clock", true)
     val slideshowUseExifDate = boolPref("slideshow_use_exif_date", true)
+    val slideshowSmallClock = boolPref("slideshow_small_clock", false)
     val slideshowShowImageInfo = boolPref("slideshow_show_image_info", false)
     val slideshowShowColorSpace = boolPref("slideshow_show_color_space", false)
     val slideshowShowExifInfo = boolPref("slideshow_show_exif_info", false)

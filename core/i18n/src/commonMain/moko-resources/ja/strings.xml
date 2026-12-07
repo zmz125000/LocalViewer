@@ -163,6 +163,7 @@
     <string name="raw_hdr_conversion_hdr">ソースのハイライトヘッドルーム</string>
     <string name="raw_hdr_conversion_boost">HDR ブースト</string>
     <string name="raw_hdr_conversion_custom">HDR カスタム</string>
+    <string name="settings_media3_skip_unsupported_formats">非対応形式をスキップ</string>
     <string name="settings_use_media3_player_for_library">ライブラリは Media3 プレーヤー</string>
     <string name="settings_use_media3_player_for_library_summary">「Media3 プレーヤーを使う」がオフのとき: ライブラリの全動画リスト、またはライブラリの動画フォルダから開いた動画はアプリ内プレーヤーを使います。</string>
     <string name="settings_use_media3_player_for_local_files">ローカルファイルは Media3 プレーヤー</string>
@@ -868,6 +869,7 @@
     <string name="dark_theme">ダークテーマ</string>
     <string name="default_background_color">デフォルトの背景色</string>
     <string name="colorful_dark_theme">カラフルなダークテーマ</string>
+    <string name="color_theme">テーマ</string>
     <string name="color_theme_dark">テーマ（ダーク）</string>
     <string name="theme_selector">テーマ選択</string>
     <string name="grid_cards">グリッドカード</string>
@@ -1035,7 +1037,7 @@
     <string name="tapping_inverted_horizontal">横</string>
     <string name="tapping_inverted_vertical">縦</string>
     <string name="tapping_inverted_both">両方</string>
-    <string name="pref_read_with_long_tap">長押しで表示</string>
+    <string name="pref_read_with_long_tap">長押しメニュー</string>
     <string name="pref_reader_theme">背景の色</string>
     <string name="solarized_light_background">Solarized ライト</string>
     <string name="solarized_dark_background">Solarized ダーク</string>
@@ -1201,6 +1203,7 @@
     <string name="pref_screen_widget_clock_and_exif">時計と EXIF</string>
     <string name="pref_slideshow_show_clock">時計</string>
     <string name="pref_slideshow_use_exif_date">EXIF の日時を使用</string>
+    <string name="pref_screen_widget_small_clock">小さい時計</string>
     <string name="pref_slideshow_show_image_info">画像情報</string>
     <string name="pref_slideshow_show_color_space">色空間</string>
     <string name="pref_slideshow_show_exif_info">EXIF 情報</string>
@@ -1331,4 +1334,12 @@
     <string name="http_share_access_always">常に許可</string>
     <string name="settings_privacy_clear_http_share_access">HTTP 共有のアクセス許可をクリア</string>
     <string name="http_share_access_cleared">HTTP 共有のアクセス許可をクリアしました</string>
+    <string name="settings_media3_frame_grab">Media3 フレーム保存</string>
+    <string name="settings_media3_frame_grab_off">オフ</string>
+    <string name="settings_media3_frame_grab_on">オン</string>
+    <string name="settings_media3_frame_grab_hidden_long_press">非表示ファイル（長押し）</string>
+    <string name="settings_media3_frame_grab_hidden_off">非表示ファイル（オフ）</string>
+    <string name="video_frame_grab_off">フレーム保存はオフです。</string>
+    <string name="video_frame_grab_hidden_off">非表示の動画ではフレーム保存はオフです。</string>
+    <string name="video_frame_grab_hidden_hint">この非表示の動画のフレームを保存するには、フレーム保存ボタンを長押ししてください。</string>
 </resources>

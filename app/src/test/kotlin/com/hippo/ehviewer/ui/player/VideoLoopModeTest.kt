@@ -25,4 +25,14 @@ class VideoLoopModeTest {
         assertNull(VideoLoopMode.PLAYLIST.adjacentIndex(0, 1, 1))
         assertNull(VideoLoopMode.PLAYLIST.adjacentIndex(0, 0, -1))
     }
+
+    @Test
+    fun adjacentIndexSkipsUnsupportedItemsInBothDirections() {
+        val skipped = setOf(1, 2)
+        assertEquals(3, VideoLoopMode.NEXT.adjacentIndex(0, 4, 1) { it in skipped })
+        assertEquals(0, VideoLoopMode.NEXT.adjacentIndex(3, 4, -1) { it in skipped })
+        assertEquals(0, VideoLoopMode.PLAYLIST.adjacentIndex(3, 4, 1) { it in skipped })
+        assertNull(VideoLoopMode.NEXT.adjacentIndex(0, 3, 1) { it in skipped })
+        assertNull(VideoLoopMode.PLAYLIST.adjacentIndex(0, 3, 1) { it in skipped })
+    }
 }

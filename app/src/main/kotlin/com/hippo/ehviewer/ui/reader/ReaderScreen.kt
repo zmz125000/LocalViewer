@@ -1224,7 +1224,10 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
                             showNavigationOverlay = false
                         }
                     }
-                    .readerTwoFingerDoubleTap(twoFingerDoubleTapAction)
+                    .readerTwoFingerDoubleTap(
+                        action = twoFingerDoubleTapAction,
+                        onGoToFirstPage = { syncState.sliderScrollTo(1) },
+                    )
                     .fillMaxSize().windowInsetsPadding(insets),
             )
         }

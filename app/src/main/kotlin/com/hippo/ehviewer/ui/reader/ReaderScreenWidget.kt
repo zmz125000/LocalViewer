@@ -51,6 +51,7 @@ internal fun BoxScope.ReaderScreenWidget(page: Page?, slideshow: Boolean, source
     if (position !in 1..5) return
     val showClock by (if (slideshow) Settings.slideshowShowClock else Settings.readerShowClock).collectAsState()
     val useExifDate by (if (slideshow) Settings.slideshowUseExifDate else Settings.readerUseExifDate).collectAsState()
+    val smallClock by (if (slideshow) Settings.slideshowSmallClock else Settings.readerSmallClock).collectAsState()
     val showImageInfo by (if (slideshow) Settings.slideshowShowImageInfo else Settings.readerShowImageInfo).collectAsState()
     val showColorSpace by (if (slideshow) Settings.slideshowShowColorSpace else Settings.readerShowColorSpace).collectAsState()
     val showExifInfo by (if (slideshow) Settings.slideshowShowExifInfo else Settings.readerShowExifInfo).collectAsState()
@@ -103,19 +104,30 @@ internal fun BoxScope.ReaderScreenWidget(page: Page?, slideshow: Boolean, source
     ) {
         if (showClock) {
             val date = photoDate ?: now
-            val compactClock = showExifInfo || showImageInfo || showColorSpace || showFileName
-            Text(
-                DateFormat.getTimeFormat(context).format(date),
-                style = style,
-                fontSize = if (compactClock) 32.sp else 52.sp,
-                lineHeight = if (compactClock) 40.sp else 60.sp,
-            )
-            Text(
-                dateFormat.format(date),
-                style = style,
-                fontSize = if (compactClock) 16.sp else 20.sp,
-                lineHeight = if (compactClock) 22.sp else 26.sp,
-            )
+            val timeText = DateFormat.getTimeFormat(context).format(date)
+            val dateText = dateFormat.format(date)
+            if (smallClock) {
+                Text(
+                    "$dateText · $timeText",
+                    style = style,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                )
+            } else {
+                val compactClock = showExifInfo || showImageInfo || showColorSpace || showFileName
+                Text(
+                    timeText,
+                    style = style,
+                    fontSize = if (compactClock) 32.sp else 52.sp,
+                    lineHeight = if (compactClock) 40.sp else 60.sp,
+                )
+                Text(
+                    dateText,
+                    style = style,
+                    fontSize = if (compactClock) 16.sp else 20.sp,
+                    lineHeight = if (compactClock) 22.sp else 26.sp,
+                )
+            }
         }
         if (showExifInfo && metadata != null) {
             metadata.cameraModel?.let { Text(it, style = style, fontSize = 16.sp, lineHeight = 22.sp) }

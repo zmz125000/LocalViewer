@@ -94,6 +94,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                         media3 = Settings.useMedia3Player.value,
                         media3ForLibrary = Settings.useMedia3PlayerForLibrary.value,
                         videoMode = LibraryVideoMode.Files,
+                        skipUnsupported = shouldSkipMedia3UnsupportedVideo(name),
                     )
                     if (inApp) {
                         OpenFileExternally.playLocal(context, path, displayName = name, mimeType = mime)
@@ -542,6 +543,7 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                         val inApp = isVideo && localFolderVideoUsesMedia3(
                             media3 = Settings.useMedia3Player.value,
                             media3ForLocalFiles = Settings.useMedia3PlayerForLocalFiles.value,
+                            skipUnsupported = shouldSkipMedia3UnsupportedVideo(name) || shouldSkipMedia3UnsupportedVideo(path),
                         )
                         if (inApp) {
                             OpenFileExternally.playLocal(context, path, displayName = name, mimeType = mime)
@@ -650,7 +652,11 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                         thumbKey = info.thumbKey,
                     )
                     try {
-                        if (isVideo && Settings.useMedia3Player.value) {
+                        if (isVideo && remoteFolderVideoUsesMedia3(
+                                media3 = Settings.useMedia3Player.value,
+                                skipUnsupported = shouldSkipMedia3UnsupportedVideo(name) || shouldSkipMedia3UnsupportedVideo(remote),
+                            )
+                        ) {
                             OpenFileExternally.playSmb(
                                 context,
                                 source.id,
@@ -769,7 +775,11 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                         thumbKey = info.thumbKey,
                     )
                     try {
-                        if (isVideo && Settings.useMedia3Player.value) {
+                        if (isVideo && remoteFolderVideoUsesMedia3(
+                                media3 = Settings.useMedia3Player.value,
+                                skipUnsupported = shouldSkipMedia3UnsupportedVideo(name) || shouldSkipMedia3UnsupportedVideo(remote),
+                            )
+                        ) {
                             OpenFileExternally.playWebDav(
                                 context,
                                 source.id,

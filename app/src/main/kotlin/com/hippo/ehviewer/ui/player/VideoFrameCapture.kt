@@ -12,6 +12,7 @@ import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.util.Log
@@ -24,6 +25,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.inspector.frame.FrameExtractor
 import com.ehviewer.core.files.toUri
 import com.ehviewer.core.util.withIOContext
@@ -40,7 +42,7 @@ import com.hippo.ehviewer.jni.encodeYuv10FrameJxl
 import com.hippo.ehviewer.jni.endNativeReaderPixels
 import com.hippo.ehviewer.jni.releaseNativeReaderPixels
 import com.hippo.ehviewer.library.ArchiveByteSource
-import com.hippo.ehviewer.library.ReadAheadArchiveByteSource
+import com.hippo.ehviewer.library.BlockCacheArchiveByteSource
 import com.hippo.ehviewer.library.VideoDirectLinkByteSource
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.main.BrowseSaveAs
@@ -57,8 +59,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val frameQuality = StillExportQuality(1, .5f, 95, false)
-private const val FRAME_EXTRACT_RANDOM_BYTES = VideoDirectLinkByteSource.SEEK_STARTUP_CHUNK
-private const val FRAME_EXTRACT_SEQ_BYTES = 2 * 1024 * 1024
+private const val FRAME_EXTRACT_CACHE_BLOCKS = 16
 private const val IMAGE_FORMAT_YCBCR_P010 = 54
 private const val COLOR_FORMAT_YUV_P010 = 54
 private const val P010_DECODE_TIMEOUT_MS = 15_000L
@@ -70,8 +71,8 @@ private val rejectedP010Decoders = ConcurrentHashMap.newKeySet<String>()
 /**
  * Network source for frame extraction: serves bytes already buffered in the live
  * player's [VideoDirectLinkByteSource] with zero network I/O and zero impact on
- * playback prefetch, and lazily opens an adaptive [ReadAheadArchiveByteSource] only
- * on cache misses (256 KiB for random probes, pipelined 4 MiB for sequential moov/Cues/GOP).
+ * playback prefetch. Cache misses use one independent handle per grab, shared across
+ * decoder attempts. Keep sparse header, index, and sample reads in a bounded cache.
  */
 private class FrameGrabNetworkByteSource(
     private val token: String,
@@ -94,19 +95,39 @@ private class FrameGrabNetworkByteSource(
     override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
         if (len <= 0) return 0
         val cached = CurrentNetworkVideoPlay.cachedSource(token)?.readCachedOnly(offset, buf, off, len) ?: 0
-        if (cached > 0) return cached
-        return ensureFallback().readAt(offset, buf, off, len)
+        if (cached == len) return cached
+        val read = ensureFallback().readAt(offset + cached, buf, off + cached, len - cached)
+        return if (cached == 0) read else cached + read.coerceAtLeast(0)
+    }
+
+    fun asMediaDataSource(): MediaDataSource = object : MediaDataSource() {
+        override fun getSize(): Long = this@FrameGrabNetworkByteSource.size
+
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (position < 0L || position >= this@FrameGrabNetworkByteSource.size) return -1
+            return this@FrameGrabNetworkByteSource.readAt(position, buffer, offset, size).takeIf { it > 0 } ?: -1
+        }
+
+        override fun close() = Unit
     }
 
     private fun ensureFallback(): ArchiveByteSource = synchronized(lock) {
         check(!closed) { "Frame capture source is closed" }
-        fallback ?: ReadAheadArchiveByteSource(
-            inner = openSource(),
-            sequentialWindow = FRAME_EXTRACT_SEQ_BYTES,
-            randomWindow = FRAME_EXTRACT_RANDOM_BYTES,
-            preferSequential = true,
-            pipeline = false,
-        ).also { fallback = it }
+        fallback ?: openCachedSource().also { fallback = it }
+    }
+
+    private fun openCachedSource(): ArchiveByteSource {
+        val inner = openSource()
+        try {
+            return BlockCacheArchiveByteSource(
+                inner = inner,
+                knownSize = knownSize.takeIf { it > 0L } ?: CurrentNetworkVideoPlay.cachedSource(token)?.size ?: -1L,
+                maxBlocks = FRAME_EXTRACT_CACHE_BLOCKS,
+            )
+        } catch (e: Throwable) {
+            runCatching { inner.close() }
+            throw e
+        }
     }
 
     override fun close() {
@@ -139,31 +160,43 @@ internal suspend fun saveVideoFrame(
     videoFormat: Format? = null,
     onPickerError: suspend (Int) -> Unit,
 ): String? {
-    // Fast direct 10-bit P010 path for HDR: preserves exact PQ or HLG transfer codes
-    // without Media3 FrameExtractor's GL PQ->HLG conversion or throwaway frame-0 decode.
-    if (expectHdr && StillExportTarget.JxlHlg.available) {
-        val directHdr = extractHdrP010ToJxl(context, item, positionMs, videoFormat)
-        if (directHdr != null) {
-            try {
-                val filename = buildFrameFilename(name, directHdr.presentationTimeMs, StillExportTarget.JxlHlg.fileExtension())
-                val directory = with(context) { BrowseSaveAs.pickConvertDirectory(onPickerError) } ?: return null
-                with(context) { awaitPickerReturn() }
-                return withIOContext {
-                    val path = BrowseSaveAs.writeConvertFile(directory, filename, directHdr.file)
-                    path.toUri().displayPath ?: path.toString()
-                }
-            } finally {
-                directHdr.file.delete()
-            }
+    val uri = item.localConfiguration?.uri ?: return null
+    val networkSource = if (uri.scheme == StreamDocDataSource.URI_SCHEME) {
+        val token = StreamDocDataSource.tokenFrom(uri)
+        val entry = StreamDocumentRegistry.get(token)
+        val openSource = checkNotNull(entry?.openSource) { "Video stream is no longer available" }
+        FrameGrabNetworkByteSource(token, openSource, entry.sizeBytes)
+    } else {
+        null
+    }
+    val directHdr: EncodedVideoFrame?
+    val bitmapFrame = networkSource.use { source ->
+        directHdr = if (expectHdr && StillExportTarget.JxlHlg.available) {
+            extractHdrP010ToJxl(context, uri, source, positionMs, videoFormat)
+        } else {
+            null
+        }
+        when {
+            directHdr != null -> null
+            expectHdr -> extractVideoFrame(context, item, source, positionMs, expectHdr = true)
+            else -> extractSdrFrameWithRetriever(context, uri, source, positionMs)
+                ?: extractVideoFrame(context, item, source, positionMs, expectHdr = false)
         }
     }
-
-    val frame = if (!expectHdr) {
-        extractSdrFrameWithRetriever(context, item, positionMs)
-            ?: extractVideoFrame(context, item, positionMs, expectHdr = false)
-    } else {
-        extractVideoFrame(context, item, positionMs, expectHdr = true)
+    if (directHdr != null) {
+        try {
+            val filename = buildFrameFilename(name, directHdr.presentationTimeMs, StillExportTarget.JxlHlg.fileExtension())
+            val directory = with(context) { BrowseSaveAs.pickConvertDirectory(onPickerError) } ?: return null
+            with(context) { awaitPickerReturn() }
+            return withIOContext {
+                val path = BrowseSaveAs.writeConvertFile(directory, filename, directHdr.file)
+                path.toUri().displayPath ?: path.toString()
+            }
+        } finally {
+            directHdr.file.delete()
+        }
     }
+    val frame = checkNotNull(bitmapFrame)
     try {
         val hdr = Build.VERSION.SDK_INT >= 34 && frame.bitmap.colorSpace == ColorSpace.get(ColorSpace.Named.BT2020_HLG)
         check(!expectHdr || hdr) { "HDR frame extraction returned SDR" }
@@ -211,34 +244,16 @@ private fun buildFrameFilename(name: String, presentationTimeMs: Long, extension
 @UnstableApi
 private suspend fun extractHdrP010ToJxl(
     context: Context,
-    item: MediaItem,
+    uri: Uri,
+    networkSource: FrameGrabNetworkByteSource?,
     positionMs: Long,
     videoFormat: Format?,
 ): EncodedVideoFrame? = withIOContext {
-    val uri = item.localConfiguration?.uri ?: return@withIOContext null
     val extractor = MediaExtractor()
-    var networkSource: FrameGrabNetworkByteSource? = null
     try {
-        when (uri.scheme) {
-            StreamDocDataSource.URI_SCHEME -> {
-                val token = StreamDocDataSource.tokenFrom(uri)
-                val entry = StreamDocumentRegistry.get(token) ?: return@withIOContext null
-                val openSource = entry.openSource ?: return@withIOContext null
-                val source = FrameGrabNetworkByteSource(token, openSource, entry.sizeBytes)
-                networkSource = source
-                extractor.setDataSource(
-                    object : MediaDataSource() {
-                        override fun getSize(): Long = source.size
-                        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                            if (position < 0L || position >= source.size) return -1
-                            val n = source.readAt(position, buffer, offset, size)
-                            return if (n <= 0) -1 else n
-                        }
-                        override fun close() = Unit
-                    },
-                )
-            }
-            "file" -> {
+        when {
+            networkSource != null -> extractor.setDataSource(networkSource.asMediaDataSource())
+            uri.scheme == "file" -> {
                 val path = uri.path ?: return@withIOContext null
                 extractor.setDataSource(path)
             }
@@ -303,7 +318,6 @@ private suspend fun extractHdrP010ToJxl(
         null
     } finally {
         runCatching { extractor.release() }
-        runCatching { networkSource?.close() }
     }
 }
 
@@ -562,33 +576,15 @@ private fun resolveFullRange(
 @UnstableApi
 private suspend fun extractSdrFrameWithRetriever(
     context: Context,
-    item: MediaItem,
+    uri: Uri,
+    networkSource: FrameGrabNetworkByteSource?,
     positionMs: Long,
 ): CapturedVideoFrame? = withIOContext {
-    val uri = item.localConfiguration?.uri ?: return@withIOContext null
     val retriever = MediaMetadataRetriever()
-    var networkSource: FrameGrabNetworkByteSource? = null
     try {
-        when (uri.scheme) {
-            StreamDocDataSource.URI_SCHEME -> {
-                val token = StreamDocDataSource.tokenFrom(uri)
-                val entry = StreamDocumentRegistry.get(token) ?: return@withIOContext null
-                val openSource = entry.openSource ?: return@withIOContext null
-                val source = FrameGrabNetworkByteSource(token, openSource, entry.sizeBytes)
-                networkSource = source
-                retriever.setDataSource(
-                    object : MediaDataSource() {
-                        override fun getSize(): Long = source.size
-                        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                            if (position < 0L || position >= source.size) return -1
-                            val n = source.readAt(position, buffer, offset, size)
-                            return if (n <= 0) -1 else n
-                        }
-                        override fun close() = Unit
-                    },
-                )
-            }
-            "file" -> {
+        when {
+            networkSource != null -> retriever.setDataSource(networkSource.asMediaDataSource())
+            uri.scheme == "file" -> {
                 val path = uri.path ?: return@withIOContext null
                 retriever.setDataSource(path)
             }
@@ -609,7 +605,6 @@ private suspend fun extractSdrFrameWithRetriever(
         null
     } finally {
         runCatching { retriever.release() }
-        runCatching { networkSource?.close() }
     }
 }
 
@@ -617,50 +612,35 @@ private suspend fun extractSdrFrameWithRetriever(
 private suspend fun extractVideoFrame(
     context: Context,
     item: MediaItem,
+    networkSource: FrameGrabNetworkByteSource?,
     positionMs: Long,
     expectHdr: Boolean,
 ): CapturedVideoFrame = withIOContext {
     val appContext = context.applicationContext
+    val mediaSourceFactory = DefaultMediaSourceFactory(appContext, videoExtractorsFactory(SubtitleParser.Factory.UNSUPPORTED, videoOnly = true))
     val builder = FrameExtractor.Builder(appContext, item.buildUpon().setSubtitleConfigurations(emptyList()).build())
         .setMediaCodecSelector(MediaCodecSelector.DEFAULT)
+        .setMediaSourceFactory(mediaSourceFactory)
     if (expectHdr && Build.VERSION.SDK_INT >= 34) builder.setExtractHdrFrames(true)
-    var networkSource: FrameGrabNetworkByteSource? = null
-    try {
-        val uri = item.localConfiguration?.uri
-        if (uri?.scheme == StreamDocDataSource.URI_SCHEME) {
-            val token = StreamDocDataSource.tokenFrom(uri)
-            val entry = StreamDocumentRegistry.get(token)
-            val openSource = entry?.openSource
-            checkNotNull(openSource) { "Video stream is no longer available" }
-            val source = FrameGrabNetworkByteSource(token, openSource, entry.sizeBytes)
-            networkSource = source
-            val nonClosingView = object : ArchiveByteSource {
-                override val size: Long get() = source.size
-                override val isRandomAccess: Boolean get() = source.isRandomAccess
-                override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int = source.readAt(offset, buf, off, len)
-                override fun close() = Unit
-            }
-            val streamFactory = StreamDocDataSource.Factory(fixedToken = token, openIndependentSource = { nonClosingView })
-            builder.setMediaSourceFactory(
-                DefaultMediaSourceFactory(appContext)
-                    .setDataSourceFactory(DefaultDataSource.Factory(appContext, streamFactory)),
-            )
+    if (networkSource != null) {
+        val nonClosingView = object : ArchiveByteSource by networkSource {
+            override fun close() = Unit
         }
-        val frame = builder.build().use { extractor ->
-            checkNotNull(
-                withTimeoutOrNull(25_000L) {
-                    val future = extractor.getFrame(positionMs)
-                    suspendCancellableCoroutine<FrameExtractor.Frame> { continuation ->
-                        future.addListener({ continuation.resumeWith(runCatching { future.get() }) }, MoreExecutors.directExecutor())
-                        continuation.invokeOnCancellation { future.cancel(true) }
-                    }
-                },
-            ) { "Video frame extraction timed out" }
-        }
-        CapturedVideoFrame(frame.bitmap, frame.presentationTimeMs)
-    } finally {
-        runCatching { networkSource?.close() }
+        val streamFactory = StreamDocDataSource.Factory(openIndependentSource = { nonClosingView })
+        mediaSourceFactory.setDataSourceFactory(DefaultDataSource.Factory(appContext, streamFactory))
     }
+    val frame = builder.build().use { extractor ->
+        checkNotNull(
+            withTimeoutOrNull(25_000L) {
+                val future = extractor.getFrame(positionMs)
+                suspendCancellableCoroutine<FrameExtractor.Frame> { continuation ->
+                    future.addListener({ continuation.resumeWith(runCatching { future.get() }) }, MoreExecutors.directExecutor())
+                    continuation.invokeOnCancellation { future.cancel(true) }
+                }
+            },
+        ) { "Video frame extraction timed out" }
+    }
+    CapturedVideoFrame(frame.bitmap, frame.presentationTimeMs)
 }
 
 private fun writeVideoFrameJpeg(bitmap: Bitmap, out: File): Boolean {
