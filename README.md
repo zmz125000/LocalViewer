@@ -68,15 +68,17 @@
 
 # Description
 
-A High performance Android SMB/WebDAV image viewer/comic reader with network gallery folder support.  
+A High performance Android SMB/WebDAV image viewer/comic/pdf/ebook reader with network gallery folder support.  
 
-The app features advanced image options, including support for RAW, HDR, WCG, slideshow and fast video thumbnails, with a clean interface for daily use.  
+it comes with a powerful comic reader with advanced image options like RAW, HDR, HLG, JXL, JXR, AVIF, WCG, slideshow, comic, cbz,    
+
+and a customized video player featuring fast video thumbnails and HDR tone mapping,   
+
+Built on top of EhViewer, with a clean [Material Design 3](https://m3.material.io/blog/announcing-material-you) interface for daily use.  
 
 Based on [EhViewer](https://github.com/FooIbar/EhViewer)   
 With [Material Design 3](https://m3.material.io/)  
 and [Dynamic Color](https://m3.material.io/styles/color/dynamic-color/overview) Support.  
-
-Similar to Perfect Viewer and Kuro Reader, with Hi-Res images support (no downscaling) and good performance.
 
 The desktop version of LocalViewer's HDR image converter is here.  
 https://github.com/zmz125000/JXRConverter
@@ -85,8 +87,8 @@ https://github.com/zmz125000/JXRConverter
 <img alt="Get it on GitHub" src="https://github.com/zmz125000/LocalViewer-art/blob/master/get-it-on-github.svg" width="200px"/>
 </a>
 
-![LocalViewer screenshot main](https://github.com/zmz125000/LocalViewer-art/blob/master/screenshots-04.webp)  
-
+![LocalViewer screenshot main page](https://github.com/zmz125000/LocalViewer-art/blob/master/screenshots-05.webp)
+![LocalViewer screenshot gallery reader](https://github.com/zmz125000/LocalViewer-art/blob/master/screenshots-02.webp)
 ![LocalViewer SMB video player](https://github.com/zmz125000/LocalViewer-art/blob/master/Screenshots/Screenshot_12.webp)  
 
 RAW image samples from [rawsamples.ch](https://www.rawsamples.ch/index.php/en/canon).
@@ -157,8 +159,7 @@ RAW image samples from [rawsamples.ch](https://www.rawsamples.ch/index.php/en/ca
 # Screenshot
 
 ![LocalViewer screenshot main page](https://github.com/zmz125000/LocalViewer-art/blob/master/screenshots-01.webp)
-![LocalViewer screenshot main page](https://github.com/zmz125000/LocalViewer-art/blob/master/screenshots-05.webp)
-![LocalViewer screenshot gallery reader](https://github.com/zmz125000/LocalViewer-art/blob/master/screenshots-02.webp)
+![LocalViewer screenshot main](https://github.com/zmz125000/LocalViewer-art/blob/master/screenshots-04.webp)  
 ![LocalViewer screenshot window manager](https://github.com/zmz125000/LocalViewer-art/blob/master/screenshots-03.webp)
 
 ### To use WebDAV
