@@ -58,8 +58,12 @@ internal class Media3SubtitleParserFactory(
                 outputOptions: SubtitleParser.OutputOptions,
                 output: Consumer<CuesWithTiming>,
             ) {
-                val inlineStyles = extractSsaInlineStyles(data, offset, length, initFormat, initStyles)
-                parser.parse(data, offset, length, outputOptions) { sample ->
+                val cleanedBytes = stripAssDrawingCommands(data, offset, length)
+                val parseData = cleanedBytes ?: data
+                val parseOffset = if (cleanedBytes != null) 0 else offset
+                val parseLength = cleanedBytes?.size ?: length
+                val inlineStyles = extractSsaInlineStyles(parseData, parseOffset, parseLength, initFormat, initStyles)
+                parser.parse(parseData, parseOffset, parseLength, outputOptions) { sample ->
                     val normalized = sample.cues.mapNotNull { cue ->
                         val rawText = cue.text ?: return@mapNotNull null
                         val plain = rawText.toString()
@@ -268,10 +272,100 @@ private data class ParsedAssDialogueStyles(
 
 private val ASS_BRACES_REGEX = Regex("""\{[^}]*\}""")
 private val ASS_LINE_BREAK_REGEX = Regex("""\\[Nn]""")
+private val ASS_DRAWING_START_REGEX = Regex("""\\p[1-9]\d*(?![a-zA-Z0-9])""")
+private val ASS_DRAWING_TAG_REGEX = Regex("""^p(\d+)$""")
 private const val ASS_MIN_RELATIVE_FONT_SCALE = 0.4f
 private const val ASS_MAX_RELATIVE_FONT_SCALE = 2.5f
 private const val ASS_MIN_SCALE_X = 0.5f
 private const val ASS_MAX_SCALE_X = 2.0f
+
+/**
+ * Strips ASS vector drawing coordinates (`\p1` / `\p2` / `\p4` ... `\p0`) so Media3's
+ * [androidx.media3.extractor.text.ssa.SsaParser] does not render raw path commands like
+ * `m 1345 577 l 1659 574 ...` as literal subtitle text.
+ *
+ * Returns null when no drawing commands are present (zero-copy fast path).
+ */
+internal fun stripAssDrawingCommands(data: ByteArray, offset: Int, length: Int): ByteArray? {
+    if (length <= 0) return null
+    val charset = detectUtfCharset(data, offset, length)
+    val raw = String(data, offset, length, charset)
+    if (!ASS_DRAWING_START_REGEX.containsMatchIn(raw)) return null
+
+    var changed = false
+    val out = StringBuilder(raw.length)
+    val lines = raw.split('\n')
+    for (idx in lines.indices) {
+        val rawLine = lines[idx]
+        val hasCr = rawLine.endsWith('\r')
+        val line = if (hasCr) rawLine.dropLast(1) else rawLine
+        val rewritten = if (line.startsWith("Dialogue:", ignoreCase = true) && ASS_DRAWING_START_REGEX.containsMatchIn(line)) {
+            val stripped = stripAssDrawingFromDialogueLine(line)
+            if (stripped != line) changed = true
+            stripped
+        } else {
+            line
+        }
+        out.append(rewritten)
+        if (hasCr) out.append('\r')
+        if (idx < lines.lastIndex) out.append('\n')
+    }
+    return if (changed) out.toString().toByteArray(Charsets.UTF_8) else null
+}
+
+private fun stripAssDrawingFromDialogueLine(line: String): String {
+    val sb = StringBuilder(line.length)
+    var drawingMode = false
+    var cursor = 0
+    for (match in ASS_BRACES_REGEX.findAll(line)) {
+        if (match.range.first > cursor && !drawingMode) {
+            sb.append(line, cursor, match.range.first)
+        }
+        val block = match.value
+        sb.append(block)
+        drawingMode = updateAssDrawingMode(block.substring(1, block.length - 1), drawingMode)
+        cursor = match.range.last + 1
+    }
+    if (cursor < line.length && !drawingMode) {
+        sb.append(line, cursor, line.length)
+    }
+    return sb.toString()
+}
+
+private fun updateAssDrawingMode(inner: String, initial: Boolean): Boolean {
+    var drawing = initial
+    var i = 0
+    val n = inner.length
+    while (i < n) {
+        if (inner[i] != '\\') {
+            i++
+            continue
+        }
+        i++
+        val start = i
+        var parenDepth = 0
+        while (i < n) {
+            val c = inner[i]
+            if (c == '(') {
+                parenDepth++
+            } else if (c == ')' && parenDepth > 0) {
+                parenDepth--
+            } else if (c == '\\' && parenDepth == 0) {
+                break
+            }
+            i++
+        }
+        val tag = inner.substring(start, i).trim()
+        if (tag.isEmpty() || tag.contains('(')) continue
+        val pMatch = ASS_DRAWING_TAG_REGEX.matchEntire(tag)
+        if (pMatch != null) {
+            drawing = (pMatch.groupValues[1].toIntOrNull() ?: 0) > 0
+        } else if (tag == "r" || (tag.startsWith("r") && tag.length > 1 && !tag[1].isDigit())) {
+            drawing = false
+        }
+    }
+    return drawing
+}
 
 private fun parseSsaEventColumns(formatBytes: ByteArray?): AssEventColumns? {
     if (formatBytes == null || formatBytes.isEmpty()) return null

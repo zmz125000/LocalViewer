@@ -62,6 +62,24 @@ class Media3SubtitleParserFactoryTest {
     }
 
     @Test
+    fun stripsAssVectorDrawingCommandsButKeepsNormalText() {
+        val ass = """
+            [Events]
+            Dialogue: 0,0:00:02.23,0:00:05.44,Default,,0,0,0,,{\p1\bord0\1cFEFEFE\pos(156.8,224)}m 1345 577 l 1659 574 1660 795 1348 796{\p1}
+            Dialogue: 0,0:00:06.00,0:00:08.00,Default,,0,0,0,,Before{\p1}m 0 0 l 10 10{\p0}After
+            Dialogue: 0,0:00:09.00,0:00:10.00,Default,,0,0,0,,{\pos(100,200)}Normal
+        """.trimIndent()
+        val bytes = ass.toByteArray(Charsets.UTF_8)
+        val stripped = stripAssDrawingCommands(bytes, 0, bytes.size)
+        assertNotNull(stripped)
+        val out = String(stripped!!, Charsets.UTF_8)
+        assertTrue(!out.contains("m 1345 577"))
+        assertTrue(!out.contains("m 0 0 l 10 10"))
+        assertTrue(out.contains("Before{\\p1}{\\p0}After"))
+        assertTrue(out.contains("{\\pos(100,200)}Normal"))
+    }
+
+    @Test
     fun normalizesSubripBasicAndAlignmentTags() {
         val srt = """
             1
