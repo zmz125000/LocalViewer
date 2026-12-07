@@ -359,9 +359,11 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun bindControls() {
         findViewById<ImageButton>(R.id.video_previous).setOnClickListener { moveInPlaylist(-1) }
         findViewById<ImageButton>(R.id.video_next).setOnClickListener { moveInPlaylist(1) }
-        findViewById<ImageButton>(R.id.video_frame_grab).apply {
-            tooltipText = contentDescription
-            setOnClickListener { grabFrame() }
+        for (id in listOf(R.id.video_frame_grab, R.id.video_portrait_frame_grab)) {
+            findViewById<ImageButton>(id).apply {
+                tooltipText = contentDescription
+                setOnClickListener { grabFrame() }
+            }
         }
         findViewById<ImageButton>(R.id.video_rewind).setOnClickListener { seekByStep(forward = false) }
         findViewById<ImageButton>(R.id.video_forward).setOnClickListener { seekByStep(forward = true) }
@@ -419,11 +421,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             savePlaybackProgress()
         }
-        for (id in listOf(R.id.video_playlist, R.id.video_portrait_playlist)) {
-            findViewById<ImageButton>(id).apply {
-                tooltipText = contentDescription
-                setOnClickListener(::showPlaylist)
-            }
+        findViewById<ImageButton>(R.id.video_playlist).apply {
+            tooltipText = contentDescription
+            setOnClickListener(::showPlaylist)
         }
         findViewById<ImageButton>(R.id.video_loop).apply {
             tooltipText = contentDescription
@@ -603,7 +603,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.id.video_playback_speed,
             R.id.video_hdr,
         ).map { findViewById<ImageButton>(it) }.filter { it.isEnabled && it.visibility == View.VISIBLE }.toMutableList()
-        for (id in listOf(R.id.video_frame_grab, R.id.video_loop, R.id.video_fit)) {
+        for (id in listOf(R.id.video_playlist, R.id.video_loop, R.id.video_fit)) {
             val button = findViewById<ImageButton>(id)
             if (button.isEnabled && button.visibility == View.GONE) buttons += button
         }
@@ -617,7 +617,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_audio_output -> showAudioOutputMenu(anchor)
                 R.id.video_playback_speed -> view.showPlaybackSpeedMenu(anchor)
                 R.id.video_hdr -> showHdrMenu(anchor)
-                R.id.video_frame_grab -> grabFrame()
+                R.id.video_playlist -> showPlaylist(anchor)
                 R.id.video_loop -> showLoopMenu(anchor)
                 R.id.video_fit -> toggleVideoFit()
             }
@@ -652,8 +652,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         val maxPosition = if (exo.duration > 0) exo.duration - 1 else Long.MAX_VALUE
         val positionMs = exo.currentPosition.coerceIn(0L, maxPosition)
         grabbingFrame = true
-        val camera = findViewById<ImageButton>(R.id.video_frame_grab)
-        camera.setEnabledAppearance(false)
+        val cameras = listOf(
+            findViewById<ImageButton>(R.id.video_frame_grab),
+            findViewById<ImageButton>(R.id.video_portrait_frame_grab),
+        )
+        cameras.forEach { it.setEnabledAppearance(false) }
         updatePipParams()
         lifecycleScope.launch {
             try {
@@ -670,7 +673,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 showPlayerToast(getString(com.ehviewer.core.i18n.R.string.error_cant_save_image))
             } finally {
                 grabbingFrame = false
-                camera.setEnabledAppearance(true)
+                cameras.forEach { it.setEnabledAppearance(true) }
                 updatePipParams()
             }
         }
@@ -1458,7 +1461,6 @@ class VideoPlayerActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.video_next).setEnabledAppearance(nextEnabled)
         val playlistEnabled = !changingItem && session?.discoverSiblings == false
         findViewById<ImageButton>(R.id.video_playlist).setEnabledAppearance(playlistEnabled)
-        findViewById<ImageButton>(R.id.video_portrait_playlist).setEnabledAppearance(playlistEnabled)
         updatePipParams()
     }
 

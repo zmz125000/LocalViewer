@@ -116,25 +116,17 @@ private fun contrastRatio(foreground: Color, background: Color): Float {
     return (lighter + 0.05f) / (darker + 0.05f)
 }
 
-/**
- * @param applySystemBarAppearance When true (default), sync status/nav bar *icon* contrast
- * to [useDarkTheme] with normal logic (light UI → dark icons). Reader page themes pass false
- * so they do not override app / reader-owned bar icons.
- */
-@Composable
-fun EhTheme(
+fun resolveEhColorScheme(
+    context: Context,
     useDarkTheme: Boolean,
-    applySystemBarAppearance: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val blackDark by Settings.blackDarkTheme.collectAsState()
-    val defaultBackground by Settings.defaultBackgroundColor.collectAsState()
-    val colorfulDark by Settings.colorfulDarkTheme.collectAsState()
+    blackDark: Boolean = Settings.blackDarkTheme.value,
+    defaultBackground: Boolean = Settings.defaultBackgroundColor.value,
+    colorfulDark: Boolean = Settings.colorfulDarkTheme.value,
+    palette: Int = Settings.colorPalette.value,
+    darkPalette: Int = Settings.darkColorPalette.value,
+): ColorScheme {
     val amoled = blackDark && !colorfulDark
     val useDefaultBackground = defaultBackground && !colorfulDark
-    val palette by Settings.colorPalette.collectAsState()
-    val darkPalette by Settings.darkColorPalette.collectAsState()
-    val context = LocalContext.current
     // minSdk 32: Material You dynamic color is always available.
     val selectedPalette = selectedPaletteForTheme(palette, darkPalette, useDarkTheme)
     val solarized = selectedPalette == SOLARIZED_LIGHT_PALETTE || selectedPalette == SOLARIZED_DARK_PALETTE
@@ -160,7 +152,7 @@ fun EhTheme(
     } else {
         dynamicLightColorScheme(context)
     }
-    val colors = if (useDefaultBackground && !(useDarkTheme && amoled)) {
+    return if (useDefaultBackground && !(useDarkTheme && amoled)) {
         val background = if (useDarkTheme) DarkGrey else Color.White
         baseColors.copy(
             background = background,
@@ -172,6 +164,34 @@ fun EhTheme(
     } else {
         baseColors
     }
+}
+
+/**
+ * @param applySystemBarAppearance When true (default), sync status/nav bar *icon* contrast
+ * to [useDarkTheme] with normal logic (light UI → dark icons). Reader page themes pass false
+ * so they do not override app / reader-owned bar icons.
+ */
+@Composable
+fun EhTheme(
+    useDarkTheme: Boolean,
+    applySystemBarAppearance: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val blackDark by Settings.blackDarkTheme.collectAsState()
+    val defaultBackground by Settings.defaultBackgroundColor.collectAsState()
+    val colorfulDark by Settings.colorfulDarkTheme.collectAsState()
+    val palette by Settings.colorPalette.collectAsState()
+    val darkPalette by Settings.darkColorPalette.collectAsState()
+    val context = LocalContext.current
+    val colors = resolveEhColorScheme(
+        context = context,
+        useDarkTheme = useDarkTheme,
+        blackDark = blackDark,
+        defaultBackground = defaultBackground,
+        colorfulDark = colorfulDark,
+        palette = palette,
+        darkPalette = darkPalette,
+    )
 
     // Root app theme only. Nested reader EhTheme must not touch bars — that leaked white
     // icons into light mode after leaving the reader.

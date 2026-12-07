@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.player
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -29,6 +30,8 @@ import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -45,6 +48,7 @@ import androidx.media3.ui.PlayerView
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
 import com.ehviewer.core.i18n.R as I18nR
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.ui.theme.resolveEhColorScheme
 import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -443,8 +447,8 @@ class SeekPlayerView @JvmOverloads constructor(
         findViewById<View>(R.id.video_frame_grab).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_playlist).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_loop).visibility = if (phonePortrait) GONE else VISIBLE
-        val portraitPlaylist = findViewById<View>(R.id.video_portrait_playlist)
-        portraitPlaylist.visibility = if (phonePortrait) VISIBLE else GONE
+        val portraitFrameGrab = findViewById<View>(R.id.video_portrait_frame_grab)
+        portraitFrameGrab.visibility = if (phonePortrait) VISIBLE else GONE
         val fit = findViewById<View>(R.id.video_fit)
         val expandedLeftWidth = (0 until left.childCount).sumOf { left.getChildAt(it).layoutParams.width }
         val rightWidthWithoutFit = (0 until right.childCount).sumOf { index ->
@@ -465,7 +469,7 @@ class SeekPlayerView @JvmOverloads constructor(
         if (!showSteps) transportWidth = minTransportWidth
 
         val leftWidth = when {
-            phonePortrait -> buttonWidth + portraitPlaylist.layoutParams.width
+            phonePortrait -> buttonWidth + portraitFrameGrab.layoutParams.width
             compact -> buttonWidth
             else -> expandedLeftWidth
         }
@@ -558,6 +562,7 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     private fun TextView.applyControlMenuRowStyle(wrapText: Boolean) {
+        setTextColor(controlMenuColorScheme().onSurface.toArgb())
         if (!wrapText) {
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
@@ -813,10 +818,13 @@ class SeekPlayerView @JvmOverloads constructor(
         canStartDrag = false
     }
 
+    private fun controlMenuColorScheme(): ColorScheme {
+        val useDarkTheme = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        return resolveEhColorScheme(context, useDarkTheme)
+    }
+
     private fun controlMenuBackground(): GradientDrawable {
-        val colors = context.obtainStyledAttributes(intArrayOf(android.R.attr.colorBackgroundFloating))
-        val color = colors.getColor(0, context.getColor(android.R.color.background_dark))
-        colors.recycle()
+        val color = controlMenuColorScheme().surfaceContainer.toArgb()
         return GradientDrawable().apply {
             cornerRadius = 12 * resources.displayMetrics.density
             setColor(color)
