@@ -178,6 +178,12 @@ object Settings : DataStorePreferences(null) {
     val useMedia3Player = boolPref("use_media3_player", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
 
+    const val MEDIA3_FRAME_GRAB_OFF = 0
+    const val MEDIA3_FRAME_GRAB_ON = 1
+    const val MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS = 2
+    const val MEDIA3_FRAME_GRAB_HIDDEN_OFF = 3
+    val media3FrameGrab = intPref("media3_frame_grab", MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS)
+
     /**
      * Shown when [useMedia3Player] is off. On: a video opened from the library
      * all-videos list or a library video folder uses Media3.

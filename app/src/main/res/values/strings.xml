@@ -2,6 +2,9 @@
 <resources>
     <string name="video_playlist">Playlist</string>
     <string name="video_frame_grab">Grab frame</string>
+    <string name="video_frame_grab_off">Frame grab is off.</string>
+    <string name="video_frame_grab_hidden_off">Frame grab is off for hidden videos.</string>
+    <string name="video_frame_grab_hidden_hint">Long-press the frame grab button to save a frame from this hidden video.</string>
     <string name="video_frame_grab_hdr_unavailable">HDR frame capture requires Android 14 or later and JPEG XL encoding.</string>
     <string name="video_loop">Loop mode</string>
     <string name="video_loop_off">Off</string>

@@ -289,6 +289,7 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 title = stringResource(id = R.string.settings_use_media3_player),
                 state = useMedia3Player,
             )
+            Media3FrameGrabPreference()
             AnimatedVisibility(visible = useMedia3Player.value) {
                 Column {
                     SwitchPreference(

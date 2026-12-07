@@ -21,7 +21,10 @@ import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.component.RollingNumber
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.ui.openBrowser
 import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 import com.hippo.ehviewer.util.ProgressDialog
@@ -123,6 +126,16 @@ fun SimpleMenuPreferenceInt(title: String, summary: String? = null, @ArrayRes en
         items = map,
         title = { Text(title) },
         summary = { Text(summary ?: map[state.value].orEmpty()) },
+    )
+}
+
+@Composable
+internal fun Media3FrameGrabPreference() {
+    SimpleMenuPreferenceInt(
+        title = stringResource(R.string.settings_media3_frame_grab),
+        entry = com.hippo.ehviewer.R.array.media3_frame_grab_entries,
+        entryValueRes = com.hippo.ehviewer.R.array.media3_frame_grab_values,
+        state = Settings.media3FrameGrab.asMutableState(),
     )
 }
 

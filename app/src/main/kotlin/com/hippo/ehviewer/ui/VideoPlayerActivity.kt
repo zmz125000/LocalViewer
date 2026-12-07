@@ -56,6 +56,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import com.ehviewer.core.database.model.ProgressInfo
 import com.ehviewer.core.preferences.MutableSnapshot
 import com.ehviewer.core.util.logcat
+import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withNonCancellableContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
@@ -78,6 +79,7 @@ import com.hippo.ehviewer.ui.player.VideoLevelControl
 import com.hippo.ehviewer.ui.player.VideoLoopMode
 import com.hippo.ehviewer.ui.player.applyVideoSubtitleHistory
 import com.hippo.ehviewer.ui.player.audioBoostFolder
+import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
@@ -363,7 +365,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         for (id in listOf(R.id.video_frame_grab, R.id.video_portrait_frame_grab)) {
             findViewById<ImageButton>(id).apply {
                 tooltipText = contentDescription
-                setOnClickListener { grabFrame() }
+                setOnClickListener { requestFrameGrab(longPress = false) }
+                setOnLongClickListener {
+                    if (Settings.media3FrameGrab.value == Settings.MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS) {
+                        requestFrameGrab(longPress = true)
+                        true
+                    } else {
+                        false
+                    }
+                }
             }
         }
         findViewById<ImageButton>(R.id.video_rewind).setOnClickListener { seekByStep(forward = false) }
@@ -638,7 +648,47 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun grabFrame() {
+    private fun requestFrameGrab(longPress: Boolean) {
+        val mode = Settings.media3FrameGrab.value
+        if (mode == Settings.MEDIA3_FRAME_GRAB_OFF) {
+            showPlayerToast(getString(R.string.video_frame_grab_off))
+            return
+        }
+        val exo = player ?: return
+        val item = exo.currentMediaItem ?: return
+        if (grabbingFrame || changingItem) return
+        val maxPosition = if (exo.duration > 0) exo.duration - 1 else Long.MAX_VALUE
+        val positionMs = exo.currentPosition.coerceIn(0L, maxPosition)
+        if (mode == Settings.MEDIA3_FRAME_GRAB_ON) {
+            grabFrame(positionMs)
+            return
+        }
+        val source = currentSource() ?: item.localConfiguration?.uri?.takeIf { it.scheme == "file" }
+            ?.path?.let { InternalVideoSource.Local(it) }
+        lifecycleScope.launch {
+            val hidden = try {
+                withIOContext { source?.isHiddenForFrameGrab() == true }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("VideoPlayer", "Unable to check frame grab privacy", e)
+                if (player === exo && exo.currentMediaItem === item) {
+                    showPlayerToast(getString(com.ehviewer.core.i18n.R.string.error_cant_save_image))
+                }
+                return@launch
+            }
+            if (player !== exo || exo.currentMediaItem !== item || changingItem || Settings.media3FrameGrab.value != mode) return@launch
+            when {
+                hidden && mode == Settings.MEDIA3_FRAME_GRAB_HIDDEN_OFF ->
+                    showPlayerToast(getString(R.string.video_frame_grab_hidden_off))
+                hidden && !longPress ->
+                    showPlayerToast(getString(R.string.video_frame_grab_hidden_hint))
+                hidden || !longPress -> grabFrame(positionMs)
+            }
+        }
+    }
+
+    private fun grabFrame(positionMs: Long) {
         val exo = player ?: return
         val item = exo.currentMediaItem ?: return
         val format = exo.videoFormat ?: return
@@ -650,8 +700,6 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         val name = currentSource()?.displayName ?: streamToken?.let(StreamDocumentRegistry::get)?.displayName
             ?: exo.mediaMetadata.title?.toString() ?: "video"
-        val maxPosition = if (exo.duration > 0) exo.duration - 1 else Long.MAX_VALUE
-        val positionMs = exo.currentPosition.coerceIn(0L, maxPosition)
         grabbingFrame = true
         val cameras = listOf(
             findViewById<ImageButton>(R.id.video_frame_grab),
