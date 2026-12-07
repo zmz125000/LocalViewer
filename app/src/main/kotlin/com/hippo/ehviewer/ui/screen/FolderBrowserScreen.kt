@@ -2258,30 +2258,35 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
      * Library video folder → library Media3 toggle. Other local folders → local-files
      * toggle. Main Media3 switch covers both. Long-press uses the other player.
      */
-    fun videoOpensInApp(longPress: Boolean): Boolean = if (videoFolder) {
-        libraryVideoFileUsesMedia3(
-            media3 = Settings.useMedia3Player.value,
-            media3ForLibrary = Settings.useMedia3PlayerForLibrary.value,
-            videoMode = LibraryVideoMode.Folders,
-            libraryVideoFolder = true,
-            longPress = longPress,
-        )
-    } else {
-        localFolderVideoUsesMedia3(
-            media3 = Settings.useMedia3Player.value,
-            media3ForLocalFiles = Settings.useMedia3PlayerForLocalFiles.value,
-            longPress = longPress,
-        )
+    fun videoOpensInApp(fileName: String, longPress: Boolean): Boolean {
+        val skipUnsupported = shouldSkipMedia3UnsupportedVideo(fileName)
+        return if (videoFolder) {
+            libraryVideoFileUsesMedia3(
+                media3 = Settings.useMedia3Player.value,
+                media3ForLibrary = Settings.useMedia3PlayerForLibrary.value,
+                videoMode = LibraryVideoMode.Folders,
+                libraryVideoFolder = true,
+                longPress = longPress,
+                skipUnsupported = skipUnsupported,
+            )
+        } else {
+            localFolderVideoUsesMedia3(
+                media3 = Settings.useMedia3Player.value,
+                media3ForLocalFiles = Settings.useMedia3PlayerForLocalFiles.value,
+                longPress = longPress,
+                skipUnsupported = skipUnsupported,
+            )
+        }
     }
 
     /** Primary action: in-app when [videoOpensInApp] is on, else external. */
     fun openVideoPrimary(path: okio.Path) {
-        if (videoOpensInApp(longPress = false)) playVideo(path) else openExternalFile(path)
+        if (videoOpensInApp(path.name, longPress = false)) playVideo(path) else openExternalFile(path)
     }
 
     /** Long-press: opposite of [openVideoPrimary]. */
     fun openVideoSecondary(path: okio.Path) {
-        if (videoOpensInApp(longPress = true)) playVideo(path) else openExternalFile(path)
+        if (videoOpensInApp(path.name, longPress = true)) playVideo(path) else openExternalFile(path)
     }
 
     fun notSupportedAction() {

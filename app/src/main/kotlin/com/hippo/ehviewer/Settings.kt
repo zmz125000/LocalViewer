@@ -176,6 +176,7 @@ object Settings : DataStorePreferences(null) {
      * Settings → General.
      */
     val useMedia3Player = boolPref("use_media3_player", true)
+    val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
 
     /**
      * Shown when [useMedia3Player] is off. On: a video opened from the library

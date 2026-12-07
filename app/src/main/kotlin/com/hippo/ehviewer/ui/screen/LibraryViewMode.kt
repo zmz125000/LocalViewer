@@ -44,6 +44,7 @@ import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseSquareGridPersist
 import com.hippo.ehviewer.library.ZipPaths
+import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.library.libraryBrowseRelative
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.stableGalleryId
@@ -111,6 +112,7 @@ enum class LibraryVideoMode(val prefValue: Int) {
 /**
  * Library videos use Media3 when the main player switch is on, or when that switch is
  * off and [media3ForLibrary] is on for the all-videos list or a library video folder.
+ * When [skipUnsupported] is true, unsupported formats swap primary to external.
  * [longPress] takes the other player.
  */
 fun libraryVideoFileUsesMedia3(
@@ -119,22 +121,44 @@ fun libraryVideoFileUsesMedia3(
     videoMode: LibraryVideoMode,
     libraryVideoFolder: Boolean = false,
     longPress: Boolean = false,
+    skipUnsupported: Boolean = false,
 ): Boolean {
     val librarySurface = videoMode == LibraryVideoMode.Files || libraryVideoFolder
-    val primary = media3 || (media3ForLibrary && librarySurface)
+    val basePrimary = media3 || (media3ForLibrary && librarySurface)
+    val primary = basePrimary && !skipUnsupported
     return if (longPress) !primary else primary
 }
 
 /**
  * Local folder-browse videos use Media3 when the main switch is on, or when that
- * switch is off and [media3ForLocalFiles] is on. [longPress] takes the other player.
+ * switch is off and [media3ForLocalFiles] is on. When [skipUnsupported] is true,
+ * unsupported formats swap primary to external. [longPress] takes the other player.
  */
 fun localFolderVideoUsesMedia3(
     media3: Boolean,
     media3ForLocalFiles: Boolean,
     longPress: Boolean = false,
+    skipUnsupported: Boolean = false,
 ): Boolean {
-    val primary = media3 || media3ForLocalFiles
+    val basePrimary = media3 || media3ForLocalFiles
+    val primary = basePrimary && !skipUnsupported
+    return if (longPress) !primary else primary
+}
+
+fun shouldSkipMedia3UnsupportedVideo(name: String): Boolean = Settings.useMedia3Player.value &&
+    Settings.media3SkipUnsupportedFormats.value &&
+    isMedia3UnsupportedVideoFileName(name)
+
+/**
+ * Network folder-browse videos (SMB / WebDAV) use Media3 when [media3] is on,
+ * swapping to external when [skipUnsupported] is true. [longPress] takes the other player.
+ */
+fun remoteFolderVideoUsesMedia3(
+    media3: Boolean,
+    longPress: Boolean = false,
+    skipUnsupported: Boolean = false,
+): Boolean {
+    val primary = media3 && !skipUnsupported
     return if (longPress) !primary else primary
 }
 

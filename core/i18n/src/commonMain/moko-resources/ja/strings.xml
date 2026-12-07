@@ -163,6 +163,7 @@
     <string name="raw_hdr_conversion_hdr">ソースのハイライトヘッドルーム</string>
     <string name="raw_hdr_conversion_boost">HDR ブースト</string>
     <string name="raw_hdr_conversion_custom">HDR カスタム</string>
+    <string name="settings_media3_skip_unsupported_formats">非対応形式をスキップ</string>
     <string name="settings_use_media3_player_for_library">ライブラリは Media3 プレーヤー</string>
     <string name="settings_use_media3_player_for_library_summary">「Media3 プレーヤーを使う」がオフのとき: ライブラリの全動画リスト、またはライブラリの動画フォルダから開いた動画はアプリ内プレーヤーを使います。</string>
     <string name="settings_use_media3_player_for_local_files">ローカルファイルは Media3 プレーヤー</string>

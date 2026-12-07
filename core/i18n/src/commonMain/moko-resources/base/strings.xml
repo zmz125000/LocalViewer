@@ -115,6 +115,7 @@
     <string name="settings_library_overflow_menu_summary">Tap caption to open menu instead of long-pressing</string>
     <string name="settings_video_folder_cover_summary">When on, a folder with no image can show a video as its cover. Off hides that thumb; the cover path is still stored.</string>
     <string name="settings_use_media3_player">Use Media3 player</string>
+    <string name="settings_media3_skip_unsupported_formats">Skip unsupported formats</string>
     <string name="settings_use_media3_player_summary">On: tap opens in-app player, long-press opens external app. Off: tap external, long-press in-app.</string>
     <string name="settings_use_media3_player_for_library">Use Media3 player for library</string>
     <string name="settings_use_media3_player_for_library_summary">When Use Media3 player is off: videos opened from the library all-videos list or a library video folder use the in-app player.</string>

@@ -1743,14 +1743,24 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         }
     }
 
-    /** Primary action: Media3 when [Settings.useMedia3Player] is on, else external. */
+    /** Primary action: Media3 when [Settings.useMedia3Player] is on (unless skipped as unsupported), else external. */
     fun openVideoPrimary(fileName: String) {
-        if (Settings.useMedia3Player.value) playVideo(fileName) else openExternalFile(fileName)
+        val inApp = remoteFolderVideoUsesMedia3(
+            media3 = Settings.useMedia3Player.value,
+            longPress = false,
+            skipUnsupported = shouldSkipMedia3UnsupportedVideo(fileName),
+        )
+        if (inApp) playVideo(fileName) else openExternalFile(fileName)
     }
 
     /** Long-press: opposite of [openVideoPrimary]. */
     fun openVideoSecondary(fileName: String) {
-        if (Settings.useMedia3Player.value) openExternalFile(fileName) else playVideo(fileName)
+        val inApp = remoteFolderVideoUsesMedia3(
+            media3 = Settings.useMedia3Player.value,
+            longPress = true,
+            skipUnsupported = shouldSkipMedia3UnsupportedVideo(fileName),
+        )
+        if (inApp) playVideo(fileName) else openExternalFile(fileName)
     }
 
     fun openArchive(entry: BrowseEntryRemote.ArchiveGallery, skipPdfPrimary: Boolean = false) {

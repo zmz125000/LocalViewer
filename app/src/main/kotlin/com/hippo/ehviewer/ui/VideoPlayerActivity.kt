@@ -61,6 +61,7 @@ import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.hdr.StillExportTarget
+import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
@@ -847,9 +848,16 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun videoRepeatMode() = if (loopMode == VideoLoopMode.VIDEO) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
 
+    private fun adjacentPlaylistIndex(items: List<InternalVideoSource>, delta: Int): Int? {
+        val skipUnsupported = Settings.useMedia3Player.value && Settings.media3SkipUnsupportedFormats.value
+        return loopMode.adjacentIndex(playlistIndex, items.size, delta) { index ->
+            skipUnsupported && isMedia3UnsupportedVideoFileName(items[index].displayName)
+        }
+    }
+
     private fun moveInPlaylist(delta: Int) {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
-        val target = loopMode.adjacentIndex(playlistIndex, session.items.size, delta) ?: return
+        val target = adjacentPlaylistIndex(session.items, delta) ?: return
         val showFilename = (player?.duration ?: C.TIME_UNSET) > PLAYLIST_TOAST_MIN_DURATION_MS
         openPlaylistItem(target, showFilename)
     }
@@ -863,7 +871,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             VideoLoopMode.NEXT, VideoLoopMode.PLAYLIST -> {
                 val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
                 if (session?.discoverSiblings == true) return
-                val target = loopMode.adjacentIndex(playlistIndex, session?.items?.size ?: 0, 1)
+                val target = session?.items?.let { adjacentPlaylistIndex(it, 1) }
                 if (target != null) {
                     openPlaylistItem(target)
                 } else if (loopMode == VideoLoopMode.PLAYLIST) {
@@ -1352,15 +1360,15 @@ class VideoPlayerActivity : AppCompatActivity() {
             lastVideoSize.height,
             lastVideoSize.pixelWidthHeightRatio,
         )
-        val count = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.size ?: 0
+        val items = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items.orEmpty()
         val builder = PictureInPictureParams.Builder()
             .setAutoEnterEnabled(autoEnter)
             .setActions(
                 buildList {
                     if (player != null) {
-                        if (count > 1) add(pipPlaylistAction(-1, count))
+                        if (items.size > 1) add(pipPlaylistAction(-1, items))
                         pipPlayPauseAction()?.let(::add)
-                        if (count > 1) add(pipPlaylistAction(1, count))
+                        if (items.size > 1) add(pipPlaylistAction(1, items))
                     }
                 },
             )
@@ -1424,14 +1432,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         return RemoteAction(icon, title, title, pending)
     }
 
-    private fun pipPlaylistAction(delta: Int, count: Int): RemoteAction {
+    private fun pipPlaylistAction(delta: Int, items: List<InternalVideoSource>): RemoteAction {
         val previous = delta < 0
         val title = getString(if (previous) androidx.media3.ui.R.string.exo_controls_previous_description else androidx.media3.ui.R.string.exo_controls_next_description)
         val icon = Icon.createWithResource(this, if (previous) R.drawable.ic_video_previous else R.drawable.ic_video_next)
         val intent = Intent(if (previous) ACTION_PIP_PREVIOUS else ACTION_PIP_NEXT).setPackage(packageName)
         val pending = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return RemoteAction(icon, title, title, pending).apply {
-            isEnabled = !changingItem && loopMode.adjacentIndex(playlistIndex, count, delta) != null
+            isEnabled = !changingItem && adjacentPlaylistIndex(items, delta) != null
         }
     }
 
@@ -1454,9 +1462,9 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun updatePlaylistButtons() {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
-        val count = session?.items?.size ?: 0
-        val previousEnabled = !changingItem && loopMode.adjacentIndex(playlistIndex, count, -1) != null
-        val nextEnabled = !changingItem && loopMode.adjacentIndex(playlistIndex, count, 1) != null
+        val items = session?.items.orEmpty()
+        val previousEnabled = !changingItem && adjacentPlaylistIndex(items, -1) != null
+        val nextEnabled = !changingItem && adjacentPlaylistIndex(items, 1) != null
         findViewById<ImageButton>(R.id.video_previous).setEnabledAppearance(previousEnabled)
         findViewById<ImageButton>(R.id.video_next).setEnabledAppearance(nextEnabled)
         val playlistEnabled = !changingItem && session?.discoverSiblings == false

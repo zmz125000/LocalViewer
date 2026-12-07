@@ -290,18 +290,24 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 state = useMedia3Player,
             )
             AnimatedVisibility(visible = useMedia3Player.value) {
-                val playbackResume = Settings.media3PlaybackResume.asMutableState()
-                val resumeEntries = stringArrayResource(id = com.hippo.ehviewer.R.array.media3_playback_resume_entries)
-                val resumeValues = integerArrayResource(id = com.hippo.ehviewer.R.array.media3_playback_resume_values)
-                val resumeIndex = resumeValues.indexOf(playbackResume.value).let { if (it >= 0) it else 0 }
-                val resumeLabel = resumeEntries.getOrElse(resumeIndex) { resumeEntries.firstOrNull().orEmpty() }
-                SimpleMenuPreferenceInt(
-                    title = stringResource(id = R.string.settings_media3_playback_resume),
-                    summary = stringResource(id = R.string.settings_media3_playback_resume_summary, resumeLabel),
-                    entry = com.hippo.ehviewer.R.array.media3_playback_resume_entries,
-                    entryValueRes = com.hippo.ehviewer.R.array.media3_playback_resume_values,
-                    state = playbackResume,
-                )
+                Column {
+                    SwitchPreference(
+                        title = stringResource(id = R.string.settings_media3_skip_unsupported_formats),
+                        state = Settings.media3SkipUnsupportedFormats.asMutableState(),
+                    )
+                    val playbackResume = Settings.media3PlaybackResume.asMutableState()
+                    val resumeEntries = stringArrayResource(id = com.hippo.ehviewer.R.array.media3_playback_resume_entries)
+                    val resumeValues = integerArrayResource(id = com.hippo.ehviewer.R.array.media3_playback_resume_values)
+                    val resumeIndex = resumeValues.indexOf(playbackResume.value).let { if (it >= 0) it else 0 }
+                    val resumeLabel = resumeEntries.getOrElse(resumeIndex) { resumeEntries.firstOrNull().orEmpty() }
+                    SimpleMenuPreferenceInt(
+                        title = stringResource(id = R.string.settings_media3_playback_resume),
+                        summary = stringResource(id = R.string.settings_media3_playback_resume_summary, resumeLabel),
+                        entry = com.hippo.ehviewer.R.array.media3_playback_resume_entries,
+                        entryValueRes = com.hippo.ehviewer.R.array.media3_playback_resume_values,
+                        state = playbackResume,
+                    )
+                }
             }
             AnimatedVisibility(visible = !useMedia3Player.value) {
                 Column {

@@ -308,6 +308,12 @@ fun isPlatformVideoThumbFileName(name: String): Boolean {
     return ext !in PLATFORM_VIDEO_THUMB_BLOCKED_EXTENSIONS
 }
 
+/**
+ * True when [name] is a video format in [PLATFORM_VIDEO_THUMB_BLOCKED_EXTENSIONS] (or Hi10P)
+ * that Media3 / platform decoders often fail to play cleanly.
+ */
+fun isMedia3UnsupportedVideoFileName(name: String): Boolean = isVideoFileName(name) && !isPlatformVideoThumbFileName(name)
+
 fun isVideoFileName(name: String): Boolean {
     if (name.startsWith('.')) return false
     val ext = FileUtils.getExtensionFromFilename(name)?.lowercase() ?: return false
