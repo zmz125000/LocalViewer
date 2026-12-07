@@ -1079,7 +1079,7 @@
     <string name="rotation_force_landscape">鎖定橫向</string>
     <string name="custom_filter">濾鏡</string>
     <string name="decode_image_error">無法載入該圖片</string>
-    <string name="pref_read_with_long_tap">長按顯示</string>
+    <string name="pref_read_with_long_tap">長按選單</string>
     <string name="pref_color_filter_mode">濾鏡融合機制</string>
     <string name="filter_mode_multiply">色彩增值</string>
     <string name="filter_mode_screen">濾色</string>

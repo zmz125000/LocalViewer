@@ -135,6 +135,7 @@ fun rememberPressHoldZoom(
     val scope = rememberCoroutineScope()
     val prefValue by Settings.pressHoldZoom.collectAsState()
     val toggle by Settings.pressHoldZoomToggle.collectAsState()
+    val longTapMenuEnabled by Settings.readerLongTapAction.collectAsState()
     val factor = pressHoldZoomFactor(prefValue)
     val currentFactor by rememberUpdatedState(factor)
     val currentToggle by rememberUpdatedState(toggle)
@@ -147,8 +148,10 @@ fun rememberPressHoldZoom(
         )
     }
     val enabled = factor > 0f
-    // When enabled, press-and-hold is handled at half the standard timeout by [releaseModifier].
-    val onLongClick: ((Offset) -> Unit)? = if (enabled) null else onFallbackLongClick
+    // When press-and-hold zoom is enabled, it runs at half the standard timeout via [releaseModifier].
+    // When both press-and-hold zoom and the long-tap menu are off, leave onLongClick null so
+    // single-tap detectors don't wait for a long-press trigger.
+    val onLongClick: ((Offset) -> Unit)? = if (enabled || !longTapMenuEnabled) null else onFallbackLongClick
     val gestureModifier = if (enabled) {
         Modifier.pointerInput(controller) {
             awaitEachGesture {
