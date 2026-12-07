@@ -19,7 +19,7 @@
     <dimen name="video_transport_height">56dp</dimen>
     <dimen name="video_action_height">48dp</dimen>
     <dimen name="video_action_icon_padding">12dp</dimen>
-    <dimen name="video_play_icon_padding">14dp</dimen>
+    <dimen name="video_play_icon_padding">8dp</dimen>
     <dimen name="video_controls_bottom_padding">8dp</dimen>
     <dimen name="video_menu_check_size">20dp</dimen>
     <dimen name="video_menu_check_dot_size">10dp</dimen>

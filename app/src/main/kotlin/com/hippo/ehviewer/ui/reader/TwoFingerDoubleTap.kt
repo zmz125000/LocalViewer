@@ -30,6 +30,7 @@ enum class TwoFingerDoubleTapAction(
     SCREEN_WIDGET(4, R.string.pref_slideshow_screen_widget),
     CROP_BORDERS(5, R.string.pref_crop_borders),
     FIT_SCREEN(6, R.string.scale_type_fit_screen),
+    FIRST_PAGE(7, R.string.go_to_first_page),
     ;
 
     companion object {
@@ -73,6 +74,7 @@ internal fun toggleScreenWidgetPosition(
 internal fun performTwoFingerDoubleTapAction(
     action: TwoFingerDoubleTapAction,
     isDocument: Boolean = false,
+    onGoToFirstPage: (() -> Unit)? = null,
 ) {
     when (action) {
         TwoFingerDoubleTapAction.OFF -> Unit
@@ -136,6 +138,9 @@ internal fun performTwoFingerDoubleTapAction(
                 Settings.imageScaleType.value = ScaleFitCycle.next(scaleFit.prefValue).prefValue
             }
         }
+        TwoFingerDoubleTapAction.FIRST_PAGE -> {
+            onGoToFirstPage?.invoke()
+        }
     }
 }
 
@@ -147,9 +152,10 @@ internal fun performTwoFingerDoubleTapAction(
 fun Modifier.readerTwoFingerDoubleTap(
     action: TwoFingerDoubleTapAction,
     isDocument: Boolean = false,
+    onGoToFirstPage: (() -> Unit)? = null,
 ): Modifier {
     if (action == TwoFingerDoubleTapAction.OFF) return this
-    return pointerInput(action, isDocument) {
+    return pointerInput(action, isDocument, onGoToFirstPage) {
         awaitPointerEventScope {
             var lastTwoFingerTapUpTime = 0L
             val maxMove = viewConfiguration.touchSlop * TWO_FINGER_SLOP_MULTIPLIER
@@ -217,7 +223,7 @@ fun Modifier.readerTwoFingerDoubleTap(
                 if (isTwoFingerTap) {
                     if (lastTwoFingerTapUpTime > 0L && gestureStartTime - lastTwoFingerTapUpTime <= doubleTapTimeoutMs) {
                         lastTwoFingerTapUpTime = 0L
-                        performTwoFingerDoubleTapAction(action, isDocument)
+                        performTwoFingerDoubleTapAction(action, isDocument, onGoToFirstPage)
                     } else {
                         lastTwoFingerTapUpTime = lastUpTime
                     }

@@ -2439,7 +2439,11 @@ private fun PdfReaderScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .readerTwoFingerDoubleTap(twoFingerDoubleTapAction, isDocument = true)
+                        .readerTwoFingerDoubleTap(
+                            action = twoFingerDoubleTapAction,
+                            isDocument = true,
+                            onGoToFirstPage = { scope.launch { jumpToPdfPage(0) } },
+                        )
                         .onGloballyPositioned { viewportBoundsInRoot = it.boundsInRoot() },
                 ) {
                     val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }

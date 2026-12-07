@@ -189,8 +189,8 @@ object Settings : DataStorePreferences(null) {
      */
     val useMedia3PlayerForLocalFiles = boolPref("use_media3_player_for_local_files", true)
 
-    // Maximum video length in minutes for playlist swipes.
-    val videoScrollToNext = intPref("video_scroll_to_next_mode", 5)
+    // Maximum video length in minutes for playlist swipes (-1 = always, 0 = off).
+    val videoScrollToNext = intPref("video_scroll_to_next_mode", -1)
     val media3SwapLevelGestures = boolPref("media3_swap_level_gestures", true)
 
     /**
