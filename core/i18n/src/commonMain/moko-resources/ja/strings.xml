@@ -869,6 +869,7 @@
     <string name="dark_theme">ダークテーマ</string>
     <string name="default_background_color">デフォルトの背景色</string>
     <string name="colorful_dark_theme">カラフルなダークテーマ</string>
+    <string name="color_theme">テーマ</string>
     <string name="color_theme_dark">テーマ（ダーク）</string>
     <string name="theme_selector">テーマ選択</string>
     <string name="grid_cards">グリッドカード</string>

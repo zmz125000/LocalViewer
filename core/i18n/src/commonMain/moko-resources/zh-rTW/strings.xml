@@ -831,6 +831,7 @@
     <string name="favorite_name">收藏圖庫</string>
     <string name="default_background_color">預設背景顏色</string>
     <string name="colorful_dark_theme">多彩主題</string>
+    <string name="color_theme">主題</string>
     <string name="color_theme_dark">主題（深色）</string>
     <string name="theme_selector">主題選擇器</string>
     <string name="grid_cards">網格卡片</string>

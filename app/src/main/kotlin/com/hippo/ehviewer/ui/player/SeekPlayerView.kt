@@ -126,7 +126,6 @@ class SeekPlayerView @JvmOverloads constructor(
     private var autoHideTimeoutMs = 0
     private var hiding = false
     private var showingSeekRowOnly = false
-    private val hideSeekRow = Runnable { if (showingSeekRowOnly) hideController() }
     private val seekClockBuffer = StringBuilder()
     private val seekClockFormatter = Formatter(seekClockBuffer)
 
@@ -177,7 +176,7 @@ class SeekPlayerView @JvmOverloads constructor(
             onPreviewMove = ::previewSeek
             onPreviewStop = {
                 endSeekPreview()
-                scheduleScrubChromeHide()
+                hideScrubChrome()
             }
         }
         // Stock layout lifts exo_progress by exo_styled_progress_margin_bottom (52dp) so it
@@ -405,7 +404,6 @@ class SeekPlayerView @JvmOverloads constructor(
 
     override fun hideController() {
         removeCallbacks(autoHideRunnable)
-        removeCallbacks(hideSeekRow)
         val bar = controllerView
         if (bar == null || bar.visibility != VISIBLE || hiding) {
             hiding = false
@@ -417,7 +415,7 @@ class SeekPlayerView @JvmOverloads constructor(
         bar.animate().cancel()
         bar.animate()
             .alpha(0f)
-            .setDuration(FADE_MS)
+            .setDuration(if (showingSeekRowOnly) LEVEL_OVERLAY_FADE_MS else FADE_MS)
             .withEndAction {
                 hiding = false
                 super.hideController()
@@ -448,16 +446,14 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     private fun restoreFullChrome() {
-        removeCallbacks(hideSeekRow)
         if (!showingSeekRowOnly) return
         showingSeekRowOnly = false
         findViewById<View>(R.id.video_controls_buttons)?.visibility = VISIBLE
     }
 
-    private fun scheduleScrubChromeHide() {
+    private fun hideScrubChrome() {
         if (showingSeekRowOnly) {
-            removeCallbacks(hideSeekRow)
-            postDelayed(hideSeekRow, SEEK_ROW_LINGER_MS)
+            hideController()
         } else if (isControllerFullyVisible) {
             scheduleAutoHide()
         }
@@ -1125,7 +1121,7 @@ class SeekPlayerView @JvmOverloads constructor(
                     val target = lastSeekMs.takeIf { event.actionMasked == MotionEvent.ACTION_UP && it != C.TIME_UNSET }
                     finishSeekDrag(target ?: current?.currentPosition)
                     target?.let { current?.seekTo(it) }
-                    scheduleScrubChromeHide()
+                    hideScrubChrome()
                     return true
                 }
             }
@@ -1203,7 +1199,6 @@ class SeekPlayerView @JvmOverloads constructor(
         previewPlayer = current
         previousSeekParameters = current.seekParameters
         removeCallbacks(autoHideRunnable)
-        removeCallbacks(hideSeekRow)
         setShowBuffering(SHOW_BUFFERING_NEVER)
         current.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         current.setScrubbingModeEnabled(true)
@@ -1226,7 +1221,6 @@ class SeekPlayerView @JvmOverloads constructor(
 
     companion object {
         private const val FADE_MS = 120L
-        private const val SEEK_ROW_LINGER_MS = 450L
         private const val LEVEL_OVERLAY_FADE_MS = 100L
     }
 }
