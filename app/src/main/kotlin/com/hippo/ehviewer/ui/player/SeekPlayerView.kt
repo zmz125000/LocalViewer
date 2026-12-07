@@ -432,7 +432,9 @@ class SeekPlayerView @JvmOverloads constructor(
         removeCallbacks(autoHideRunnable)
         if (controlMenu != null || levelDrag != null || seeking || previewPlayer != null || multiTouch ||
             showingSeekRowOnly || autoHideTimeoutMs <= 0 || hiding
-        ) return
+        ) {
+            return
+        }
         if (!shouldAutoHide()) return
         postDelayed(autoHideRunnable, autoHideTimeoutMs.toLong())
     }
