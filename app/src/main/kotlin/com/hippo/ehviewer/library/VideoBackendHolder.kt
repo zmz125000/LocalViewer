@@ -40,6 +40,8 @@ class VideoBackendHolder(
 
     fun currentSource(): ArchiveByteSource? = synchronized(lock) { source }
 
+    fun currentSource(token: String): ArchiveByteSource? = synchronized(lock) { source?.takeIf { this.token == token } }
+
     fun acquire(token: String, reason: String, open: () -> ArchiveByteSource): ArchiveByteSource = synchronized(operationLock) {
         val existing = synchronized(lock) {
             source?.takeIf { this.token == token }
