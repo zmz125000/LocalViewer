@@ -87,6 +87,7 @@ import com.hippo.ehviewer.ui.player.saveVideoFrame
 import com.hippo.ehviewer.ui.player.siblingTrackChoice
 import com.hippo.ehviewer.ui.player.supportsHdrToneMapping
 import com.hippo.ehviewer.ui.player.updateVideoSubtitleHistory
+import com.hippo.ehviewer.ui.player.videoExtractorsFactory
 import com.hippo.ehviewer.ui.player.videoTrackKey
 import com.hippo.ehviewer.util.setReaderColorMode
 import com.hippo.ehviewer.util.supportsWideColorGamut
@@ -1120,8 +1121,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setHandleAudioBecomingNoisy(true)
             .setDeviceVolumeControlEnabled(true)
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(this)
-            .setSubtitleParserFactory(Media3SubtitleParserFactory())
+        val subtitles = Media3SubtitleParserFactory()
+        val mediaSourceFactory = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles))
+            .setSubtitleParserFactory(subtitles)
         if (network) {
             mediaSourceFactory.setDataSourceFactory(DefaultDataSource.Factory(this, StreamDocDataSource.Factory()))
         }
