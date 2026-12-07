@@ -61,7 +61,7 @@ internal class AttachmentSkippingMatroskaExtractor(subtitles: SubtitleParser.Fac
             if (videoOnly && id == TRACK_ENTRY_ID) {
                 val track = getCurrentTrack(id)
                 // Unsupported tracks take MatroskaExtractor's block-skip path, before sample parsing.
-                if (track.type != C.TRACK_TYPE_VIDEO && track.codecId != null) track.codecId = ""
+                if (track.type != C.TRACK_TYPE_VIDEO && !track.codecId.isNullOrEmpty()) track.codecId = ""
             }
             super.endMasterElement(id)
         }
