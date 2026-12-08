@@ -20,7 +20,7 @@ import com.ehviewer.core.files.openFileDescriptor
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
-import com.hippo.ehviewer.Settings.archivePasswds
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.byteBufferSource
 import com.hippo.ehviewer.jni.closeArchive
@@ -36,6 +36,7 @@ import com.hippo.ehviewer.library.ArchiveAccess
 import com.hippo.ehviewer.library.ArchiveCoverCache
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.isZipArchiveFileName
+import com.hippo.ehviewer.util.ArchivePasswordStore
 import com.hippo.ehviewer.util.displayName
 import java.io.File
 import java.nio.ByteBuffer
@@ -48,8 +49,43 @@ import kotlinx.coroutines.launch
 import moe.tarsin.kt.install
 import okio.Path
 
+data class ArchivePasswordResult(
+    val password: String,
+    val rememberPassword: Boolean,
+    val addToPasswordBook: Boolean,
+)
+
 typealias PasswdInvalidator = (String) -> Boolean
-typealias PasswdProvider = suspend (PasswdInvalidator) -> String
+typealias PasswdProvider = suspend (PasswdInvalidator) -> ArchivePasswordResult
+
+@PublishedApi
+internal suspend inline fun resolveArchivePassword(
+    archiveKey: String,
+    crossinline passwdProvider: PasswdProvider,
+) {
+    if (!needPassword()) return
+    val remembered = withIOContext { ArchivePasswordStore.getForArchive(archiveKey) }
+    if (remembered != null && withIOContext { providePassword(remembered) }) {
+        return
+    }
+    if (Settings.archiveUsePasswordBook.value) {
+        val book = withIOContext { ArchivePasswordStore.getPasswordBook() }
+        for (pw in book) {
+            if (pw != remembered && withIOContext { providePassword(pw) }) {
+                return
+            }
+        }
+    }
+    val result = passwdProvider(::providePassword)
+    withIOContext {
+        if (result.rememberPassword) {
+            ArchivePasswordStore.setForArchive(archiveKey, result.password)
+        }
+        if (result.addToPasswordBook) {
+            ArchivePasswordStore.addToPasswordBook(result.password)
+        }
+    }
+}
 
 /** Library metadata must finish even if the reader destination is replaced. */
 // Public inline [useArchivePageLoader] inlines at call sites; property must be @PublishedApi.
@@ -83,9 +119,7 @@ suspend inline fun <T> useArchivePageLoader(
                 { _, _ -> closeArchive() },
             )
             check(opened > 0) { "Archive have no content!" }
-            if (needPassword() && archivePasswds.none(::providePassword)) {
-                archivePasswds += passwdProvider(::providePassword)
-            }
+            resolveArchivePassword(file.toString(), passwdProvider)
             val indexMap = if (imageNames.isEmpty() && memberPrefix.isEmpty()) {
                 null
             } else {

@@ -927,6 +927,13 @@
     <string name="filter_label">ブロッカーのタイプ</string>
     <string name="archive_passwd">パスワード</string>
     <string name="archive_need_passwd">アーカイブにはパスワードが必要です</string>
+    <string name="archive_remember_password">パスワードを記憶</string>
+    <string name="archive_use_password_book">パスワード帳を使用</string>
+    <string name="archive_add_to_password_book">パスワード帳に追加</string>
+    <string name="archive_clear_password_book">パスワード帳を消去</string>
+    <string name="archive_password_book_cleared">パスワード帳を消去しました</string>
+    <string name="settings_privacy_clear_archive_passwords">アーカイブのパスワードを消去</string>
+    <string name="archive_passwords_cleared">アーカイブのパスワードを消去しました</string>
     <string name="passwd_wrong">パスワードが違います</string>
     <string name="passwd_cannot_be_empty">パスワードは空欄にできません</string>
     <string name="list_tile_thumb_size">詳細モードのサムネイルの大きさ</string>

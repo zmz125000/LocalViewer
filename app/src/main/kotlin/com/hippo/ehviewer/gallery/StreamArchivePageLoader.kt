@@ -4,7 +4,6 @@ import arrow.autoCloseScope
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.Settings.archivePasswds
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.image.byteBufferSource
@@ -20,9 +19,7 @@ import com.hippo.ehviewer.jni.getStreamMemberUncSize
 import com.hippo.ehviewer.jni.isStreamIndexComplete
 import com.hippo.ehviewer.jni.isStreamTarIndex
 import com.hippo.ehviewer.jni.loadStreamIndex
-import com.hippo.ehviewer.jni.needPassword
 import com.hippo.ehviewer.jni.openArchiveStream
-import com.hippo.ehviewer.jni.providePassword
 import com.hippo.ehviewer.jni.releaseByteBuffer
 import com.hippo.ehviewer.library.ArchiveAccess
 import com.hippo.ehviewer.library.ArchiveByteSource
@@ -177,9 +174,7 @@ suspend inline fun <T> useStreamArchivePageLoader(
                 },
                 { _, _ -> closeArchive() },
             )
-            if (needPassword() && archivePasswds.none(::providePassword)) {
-                archivePasswds += passwdProvider(::providePassword)
-            }
+            resolveArchivePassword(cacheKey, passwdProvider)
 
             val format = when (val fmt = diskIndex?.format) {
                 "zip", "tar" -> fmt

@@ -5,13 +5,10 @@ import arrow.autoCloseScope
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.Settings.archivePasswds
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.jni.closeArchive
-import com.hippo.ehviewer.jni.needPassword
 import com.hippo.ehviewer.jni.openSolidSequential
-import com.hippo.ehviewer.jni.providePassword
 import com.hippo.ehviewer.jni.solidCurrentExtension
 import com.hippo.ehviewer.jni.solidCurrentName
 import com.hippo.ehviewer.jni.solidCurrentUncSize
@@ -127,9 +124,7 @@ suspend inline fun <T> useSolidExtractPageLoader(
                     // maxScanBytes = 0: no scan limit
                     val opened = openSolidSequential(bridge, sizeHint, 0L)
                     check(opened > 0) { "Solid sequential open failed" }
-                    if (needPassword() && archivePasswds.none(::providePassword)) {
-                        archivePasswds += passwdProvider(::providePassword)
-                    }
+                    resolveArchivePassword(cacheKey, passwdProvider)
                     solidOpen.set(true)
                 }
             }

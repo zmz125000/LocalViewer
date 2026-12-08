@@ -498,7 +498,24 @@ static jint zip_stream_open_from_cd(jboolean sort_entries, bool cover_only) {
             }
         }
 
-        if (gp_flag & 1) need_encrypt = true;
+        if (gp_flag & 1) {
+            need_encrypt = true;
+            // Encrypted ZIP (ZipCrypto or WinZip AES method 99) cannot be inflated directly
+            // by zip_stream_extract_entry; fall back to libarchive which handles decryption.
+            free(cd);
+            for (size_t i = 0; i < entryCount; i++) {
+                free((void *) entries[i].filename);
+            }
+            free(entries);
+            entries = NULL;
+            entryCount = 0;
+            max_file_size = 0;
+            use_zip_cd_index = false;
+            stream_index_finished_empty = false;
+            stream_scan_limit = saved_limit;
+            LOGI("Encrypted ZIP detected in CD — falling back to libarchive");
+            return 0;
+        }
 
         char *name = (char *) malloc(name_len + 1);
         if (!name) break;

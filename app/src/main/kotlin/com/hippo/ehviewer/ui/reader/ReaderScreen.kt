@@ -1530,14 +1530,10 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
         val path = args.path.toPath()
         val zipfile = ZipPaths.parseGallery(args.path)
         val zipPasswd: PasswdProvider = { invalidator ->
-            awaitInputText(
-                title = string(R.string.archive_need_passwd),
-                hint = string(R.string.archive_passwd),
+            awaitArchivePassword(
                 onUserDismiss = { nav.popBackStack() },
-            ) { text ->
-                ensure(text.isNotBlank()) { string(R.string.passwd_cannot_be_empty) }
-                ensure(invalidator(text)) { string(R.string.passwd_wrong) }
-            }
+                invalidator = invalidator,
+            )
         }
         when {
             zipfile != null -> {
@@ -1592,14 +1588,10 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
             memberPrefix = args.innerRel,
             imageNames = args.imageNames,
             passwdProvider = { invalidator ->
-                awaitInputText(
-                    title = string(R.string.archive_need_passwd),
-                    hint = string(R.string.archive_passwd),
+                awaitArchivePassword(
                     onUserDismiss = { nav.popBackStack() },
-                ) { text ->
-                    ensure(text.isNotBlank()) { string(R.string.passwd_cannot_be_empty) }
-                    ensure(invalidator(text)) { string(R.string.passwd_wrong) }
-                }
+                    invalidator = invalidator,
+                )
             },
             block = block,
         )
@@ -1714,14 +1706,10 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
                 info = info,
                 startPage = page,
                 passwdProvider = { invalidator ->
-                    awaitInputText(
-                        title = string(R.string.archive_need_passwd),
-                        hint = string(R.string.archive_passwd),
+                    awaitArchivePassword(
                         onUserDismiss = { nav.popBackStack() },
-                    ) { text ->
-                        ensure(text.isNotBlank()) { string(R.string.passwd_cannot_be_empty) }
-                        ensure(invalidator(text)) { string(R.string.passwd_wrong) }
-                    }
+                        invalidator = invalidator,
+                    )
                 },
                 block = block,
             )
@@ -1753,14 +1741,10 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
         val cacheKey = "smb:${source.id}:$remote"
         val titleHint = remote.substringAfterLast('/').ifEmpty { source.displayName }
         val passwdProvider: PasswdProvider = { invalidator ->
-            awaitInputText(
-                title = string(R.string.archive_need_passwd),
-                hint = string(R.string.archive_passwd),
+            awaitArchivePassword(
                 onUserDismiss = { nav.popBackStack() },
-            ) { text ->
-                ensure(text.isNotBlank()) { string(R.string.passwd_cannot_be_empty) }
-                ensure(invalidator(text)) { string(R.string.passwd_wrong) }
-            }
+                invalidator = invalidator,
+            )
         }
         if (document) {
             val documentFormat = when {
@@ -1863,14 +1847,10 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
         val cacheKey = "webdav:${source.id}:$remote"
         val titleHint = remote.substringAfterLast('/').ifEmpty { source.displayName }
         val passwdProvider: PasswdProvider = { invalidator ->
-            awaitInputText(
-                title = string(R.string.archive_need_passwd),
-                hint = string(R.string.archive_passwd),
+            awaitArchivePassword(
                 onUserDismiss = { nav.popBackStack() },
-            ) { text ->
-                ensure(text.isNotBlank()) { string(R.string.passwd_cannot_be_empty) }
-                ensure(invalidator(text)) { string(R.string.passwd_wrong) }
-            }
+                invalidator = invalidator,
+            )
         }
         // Offline-first: loaders hit disk cache before any HEAD/Range. No proactive probe
         // at entry — that delayed fully-cached opens and failed offline with timeouts.

@@ -42,6 +42,7 @@ import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.util.AppConfig
+import com.hippo.ehviewer.util.ArchivePasswordStore
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -241,6 +242,15 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 launch {
                     withIOContext { HttpShare.revokeAllAccess() }
                     launchSnackbar(httpShareAccessCleared)
+                }
+            }
+            val archivePasswordsCleared = stringResource(id = R.string.archive_passwords_cleared)
+            Preference(
+                title = stringResource(id = R.string.settings_privacy_clear_archive_passwords),
+            ) {
+                launch {
+                    withIOContext { ArchivePasswordStore.clearAll() }
+                    launchSnackbar(archivePasswordsCleared)
                 }
             }
             val appCacheCleared = stringResource(id = R.string.app_cache_cleared)
