@@ -24,13 +24,16 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -60,6 +63,9 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.alist.AlistRuntime
+import com.hippo.ehviewer.alist.AlistServerState
+import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaPermissions
@@ -72,6 +78,8 @@ import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.NavigationIcon
+import com.hippo.ehviewer.ui.screen.AlistEditorState
+import com.hippo.ehviewer.ui.screen.AlistStorageEditDialog
 import com.hippo.ehviewer.ui.screen.SmbEditDialog
 import com.hippo.ehviewer.ui.screen.SmbEditorState
 import com.hippo.ehviewer.ui.screen.WebDavEditDialog
@@ -107,9 +115,21 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     val folderRoots by LocalLibrary.folderOnlyRootsFlow().collectAsState(initial = emptyList())
     val smbSources by SmbRepository.sourcesFlow().collectAsState(initial = emptyList())
     val webDavSources by WebDavRepository.sourcesFlow().collectAsState(initial = emptyList())
+    val manualWebDavSources = remember(webDavSources) {
+        webDavSources.filterNot { AlistWebDavBridge.isAlistSource(it) }
+    }
+    val alistState by AlistRuntime.state.collectAsState()
+    val alistStorages by AlistRuntime.storages.collectAsState()
     val scanning by LocalLibrary.scanning.collectAsState()
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
+    var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (AlistRuntime.hasExistingData() || AlistRuntime.currentPortOrNull() != null) {
+            AlistRuntime.refreshStorages()
+        }
+    }
     val context = LocalContext.current
     val cannotGetLocation = stringResource(id = R.string.settings_download_cant_get_download_location)
     val alreadyAdded = stringResource(id = R.string.library_root_already_added)
@@ -411,7 +431,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
             item(key = "hdr-webdav") {
                 BrowseSectionHeader(stringResource(R.string.webdav))
             }
-            items(webDavSources, key = { "w-${it.id}" }) { source ->
+            items(manualWebDavSources, key = { "w-${it.id}" }) { source ->
                 ListItem(
                     headlineContent = { Text(source.displayName) },
                     supportingContent = {
@@ -463,6 +483,143 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                     title = stringResource(R.string.webdav_add),
                     onClick = { webDavEditor = WebDavEditorState() },
                 )
+            }
+
+            item(key = "hdr-alist") {
+                BrowseSectionHeader(stringResource(R.string.alist))
+            }
+            item(key = "alist-status") {
+                val statusText = when (val st = alistState) {
+                    AlistServerState.Unavailable -> stringResource(R.string.alist_unavailable)
+                    AlistServerState.Stopped -> stringResource(R.string.alist_stopped)
+                    AlistServerState.Starting -> stringResource(R.string.alist_starting)
+                    is AlistServerState.Running -> stringResource(R.string.alist_running, st.port)
+                    is AlistServerState.Error -> st.message
+                }
+                val isRunning = alistState is AlistServerState.Running
+                val isStarting = alistState is AlistServerState.Starting
+                val isAvailable = alistState !is AlistServerState.Unavailable
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.alist_server)) },
+                    supportingContent = { Text(statusText) },
+                    trailingContent = {
+                        if (isAvailable) {
+                            Row {
+                                if (isRunning) {
+                                    IconButton(
+                                        onClick = {
+                                            launchIO {
+                                                AlistRuntime.reloadStorages().onFailure { err ->
+                                                    launch { snackbar(err.message ?: string(R.string.alist_error)) }
+                                                }
+                                            }
+                                        },
+                                        shapes = IconButtonDefaults.shapes(),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = stringResource(R.string.alist_reload),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            launchIO {
+                                                AlistRuntime.stop().onFailure { err ->
+                                                    launch { snackbar(err.message ?: string(R.string.alist_error)) }
+                                                }
+                                            }
+                                        },
+                                        shapes = IconButtonDefaults.shapes(),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Stop,
+                                            contentDescription = stringResource(R.string.alist_stop),
+                                        )
+                                    }
+                                } else {
+                                    IconButton(
+                                        enabled = !isStarting,
+                                        onClick = {
+                                            launchIO {
+                                                AlistRuntime.ensureStarted().onFailure { err ->
+                                                    launch { snackbar(err.message ?: string(R.string.alist_error)) }
+                                                }
+                                            }
+                                        },
+                                        shapes = IconButtonDefaults.shapes(),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PlayArrow,
+                                            contentDescription = stringResource(R.string.alist_start),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+            items(alistStorages, key = { "alist-${it.id}" }) { storage ->
+                val title = storage.remark.trim().ifBlank { storage.displayLabel }
+                val subtitle = buildString {
+                    append(storage.driver)
+                    append(" · ")
+                    append(storage.mountPath)
+                    if (storage.status.isNotBlank()) {
+                        append(" · ")
+                        append(storage.status)
+                    }
+                }
+                ListItem(
+                    headlineContent = { Text(title) },
+                    supportingContent = { Text(subtitle) },
+                    trailingContent = {
+                        Row {
+                            Switch(
+                                checked = !storage.disabled,
+                                onCheckedChange = { enabled ->
+                                    launchIO {
+                                        AlistRuntime.setStorageEnabled(storage.id, enabled).onFailure { err ->
+                                            launch { snackbar(err.message ?: string(R.string.alist_error)) }
+                                        }
+                                    }
+                                },
+                            )
+                            IconButton(
+                                onClick = { alistEditor = AlistEditorState(storage) },
+                                shapes = IconButtonDefaults.shapes(),
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = stringResource(R.string.alist_edit_storage),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    launchIO {
+                                        AlistRuntime.deleteStorage(storage.id).onFailure { err ->
+                                            launch { snackbar(err.message ?: string(R.string.alist_error)) }
+                                        }
+                                    }
+                                },
+                                shapes = IconButtonDefaults.shapes(),
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.library_remove_root),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+            if (alistState !is AlistServerState.Unavailable) {
+                item(key = "add-alist") {
+                    AddSourceRow(
+                        title = stringResource(R.string.alist_add_storage),
+                        onClick = { alistEditor = AlistEditorState() },
+                    )
+                }
             }
         }
     }
@@ -611,6 +768,14 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                 }
                 webDavEditor = null
             }.takeIf { state.id != 0L },
+        )
+    }
+
+    alistEditor?.let { state ->
+        AlistStorageEditDialog(
+            state = state,
+            onDismiss = { alistEditor = null },
+            onSaved = { alistEditor = null },
         )
     }
 }

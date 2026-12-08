@@ -1455,4 +1455,23 @@
     <string name="http_share_access_always">Always</string>
     <string name="settings_privacy_clear_http_share_access">Clear Share via HTTP access</string>
     <string name="http_share_access_cleared">Share via HTTP access cleared</string>
+    <string name="alist">AList</string>
+    <string name="alist_server">Embedded AList service</string>
+    <string name="alist_add_storage">Add AList cloud drive</string>
+    <string name="alist_edit_storage">Edit AList cloud drive</string>
+    <string name="alist_driver">Driver</string>
+    <string name="alist_select_driver">Select cloud drive driver</string>
+    <string name="alist_search_driver">Search drivers</string>
+    <string name="alist_mount_path">Mount path</string>
+    <string name="alist_webdav_policy">WebDAV policy</string>
+    <string name="alist_cache_expiration">Cache expiration (min)</string>
+    <string name="alist_starting">Starting AList…</string>
+    <string name="alist_stopped">Stopped</string>
+    <string name="alist_running">Running on 127.0.0.1:%1$d</string>
+    <string name="alist_unavailable">AList native library not bundled for this ABI</string>
+    <string name="alist_start">Start AList</string>
+    <string name="alist_stop">Stop AList</string>
+    <string name="alist_reload">Reload storages</string>
+    <string name="alist_retry">Retry</string>
+    <string name="alist_error">AList operation failed</string>
 </resources>

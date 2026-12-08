@@ -761,7 +761,15 @@ object WebDavClient {
      * the tunnel is up. Keep call sites on [connectBaseUrl] so merges stay one-line.
      * Cache / config identity stays on [WebDavSourceEntity.baseUrl].
      */
-    fun connectBaseUrl(source: WebDavSourceEntity): String = source.baseUrl
+    fun connectBaseUrl(source: WebDavSourceEntity): String {
+        if (com.hippo.ehviewer.alist.AlistWebDavBridge.isAlistSource(source)) {
+            val port = com.hippo.ehviewer.alist.AlistRuntime.currentPortOrNull()
+            if (port != null) {
+                return com.hippo.ehviewer.alist.AlistWebDavBridge.davBaseUrl(port)
+            }
+        }
+        return source.baseUrl
+    }
 
     fun rootUrl(source: WebDavSourceEntity): Url {
         val base = normalizeBaseUrl(connectBaseUrl(source))

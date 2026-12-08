@@ -21,12 +21,16 @@ val supportedAbis = arrayOf("arm64-v8a", "x86_64", "armeabi-v7a")
 // Ship JPEG XL export by default; allow smaller builds with -PjxlEncoder=false.
 val jxlEncoderEnabled = providers.gradleProperty("jxlEncoder").map(String::toBoolean).getOrElse(true)
 
-// GitHub release APKs: LocalViewer-<tag>-{default|easytier}-<abi>.apk
+// GitHub release APKs: LocalViewer-<tag>-{default|easytier|alist}-<abi>.apk
 // Product flavor stays "default"; channel identifies the installed build family.
 val releaseChannel = if (
     file("src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so").exists()
 ) {
     "easytier"
+} else if (
+    file("src/main/jniLibs/arm64-v8a/libalist_jni.so").exists()
+) {
+    "alist"
 } else {
     "default"
 }
@@ -37,8 +41,8 @@ android {
             isEnable = true
             reset()
             if (isRelease) {
-                // EasyTier release is arm64-only (matches GitHub asset naming).
-                if (releaseChannel == "easytier") {
+                // EasyTier / AList releases are arm64-only (matches GitHub asset naming).
+                if (releaseChannel == "easytier" || releaseChannel == "alist") {
                     include("arm64-v8a")
                     isUniversalApk = false
                 } else {
@@ -97,7 +101,7 @@ android {
         buildConfigField("String", "RELEASE_CHANNEL", "\"$releaseChannel\"")
         ndk {
             if (isRelease) {
-                if (releaseChannel != "easytier") {
+                if (releaseChannel != "easytier" && releaseChannel != "alist") {
                     abiFilters.addAll(supportedAbis)
                 }
             }

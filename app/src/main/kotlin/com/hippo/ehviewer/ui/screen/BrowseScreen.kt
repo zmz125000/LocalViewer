@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.SdCard
@@ -54,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
@@ -73,6 +73,8 @@ import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.alist.AlistRuntime
+import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.BrowseFavorites
@@ -173,6 +175,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
 
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
+    var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
     // Pending role and access mode for the next OpenDocumentTree result.
     var pendingSafRole by remember { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
     var pendingSafAccessMode by remember { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
@@ -301,7 +304,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         navigate(SmbBrowserScreenDestination(source.id, ""))
     }
 
-    fun openWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
+    fun navigateWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
         ExplorerWindows.prepareSpawn()
         BrowseSession.setWebDavSegments(source.id, emptyList())
         BrowseSession.setWebDavPhotoGrid(source.id, null)
@@ -309,6 +312,21 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         ExplorerWindows.finishWebDavSpawn(source.id, source.displayName)
         ExplorerWindows.activeId?.let { NavTabWindows.remember(NavTabWindows.Tab.Browse, it) }
         navigate(WebDavBrowserScreenDestination(source.id, ""))
+    }
+
+    fun openWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
+        if (AlistWebDavBridge.isAlistSource(source) && AlistRuntime.currentPortOrNull() == null) {
+            launch {
+                val res = AlistRuntime.ensureStarted()
+                if (res.isSuccess) {
+                    navigateWebDav(source)
+                } else {
+                    snackbar(res.exceptionOrNull()?.message ?: string(R.string.alist_error))
+                }
+            }
+        } else {
+            navigateWebDav(source)
+        }
     }
 
     fun saveWebDav(saved: WebDavEditorState, password: String) {
@@ -468,12 +486,12 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         )
                     }
                     IconButton(
-                        onClick = { launchAddLocalSource(LIBRARY_ROOT_ROLE_FOLDER) },
+                        onClick = { alistEditor = AlistEditorState() },
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
-                            Icons.Default.CreateNewFolder,
-                            contentDescription = stringResource(R.string.library_add_folder_source),
+                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_alist),
+                            contentDescription = stringResource(R.string.alist_add_storage),
                         )
                     }
                     IconButton(
@@ -562,11 +580,21 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                     }
                     items(webDavSources, key = { "w-${it.id}" }) { source ->
                         val favorited = BrowseFavorites.webDavKey(source.id) in favoriteKeys
+                        val isAlist = AlistWebDavBridge.isAlistSource(source)
                         BrowseRootCard(
                             title = source.displayName,
                             subtitle = webDavSubtitle(source),
                             favorited = favorited,
-                            icon = { Icon(Icons.Default.Cloud, contentDescription = null) },
+                            icon = {
+                                if (isAlist) {
+                                    Icon(
+                                        painter = painterResource(com.hippo.ehviewer.R.drawable.ic_alist),
+                                        contentDescription = null,
+                                    )
+                                } else {
+                                    Icon(Icons.Default.Cloud, contentDescription = null)
+                                }
+                            },
                             onClick = { openWebDav(source) },
                             onLongClick = {
                                 notifyFavoriteToggle(BrowseFavorites.toggleWebDav(source.id))
@@ -683,13 +711,22 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         }
                         items(webDavSources, key = { "w-${it.id}" }) { source ->
                             val favorited = BrowseFavorites.webDavKey(source.id) in favoriteKeys
+                            val isAlist = AlistWebDavBridge.isAlistSource(source)
                             ListItem(
                                 headlineContent = {
                                     BrowseFavoriteTitle(name = source.displayName, favorited = favorited)
                                 },
                                 supportingContent = { Text(webDavSubtitle(source)) },
                                 leadingContent = {
-                                    Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    if (isAlist) {
+                                        Icon(
+                                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_alist),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    } else {
+                                        Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -778,6 +815,14 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
             }.takeIf { state.id != 0L },
         )
     }
+
+    alistEditor?.let { state ->
+        AlistStorageEditDialog(
+            state = state,
+            onDismiss = { alistEditor = null },
+            onSaved = { alistEditor = null },
+        )
+    }
 }
 
 @Composable
@@ -794,11 +839,17 @@ internal fun storageKindIcon(volume: UsbVolume) = when (volume.kind) {
     ExternalStorageKind.UsbDrive -> Icons.Default.Usb
 }
 
-internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourceEntity): String = buildString {
-    append(source.baseUrl.trimEnd('/'))
-    if (source.pathPrefix.isNotBlank()) {
-        append('/')
-        append(source.pathPrefix.trim('/'))
+internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourceEntity): String {
+    if (AlistWebDavBridge.isAlistSource(source)) {
+        val mount = source.pathPrefix.trim().trim('/')
+        return if (mount.isEmpty()) "AList" else "AList · /$mount"
+    }
+    return buildString {
+        append(source.baseUrl.trimEnd('/'))
+        if (source.pathPrefix.isNotBlank()) {
+            append('/')
+            append(source.pathPrefix.trim('/'))
+        }
     }
 }
 

@@ -2,6 +2,10 @@
     native <methods>;
 }
 
+-keep class com.hippo.ehviewer.alist.AlistJni {
+    *;
+}
+
 # archive.c openArchiveStream uses GetMethodID("nativeRead"/"nativeSeek") on the
 # Kotlin bridge. R8 must not rename/shrink these or release aborts with NoSuchMethodError
 # (debug has minify off). Cover thumbs open the stream when browsing network archives.
