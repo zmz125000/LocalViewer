@@ -22,11 +22,13 @@ import com.hippo.ehviewer.jni.loadStreamIndex
 import com.hippo.ehviewer.jni.needPassword
 import com.hippo.ehviewer.jni.openArchiveStream
 import com.hippo.ehviewer.jni.openSolidSequential
+import com.hippo.ehviewer.jni.providePassword
 import com.hippo.ehviewer.jni.releaseByteBuffer
 import com.hippo.ehviewer.jni.solidCurrentExtension
 import com.hippo.ehviewer.jni.solidExtractCurrentToFd
 import com.hippo.ehviewer.jni.solidNextPlayable
 import com.hippo.ehviewer.library.document.MobiText
+import com.hippo.ehviewer.util.ArchivePasswordStore
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -587,18 +589,32 @@ object ArchiveCoverCache {
                                     }
                                 }
                                 currentCoroutineContext().ensureActive()
+                                val encrypted = needPassword()
                                 when {
                                     n <= 0 -> {
-                                        val empty = zeroImagesResult(
-                                            archiveSize,
-                                            if (isZip) 0L else scanCapNonZip,
-                                        )
-                                        if (empty is CoverEnsureResult.NoImages && isZip && !openedFromDisk) {
-                                            persistEmptyZipIndex(cacheKey, archiveSize)
+                                        // Never classify a password-protected archive as empty / non-gallery.
+                                        if (encrypted) {
+                                            StreamExtractOutcome.Terminal(CoverEnsureResult.Skip)
+                                        } else {
+                                            val empty = zeroImagesResult(
+                                                archiveSize,
+                                                if (isZip) 0L else scanCapNonZip,
+                                            )
+                                            if (empty is CoverEnsureResult.NoImages && isZip && !openedFromDisk) {
+                                                persistEmptyZipIndex(cacheKey, archiveSize)
+                                            }
+                                            StreamExtractOutcome.Terminal(empty)
                                         }
-                                        StreamExtractOutcome.Terminal(empty)
                                     }
-                                    needPassword() -> StreamExtractOutcome.Terminal(CoverEnsureResult.Skip)
+                                    encrypted -> {
+                                        if (tryUnlockArchiveForCover(cacheKey)) {
+                                            currentCoroutineContext().ensureActive()
+                                            val page0 = extractPage0Bytes(bridge)
+                                            StreamExtractOutcome.Page0(page0.bytes, page0.extHint)
+                                        } else {
+                                            StreamExtractOutcome.Terminal(CoverEnsureResult.Skip)
+                                        }
+                                    }
                                     else -> {
                                         if (!openedFromDisk && isZip) {
                                             persistZipSeekIndex(cacheKey, archiveSize, n)
@@ -640,6 +656,23 @@ object ArchiveCoverCache {
                 if (thumb != null) CoverEnsureResult.Hit(thumb) else CoverEnsureResult.Skip
             }
         }
+    }
+
+    /**
+     * Try remembered archive password and (when enabled) the encrypted password book to
+     * unlock an encrypted archive for thumbnail extraction. Never prompts the user.
+     */
+    private suspend fun tryUnlockArchiveForCover(archiveKey: String): Boolean {
+        val remembered = ArchivePasswordStore.getForArchive(archiveKey)
+        if (remembered != null && providePassword(remembered)) return true
+        if (Settings.archiveUsePasswordBook.value) {
+            val book = ArchivePasswordStore.getPasswordBook()
+            for (pw in book) {
+                currentCoroutineContext().ensureActive()
+                if (pw != remembered && providePassword(pw)) return true
+            }
+        }
+        return false
     }
 
     /** Load [ArchiveStreamPageCache] seek table and bind for page-0 extract. */
@@ -982,8 +1015,8 @@ object ArchiveCoverCache {
                                 currentCoroutineContext().ensureActive()
                                 val idx = bridge.checkedNative { solidNextPlayable() }
                                 if (idx < 0) {
-                                    if (needPassword()) {
-                                        logcat("SolidCover") { "passworded solid skipped key=$cacheKey" }
+                                    if (needPassword() || idx == -2) {
+                                        logcat("SolidCover") { "passworded or unreadable solid skipped key=$cacheKey idx=$idx" }
                                         return@tryWithArchive SolidExtractOutcome.Terminal(CoverEnsureResult.Skip)
                                     }
                                     val limited = isArchiveScanLimited()
@@ -1006,8 +1039,15 @@ object ArchiveCoverCache {
                                 }
                                 currentCoroutineContext().ensureActive()
                                 if (needPassword()) {
-                                    logcat("SolidCover") { "passworded solid skipped key=$cacheKey" }
-                                    return@tryWithArchive SolidExtractOutcome.Terminal(CoverEnsureResult.Skip)
+                                    if (!tryUnlockArchiveForCover(cacheKey)) {
+                                        logcat("SolidCover") { "passworded solid skipped key=$cacheKey" }
+                                        return@tryWithArchive SolidExtractOutcome.Terminal(CoverEnsureResult.Skip)
+                                    }
+                                    // providePassword() re-opened solid_ctx clean at index 0; re-advance to page 0.
+                                    val unlockedIdx = bridge.checkedNative { solidNextPlayable() }
+                                    if (unlockedIdx < 0) {
+                                        return@tryWithArchive SolidExtractOutcome.Terminal(CoverEnsureResult.Skip)
+                                    }
                                 }
                                 val ext = solidCurrentExtension().ifBlank { "bin" }.take(8)
                                 val tmp = File(

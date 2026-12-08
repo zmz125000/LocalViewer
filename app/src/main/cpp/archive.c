@@ -1579,6 +1579,14 @@ static int archive_get_ctx(archive_ctx **ctxptr, int idx) {
     return 0;
 }
 
+static bool archive_error_indicates_password(struct archive *arc) {
+    if (!arc) return false;
+    if (archive_read_has_encrypted_entries(arc) == 1) return true;
+    const char *err = archive_error_string(arc);
+    if (!err) return false;
+    return strcasestr(err, "passphrase") != NULL || strcasestr(err, "encrypted") != NULL;
+}
+
 /**
  * Stream open: ZIP EOCD+CD, then TAR header-only index; libarchive as last resort.
  * @param cover_only thumb path: one natural-first ZIP entry / first TAR image only.
@@ -1658,7 +1666,10 @@ static jint archive_open_stream_single_pass(jboolean sort_entries, bool cover_on
          entryCount, (long long) stream_bytes_read,
          stream_scan_hit_limit ? ", scan cap" : "");
     if (!entryCount) {
-        if (last_r == ARCHIVE_EOF || stream_scan_hit_limit) {
+        if (archive_error_indicates_password(ctx->arc)) {
+            need_encrypt = true;
+            LOGI("Encrypted archive header detected (stream libarchive)");
+        } else if (last_r == ARCHIVE_EOF || stream_scan_hit_limit) {
             stream_index_finished_empty = true;
         } else {
             LOGE("%s%s", "Archive read failed: ", archive_error_string(ctx->arc));
@@ -1694,7 +1705,12 @@ static jint archive_open_common(JNIEnv *env, jboolean sort_entries, bool cover_o
     entryCount = archive_list_all_entries(ctx);
     LOGI("%s%zu%s", "Found ", entryCount, " images in archive");
     if (!entryCount) {
-        LOGE("%s%s", "Archive read failed: ", archive_error_string(ctx->arc));
+        if (archive_error_indicates_password(ctx->arc)) {
+            need_encrypt = true;
+            LOGI("Encrypted archive header detected (local libarchive)");
+        } else {
+            LOGE("%s%s", "Archive read failed: ", archive_error_string(ctx->arc));
+        }
         archive_release_ctx(ctx);
         return 0;
     }
@@ -1973,7 +1989,12 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_solidNextPlayable(JNIEnv *env, jclass thiz
         pthread_mutex_unlock(&stream_mutex);
         return -1;
     }
-    LOGE("%s%s", "solidNextPlayable: ", archive_error_string(solid_ctx->arc));
+    if (archive_error_indicates_password(solid_ctx->arc)) {
+        need_encrypt = true;
+        LOGI("Encrypted archive header detected (solid)");
+    } else {
+        LOGE("%s%s", "solidNextPlayable: ", archive_error_string(solid_ctx->arc));
+    }
     pthread_mutex_unlock(&stream_mutex);
     return -2;
 }
