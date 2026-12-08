@@ -1,0 +1,1815 @@
+diff --git a/libarchive/archive_cryptor.c b/libarchive/archive_cryptor.c
+index bece2b4..1982d41 100644
+--- a/libarchive/archive_cryptor.c
++++ b/libarchive/archive_cryptor.c
+@@ -112,6 +112,15 @@ pbkdf2_sha1(const char *pw, size_t pw_len, const uint8_t *salt,
+ 	return 0;
+ }
+ 
++static int
++pbkdf2_sha256(const char *pw, size_t pw_len, const uint8_t *salt,
++    size_t salt_len, unsigned rounds, uint8_t *derived_key,
++    size_t derived_key_len) {
++	pbkdf2_hmac_sha256((unsigned)pw_len, (const uint8_t *)pw, rounds,
++	    salt_len, salt, derived_key_len, derived_key);
++	return 0;
++}
++
+ #elif defined(HAVE_LIBCRYPTO) && defined(HAVE_PKCS5_PBKDF2_HMAC_SHA1)
+ 
+ static int
+@@ -124,6 +133,17 @@ pbkdf2_sha1(const char *pw, size_t pw_len, const uint8_t *salt,
+ 	return 0;
+ }
+ 
++static int
++pbkdf2_sha256(const char *pw, size_t pw_len, const uint8_t *salt,
++    size_t salt_len, unsigned rounds, uint8_t *derived_key,
++    size_t derived_key_len) {
++
++	if (PKCS5_PBKDF2_HMAC(pw, (int)pw_len, salt, (int)salt_len,
++	    (int)rounds, EVP_sha256(), (int)derived_key_len, derived_key) != 1)
++		return -1;
++	return 0;
++}
++
+ #else
+ 
+ /* Stub */
+@@ -141,6 +161,20 @@ pbkdf2_sha1(const char *pw, size_t pw_len, const uint8_t *salt,
+ 	return CRYPTOR_STUB_FUNCTION; /* UNSUPPORTED */
+ }
+ 
++static int
++pbkdf2_sha256(const char *pw, size_t pw_len, const uint8_t *salt,
++    size_t salt_len, unsigned rounds, uint8_t *derived_key,
++    size_t derived_key_len) {
++	(void)pw; /* UNUSED */
++	(void)pw_len; /* UNUSED */
++	(void)salt; /* UNUSED */
++	(void)salt_len; /* UNUSED */
++	(void)rounds; /* UNUSED */
++	(void)derived_key; /* UNUSED */
++	(void)derived_key_len; /* UNUSED */
++	return CRYPTOR_STUB_FUNCTION; /* UNSUPPORTED */
++}
++
+ #endif
+ 
+ #ifdef ARCHIVE_CRYPTOR_USE_Apple_CommonCrypto
+@@ -369,6 +403,101 @@ aes_ctr_release(archive_crypto_ctx *ctx)
+ 	return 0;
+ }
+ 
++static int
++aes_cbc_init(archive_crypto_ctx *ctx, const uint8_t *key, size_t key_len,
++    const uint8_t *iv)
++{
++	if (key_len != AES128_KEY_SIZE && key_len != AES192_KEY_SIZE &&
++	    key_len != AES256_KEY_SIZE)
++		return -1;
++	memset(ctx, 0, sizeof(*ctx));
++	ctx->key_len = (unsigned)key_len;
++	memcpy(ctx->key, key, key_len);
++	memcpy(ctx->nonce, iv, AES_BLOCK_SIZE);
++#if NETTLE_VERSION_MAJOR < 3
++	aes_set_decrypt_key(&ctx->ctx, key_len, key);
++#else
++	switch (key_len) {
++	case AES128_KEY_SIZE:
++		aes128_set_decrypt_key(&ctx->ctx.c128, key);
++		break;
++	case AES192_KEY_SIZE:
++		aes192_set_decrypt_key(&ctx->ctx.c192, key);
++		break;
++	case AES256_KEY_SIZE:
++		aes256_set_decrypt_key(&ctx->ctx.c256, key);
++		break;
++	default:
++		return -1;
++	}
++#endif
++	return 0;
++}
++
++static int
++aes_cbc_update(archive_crypto_ctx *ctx, const uint8_t *in, size_t in_len,
++    uint8_t *out)
++{
++	if (in_len == 0)
++		return 0;
++	if ((in_len % AES_BLOCK_SIZE) != 0)
++		return -1;
++#if NETTLE_VERSION_MAJOR < 3
++	cbc_decrypt(&ctx->ctx, (nettle_cipher_func *)aes_decrypt,
++	    AES_BLOCK_SIZE, ctx->nonce, in_len, out, in);
++#else
++	switch (ctx->key_len) {
++	case AES128_KEY_SIZE:
++		cbc_decrypt(&ctx->ctx.c128, (nettle_cipher_func *)aes128_decrypt,
++		    AES_BLOCK_SIZE, ctx->nonce, in_len, out, in);
++		break;
++	case AES192_KEY_SIZE:
++		cbc_decrypt(&ctx->ctx.c192, (nettle_cipher_func *)aes192_decrypt,
++		    AES_BLOCK_SIZE, ctx->nonce, in_len, out, in);
++		break;
++	case AES256_KEY_SIZE:
++		cbc_decrypt(&ctx->ctx.c256, (nettle_cipher_func *)aes256_decrypt,
++		    AES_BLOCK_SIZE, ctx->nonce, in_len, out, in);
++		break;
++	default:
++		return -1;
++	}
++#endif
++	return 0;
++}
++
++static int
++aes_cbc_release(archive_crypto_ctx *ctx)
++{
++	memset(ctx, 0, sizeof(*ctx));
++	return 0;
++}
++
++static int
++cryptor_sha256_init(archive_cryptor_sha256_ctx *ctx)
++{
++	sha256_init(ctx);
++	return 0;
++}
++
++static int
++cryptor_sha256_update(archive_cryptor_sha256_ctx *ctx, const void *in, size_t in_len)
++{
++	sha256_update(ctx, in_len, (const uint8_t *)in);
++	return 0;
++}
++
++static int
++cryptor_sha256_final(archive_cryptor_sha256_ctx *ctx, uint8_t *out)
++{
++#if NETTLE_VERSION_MAJOR >= 4
++	sha256_digest(ctx, out);
++#else
++	sha256_digest(ctx, SHA256_DIGEST_SIZE, out);
++#endif
++	return 0;
++}
++
+ #elif defined(HAVE_LIBCRYPTO)
+ 
+ static int
+@@ -416,6 +545,96 @@ aes_ctr_release(archive_crypto_ctx *ctx)
+ 	return 0;
+ }
+ 
++static int
++aes_cbc_init(archive_crypto_ctx *ctx, const uint8_t *key, size_t key_len,
++    const uint8_t *iv)
++{
++	const EVP_CIPHER *cipher;
++
++	switch (key_len) {
++	case 16: cipher = EVP_aes_128_cbc(); break;
++	case 24: cipher = EVP_aes_192_cbc(); break;
++	case 32: cipher = EVP_aes_256_cbc(); break;
++	default: return -1;
++	}
++	if ((ctx->ctx = EVP_CIPHER_CTX_new()) == NULL)
++		return -1;
++	ctx->type = cipher;
++	ctx->key_len = (unsigned)key_len;
++	memcpy(ctx->key, key, key_len);
++	memcpy(ctx->nonce, iv, AES_BLOCK_SIZE);
++	if (EVP_DecryptInit_ex(ctx->ctx, cipher, NULL, key, iv) != 1) {
++		EVP_CIPHER_CTX_free(ctx->ctx);
++		ctx->ctx = NULL;
++		return -1;
++	}
++	EVP_CIPHER_CTX_set_padding(ctx->ctx, 0);
++	return 0;
++}
++
++static int
++aes_cbc_update(archive_crypto_ctx *ctx, const uint8_t *in, size_t in_len,
++    uint8_t *out)
++{
++	int outl = 0;
++
++	if (in_len == 0)
++		return 0;
++	if ((in_len % AES_BLOCK_SIZE) != 0)
++		return -1;
++	if (EVP_DecryptUpdate(ctx->ctx, out, &outl, in, (int)in_len) != 1)
++		return -1;
++	return 0;
++}
++
++static int
++aes_cbc_release(archive_crypto_ctx *ctx)
++{
++	if (ctx->ctx) {
++		EVP_CIPHER_CTX_free(ctx->ctx);
++		ctx->ctx = NULL;
++	}
++	OPENSSL_cleanse(ctx->key, sizeof(ctx->key));
++	OPENSSL_cleanse(ctx->nonce, sizeof(ctx->nonce));
++	return 0;
++}
++
++static int
++cryptor_sha256_init(archive_cryptor_sha256_ctx *ctx)
++{
++	*ctx = EVP_MD_CTX_new();
++	if (*ctx == NULL)
++		return -1;
++	if (EVP_DigestInit_ex(*ctx, EVP_sha256(), NULL) != 1) {
++		EVP_MD_CTX_free(*ctx);
++		*ctx = NULL;
++		return -1;
++	}
++	return 0;
++}
++
++static int
++cryptor_sha256_update(archive_cryptor_sha256_ctx *ctx, const void *in, size_t in_len)
++{
++	if (*ctx == NULL)
++		return -1;
++	return EVP_DigestUpdate(*ctx, in, in_len) == 1 ? 0 : -1;
++}
++
++static int
++cryptor_sha256_final(archive_cryptor_sha256_ctx *ctx, uint8_t *out)
++{
++	unsigned int len = 32;
++	int ok;
++
++	if (*ctx == NULL)
++		return -1;
++	ok = EVP_DigestFinal_ex(*ctx, out, &len);
++	EVP_MD_CTX_free(*ctx);
++	*ctx = NULL;
++	return ok == 1 ? 0 : -1;
++}
++
+ #else
+ 
+ #define ARCHIVE_CRYPTOR_STUB
+@@ -443,6 +662,50 @@ aes_ctr_release(archive_crypto_ctx *ctx)
+ 	return 0;
+ }
+ 
++static int
++aes_cbc_init(archive_crypto_ctx *ctx, const uint8_t *key, size_t key_len,
++    const uint8_t *iv)
++{
++	(void)ctx; (void)key; (void)key_len; (void)iv;
++	return CRYPTOR_STUB_FUNCTION;
++}
++
++static int
++aes_cbc_update(archive_crypto_ctx *ctx, const uint8_t *in, size_t in_len,
++    uint8_t *out)
++{
++	(void)ctx; (void)in; (void)in_len; (void)out;
++	return CRYPTOR_STUB_FUNCTION;
++}
++
++static int
++aes_cbc_release(archive_crypto_ctx *ctx)
++{
++	(void)ctx;
++	return 0;
++}
++
++static int
++cryptor_sha256_init(archive_cryptor_sha256_ctx *ctx)
++{
++	(void)ctx;
++	return CRYPTOR_STUB_FUNCTION;
++}
++
++static int
++cryptor_sha256_update(archive_cryptor_sha256_ctx *ctx, const void *in, size_t in_len)
++{
++	(void)ctx; (void)in; (void)in_len;
++	return CRYPTOR_STUB_FUNCTION;
++}
++
++static int
++cryptor_sha256_final(archive_cryptor_sha256_ctx *ctx, uint8_t *out)
++{
++	(void)ctx; (void)out;
++	return CRYPTOR_STUB_FUNCTION;
++}
++
+ #endif
+ 
+ #ifdef ARCHIVE_CRYPTOR_STUB
+@@ -512,10 +775,17 @@ aes_ctr_update(archive_crypto_ctx *ctx, const uint8_t * const in,
+ const struct archive_cryptor __archive_cryptor =
+ {
+   &pbkdf2_sha1,
++  &pbkdf2_sha256,
+   &aes_ctr_init,
+   &aes_ctr_update,
+   &aes_ctr_release,
+   &aes_ctr_init,
+   &aes_ctr_update,
+   &aes_ctr_release,
++  &aes_cbc_init,
++  &aes_cbc_update,
++  &aes_cbc_release,
++  &cryptor_sha256_init,
++  &cryptor_sha256_update,
++  &cryptor_sha256_final,
+ };
+diff --git a/libarchive/archive_cryptor_private.h b/libarchive/archive_cryptor_private.h
+index 8a01394..e566064 100644
+--- a/libarchive/archive_cryptor_private.h
++++ b/libarchive/archive_cryptor_private.h
+@@ -96,6 +96,8 @@ typedef struct {
+ #include <nettle/pbkdf2.h>
+ #endif
+ #include <nettle/aes.h>
++#include <nettle/cbc.h>
++#include <nettle/sha2.h>
+ #include <nettle/version.h>
+ #define	ARCHIVE_CRYPTOR_USE_NETTLE 1
+ 
+@@ -120,6 +122,8 @@ typedef struct {
+ 	unsigned	encr_pos;
+ } archive_crypto_ctx;
+ 
++typedef struct sha256_ctx archive_cryptor_sha256_ctx;
++
+ #elif defined(HAVE_LIBCRYPTO)
+ #include "archive_openssl_evp_private.h"
+ #define	ARCHIVE_CRYPTOR_USE_OPENSSL 1
+@@ -136,17 +140,22 @@ typedef struct {
+ 	unsigned	encr_pos;
+ } archive_crypto_ctx;
+ 
++typedef EVP_MD_CTX *archive_cryptor_sha256_ctx;
++
+ #else
+ 
+ #define AES_BLOCK_SIZE	16
+ #define AES_MAX_KEY_SIZE 32
+ typedef int archive_crypto_ctx;
++typedef int archive_cryptor_sha256_ctx;
+ 
+ #endif
+ 
+ /* defines */
+ #define archive_pbkdf2_sha1(pw, pw_len, salt, salt_len, rounds, dk, dk_len)\
+   __archive_cryptor.pbkdf2sha1(pw, pw_len, salt, salt_len, rounds, dk, dk_len)
++#define archive_pbkdf2_sha256(pw, pw_len, salt, salt_len, rounds, dk, dk_len)\
++  __archive_cryptor.pbkdf2sha256(pw, pw_len, salt, salt_len, rounds, dk, dk_len)
+ 
+ #define archive_decrypto_aes_ctr_init(ctx, key, key_len) \
+   __archive_cryptor.decrypto_aes_ctr_init(ctx, key, key_len)
+@@ -155,6 +164,20 @@ typedef int archive_crypto_ctx;
+ #define archive_decrypto_aes_ctr_release(ctx) \
+   __archive_cryptor.decrypto_aes_ctr_release(ctx)
+ 
++#define archive_decrypto_aes_cbc_init(ctx, key, key_len, iv) \
++  __archive_cryptor.decrypto_aes_cbc_init(ctx, key, key_len, iv)
++#define archive_decrypto_aes_cbc_update(ctx, in, in_len, out) \
++  __archive_cryptor.decrypto_aes_cbc_update(ctx, in, in_len, out)
++#define archive_decrypto_aes_cbc_release(ctx) \
++  __archive_cryptor.decrypto_aes_cbc_release(ctx)
++
++#define archive_cryptor_sha256_init(ctx) \
++  __archive_cryptor.sha256_init(ctx)
++#define archive_cryptor_sha256_update(ctx, in, in_len) \
++  __archive_cryptor.sha256_update(ctx, in, in_len)
++#define archive_cryptor_sha256_final(ctx, out) \
++  __archive_cryptor.sha256_final(ctx, out)
++
+ #define archive_encrypto_aes_ctr_init(ctx, key, key_len) \
+   __archive_cryptor.encrypto_aes_ctr_init(ctx, key, key_len)
+ #define archive_encrypto_aes_ctr_update(ctx, in, in_len, out, out_len) \
+@@ -173,6 +196,10 @@ struct archive_cryptor
+   int (*pbkdf2sha1)(const char *pw, size_t pw_len, const uint8_t *salt,
+     size_t salt_len, unsigned rounds, uint8_t *derived_key,
+     size_t derived_key_len);
++  /* PKCS5 PBKDF2 HMAC-SHA256 */
++  int (*pbkdf2sha256)(const char *pw, size_t pw_len, const uint8_t *salt,
++    size_t salt_len, unsigned rounds, uint8_t *derived_key,
++    size_t derived_key_len);
+   /* AES CTR mode(little endian version) */
+   int (*decrypto_aes_ctr_init)(archive_crypto_ctx *, const uint8_t *, size_t);
+   int (*decrypto_aes_ctr_update)(archive_crypto_ctx *, const uint8_t *,
+@@ -182,6 +209,16 @@ struct archive_cryptor
+   int (*encrypto_aes_ctr_update)(archive_crypto_ctx *, const uint8_t *,
+     size_t, uint8_t *, size_t *);
+   int (*encrypto_aes_ctr_release)(archive_crypto_ctx *);
++  /* AES CBC decrypt mode (no padding, multiple of 16 bytes) */
++  int (*decrypto_aes_cbc_init)(archive_crypto_ctx *, const uint8_t *, size_t,
++    const uint8_t *);
++  int (*decrypto_aes_cbc_update)(archive_crypto_ctx *, const uint8_t *,
++    size_t, uint8_t *);
++  int (*decrypto_aes_cbc_release)(archive_crypto_ctx *);
++  /* SHA-256 (always backed by Nettle/OpenSSL even if digest probes were skipped) */
++  int (*sha256_init)(archive_cryptor_sha256_ctx *);
++  int (*sha256_update)(archive_cryptor_sha256_ctx *, const void *, size_t);
++  int (*sha256_final)(archive_cryptor_sha256_ctx *, uint8_t *);
+ };
+ 
+ extern const struct archive_cryptor __archive_cryptor;
+diff --git a/libarchive/archive_read_support_format_7zip.c b/libarchive/archive_read_support_format_7zip.c
+index 1d1c621..da341c5 100644
+--- a/libarchive/archive_read_support_format_7zip.c
++++ b/libarchive/archive_read_support_format_7zip.c
+@@ -59,6 +59,8 @@
+ #include "archive_read_private.h"
+ #include "archive_time_private.h"
+ #include "archive_endian.h"
++#include "archive_cryptor_private.h"
++#include "archive_digest_private.h"
+ 
+ 
+ 
+@@ -391,6 +393,26 @@ struct _7zip {
+ 
+ 	/* Custom value that is non-zero if this archive contains encrypted entries. */
+ 	int			 has_encrypted_entries;
++
++	/* 7z AES-256-SHA256 key cache */
++	char			 aes_cache_pw[256];
++	uint8_t			 aes_cache_salt[16];
++	uint8_t			 aes_cache_salt_len;
++	uint8_t			 aes_cache_power;
++	uint8_t			 aes_cache_valid;
++	uint8_t			 aes_cache_key[32];
++
++	/* Active folder AES-256-CBC stream decryptor */
++	archive_crypto_ctx	 aes_ctx;
++	int			 aes_ctx_valid;
++	int			 aes_active;
++	uint8_t			*aes_buf;
++	size_t			 aes_buf_cap;
++	size_t			 aes_buf_pos;
++	size_t			 aes_buf_len;
++	uint8_t			 aes_rem[16];
++	size_t			 aes_rem_len;
++	int64_t			 aes_out_remaining;
+ };
+ 
+ /* Maximum entry size. This limitation prevents reading intentional
+@@ -1206,11 +1228,142 @@ archive_read_format_7zip_read_data_skip(struct archive_read *a)
+ 	return (ARCHIVE_OK);
+ }
+ 
++static void
++sz_aes_release(struct _7zip *zip)
++{
++	if (zip->aes_ctx_valid) {
++		archive_decrypto_aes_cbc_release(&zip->aes_ctx);
++		zip->aes_ctx_valid = 0;
++	}
++	zip->aes_active = 0;
++	zip->aes_buf_pos = 0;
++	zip->aes_buf_len = 0;
++	zip->aes_rem_len = 0;
++	zip->aes_out_remaining = 0;
++}
++
++static size_t
++sz_utf8_to_utf16le(const char *utf8, uint8_t *out, size_t out_cap)
++{
++	const uint8_t *p = (const uint8_t *)utf8;
++	size_t n = 0;
++
++	while (*p) {
++		uint32_t cp;
++		if (p[0] < 0x80) {
++			cp = p[0];
++			p += 1;
++		} else if ((p[0] & 0xE0) == 0xC0 && p[1]) {
++			cp = ((uint32_t)(p[0] & 0x1F) << 6) | (p[1] & 0x3F);
++			p += 2;
++		} else if ((p[0] & 0xF0) == 0xE0 && p[1] && p[2]) {
++			cp = ((uint32_t)(p[0] & 0x0F) << 12) |
++			    ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3F);
++			p += 3;
++		} else if ((p[0] & 0xF8) == 0xF0 && p[1] && p[2] && p[3]) {
++			cp = ((uint32_t)(p[0] & 0x07) << 18) |
++			    ((uint32_t)(p[1] & 0x3F) << 12) |
++			    ((uint32_t)(p[2] & 0x3F) << 6) | (p[3] & 0x3F);
++			p += 4;
++		} else {
++			cp = 0xFFFD;
++			p += 1;
++		}
++		if (cp < 0x10000) {
++			if (n + 2 > out_cap)
++				break;
++			out[n++] = (uint8_t)(cp & 0xFF);
++			out[n++] = (uint8_t)((cp >> 8) & 0xFF);
++		} else {
++			uint32_t u = cp - 0x10000;
++			uint16_t hi = (uint16_t)(0xD800 | (u >> 10));
++			uint16_t lo = (uint16_t)(0xDC00 | (u & 0x3FF));
++			if (n + 4 > out_cap)
++				break;
++			out[n++] = (uint8_t)(hi & 0xFF);
++			out[n++] = (uint8_t)((hi >> 8) & 0xFF);
++			out[n++] = (uint8_t)(lo & 0xFF);
++			out[n++] = (uint8_t)((lo >> 8) & 0xFF);
++		}
++	}
++	return n;
++}
++
++static int
++sz_derive_aes_key(struct _7zip *zip, const char *pw, uint8_t num_cycles_power,
++    const uint8_t *salt, size_t salt_len, uint8_t key[32])
++{
++	uint8_t pw_u16[512];
++	size_t pw_len, pw_u16_len;
++
++	if (!pw)
++		return ARCHIVE_FAILED;
++	pw_len = strlen(pw);
++	if (zip->aes_cache_valid &&
++	    zip->aes_cache_power == num_cycles_power &&
++	    zip->aes_cache_salt_len == salt_len &&
++	    (salt_len == 0 || memcmp(zip->aes_cache_salt, salt, salt_len) == 0) &&
++	    pw_len < sizeof(zip->aes_cache_pw) &&
++	    strcmp(zip->aes_cache_pw, pw) == 0) {
++		memcpy(key, zip->aes_cache_key, 32);
++		return ARCHIVE_OK;
++	}
++
++	pw_u16_len = sz_utf8_to_utf16le(pw, pw_u16, sizeof(pw_u16));
++
++	if (num_cycles_power == 63) {
++		size_t pos = 0;
++		memset(key, 0, 32);
++		if (salt_len > 0) {
++			size_t c = salt_len > 32 ? 32 : salt_len;
++			memcpy(key, salt, c);
++			pos += c;
++		}
++		if (pos < 32 && pw_u16_len > 0) {
++			size_t c = pw_u16_len > (32 - pos) ? (32 - pos) : pw_u16_len;
++			memcpy(key + pos, pw_u16, c);
++		}
++	} else {
++		uint64_t num_rounds, r;
++		archive_cryptor_sha256_ctx ctx;
++		uint8_t unit[16 + 512 + 8];
++		size_t unit_len = salt_len + pw_u16_len + 8;
++
++		if (num_cycles_power > 24)
++			return ARCHIVE_FAILED;
++		num_rounds = (uint64_t)1 << num_cycles_power;
++		if (salt_len > 0)
++			memcpy(unit, salt, salt_len);
++		if (pw_u16_len > 0)
++			memcpy(unit + salt_len, pw_u16, pw_u16_len);
++
++		archive_cryptor_sha256_init(&ctx);
++		for (r = 0; r < num_rounds; r++) {
++			archive_le64enc(unit + salt_len + pw_u16_len, r);
++			archive_cryptor_sha256_update(&ctx, unit, unit_len);
++		}
++		archive_cryptor_sha256_final(&ctx, key);
++	}
++
++	if (pw_len < sizeof(zip->aes_cache_pw) && salt_len <= sizeof(zip->aes_cache_salt)) {
++		memcpy(zip->aes_cache_pw, pw, pw_len + 1);
++		if (salt_len > 0)
++			memcpy(zip->aes_cache_salt, salt, salt_len);
++		zip->aes_cache_salt_len = (uint8_t)salt_len;
++		zip->aes_cache_power = num_cycles_power;
++		memcpy(zip->aes_cache_key, key, 32);
++		zip->aes_cache_valid = 1;
++	}
++	return ARCHIVE_OK;
++}
++
+ static int
+ archive_read_format_7zip_cleanup(struct archive_read *a)
+ {
+ 	struct _7zip *zip = a->format->data;
+ 
++	sz_aes_release(zip);
++	free(zip->aes_buf);
+ 	free_StreamsInfo(&(zip->si));
+ 	free(zip->entries);
+ 	free(zip->entry_names);
+@@ -3579,7 +3732,7 @@ get_uncompressed_data(struct archive_read *a, const void **buff, size_t size,
+ 	struct _7zip *zip = a->format->data;
+ 	ssize_t bytes_avail;
+ 
+-	if (zip->codec == _7Z_COPY && zip->codec2 == -1) {
++	if (zip->codec == _7Z_COPY && zip->codec2 == -1 && !zip->aes_active) {
+ 		/* Copy mode. */
+ 
+ 		*buff = __archive_read_ahead(a, minimum, &bytes_avail);
+@@ -3643,7 +3796,7 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
+ 	ssize_t bytes_avail;
+ 	int r;
+ 
+-	if (zip->codec == _7Z_COPY && zip->codec2 == -1) {
++	if (zip->codec == _7Z_COPY && zip->codec2 == -1 && !zip->aes_active) {
+ 		if (minimum == 0)
+ 			minimum = 1;
+ 		if (__archive_read_ahead(a, minimum, &bytes_avail) == NULL
+@@ -3724,6 +3877,138 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
+ 		unsigned char *buff_out;
+ 		int end_of_data;
+ 
++		if (zip->aes_active) {
++			if (zip->aes_buf_pos >= zip->aes_buf_len) {
++				zip->aes_buf_pos = 0;
++				zip->aes_buf_len = 0;
++				if (zip->pack_stream_inbytes_remaining > 0 &&
++				    zip->aes_out_remaining > 0) {
++					size_t raw_take, total_in, dec_len;
++					const uint8_t *raw_ptr;
++
++					buff_in = __archive_read_ahead(a, 1, &bytes_avail);
++					if (bytes_avail <= 0) {
++						archive_set_error(&a->archive,
++						    ARCHIVE_ERRNO_FILE_FORMAT,
++						    "Truncated 7-Zip file body");
++						return (ARCHIVE_FATAL);
++					}
++					raw_take = (size_t)bytes_avail;
++					if (raw_take > (uint64_t)zip->pack_stream_inbytes_remaining)
++						raw_take = (size_t)zip->pack_stream_inbytes_remaining;
++					if (raw_take > 65536)
++						raw_take = 65536;
++					raw_ptr = (const uint8_t *)buff_in;
++
++					total_in = zip->aes_rem_len + raw_take;
++					dec_len = total_in & ~(size_t)15u;
++					if (dec_len > zip->aes_buf_cap) {
++						uint8_t *nb = realloc(zip->aes_buf, dec_len);
++						if (!nb) {
++							archive_set_error(&a->archive, ENOMEM,
++							    "No memory for 7-Zip AES buffer");
++							return (ARCHIVE_FATAL);
++						}
++						zip->aes_buf = nb;
++						zip->aes_buf_cap = dec_len;
++					}
++					if (dec_len > 0) {
++						size_t raw_pos = 0;
++						size_t out_pos = 0;
++						if (zip->aes_rem_len > 0) {
++							size_t fill = 16 - zip->aes_rem_len;
++							memcpy(zip->aes_rem + zip->aes_rem_len, raw_ptr, fill);
++							if (archive_decrypto_aes_cbc_update(&zip->aes_ctx,
++							    zip->aes_rem, 16, zip->aes_buf) != 0)
++								return (ARCHIVE_FATAL);
++							raw_pos = fill;
++							out_pos = 16;
++							zip->aes_rem_len = 0;
++						}
++						if (dec_len > out_pos) {
++							size_t bulk = dec_len - out_pos;
++							if (archive_decrypto_aes_cbc_update(&zip->aes_ctx,
++							    raw_ptr + raw_pos, bulk,
++							    zip->aes_buf + out_pos) != 0)
++								return (ARCHIVE_FATAL);
++							raw_pos += bulk;
++							out_pos += bulk;
++						}
++						if (raw_take > raw_pos) {
++							size_t tail = raw_take - raw_pos;
++							memcpy(zip->aes_rem, raw_ptr + raw_pos, tail);
++							zip->aes_rem_len = tail;
++						}
++						if ((int64_t)dec_len > zip->aes_out_remaining)
++							dec_len = (size_t)zip->aes_out_remaining;
++						zip->aes_buf_len = dec_len;
++						zip->aes_out_remaining -= (int64_t)dec_len;
++					} else {
++						memcpy(zip->aes_rem + zip->aes_rem_len, raw_ptr, raw_take);
++						zip->aes_rem_len += raw_take;
++					}
++					if (__archive_read_consume(a, (int64_t)raw_take) < 0)
++						return (ARCHIVE_FATAL);
++					zip->stream_offset += (int64_t)raw_take;
++					zip->pack_stream_inbytes_remaining -= (int64_t)raw_take;
++					if (zip->aes_buf_len == 0 &&
++					    zip->pack_stream_inbytes_remaining > 0)
++						continue;
++				}
++			}
++			buff_in = zip->aes_buf + zip->aes_buf_pos;
++			bytes_in = zip->aes_buf_len - zip->aes_buf_pos;
++			buff_out = zip->uncompressed_buffer
++				+ zip->uncompressed_buffer_bytes_remaining;
++			bytes_out = zip->uncompressed_buffer_size
++				- zip->uncompressed_buffer_bytes_remaining;
++			r = decompress(a, zip, buff_out, &bytes_out,
++				buff_in, &bytes_in);
++			switch (r) {
++			case ARCHIVE_OK:
++				end_of_data = 0;
++				break;
++			case ARCHIVE_EOF:
++				end_of_data = 1;
++				break;
++			default:
++				return (ARCHIVE_FATAL);
++			}
++			zip->aes_buf_pos += bytes_in;
++			if (bytes_out > (uint64_t)zip->folder_outbytes_remaining)
++				bytes_out = (size_t)zip->folder_outbytes_remaining;
++			zip->folder_outbytes_remaining -= bytes_out;
++			zip->uncompressed_buffer_bytes_remaining += bytes_out;
++			zip->pack_stream_bytes_unconsumed = 0;
++
++			if (zip->uncompressed_buffer_bytes_remaining ==
++			    zip->uncompressed_buffer_size)
++				break;
++			if (zip->odd_bcj_size &&
++			    zip->uncompressed_buffer_bytes_remaining +
++			    bcj_lookahead(zip->codec2) >
++			    zip->uncompressed_buffer_size)
++				break;
++			if (zip->folder_outbytes_remaining == 0) {
++				if (zip->pack_stream_inbytes_remaining > 0) {
++					if (__archive_read_consume(a, zip->pack_stream_inbytes_remaining) < 0)
++						return (ARCHIVE_FATAL);
++					zip->stream_offset += zip->pack_stream_inbytes_remaining;
++					zip->pack_stream_inbytes_remaining = 0;
++				}
++				break;
++			}
++			if (end_of_data || (bytes_in == 0 && bytes_out == 0 &&
++			    zip->pack_stream_inbytes_remaining == 0 &&
++			    zip->aes_buf_pos >= zip->aes_buf_len)) {
++				archive_set_error(&(a->archive),
++				    ARCHIVE_ERRNO_MISC,
++				    "Damaged 7-Zip archive (or incorrect passphrase)");
++				return (ARCHIVE_FATAL);
++			}
++			continue;
++		}
++
+ 		/*
+ 		 * Note: '1' here is a performance optimization.
+ 		 * Recall that the decompression layer returns a count of
+@@ -3966,9 +4251,13 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
+ {
+ 	struct _7zip *zip = a->format->data;
+ 	const struct _7z_coder *coder1, *coder2;
++	const struct _7z_coder *non_aes[2] = {NULL, NULL};
++	static const struct _7z_coder coder_copy_aes = {_7Z_COPY, 1, 1, 0, NULL};
+ 	const char *cname = (header)?"archive header":"file content";
+-	size_t i;
+-	int r, found_bcj2 = 0;
++	size_t i, num_non_aes = 0;
++	int r, found_bcj2 = 0, aes_coder_idx = -1;
++
++	sz_aes_release(zip);
+ 
+ 	/*
+ 	 * Release the memory which the previous folder used for BCJ2.
+@@ -3986,8 +4275,7 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
+ 	for (i = 0; i < folder->numCoders; i++) {
+ 		switch(folder->coders[i].codec) {
+ 			case _7Z_CRYPTO_MAIN_ZIP:
+-			case _7Z_CRYPTO_RAR_29:
+-			case _7Z_CRYPTO_AES_256_SHA_256: {
++			case _7Z_CRYPTO_RAR_29: {
+ 				/* For entry that is associated with this folder, mark
+ 				   it as encrypted (data+metadata). */
+ 				zip->has_encrypted_entries = 1;
+@@ -4001,6 +4289,16 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
+ 					"but currently not supported", cname);
+ 				return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
+ 			}
++			case _7Z_CRYPTO_AES_256_SHA_256: {
++				zip->has_encrypted_entries = 1;
++				if (a->entry) {
++					archive_entry_set_is_data_encrypted(a->entry, 1);
++					if (header)
++						archive_entry_set_is_metadata_encrypted(a->entry, 1);
++				}
++				aes_coder_idx = (int)i;
++				break;
++			}
+ 			case _7Z_X86_BCJ2: {
+ 				found_bcj2++;
+ 				break;
+@@ -4014,7 +4312,76 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
+ 		zip->has_encrypted_entries = 0;
+ 	}
+ 
+-	if ((folder->numCoders > 2 && !found_bcj2) || found_bcj2 > 1) {
++	if (aes_coder_idx >= 0) {
++		const struct _7z_coder *ac = &(folder->coders[aes_coder_idx]);
++		const uint8_t *props = ac->properties;
++		size_t prop_sz = (size_t)ac->propertiesSize;
++		uint8_t b0, num_cycles_power, salt[16], iv[16], key[32];
++		size_t salt_sz = 0, iv_sz = 0;
++		const char *pw;
++
++		memset(salt, 0, sizeof(salt));
++		memset(iv, 0, sizeof(iv));
++		if (!props || prop_sz < 1) {
++			archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
++			    "Invalid 7-Zip AES properties");
++			return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
++		}
++		b0 = props[0];
++		num_cycles_power = b0 & 0x3F;
++		salt_sz = (b0 >> 7) & 1;
++		iv_sz = (b0 >> 6) & 1;
++		if (salt_sz || iv_sz) {
++			if (prop_sz < 2) {
++				archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
++				    "Truncated 7-Zip AES properties");
++				return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
++			}
++			salt_sz += (props[1] >> 4) & 0x0F;
++			iv_sz += props[1] & 0x0F;
++			if (salt_sz > 16 || iv_sz > 16 || prop_sz < 2 + salt_sz + iv_sz) {
++				archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
++				    "Invalid 7-Zip AES salt/IV length");
++				return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
++			}
++			if (salt_sz > 0)
++				memcpy(salt, props + 2, salt_sz);
++			if (iv_sz > 0)
++				memcpy(iv, props + 2 + salt_sz, iv_sz);
++		}
++
++		__archive_read_reset_passphrase(a);
++		pw = __archive_read_next_passphrase(a);
++		if (!pw || !pw[0]) {
++			archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
++			    "Passphrase required for encrypted 7-Zip %s", cname);
++			return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
++		}
++		if (sz_derive_aes_key(zip, pw, num_cycles_power, salt, salt_sz, key) != ARCHIVE_OK) {
++			archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
++			    "7-Zip AES key derivation failed");
++			return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
++		}
++		if (archive_decrypto_aes_cbc_init(&zip->aes_ctx, key, 32, iv) != 0) {
++			archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
++			    "7-Zip AES decryptor init failed");
++			return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
++		}
++		zip->aes_ctx_valid = 1;
++		zip->aes_active = 1;
++		zip->aes_out_remaining = (int64_t)folder->unPackSize[aes_coder_idx];
++
++		for (i = 0; i < folder->numCoders; i++) {
++			if ((int)i == aes_coder_idx)
++				continue;
++			if (num_non_aes < 2)
++				non_aes[num_non_aes] = &(folder->coders[i]);
++			num_non_aes++;
++		}
++	}
++
++	if (((aes_coder_idx >= 0 ? num_non_aes : folder->numCoders) > 2 && !found_bcj2) ||
++	    found_bcj2 > 1) {
+ 		archive_set_error(&(a->archive),
+ 		    ARCHIVE_ERRNO_MISC,
+ 		    "The %s is encoded with many filters, "
+@@ -4028,7 +4395,7 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
+ 	 * Our decoder intentionally only supports a compressor
+ 	 * followed by an optional filter.
+ 	 */
+-	if (folder->numCoders == 2 && !found_bcj2 &&
++	if (aes_coder_idx < 0 && folder->numCoders == 2 && !found_bcj2 &&
+ 	    compressor_name(folder->coders[0].codec) != NULL &&
+ 	    compressor_name(folder->coders[1].codec) != NULL) {
+ 		archive_set_error(&(a->archive),
+@@ -4047,11 +4414,24 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
+ 	zip->pack_stream_index = folder->packIndex;
+ 	zip->folder_outbytes_remaining = folder_uncompressed_size(folder);
+ 	zip->uncompressed_buffer_bytes_remaining = 0;
+-	coder1 = &(folder->coders[0]);
+-	if (folder->numCoders == 2)
+-		coder2 = &(folder->coders[1]);
+-	else
+-		coder2 = NULL;
++	if (aes_coder_idx >= 0) {
++		if (num_non_aes == 0) {
++			coder1 = &coder_copy_aes;
++			coder2 = NULL;
++		} else if (num_non_aes == 1) {
++			coder1 = non_aes[0];
++			coder2 = NULL;
++		} else {
++			coder1 = non_aes[0];
++			coder2 = non_aes[1];
++		}
++	} else {
++		coder1 = &(folder->coders[0]);
++		if (folder->numCoders == 2)
++			coder2 = &(folder->coders[1]);
++		else
++			coder2 = NULL;
++	}
+ 
+ 	if (found_bcj2) {
+ 		/*
+diff --git a/libarchive/archive_read_support_format_rar5.c b/libarchive/archive_read_support_format_rar5.c
+index 1cf5112..78e18c1 100644
+--- a/libarchive/archive_read_support_format_rar5.c
++++ b/libarchive/archive_read_support_format_rar5.c
+@@ -46,6 +46,8 @@
+ #include "archive_ppmd7_private.h"
+ #include "archive_entry_private.h"
+ #include "archive_time_private.h"
++#include "archive_cryptor_private.h"
++#include "archive_digest_private.h"
+ 
+ #ifdef HAVE_BLAKE2_H
+ #include <blake2.h>
+@@ -133,6 +135,16 @@ struct file_header {
+ 	uint64_t redir_type;
+ 	uint64_t redir_flags;
+ 
++	/* Optional encryption fields (EX_CRYPT) */
++	uint8_t is_encrypted;
++	uint8_t crypt_kdf_count;
++	uint8_t crypt_has_check;
++	uint8_t crypt_use_hash_key;
++	uint8_t crypt_salt[16];
++	uint8_t crypt_iv[16];
++	uint8_t crypt_check[8];
++	uint8_t crypt_check_csum[4];
++
+ 	ssize_t solid_window_size; /* Used in file format check. */
+ };
+ 
+@@ -379,6 +391,34 @@ struct rar5 {
+ 	 */
+ 	int has_encrypted_entries;
+ 	int headers_are_encrypted;
++
++	/* RAR5 PBKDF2-HMAC-SHA256 key cache */
++	char kdf_cache_pw[256];
++	uint8_t kdf_cache_salt[16];
++	uint8_t kdf_cache_lg2;
++	uint8_t kdf_cache_valid;
++	uint8_t kdf_aes_key[32];
++	uint8_t kdf_hash_key[32];
++	uint8_t kdf_pswcheck[8];
++
++	/* Header decryption (HEAD_CRYPT) */
++	uint8_t hdr_aes_key[32];
++	uint8_t *dec_hdr_buf;
++	size_t dec_hdr_cap;
++	size_t dec_hdr_pos;
++	size_t dec_hdr_len;
++	uint8_t dec_hdr_active;
++
++	/* File data decryption (EX_CRYPT) */
++	archive_crypto_ctx data_aes_ctx;
++	uint8_t data_aes_init;
++	uint8_t dec_data_active;
++	uint8_t *dec_data_buf;
++	size_t dec_data_cap;
++	size_t dec_data_pos;
++	size_t dec_data_len;
++	ssize_t dec_raw_remaining;
++	uint8_t file_hash_key[32];
+ };
+ 
+ /* Forward function declarations. */
+@@ -882,7 +922,214 @@ static void free_filters(struct rar5 *rar5) {
+ 	rar5->cstate.last_block_length = 0;
+ }
+ 
++static void rar5_dec_data_release(struct rar5 *rar5) {
++	if (rar5->data_aes_init) {
++		archive_decrypto_aes_cbc_release(&rar5->data_aes_ctx);
++		rar5->data_aes_init = 0;
++	}
++	rar5->dec_data_active = 0;
++	rar5->dec_data_pos = 0;
++	rar5->dec_data_len = 0;
++	rar5->dec_raw_remaining = 0;
++}
++
++static void rar5_hmac_sha256(const uint8_t *key, size_t key_len,
++    const uint8_t *msg, size_t msg_len, uint8_t out[32])
++{
++	uint8_t kblock[64];
++	uint8_t ipad[64], opad[64];
++	uint8_t inner[32];
++	archive_cryptor_sha256_ctx ctx;
++	size_t i;
++
++	memset(kblock, 0, sizeof(kblock));
++	if (key_len > sizeof(kblock)) {
++		archive_cryptor_sha256_init(&ctx);
++		archive_cryptor_sha256_update(&ctx, key, key_len);
++		archive_cryptor_sha256_final(&ctx, kblock);
++	} else if (key_len > 0) {
++		memcpy(kblock, key, key_len);
++	}
++	for (i = 0; i < sizeof(kblock); i++) {
++		ipad[i] = kblock[i] ^ 0x36;
++		opad[i] = kblock[i] ^ 0x5c;
++	}
++
++	archive_cryptor_sha256_init(&ctx);
++	archive_cryptor_sha256_update(&ctx, ipad, sizeof(ipad));
++	if (msg_len > 0)
++		archive_cryptor_sha256_update(&ctx, msg, msg_len);
++	archive_cryptor_sha256_final(&ctx, inner);
++
++	archive_cryptor_sha256_init(&ctx);
++	archive_cryptor_sha256_update(&ctx, opad, sizeof(opad));
++	archive_cryptor_sha256_update(&ctx, inner, sizeof(inner));
++	archive_cryptor_sha256_final(&ctx, out);
++}
++
++static int rar5_derive_keys(struct rar5 *rar5, const char *pw,
++    const uint8_t salt[16], uint8_t lg2count,
++    uint8_t aes_key[32], uint8_t hash_key[32], uint8_t pswcheck[8])
++{
++	size_t pw_len;
++	uint32_t count, i;
++	uint8_t kblock[64], ipad[64], opad[64];
++	uint8_t salt_blk[20], u[32], t[32], inner[32];
++	archive_cryptor_sha256_ctx ctx;
++
++	if (!pw || lg2count > 24)
++		return ARCHIVE_FAILED;
++
++	pw_len = strlen(pw);
++	if (rar5->kdf_cache_valid &&
++	    rar5->kdf_cache_lg2 == lg2count &&
++	    memcmp(rar5->kdf_cache_salt, salt, 16) == 0 &&
++	    pw_len < sizeof(rar5->kdf_cache_pw) &&
++	    strcmp(rar5->kdf_cache_pw, pw) == 0) {
++		memcpy(aes_key, rar5->kdf_aes_key, 32);
++		memcpy(hash_key, rar5->kdf_hash_key, 32);
++		memcpy(pswcheck, rar5->kdf_pswcheck, 8);
++		return ARCHIVE_OK;
++	}
++
++	memset(kblock, 0, sizeof(kblock));
++	if (pw_len > sizeof(kblock)) {
++		archive_cryptor_sha256_init(&ctx);
++		archive_cryptor_sha256_update(&ctx, pw, pw_len);
++		archive_cryptor_sha256_final(&ctx, kblock);
++	} else if (pw_len > 0) {
++		memcpy(kblock, pw, pw_len);
++	}
++	for (i = 0; i < sizeof(kblock); i++) {
++		ipad[i] = kblock[i] ^ 0x36;
++		opad[i] = kblock[i] ^ 0x5c;
++	}
++
++	memcpy(salt_blk, salt, 16);
++	salt_blk[16] = 0;
++	salt_blk[17] = 0;
++	salt_blk[18] = 0;
++	salt_blk[19] = 1;
++
++	/* U_1 = HMAC-SHA256(pw, salt || BE32(1)) */
++	archive_cryptor_sha256_init(&ctx);
++	archive_cryptor_sha256_update(&ctx, ipad, sizeof(ipad));
++	archive_cryptor_sha256_update(&ctx, salt_blk, 20);
++	archive_cryptor_sha256_final(&ctx, inner);
++	archive_cryptor_sha256_init(&ctx);
++	archive_cryptor_sha256_update(&ctx, opad, sizeof(opad));
++	archive_cryptor_sha256_update(&ctx, inner, 32);
++	archive_cryptor_sha256_final(&ctx, u);
++	memcpy(t, u, 32);
++
++	count = 1u << lg2count;
++	for (i = 1; i < count + 32; i++) {
++		size_t j;
++		archive_cryptor_sha256_init(&ctx);
++		archive_cryptor_sha256_update(&ctx, ipad, sizeof(ipad));
++		archive_cryptor_sha256_update(&ctx, u, 32);
++		archive_cryptor_sha256_final(&ctx, inner);
++		archive_cryptor_sha256_init(&ctx);
++		archive_cryptor_sha256_update(&ctx, opad, sizeof(opad));
++		archive_cryptor_sha256_update(&ctx, inner, 32);
++		archive_cryptor_sha256_final(&ctx, u);
++		for (j = 0; j < 32; j++)
++			t[j] ^= u[j];
++		if (i == count - 1) {
++			memcpy(aes_key, t, 32);
++		} else if (i == count + 15) {
++			memcpy(hash_key, t, 32);
++		} else if (i == count + 31) {
++			for (j = 0; j < 8; j++)
++				pswcheck[j] = t[j] ^ t[j + 8] ^ t[j + 16] ^ t[j + 24];
++		}
++	}
++
++	if (pw_len < sizeof(rar5->kdf_cache_pw)) {
++		memcpy(rar5->kdf_cache_pw, pw, pw_len + 1);
++		memcpy(rar5->kdf_cache_salt, salt, 16);
++		rar5->kdf_cache_lg2 = lg2count;
++		memcpy(rar5->kdf_aes_key, aes_key, 32);
++		memcpy(rar5->kdf_hash_key, hash_key, 32);
++		memcpy(rar5->kdf_pswcheck, pswcheck, 8);
++		rar5->kdf_cache_valid = 1;
++	}
++	return ARCHIVE_OK;
++}
++
++static int rar5_dec_data_fill(struct archive_read *a, struct rar5 *rar5,
++    size_t needed)
++{
++	size_t avail = rar5->dec_data_len - rar5->dec_data_pos;
++	if (avail >= needed)
++		return 1;
++
++	if (rar5->dec_data_pos > 0) {
++		if (avail > 0) {
++			memmove(rar5->dec_data_buf,
++			    rar5->dec_data_buf + rar5->dec_data_pos, avail);
++		}
++		rar5->dec_data_pos = 0;
++		rar5->dec_data_len = avail;
++	}
++
++	while (rar5->dec_data_len < needed) {
++		size_t want, pull;
++		const uint8_t *raw;
++		ssize_t raw_avail = 0;
++
++		if (rar5->dec_raw_remaining < 16)
++			return 0;
++
++		want = needed - rar5->dec_data_len;
++		if (want < 65536)
++			want = 65536;
++		want = (want + 15u) & ~(size_t)15u;
++		if ((ssize_t)want > rar5->dec_raw_remaining)
++			want = (size_t)rar5->dec_raw_remaining & ~(size_t)15u;
++		if (want < 16)
++			return 0;
++
++		raw = __archive_read_ahead(a, want, &raw_avail);
++		if (raw == NULL) {
++			if (raw_avail < 16)
++				return 0;
++			pull = (size_t)raw_avail & ~(size_t)15u;
++			if ((ssize_t)pull > rar5->dec_raw_remaining)
++				pull = (size_t)rar5->dec_raw_remaining & ~(size_t)15u;
++			if (pull < 16)
++				return 0;
++			raw = __archive_read_ahead(a, pull, NULL);
++			if (raw == NULL)
++				return 0;
++		} else {
++			pull = want;
++		}
++
++		if (rar5->dec_data_len + pull > rar5->dec_data_cap) {
++			size_t new_cap = rar5->dec_data_len + pull;
++			uint8_t *nb = realloc(rar5->dec_data_buf, new_cap);
++			if (!nb)
++				return 0;
++			rar5->dec_data_buf = nb;
++			rar5->dec_data_cap = new_cap;
++		}
++
++		if (archive_decrypto_aes_cbc_update(&rar5->data_aes_ctx,
++		    raw, pull, rar5->dec_data_buf + rar5->dec_data_len) != 0)
++			return 0;
++
++		if (__archive_read_consume(a, (int64_t)pull) < 0)
++			return 0;
++
++		rar5->dec_data_len += pull;
++		rar5->dec_raw_remaining -= (ssize_t)pull;
++	}
++	return 1;
++}
++
+ static void reset_file_context(struct rar5 *rar5) {
++	rar5_dec_data_release(rar5);
+ 	memset(&rar5->file, 0, sizeof(rar5->file));
+ 	blake2sp_init(&rar5->file.b2state, 32);
+ 
+@@ -905,9 +1152,24 @@ static void reset_file_context(struct rar5 *rar5) {
+ static int read_ahead(struct archive_read* a, size_t how_many,
+     const uint8_t** ptr)
+ {
++	struct rar5 *rar5 = a->format ? a->format->data : NULL;
++
+ 	if(!ptr)
+ 		return 0;
+ 
++	if (rar5 && rar5->dec_hdr_active) {
++		if (how_many > rar5->dec_hdr_len - rar5->dec_hdr_pos)
++			return 0;
++		*ptr = rar5->dec_hdr_buf + rar5->dec_hdr_pos;
++		return 1;
++	}
++	if (rar5 && rar5->dec_data_active) {
++		if (!rar5_dec_data_fill(a, rar5, how_many))
++			return 0;
++		*ptr = rar5->dec_data_buf + rar5->dec_data_pos;
++		return 1;
++	}
++
+ 	*ptr = __archive_read_ahead(a, how_many, NULL);
+ 	if(*ptr == NULL) {
+ 		return 0;
+@@ -917,6 +1179,23 @@ static int read_ahead(struct archive_read* a, size_t how_many,
+ }
+ 
+ static int consume(struct archive_read* a, int64_t how_many) {
++	struct rar5 *rar5 = a->format ? a->format->data : NULL;
++
++	if (how_many < 0)
++		return (ARCHIVE_FATAL);
++	if (rar5 && rar5->dec_hdr_active) {
++		if ((size_t)how_many > rar5->dec_hdr_len - rar5->dec_hdr_pos)
++			return (ARCHIVE_FATAL);
++		rar5->dec_hdr_pos += (size_t)how_many;
++		return (ARCHIVE_OK);
++	}
++	if (rar5 && rar5->dec_data_active) {
++		if (!rar5_dec_data_fill(a, rar5, (size_t)how_many))
++			return (ARCHIVE_FATAL);
++		rar5->dec_data_pos += (size_t)how_many;
++		return (ARCHIVE_OK);
++	}
++
+ 	if(__archive_read_consume(a, how_many) < 0)
+ 		return (ARCHIVE_FATAL);
+ 
+@@ -963,17 +1242,27 @@ static int read_var(struct archive_read* a, uint64_t* pvalue,
+ 	 * that instead of failing outright; only reaching the real end of
+ 	 * the archive with zero bytes left, or exhausting the available
+ 	 * bytes without hitting a terminator, is a genuine error. */
++	struct rar5 *rar5 = a->format ? a->format->data : NULL;
+ 	max_bytes = 10;
+-	p = __archive_read_ahead(a, max_bytes, &avail);
+-	if(p == NULL) {
+-		if(avail == 0)
++	if (rar5 && rar5->dec_hdr_active) {
++		size_t rem = rar5->dec_hdr_len - rar5->dec_hdr_pos;
++		if (rem == 0)
+ 			return ARCHIVE_EOF;
+-		if(avail < 1)
+-			return ARCHIVE_FATAL;
+-		max_bytes = (size_t)avail;
+-		p = __archive_read_ahead(a, max_bytes, NULL);
+-		if(p == NULL)
+-			return ARCHIVE_FATAL;
++		if (rem < max_bytes)
++			max_bytes = rem;
++		p = rar5->dec_hdr_buf + rar5->dec_hdr_pos;
++	} else {
++		p = __archive_read_ahead(a, max_bytes, &avail);
++		if(p == NULL) {
++			if(avail == 0)
++				return ARCHIVE_EOF;
++			if(avail < 1)
++				return ARCHIVE_FATAL;
++			max_bytes = (size_t)avail;
++			p = __archive_read_ahead(a, max_bytes, NULL);
++			if(p == NULL)
++				return ARCHIVE_FATAL;
++		}
+ 	}
+ 
+ 	for(multiplier = 1, i = 0; i < max_bytes; i++, multiplier *= 128) {
+@@ -1751,12 +2040,69 @@ static int process_head_file_extra(struct archive_read* a,
+ 				ret = parse_file_extra_version(a, e,
+ 				    &extra_data_size);
+ 				break;
+-			case EX_CRYPT:
+-				/* Mark the entry as encrypted */
++			case EX_CRYPT: {
++				/* Mark the entry as encrypted and parse crypt extra record */
++				uint64_t enc_ver = 0, enc_flags = 0, vlen = 0;
++				const uint8_t *cp = NULL;
++				size_t rem_field;
++
+ 				archive_entry_set_is_data_encrypted(e, 1);
+ 				rar5->has_encrypted_entries = 1;
+ 				rar5->cstate.data_encrypted = 1;
+-				/* fallthrough */
++				rar5->file.is_encrypted = 1;
++
++				if (extra_field_size > (uint64_t)extra_data_size) {
++					archive_set_error(&a->archive,
++					    ARCHIVE_ERRNO_FILE_FORMAT,
++					    "RAR5 extra-field size exceeds remaining extra-field data");
++					return ARCHIVE_FATAL;
++				}
++				rem_field = (size_t)extra_field_size;
++				extra_data_size -= extra_field_size;
++
++				if (read_var(a, &enc_ver, &vlen) != ARCHIVE_OK || vlen > rem_field)
++					return ARCHIVE_FATAL;
++				if (consume(a, (int64_t)vlen) != ARCHIVE_OK)
++					return ARCHIVE_EOF;
++				rem_field -= (size_t)vlen;
++
++				if (read_var(a, &enc_flags, &vlen) != ARCHIVE_OK || vlen > rem_field)
++					return ARCHIVE_FATAL;
++				if (consume(a, (int64_t)vlen) != ARCHIVE_OK)
++					return ARCHIVE_EOF;
++				rem_field -= (size_t)vlen;
++
++				if (enc_ver != 0 || rem_field < 1 + 16 + 16) {
++					archive_set_error(&a->archive,
++					    ARCHIVE_ERRNO_FILE_FORMAT,
++					    "Unsupported RAR5 encryption version");
++					return ARCHIVE_FATAL;
++				}
++				if (!read_ahead(a, 1 + 16 + 16, &cp))
++					return ARCHIVE_EOF;
++				rar5->file.crypt_kdf_count = cp[0];
++				memcpy(rar5->file.crypt_salt, cp + 1, 16);
++				memcpy(rar5->file.crypt_iv, cp + 17, 16);
++				if (consume(a, 1 + 16 + 16) != ARCHIVE_OK)
++					return ARCHIVE_EOF;
++				rem_field -= 1 + 16 + 16;
++
++				rar5->file.crypt_has_check = (enc_flags & 0x0001) ? 1 : 0;
++				rar5->file.crypt_use_hash_key = (enc_flags & 0x0002) ? 1 : 0;
++				if (rar5->file.crypt_has_check) {
++					if (rem_field < 12 || !read_ahead(a, 12, &cp))
++						return ARCHIVE_EOF;
++					memcpy(rar5->file.crypt_check, cp, 8);
++					memcpy(rar5->file.crypt_check_csum, cp + 8, 4);
++					if (consume(a, 12) != ARCHIVE_OK)
++						return ARCHIVE_EOF;
++					rem_field -= 12;
++				}
++				if (rem_field > 0 && consume(a, (int64_t)rem_field) != ARCHIVE_OK)
++					return ARCHIVE_EOF;
++				ret = ARCHIVE_OK;
++				break;
++			}
+ 			case EX_SUBDATA:
+ 				/* fallthrough */
+ 			default:
+@@ -2183,6 +2529,7 @@ static int process_head_service(struct archive_read* a, struct rar5 *rar5,
+ 		return ret;
+ 
+ 	rar5->file.service = 1;
++	rar5->dec_hdr_active = 0;
+ 
+ 	/* But skip the data part automatically. It's no use for the user
+ 	 * anyway.  It contains only service data, not even needed to
+@@ -2417,6 +2764,100 @@ rar5_skip_remaining_block(struct archive_read* a,
+ 	}
+ }
+ 
++static int rar5_decrypt_next_header(struct archive_read *a, struct rar5 *rar5)
++{
++	const uint8_t *raw_iv, *raw_blk;
++	uint8_t iv[16], first_blk[16];
++	archive_crypto_ctx aes;
++	uint64_t raw_hdr_size = 0, mult = 1;
++	size_t hdr_size_len = 0, total_hdr, enc_total, i;
++
++	if (!__archive_read_ahead(a, 16, NULL))
++		return ARCHIVE_EOF;
++	raw_iv = __archive_read_ahead(a, 16, NULL);
++	memcpy(iv, raw_iv, 16);
++	if (__archive_read_consume(a, 16) < 0)
++		return ARCHIVE_FATAL;
++
++	raw_blk = __archive_read_ahead(a, 16, NULL);
++	if (!raw_blk)
++		return ARCHIVE_EOF;
++
++	if (archive_decrypto_aes_cbc_init(&aes, rar5->hdr_aes_key, 32, iv) != 0)
++		return ARCHIVE_FATAL;
++	if (archive_decrypto_aes_cbc_update(&aes, raw_blk, 16, first_blk) != 0) {
++		archive_decrypto_aes_cbc_release(&aes);
++		return ARCHIVE_FATAL;
++	}
++
++	/* Parse varint raw_hdr_size starting at byte 4 of decrypted first_blk */
++	for (i = 4; i < 14; i++) {
++		uint8_t b = first_blk[i];
++		uint64_t val;
++		if (archive_ckd_mul_u64(&val, b & 0x7F, mult) ||
++		    archive_ckd_add_u64(&raw_hdr_size, raw_hdr_size, val)) {
++			archive_decrypto_aes_cbc_release(&aes);
++			archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
++			    "Encrypted header size overflow (wrong passphrase?)");
++			return ARCHIVE_FATAL;
++		}
++		hdr_size_len++;
++		if ((b & 0x80) == 0)
++			break;
++		mult *= 128;
++	}
++	if (hdr_size_len == 0 || raw_hdr_size == 0 ||
++	    raw_hdr_size > MAX_HEADER_SIZE - hdr_size_len) {
++		archive_decrypto_aes_cbc_release(&aes);
++		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
++		    "Invalid encrypted header size (incorrect passphrase)");
++		return ARCHIVE_FATAL;
++	}
++
++	total_hdr = 4 + hdr_size_len + (size_t)raw_hdr_size;
++	enc_total = (total_hdr + 15u) & ~(size_t)15u;
++
++	if (enc_total > rar5->dec_hdr_cap) {
++		uint8_t *nb = realloc(rar5->dec_hdr_buf, enc_total);
++		if (!nb) {
++			archive_decrypto_aes_cbc_release(&aes);
++			return ARCHIVE_FATAL;
++		}
++		rar5->dec_hdr_buf = nb;
++		rar5->dec_hdr_cap = enc_total;
++	}
++
++	memcpy(rar5->dec_hdr_buf, first_blk, 16);
++	if (__archive_read_consume(a, 16) < 0) {
++		archive_decrypto_aes_cbc_release(&aes);
++		return ARCHIVE_FATAL;
++	}
++
++	if (enc_total > 16) {
++		size_t rem = enc_total - 16;
++		const uint8_t *rest = __archive_read_ahead(a, rem, NULL);
++		if (!rest) {
++			archive_decrypto_aes_cbc_release(&aes);
++			return ARCHIVE_EOF;
++		}
++		if (archive_decrypto_aes_cbc_update(&aes, rest, rem,
++		    rar5->dec_hdr_buf + 16) != 0) {
++			archive_decrypto_aes_cbc_release(&aes);
++			return ARCHIVE_FATAL;
++		}
++		if (__archive_read_consume(a, (int64_t)rem) < 0) {
++			archive_decrypto_aes_cbc_release(&aes);
++			return ARCHIVE_FATAL;
++		}
++	}
++
++	archive_decrypto_aes_cbc_release(&aes);
++	rar5->dec_hdr_pos = 0;
++	rar5->dec_hdr_len = total_hdr;
++	rar5->dec_hdr_active = 1;
++	return ARCHIVE_OK;
++}
++
+ static int process_base_block(struct archive_read* a,
+     struct archive_entry* entry)
+ {
+@@ -2442,6 +2883,19 @@ static int process_base_block(struct archive_read* a,
+ 	if(ret != ARCHIVE_OK)
+ 		return ret;
+ 
++	if (rar5->dec_data_active) {
++		ssize_t raw_left = rar5->dec_raw_remaining;
++		rar5_dec_data_release(rar5);
++		if (raw_left > 0 && __archive_read_consume(a, raw_left) < 0)
++			return ARCHIVE_FATAL;
++	}
++
++	if (rar5->headers_are_encrypted) {
++		ret = rar5_decrypt_next_header(a, rar5);
++		if (ret != ARCHIVE_OK)
++			return ret;
++	}
++
+ 	/* Read the expected CRC32 checksum. */
+ 	if(!read_u32(a, &hdr_crc)) {
+ 		return ARCHIVE_EOF;
+@@ -2527,26 +2981,93 @@ static int process_base_block(struct archive_read* a,
+ 			if(ret == ARCHIVE_OK) {
+ 				rar5_skip_remaining_block(a, body_start,
+ 				    raw_hdr_size);
++				rar5->dec_hdr_active = 0;
+ 				return ARCHIVE_RETRY;
+ 			}
+ 
++			rar5->dec_hdr_active = 0;
+ 			return ret;
+ 		case HEAD_SERVICE:
+ 			ret = process_head_service(a, rar5, entry, header_flags);
++			rar5->dec_hdr_active = 0;
+ 			return ret;
+ 		case HEAD_FILE:
+ 			ret = process_head_file(a, rar5, entry, header_flags);
++			rar5->dec_hdr_active = 0;
+ 			return ret;
+-		case HEAD_CRYPT:
++		case HEAD_CRYPT: {
++			uint64_t enc_ver = 0, enc_flags = 0;
++			const uint8_t *cp = NULL;
++			uint8_t kdf_count, salt[16], check[8], check_csum[4];
++			int has_check;
++			const char *pw;
++			uint8_t aes_key[32], hash_key[32], calc_check[8];
++
+ 			archive_entry_set_is_metadata_encrypted(entry, 1);
+ 			archive_entry_set_is_data_encrypted(entry, 1);
+ 			rar5->has_encrypted_entries = 1;
++
++			if (read_var(a, &enc_ver, NULL) != ARCHIVE_OK ||
++			    read_var(a, &enc_flags, NULL) != ARCHIVE_OK) {
++				rar5->dec_hdr_active = 0;
++				return ARCHIVE_FATAL;
++			}
++			if (enc_ver != 0 || !read_ahead(a, 1 + 16, &cp)) {
++				rar5->dec_hdr_active = 0;
++				archive_set_error(&a->archive,
++				    ARCHIVE_ERRNO_FILE_FORMAT,
++				    "Unsupported RAR5 header encryption");
++				return ARCHIVE_FATAL;
++			}
++			kdf_count = cp[0];
++			memcpy(salt, cp + 1, 16);
++			if (consume(a, 1 + 16) != ARCHIVE_OK) {
++				rar5->dec_hdr_active = 0;
++				return ARCHIVE_EOF;
++			}
++			has_check = (enc_flags & 0x0001) ? 1 : 0;
++			if (has_check) {
++				if (!read_ahead(a, 12, &cp)) {
++					rar5->dec_hdr_active = 0;
++					return ARCHIVE_EOF;
++				}
++				memcpy(check, cp, 8);
++				memcpy(check_csum, cp + 8, 4);
++				if (consume(a, 12) != ARCHIVE_OK) {
++					rar5->dec_hdr_active = 0;
++					return ARCHIVE_EOF;
++				}
++			}
++			rar5_skip_remaining_block(a, body_start, raw_hdr_size);
++			rar5->dec_hdr_active = 0;
++
++			__archive_read_reset_passphrase(a);
++			pw = __archive_read_next_passphrase(a);
++			if (!pw || !pw[0]) {
++				archive_set_error(&a->archive,
++				    ARCHIVE_ERRNO_FILE_FORMAT,
++				    "Passphrase required for encrypted RAR5 headers");
++				return ARCHIVE_FATAL;
++			}
++			if (rar5_derive_keys(rar5, pw, salt, kdf_count,
++			    aes_key, hash_key, calc_check) != ARCHIVE_OK) {
++				archive_set_error(&a->archive,
++				    ARCHIVE_ERRNO_FILE_FORMAT,
++				    "RAR5 key derivation failed");
++				return ARCHIVE_FATAL;
++			}
++			if (has_check && memcmp(calc_check, check, 8) != 0) {
++				archive_set_error(&a->archive,
++				    ARCHIVE_ERRNO_FILE_FORMAT,
++				    "Incorrect passphrase for encrypted RAR5 headers");
++				return ARCHIVE_FATAL;
++			}
++			memcpy(rar5->hdr_aes_key, aes_key, 32);
+ 			rar5->headers_are_encrypted = 1;
+-			archive_set_error(&a->archive,
+-			    ARCHIVE_ERRNO_FILE_FORMAT,
+-			    "Encryption is not supported");
+-			return ARCHIVE_FATAL;
++			return ARCHIVE_RETRY;
++		}
+ 		case HEAD_ENDARC:
++			rar5->dec_hdr_active = 0;
+ 			rar5->main.endarc = 1;
+ 
+ 			/* After encountering an end of file marker, we need
+@@ -4277,14 +4798,26 @@ static int do_unstore_file(struct archive_read* a,
+ 		return ARCHIVE_EOF;
+ 	}
+ 
++	size_t emit_size = to_read;
++	if (rar5->file.is_encrypted && rar5->file.unpacked_size >= 0) {
++		int64_t left_unpacked = rar5->file.unpacked_size - rar5->cstate.last_unstore_ptr;
++		if (left_unpacked <= 0) {
++			rar5->file.bytes_remaining -= to_read;
++			return ARCHIVE_EOF;
++		}
++		if ((int64_t)emit_size > left_unpacked) {
++			emit_size = (size_t)left_unpacked;
++		}
++	}
++
+ 	if(buf)    *buf = p;
+-	if(size)   *size = to_read;
++	if(size)   *size = emit_size;
+ 	if(offset) *offset = rar5->cstate.last_unstore_ptr;
+ 
+ 	rar5->file.bytes_remaining -= to_read;
+-	rar5->cstate.last_unstore_ptr += to_read;
++	rar5->cstate.last_unstore_ptr += emit_size;
+ 
+-	update_crc(rar5, p, to_read);
++	update_crc(rar5, p, emit_size);
+ 	return ARCHIVE_OK;
+ }
+ 
+@@ -4372,8 +4905,18 @@ static int verify_checksums(struct archive_read* a) {
+ 		if(rar5->file.stored_crc32 > 0) {
+ 			/* Check CRC32 only when the file contains a CRC32
+ 			 * value for this file. */
++			uint32_t expected_crc = rar5->file.calculated_crc32;
++			if (rar5->file.is_encrypted && rar5->file.crypt_use_hash_key) {
++				uint8_t crc_le[4], mac[32], folded[4] = {0, 0, 0, 0};
++				size_t k;
++				archive_le32enc(crc_le, rar5->file.calculated_crc32);
++				rar5_hmac_sha256(rar5->file_hash_key, 32, crc_le, 4, mac);
++				for (k = 0; k < 32; k++)
++					folded[k & 3] ^= mac[k];
++				expected_crc = archive_le32dec(folded);
++			}
+ 
+-			if(rar5->file.calculated_crc32 !=
++			if(expected_crc !=
+ 			    rar5->file.stored_crc32) {
+ 				/* Checksums do not match; the unpacked file
+ 				 * is corrupted. */
+@@ -4417,6 +4960,11 @@ static int verify_checksums(struct archive_read* a) {
+ 
+ 			uint8_t b2_buf[32];
+ 			(void) blake2sp_final(&rar5->file.b2state, b2_buf, 32);
++			if (rar5->file.is_encrypted && rar5->file.crypt_use_hash_key) {
++				uint8_t mac[32];
++				rar5_hmac_sha256(rar5->file_hash_key, 32, b2_buf, 32, mac);
++				memcpy(b2_buf, mac, 32);
++			}
+ 
+ 			if(memcmp(&rar5->file.blake2sp, b2_buf, 32) != 0) {
+ #ifndef DONT_FAIL_ON_CRC_ERROR
+@@ -4464,10 +5012,43 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
+ 		rar5->has_encrypted_entries = 0;
+ 	}
+ 
+-	if (rar5->headers_are_encrypted || rar5->cstate.data_encrypted) {
+-		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+-		    "Reading encrypted data is not currently supported");
+-		return ARCHIVE_FAILED;
++	if (rar5->file.is_encrypted && !rar5->dec_data_active) {
++		const char *pw;
++		uint8_t aes_key[32], hash_key[32], calc_check[8];
++
++		__archive_read_reset_passphrase(a);
++		pw = __archive_read_next_passphrase(a);
++
++		if (!pw || !pw[0]) {
++			archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
++			    "Passphrase required for this entry");
++			return ARCHIVE_FAILED;
++		}
++		if (rar5_derive_keys(rar5, pw, rar5->file.crypt_salt,
++		    rar5->file.crypt_kdf_count, aes_key, hash_key, calc_check) != ARCHIVE_OK) {
++			archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
++			    "RAR5 key derivation failed");
++			return ARCHIVE_FAILED;
++		}
++		if (rar5->file.crypt_has_check &&
++		    memcmp(calc_check, rar5->file.crypt_check, 8) != 0) {
++			archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
++			    "Incorrect passphrase");
++			return ARCHIVE_FAILED;
++		}
++		rar5_dec_data_release(rar5);
++		if (archive_decrypto_aes_cbc_init(&rar5->data_aes_ctx,
++		    aes_key, 32, rar5->file.crypt_iv) != 0) {
++			archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
++			    "Failed to initialize RAR5 AES decryptor");
++			return ARCHIVE_FAILED;
++		}
++		memcpy(rar5->file_hash_key, hash_key, 32);
++		rar5->data_aes_init = 1;
++		rar5->dec_data_active = 1;
++		rar5->dec_data_pos = 0;
++		rar5->dec_data_len = 0;
++		rar5->dec_raw_remaining = rar5->file.bytes_remaining;
+ 	}
+ 
+ 	if(rar5->file.dir > 0) {
+@@ -4496,7 +5077,9 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
+ 		 * so that a sparse-file aware caller does not have to
+ 		 * guess where it is. */
+ 		if (offset)
+-			*offset = rar5->cstate.last_write_ptr;
++			*offset = (rar5->cstate.method == 0 || rar5->file.service > 0)
++			    ? rar5->cstate.last_unstore_ptr
++			    : rar5->cstate.last_write_ptr;
+ 		return ARCHIVE_EOF;
+ 	}
+ 
+@@ -4505,8 +5088,11 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
+ 		return ret;
+ 	}
+ 
+-	if(rar5->file.bytes_remaining == 0 &&
+-			rar5->cstate.last_write_ptr == rar5->file.unpacked_size)
++	if ((rar5->file.bytes_remaining == 0 &&
++			rar5->cstate.last_write_ptr == rar5->file.unpacked_size) ||
++	    (rar5->file.is_encrypted && rar5->cstate.method == 0 &&
++	     rar5->file.unpacked_size >= 0 &&
++	     rar5->cstate.last_unstore_ptr == rar5->file.unpacked_size))
+ 	{
+ 		/* If all bytes of current file were processed, run
+ 		 * finalization.
+@@ -4515,7 +5101,17 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
+ 		 * some of the checksums will not match, we'll return an error
+ 		 * value in the last `archive_read_data` call to signal an error
+ 		 * to the user. */
+-
++		if (rar5->file.bytes_remaining > 0) {
++			/* Discard trailing 0..15 AES padding bytes without shifting dec_data_buf
++			 * while *buff points into it; skip_unprocessed_bytes will consume any
++			 * unpulled raw bytes before the next header. */
++			if (rar5->dec_data_active) {
++				rar5->dec_data_pos += (size_t)rar5->file.bytes_remaining;
++			} else if (ARCHIVE_OK != consume(a, rar5->file.bytes_remaining)) {
++				return ARCHIVE_FATAL;
++			}
++			rar5->file.bytes_remaining = 0;
++		}
+ 		rar5->file.eof = 1;
+ 		return verify_global_checksums(a);
+ 	}
+@@ -4526,49 +5122,36 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
+ static int rar5_read_data_skip(struct archive_read *a) {
+ 	struct rar5 *rar5 = a->format->data;
+ 
+-	if(rar5->main.solid && (rar5->cstate.data_encrypted == 0)) {
++	if(rar5->main.solid &&
++	   (rar5->cstate.data_encrypted == 0 || a->passphrases.first != NULL)) {
+ 		/* In solid archives, instead of skipping the data, we need to
+ 		 * extract it, and dispose the result. The side effect of this
+ 		 * operation will be setting up the initial window buffer state
+-		 * needed to be able to extract the selected file. Note that
+-		 * this is only possible when data within this solid block is
+-		 * not encrypted, in which case we'll skip and fail if the user
+-		 * tries to read data. */
++		 * needed to be able to extract the selected file. */
+ 
+ 		int ret;
+ 
+ 		/* Make sure to process all blocks in the compressed stream. */
+ 		while(rar5->file.bytes_remaining > 0) {
+-			/* Setting the "skip mode" will allow us to skip
+-			 * checksum checks during data skipping. Checking the
+-			 * checksum of skipped data isn't really necessary and
+-			 * it's only slowing things down.
+-			 *
+-			 * This is incremented instead of setting to 1 because
+-			 * this data skipping function can be called
+-			 * recursively. */
+ 			rar5->skip_mode++;
+-
+-			/* We're disposing 1 block of data, so we use triple
+-			 * NULLs in arguments. */
+ 			ret = rar5_read_data(a, NULL, NULL, NULL);
+-
+-			/* Turn off "skip mode". */
+ 			rar5->skip_mode--;
+ 
+ 			if(ret < 0 || ret == ARCHIVE_EOF) {
+-				/* Propagate any potential error conditions
+-				 * to the caller. */
+ 				return ret;
+ 			}
+ 		}
+ 	} else {
+-		/* In standard archives, we can just jump over the compressed
+-		 * stream. Each file in non-solid archives starts from an empty
+-		 * window buffer. */
+-
+-		if(ARCHIVE_OK != consume(a, rar5->file.bytes_remaining)) {
+-			return ARCHIVE_FATAL;
++		/* In standard archives (or when listing without a passphrase),
++		 * jump directly over the raw compressed/encrypted stream. */
++		if (rar5->dec_data_active) {
++			ssize_t raw_left = rar5->dec_raw_remaining;
++			rar5_dec_data_release(rar5);
++			if (raw_left > 0 && __archive_read_consume(a, raw_left) < 0)
++				return ARCHIVE_FATAL;
++		} else if (rar5->file.bytes_remaining > 0) {
++			if (ARCHIVE_OK != consume(a, rar5->file.bytes_remaining))
++				return ARCHIVE_FATAL;
+ 		}
+ 
+ 		rar5->file.bytes_remaining = 0;
+@@ -4594,6 +5177,9 @@ static int64_t rar5_seek_data(struct archive_read *a, int64_t offset,
+ static int rar5_cleanup(struct archive_read *a) {
+ 	struct rar5 *rar5 = a->format->data;
+ 
++	rar5_dec_data_release(rar5);
++	free(rar5->dec_hdr_buf);
++	free(rar5->dec_data_buf);
+ 	free(rar5->cstate.window_buf);
+ 	free(rar5->cstate.filtered_buf);
+ 	clear_data_ready_stack(rar5);

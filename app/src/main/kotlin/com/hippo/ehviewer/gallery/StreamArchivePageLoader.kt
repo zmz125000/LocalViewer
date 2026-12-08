@@ -11,6 +11,7 @@ import com.hippo.ehviewer.image.hdr.HdrConvertCache
 import com.hippo.ehviewer.jni.closeArchive
 import com.hippo.ehviewer.jni.continueStreamTarIndex
 import com.hippo.ehviewer.jni.extractToByteBuffer
+import com.hippo.ehviewer.jni.getArchiveEntryCount
 import com.hippo.ehviewer.jni.getExtension
 import com.hippo.ehviewer.jni.getStreamMemberLength
 import com.hippo.ehviewer.jni.getStreamMemberMethod
@@ -19,6 +20,7 @@ import com.hippo.ehviewer.jni.getStreamMemberUncSize
 import com.hippo.ehviewer.jni.isStreamIndexComplete
 import com.hippo.ehviewer.jni.isStreamTarIndex
 import com.hippo.ehviewer.jni.loadStreamIndex
+import com.hippo.ehviewer.jni.needPassword
 import com.hippo.ehviewer.jni.openArchiveStream
 import com.hippo.ehviewer.jni.releaseByteBuffer
 import com.hippo.ehviewer.library.ArchiveAccess
@@ -169,19 +171,26 @@ suspend inline fun <T> useStreamArchivePageLoader(
                             0L,
                         )
                     }
-                    check(n > 0) { "Archive have no content!" }
+                    check(n > 0 || needPassword()) { "Archive have no content!" }
                     n
                 },
                 { _, _ -> closeArchive() },
             )
-            resolveArchivePassword(cacheKey, passwdProvider)
+            val resolvedPageCount = if (pageCount == 0 && needPassword()) {
+                resolveArchivePassword(cacheKey, passwdProvider)
+                getArchiveEntryCount()
+            } else {
+                resolveArchivePassword(cacheKey, passwdProvider)
+                pageCount
+            }
+            check(resolvedPageCount > 0) { "Archive have no content!" }
 
             val format = when (val fmt = diskIndex?.format) {
                 "zip", "tar" -> fmt
                 else -> if (isStreamTarIndex()) "tar" else "zip"
             }
             // Progressive TAR: optionally advance walk until resume page is listed.
-            var listedCount = pageCount
+            var listedCount = resolvedPageCount
             if (format == "tar" &&
                 openedFromDisk.get() == 0 &&
                 !isStreamIndexComplete() &&

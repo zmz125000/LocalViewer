@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 
 external fun releaseByteBuffer(buffer: ByteBuffer)
 external fun openArchive(fd: Int, size: Long, sortEntries: Boolean): Int
+external fun getArchiveEntryCount(): Int
 
 /**
  * Request cooperative abort of in-flight native archive work (stream pread / libarchive

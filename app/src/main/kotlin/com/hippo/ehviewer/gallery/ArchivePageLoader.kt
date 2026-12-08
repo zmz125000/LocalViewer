@@ -26,6 +26,7 @@ import com.hippo.ehviewer.image.byteBufferSource
 import com.hippo.ehviewer.jni.closeArchive
 import com.hippo.ehviewer.jni.extractToByteBuffer
 import com.hippo.ehviewer.jni.extractToFd
+import com.hippo.ehviewer.jni.getArchiveEntryCount
 import com.hippo.ehviewer.jni.getArchiveFilename
 import com.hippo.ehviewer.jni.getExtension
 import com.hippo.ehviewer.jni.needPassword
@@ -114,12 +115,18 @@ suspend inline fun <T> useArchivePageLoader(
                 info.token == com.hippo.ehviewer.library.LOCAL_FOLDER_TOKEN ||
                 info.token == com.hippo.ehviewer.library.SMB_ARCHIVE_TOKEN ||
                 info.token == com.hippo.ehviewer.library.WEBDAV_ARCHIVE_TOKEN
-            val opened = install(
+            var opened = install(
                 { openArchive(pfd.fd, pfd.statSize, sortEntries) },
                 { _, _ -> closeArchive() },
             )
+            if (opened == 0 && needPassword()) {
+                resolveArchivePassword(file.toString(), passwdProvider)
+                opened = getArchiveEntryCount()
+            } else {
+                check(opened > 0) { "Archive have no content!" }
+                resolveArchivePassword(file.toString(), passwdProvider)
+            }
             check(opened > 0) { "Archive have no content!" }
-            resolveArchivePassword(file.toString(), passwdProvider)
             val indexMap = if (imageNames.isEmpty() && memberPrefix.isEmpty()) {
                 null
             } else {
