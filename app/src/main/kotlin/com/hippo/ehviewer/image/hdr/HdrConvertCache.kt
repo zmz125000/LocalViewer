@@ -117,6 +117,8 @@ object HdrConvertCache {
 
     suspend fun <T> withThumbConvertSlot(block: suspend () -> T): T = thumbConvertSlots.run(block)
 
+    internal suspend fun <T> withFullConvertSlot(block: suspend () -> T): T = fullConvertSlots.withPermit { block() }
+
     private suspend fun <T> withConvertSlot(maxEdge: Int, block: suspend () -> T): T = if (maxEdge > 0) withThumbConvertSlot(block) else fullConvertSlots.withPermit { block() }
 
     /**
@@ -152,17 +154,44 @@ object HdrConvertCache {
     }
 
     /**
-     * Converted Ultra HDR path for a network/extract page cache file.
-     * `…/deadbeef.avif` → `…/deadbeef.jpg`; already-`*.jpg` primary stays itself.
+     * Sibling path with [ext] for a network/extract page cache file.
+     * `…/deadbeef.png` → `…/deadbeef.webp`.
      */
-    fun uhdrSiblingOf(cachePath: Path): Path {
+    fun siblingOf(cachePath: Path, ext: String): Path {
         val hash = cachePath.name.substringBefore('.')
-        return cachePath.parent!! / "$hash.jpg"
+        val cleanExt = ext.lowercase().removePrefix(".").ifEmpty { "bin" }
+        return cachePath.parent!! / "$hash.$cleanExt"
     }
 
     /**
+     * Converted Ultra HDR path for a network/extract page cache file.
+     * `…/deadbeef.avif` → `…/deadbeef.jpg`; already-`*.jpg` primary stays itself.
+     */
+    fun uhdrSiblingOf(cachePath: Path): Path = siblingOf(cachePath, "jpg")
+
+    /**
+     * All possible on-disk cache paths for [primary] (primary + compressed/UHDR siblings).
+     * Pure path math (no File I/O) — safe on the main thread.
+     */
+    fun pageCacheCandidates(primary: Path): List<Path> {
+        val ext = FileUtils.getExtensionFromFilename(primary.name)?.lowercase().orEmpty()
+        return when {
+            NetworkCacheCompression.isIneffectiveExtension(ext) -> buildList(4) {
+                add(primary)
+                for (s in COMPRESSED_SIBLING_EXTS) {
+                    if (s != ext) add(siblingOf(primary, s))
+                }
+            }
+            ext == "jxl" || ext == "ajxl" || ext == "avif" -> listOf(primary, uhdrSiblingOf(primary))
+            else -> listOf(primary)
+        }
+    }
+
+    private val COMPRESSED_SIBLING_EXTS = listOf("webp", "jxl", "jpg")
+
+    /**
      * Network page cache name (original extension for primary key).
-     * After convert, [resolvePagePath] prefers sibling `.jpg`.
+     * After convert/compression, [resolvePagePath] prefers the cached sibling.
      */
     fun networkStorageName(hash: String, originalExt: String): String {
         val ext = originalExt.lowercase().removePrefix(".").ifEmpty { "bin" }
@@ -170,22 +199,33 @@ object HdrConvertCache {
     }
 
     /**
-     * Prefer converted Ultra HDR sibling when present; else [primary].
+     * Prefer converted Ultra HDR or compressed sibling when present; else [primary].
      * With [Settings.readerLibDirectBitmap], prefer [primary] when present so
      * [LibDirectDecode] gets the original codec file (stale `.jpg` siblings ignored).
      *
      * **Disk I/O** ([File.isFile]) — call off main only. Main-thread presence checks must use
-     * pure [uhdrSiblingOf] + an in-memory set (see Smb/WebDav `isPageCached`).
+     * pure [pageCacheCandidates] + an in-memory set (see Smb/WebDav `isPageCached`).
      */
     fun resolvePagePath(primary: Path): Path {
-        if ((Settings.readerLibDirectBitmap.value || Settings.readerSdrToneMappingEnabled || keepHeifPrecisionOriginal(primary.name, Settings.readerAdvancedColor.value, Settings.preferNativeHeifAvif.value)) && isPresent(primary)) return primary
-        val uhdr = uhdrSiblingOf(primary)
-        if (uhdr.toString() != primary.toString() && isPresent(uhdr)) {
-            if (primary.name.endsWith(".avif", ignoreCase = true) && isPresent(primary)) {
-                val route = classifyPath(primary)
-                if (route is StillRoute.Lib && route.forceDirect) return primary
+        val primaryPresent = isPresent(primary)
+        if (primaryPresent) {
+            if (Settings.readerLibDirectBitmap.value || Settings.readerSdrToneMappingEnabled || keepHeifPrecisionOriginal(primary.name, Settings.readerAdvancedColor.value, Settings.preferNativeHeifAvif.value)) {
+                return primary
             }
-            return uhdr
+            val uhdr = uhdrSiblingOf(primary)
+            if (uhdr.toString() != primary.toString() && isPresent(uhdr)) {
+                if (primary.name.endsWith(".avif", ignoreCase = true)) {
+                    val route = classifyPath(primary)
+                    if (route is StillRoute.Lib && route.forceDirect) return primary
+                }
+                return uhdr
+            }
+            return primary
+        }
+        val candidates = pageCacheCandidates(primary)
+        for (i in 1 until candidates.size) {
+            val cand = candidates[i]
+            if (isPresent(cand)) return cand
         }
         return primary
     }
@@ -408,6 +448,9 @@ object HdrConvertCache {
         originalFileName: String,
     ): Path = withContext(Dispatchers.IO) {
         if (bytes.isEmpty()) error("empty download: $originalFileName")
+        NetworkCacheCompression.compressBytesIfNeeded(bytes, primaryPath, originalFileName)?.let {
+            return@withContext it
+        }
         if (keepOriginalOnNetwork(originalFileName)) {
             writeBytesAtomic(bytes, File(primaryPath.toString()))
             return@withContext primaryPath
@@ -446,6 +489,10 @@ object HdrConvertCache {
         primaryPath: Path,
         originalFileName: String,
     ): Path = withContext(Dispatchers.IO) {
+        NetworkCacheCompression.compressFileIfNeeded(tmp, primaryPath, originalFileName)?.let {
+            tmp.delete()
+            return@withContext it
+        }
         if (keepOriginalOnNetwork(originalFileName)) {
             commitTmp(tmp, File(primaryPath.toString()))
             return@withContext primaryPath
@@ -574,7 +621,7 @@ object HdrConvertCache {
         error("HDR file convert failed: $fileNameHint")
     }
 
-    private suspend fun convertFileToUhdr(source: Path, output: File, codec: LibCodec): Boolean = convertCapturedUhdr(output, codec) { tmp ->
+    internal suspend fun convertFileToUhdr(source: Path, output: File, codec: LibCodec): Boolean = convertCapturedUhdr(output, codec) { tmp ->
         withStillInput(source) { encodeBufferUhdr(it, tmp, codec) } ?: -1
     }
 

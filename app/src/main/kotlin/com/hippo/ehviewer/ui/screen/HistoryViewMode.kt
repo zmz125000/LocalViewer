@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.HistoryHidePersist
+import com.hippo.ehviewer.library.HistoryListingMode
 import com.hippo.ehviewer.library.LocalHistory
 
 /** History file/gallery filter ([Settings.historySection]). Directory pins are not filtered. */
@@ -20,8 +21,9 @@ enum class HistorySection(val prefValue: Int) {
     }
 }
 
-/** Swap Media ↔ Documents. Same as re-tapping History on the bottom nav. */
+/** Swap Media ↔ Documents. No-op when [HistoryListingMode.Omni] shows all files together. */
 fun toggleHistorySection() {
+    if (HistoryListingMode.fromPref(Settings.historyListingMode.value) == HistoryListingMode.Omni) return
     Settings.historySection.value = when (HistorySection.fromPref(Settings.historySection.value)) {
         HistorySection.Media -> HistorySection.Documents.prefValue
         HistorySection.Documents -> HistorySection.Media.prefValue
@@ -95,15 +97,15 @@ fun <T : GalleryInfo> filterHistoryFileItems(
     items: List<T>,
     section: HistorySection,
     allTypes: Boolean = false,
-    ebookAsGallery: Boolean = true,
-): List<T> = if (allTypes) {
+    listingMode: HistoryListingMode = HistoryListingMode.Pdf,
+): List<T> = if (allTypes || listingMode == HistoryListingMode.Omni) {
     items
 } else {
     items.filter { info ->
         LocalHistory.matchesHistorySection(
             info,
             documents = section == HistorySection.Documents,
-            ebookAsGallery = ebookAsGallery,
+            listingMode = listingMode,
         )
     }
 }

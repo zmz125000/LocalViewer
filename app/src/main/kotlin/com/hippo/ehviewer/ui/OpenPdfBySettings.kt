@@ -1,6 +1,5 @@
 package com.hippo.ehviewer.ui
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -29,6 +28,7 @@ import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.util.findActivityOrNull
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -95,13 +95,15 @@ object OpenPdfBySettings {
     /** Bring [MainActivity] forward with [args] (skip PDF redirect). */
     fun handoffGallery(context: Context, args: ReaderScreenArgs) {
         PendingReaderOpen.offer(args)
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val activity = context.findActivityOrNull()
+        val launchContext = activity ?: context
+        val intent = Intent(launchContext, MainActivity::class.java).apply {
             action = PendingReaderOpen.ACTION
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        launchContext.startActivity(intent)
     }
 
     fun isPdfArgs(args: ReaderScreenArgs): Boolean = when (args) {

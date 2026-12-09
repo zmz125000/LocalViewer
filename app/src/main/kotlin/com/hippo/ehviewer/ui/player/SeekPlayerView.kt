@@ -246,6 +246,13 @@ class SeekPlayerView @JvmOverloads constructor(
         if (previous !== player) cancelSurfaceDrag()
         previous?.removeListener(playbackListener)
         super.setPlayer(player)
+        if (player != null && player.isCommandAvailable(Player.COMMAND_GET_TEXT)) {
+            val current = player.currentCues.cues
+            val merged = mergeCoincidentPositionedCues(current)
+            if (merged !== current) {
+                subtitleView?.setCues(merged)
+            }
+        }
         player?.addListener(playbackListener)
         onPlaybackUiChanged()
         updateSubtitleButton()
@@ -1051,7 +1058,7 @@ class SeekPlayerView @JvmOverloads constructor(
                         totalX,
                         width,
                         duration,
-                        scrubWindowMs(width, height),
+                        scrubWindowMs(width, height, isTablet),
                     )
                     ).coerceIn(0L, duration)
                 scrubTimeBar?.showDragPosition(target)
@@ -1285,13 +1292,31 @@ internal fun scrubSeekDeltaMs(
     return (dragXPx / viewWidthPx.toFloat() * window).toLong()
 }
 
-/** Full-width drag when the player is taller than it is wide. */
+/** Full-width drag on phone when the player is taller than it is wide (1x). */
 internal const val SCRUB_WINDOW_PORTRAIT_MS = 60L * 1000L
 
-/** Full-width drag when the player is wider than it is tall, or square. */
+/** Full-width drag on phone when the player is wider than it is tall, or square (2x). */
 internal const val SCRUB_WINDOW_LANDSCAPE_MS = 2L * 60L * 1000L
 
-internal fun scrubWindowMs(viewWidthPx: Int, viewHeightPx: Int): Long = if (viewWidthPx >= viewHeightPx) SCRUB_WINDOW_LANDSCAPE_MS else SCRUB_WINDOW_PORTRAIT_MS
+/** Full-width drag on tablet when the player is taller than it is wide (3x). */
+internal const val SCRUB_WINDOW_TABLET_PORTRAIT_MS = 2L * 60L * 1000L
+
+/** Full-width drag on tablet when the player is wider than it is tall, or square (4x). */
+internal const val SCRUB_WINDOW_TABLET_LANDSCAPE_MS = 3L * 60L * 1000L
+
+internal fun scrubWindowMs(
+    viewWidthPx: Int,
+    viewHeightPx: Int,
+    tablet: Boolean = false,
+): Long {
+    val landscape = viewWidthPx >= viewHeightPx
+    return when {
+        tablet && landscape -> SCRUB_WINDOW_TABLET_LANDSCAPE_MS
+        tablet -> SCRUB_WINDOW_TABLET_PORTRAIT_MS
+        landscape -> SCRUB_WINDOW_LANDSCAPE_MS
+        else -> SCRUB_WINDOW_PORTRAIT_MS
+    }
+}
 
 // Negative means Always. Unknown duration is eligible only in that mode.
 internal fun playlistSwipeAllowed(minutes: Int, durationMs: Long): Boolean = minutes < 0 || minutes > 0 && durationMs in 1..(minutes * 60_000L)

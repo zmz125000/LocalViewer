@@ -524,11 +524,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     }
 
     /**
-     * Folder galleries: [photoGrid] follows [Settings.photoGridMode] on tap and the
-     * opposite on long-press (same as browse folder galleries). Archives always open
+     * Folder galleries: [photoGrid] follows [Settings.libraryPhotoGridMode] on tap and the
+     * opposite on long-press (independent of [Settings.photoGridMode]). Archives always open
      * the reader — they have no photo-grid listing.
      */
-    fun openGallery(gallery: LocalGalleryEntity, photoGrid: Boolean = Settings.photoGridMode.value) {
+    fun openGallery(gallery: LocalGalleryEntity, photoGrid: Boolean = Settings.libraryPhotoGridMode.value) {
         // Navigation must run on the main thread — Compose crashes if navigate() is
         // called from Dispatchers.IO ("Cannot start a writer when a reader is pending").
         // Playlist = visible library list so double-tap prev/next walks that order,
@@ -616,7 +616,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     }
 
     fun openGalleryPrimary(gallery: LocalGalleryEntity) {
-        openGallery(gallery, photoGrid = Settings.photoGridMode.value)
+        openGallery(gallery, photoGrid = Settings.libraryPhotoGridMode.value)
     }
 
     fun openGallerySecondary(gallery: LocalGalleryEntity) {
@@ -624,7 +624,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             openGallery(gallery, photoGrid = false)
             return
         }
-        openGallery(gallery, photoGrid = !Settings.photoGridMode.value)
+        openGallery(gallery, photoGrid = !Settings.libraryPhotoGridMode.value)
     }
 
     fun openVideoFolder(item: LocalGalleryEntity) {
@@ -776,7 +776,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         when (item.kind) {
             LOCAL_GALLERY_KIND_VIDEO_FILE -> openVideoFile(item, inApp = libraryVideoFileInApp(item.title, longPress = true))
             LOCAL_GALLERY_KIND_VIDEO_FOLDER -> openVideoFolder(item)
-            LOCAL_GALLERY_KIND_IMAGE_FILE -> openImageFile(item, photoGrid = !Settings.photoGridMode.value)
+            LOCAL_GALLERY_KIND_IMAGE_FILE -> openImageFile(item, photoGrid = !Settings.libraryPhotoGridMode.value)
             else -> openGallerySecondary(item)
         }
     }

@@ -374,36 +374,23 @@ object SmbCache {
     fun resolveReaderPath(path: Path): Path = HdrConvertCache.resolvePagePath(path)
 
     /**
-     * True if [path] or its Ultra HDR sibling is on disk.
+     * True if [path] or its compressed / Ultra HDR sibling is on disk.
      * Cache hits bump mtime so [OriginDiskCache] LRU prefers colder pages.
      */
     fun isPageCachedOnDisk(path: Path): Boolean {
-        val uhdr = HdrConvertCache.uhdrSiblingOf(path)
-        return when {
-            uhdr.toString() != path.toString() && isCachedOnDisk(uhdr) -> {
-                touch(uhdr)
-                true
-            }
-            isCachedOnDisk(path) -> {
-                touch(path)
-                true
-            }
-            else -> false
+        val resolved = HdrConvertCache.resolvePagePath(path)
+        if (isCachedOnDisk(resolved)) {
+            touch(resolved)
+            return true
         }
+        return false
     }
 
     /**
-     * Page present as primary or UHDR sibling.
-     * Main-safe: pure [HdrConvertCache.uhdrSiblingOf] + [isCached] (no File I/O).
+     * Page present as primary or compressed / UHDR sibling.
+     * Main-safe: pure [HdrConvertCache.pageCacheCandidates] + [isCached] (no File I/O).
      */
-    fun isPageCached(path: Path): Boolean {
-        val uhdr = HdrConvertCache.uhdrSiblingOf(path)
-        return if (uhdr.toString() == path.toString()) {
-            isCached(path)
-        } else {
-            isCached(uhdr) || isCached(path)
-        }
-    }
+    fun isPageCached(path: Path): Boolean = HdrConvertCache.pageCacheCandidates(path).any { isCached(it) }
 
     private suspend fun maybeConvertHdrDownload(
         tmp: File,

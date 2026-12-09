@@ -4,14 +4,15 @@ import arrow.autoCloseScope
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.Settings.archivePasswds
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.image.byteBufferSource
 import com.hippo.ehviewer.image.hdr.HdrConvertCache
+import com.hippo.ehviewer.image.hdr.NetworkCacheCompression
 import com.hippo.ehviewer.jni.closeArchive
 import com.hippo.ehviewer.jni.continueStreamTarIndex
 import com.hippo.ehviewer.jni.extractToByteBuffer
+import com.hippo.ehviewer.jni.getArchiveEntryCount
 import com.hippo.ehviewer.jni.getExtension
 import com.hippo.ehviewer.jni.getStreamMemberLength
 import com.hippo.ehviewer.jni.getStreamMemberMethod
@@ -22,7 +23,6 @@ import com.hippo.ehviewer.jni.isStreamTarIndex
 import com.hippo.ehviewer.jni.loadStreamIndex
 import com.hippo.ehviewer.jni.needPassword
 import com.hippo.ehviewer.jni.openArchiveStream
-import com.hippo.ehviewer.jni.providePassword
 import com.hippo.ehviewer.jni.releaseByteBuffer
 import com.hippo.ehviewer.library.ArchiveAccess
 import com.hippo.ehviewer.library.ArchiveByteSource
@@ -31,6 +31,7 @@ import com.hippo.ehviewer.library.ArchiveStreamBridge
 import com.hippo.ehviewer.library.ArchiveStreamPageCache
 import com.hippo.ehviewer.smb.SmbArchiveByteSource
 import com.hippo.ehviewer.util.FileUtils
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -172,21 +173,26 @@ suspend inline fun <T> useStreamArchivePageLoader(
                             0L,
                         )
                     }
-                    check(n > 0) { "Archive have no content!" }
+                    check(n > 0 || needPassword()) { "Archive have no content!" }
                     n
                 },
                 { _, _ -> closeArchive() },
             )
-            if (needPassword() && archivePasswds.none(::providePassword)) {
-                archivePasswds += passwdProvider(::providePassword)
+            val resolvedPageCount = if (pageCount == 0 && needPassword()) {
+                resolveArchivePassword(cacheKey, passwdProvider)
+                getArchiveEntryCount()
+            } else {
+                resolveArchivePassword(cacheKey, passwdProvider)
+                pageCount
             }
+            check(resolvedPageCount > 0) { "Archive have no content!" }
 
             val format = when (val fmt = diskIndex?.format) {
                 "zip", "tar" -> fmt
                 else -> if (isStreamTarIndex()) "tar" else "zip"
             }
             // Progressive TAR: optionally advance walk until resume page is listed.
-            var listedCount = pageCount
+            var listedCount = resolvedPageCount
             if (format == "tar" &&
                 openedFromDisk.get() == 0 &&
                 !isStreamIndexComplete() &&
@@ -595,13 +601,22 @@ suspend inline fun <T> useStreamArchivePageLoader(
                                 ensureActive()
                                 check(buffer.isDirect)
                                 val written = ArchiveStreamPageCache.writePage(cacheKey, index, ext, buffer)
-                                pagePaths[index] = written
+                                val finalPath = if (NetworkCacheCompression.isActiveForExtension(ext)) {
+                                    NetworkCacheCompression.compressFileIfNeeded(
+                                        File(written.toString()),
+                                        written,
+                                        "page.$ext",
+                                    ) ?: written
+                                } else {
+                                    written
+                                }
+                                pagePaths[index] = finalPath
                                 // Promote to offline-capable as soon as every page is mapped
                                 // (don't wait for close — close often only saw a subset in pagePaths).
                                 markCompleteIfReady()
                                 // No warm(next): readahead extend-tail + pipeline continue the
                                 // sequential high-water without re-GETting overlapping ranges.
-                                written
+                                finalPath
                             } finally {
                                 releaseByteBuffer(buffer)
                             }

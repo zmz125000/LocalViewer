@@ -433,7 +433,7 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
     var photoModePref by Settings.libraryPhotoMode.asMutableState()
     val photoMode = LibraryPhotoMode.fromPref(photoModePref)
     val useGrid = listMode == 1
-    var photoGridMode by Settings.photoGridMode.asMutableState()
+    var photoGridMode by Settings.libraryPhotoGridMode.asMutableState()
     val squareGridRevision by BrowseSquareGridPersist.revision.collectAsState()
     val squareGridSaved by Settings.persistSquareGrid.collectAsState()
     val squareGridPref by Settings.squareGrid.collectAsState()

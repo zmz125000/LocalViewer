@@ -42,6 +42,7 @@ import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.util.AppConfig
+import com.hippo.ehviewer.util.ArchivePasswordStore
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -131,9 +132,11 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                     )
                 }
             }
-            SwitchPreference(
-                title = stringResource(id = R.string.settings_privacy_show_ebook_as_gallery),
-                state = Settings.showEbookFilesAsGallery.asMutableState(),
+            SimpleMenuPreferenceInt(
+                title = stringResource(id = R.string.settings_privacy_history_listing),
+                entry = com.hippo.ehviewer.R.array.history_listing_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.history_listing_values,
+                state = Settings.historyListingMode.asMutableState(),
             )
             Media3FrameGrabPreference()
             // Turning master history off also wipes browse history and device search history.
@@ -241,6 +244,15 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 launch {
                     withIOContext { HttpShare.revokeAllAccess() }
                     launchSnackbar(httpShareAccessCleared)
+                }
+            }
+            val archivePasswordsCleared = stringResource(id = R.string.archive_passwords_cleared)
+            Preference(
+                title = stringResource(id = R.string.settings_privacy_clear_archive_passwords),
+            ) {
+                launch {
+                    withIOContext { ArchivePasswordStore.clearAll() }
+                    launchSnackbar(archivePasswordsCleared)
                 }
             }
             val appCacheCleared = stringResource(id = R.string.app_cache_cleared)

@@ -228,19 +228,20 @@ internal object EbookEngine {
         val out = if (toc.isEmpty()) {
             spineOrder.mapNotNull { byHref[it] }
         } else {
-            val used = HashSet<String>()
-            val built = ArrayList<EbookChapter>(toc.size)
+            val tocByKey = HashMap<String, TocHref>()
             for (t in toc) {
-                val (key, ch) = lookup(t.href) ?: continue
-                if (!used.add(key)) continue
-                val title = t.title.ifBlank { ch.title }
-                built += EbookChapter(title, ch.text, t.depth)
+                val (key, _) = lookup(t.href) ?: continue
+                tocByKey.putIfAbsent(key, t)
             }
-            for (key in spineOrder) {
-                if (key in used) continue
-                byHref[key]?.let { built += it }
-            }
-            built.ifEmpty { byHref.values.toList() }
+            spineOrder.mapNotNull { key ->
+                val ch = byHref[key] ?: return@mapNotNull null
+                val t = tocByKey[key]
+                if (t != null) {
+                    EbookChapter(t.title.ifBlank { ch.title }, ch.text, t.depth)
+                } else {
+                    ch
+                }
+            }.ifEmpty { byHref.values.toList() }
         }
         val coverHref = opf.coverHref
         val cover = coverHref?.let { imageMarker(resources, it, fullPage = true) }
@@ -283,9 +284,13 @@ internal object EbookEngine {
         resources: EbookResources,
         pending: Boolean = false,
     ): String {
-        val replaced = IMG_TAG.replace(html) { m ->
+        val replaced = IMG_TAG.replace(stripComments(html)) { m ->
             val attrs = parseAttrs(m.groupValues[1])
-            val raw = attrs["src"] ?: attrs["href"] ?: attrs["xlink:href"] ?: return@replace ""
+            val raw = attrs["src"]
+                ?: attrs["xlink:href"]
+                ?: attrs["href"]
+                ?: attrs.entries.firstOrNull { it.key.endsWith(":href") }?.value
+                ?: return@replace ""
             if (raw.startsWith("data:", true) || raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
                 return@replace ""
             }
@@ -341,21 +346,28 @@ internal object EbookEngine {
     private fun parseOpf(zip: ZipCentralDirectory): OpfDoc? {
         val containerEntry = zip.find("META-INF/container.xml") ?: return null
         val containerXml = zip.extract(containerEntry)?.let { TextCharset.decode(it, htmlHint = true) }
+            ?.let(::stripComments)
             ?: return null
-        val opfPath = CONTAINER_ROOTFILE.find(containerXml)?.groupValues?.get(1)
-            ?.replace('\\', '/')
-            ?.trimStart('/')
+        val rawOpfPath = CONTAINER_ROOTFILE.find(containerXml)?.groupValues?.get(1)
+            ?.let(::decodeXmlEntities)
             ?: return null
-        val opfEntry = zip.find(opfPath) ?: return null
-        val opf = zip.extract(opfEntry)?.let { TextCharset.decode(it, htmlHint = true) } ?: return null
-        val opfDir = opfPath.substringBeforeLast('/', missingDelimiterValue = "")
+        val opfPath = percentDecode(rawOpfPath)
+            .replace('\\', '/')
+            .trimStart('/')
+        val opfEntry = zip.find(opfPath)
+            ?: zip.find(rawOpfPath.replace('\\', '/').trimStart('/'))
+            ?: return null
+        val opf = zip.extract(opfEntry)?.let { TextCharset.decode(it, htmlHint = true) }
+            ?.let(::stripComments) ?: return null
+        val opfDir = opfEntry.name.substringBeforeLast('/', missingDelimiterValue = "")
         val manifest = LinkedHashMap<String, ManifestItem>()
         for (m in MANIFEST_ITEM.findAll(opf)) {
             val attrs = parseAttrs(m.groupValues[1])
             val id = attrs["id"] ?: continue
             val href = attrs["href"] ?: continue
             val media = attrs["media-type"].orEmpty()
-            manifest[id] = ManifestItem(id, resolveZipPath(opfDir, href), media.lowercase())
+            val props = attrs["properties"].orEmpty()
+            manifest[id] = ManifestItem(id, resolveZipPath(opfDir, href), media.lowercase(), props.lowercase())
         }
         if (manifest.isEmpty()) return null
         val spine = SPINE_ITEMREF.findAll(opf).mapNotNull { m ->
@@ -365,15 +377,29 @@ internal object EbookEngine {
                     extOf(item.href) in IMAGE_EXTENSIONS ||
                     item.media.contains("html") ||
                     item.media.contains("xml") ||
-                    extOf(item.href) in setOf("xhtml", "html", "htm", "xml", "txt")
+                    extOf(item.href) in setOf("xhtml", "html", "htm", "xml", "txt", "svg")
             }
         }.toList()
         if (spine.isEmpty()) return null
         val toc = parseEpubToc(zip, opf, opfDir, manifest)
-        val coverId = META_COVER.find(opf)?.let { mr ->
-            mr.groupValues[1].ifBlank { mr.groupValues[2] }
-        }?.takeIf { it.isNotBlank() }
-        val coverHref = coverId?.let { manifest[it]?.href }
+        val metaCoverValue = META_TAG.findAll(opf).firstNotNullOfOrNull { m ->
+            val attrs = parseAttrs(m.groupValues[1])
+            if (attrs["name"].equals("cover", ignoreCase = true)) {
+                attrs["content"]?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
+        val coverItem = metaCoverValue?.let { v ->
+            manifest[v]
+                ?: manifest.values.firstOrNull {
+                    it.href.equals(resolveZipPath(opfDir, v), ignoreCase = true) ||
+                        it.href.substringAfterLast('/').equals(v, ignoreCase = true)
+                }
+        } ?: manifest.values.firstOrNull {
+            it.properties.split(Regex("""\s+""")).contains("cover-image")
+        }
+        val coverHref = coverItem?.takeIf { isImageItem(it) }?.href
         return OpfDoc(spine, toc, coverHref)
     }
 
@@ -743,16 +769,54 @@ internal object EbookEngine {
 
     private fun extOf(path: String): String? = FileUtils.getExtensionFromFilename(path.substringAfterLast('/'))?.lowercase()
 
+    private fun stripComments(xml: String): String = XML_COMMENT.replace(xml, "")
+
+    private fun decodeXmlEntities(s: String): String {
+        if ('&' !in s) return s
+        return s
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+    }
+
+    private fun percentDecode(s: String): String {
+        if ('%' !in s) return s
+        val out = java.io.ByteArrayOutputStream(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '%' && i + 2 < s.length) {
+                val hi = Character.digit(s[i + 1], 16)
+                val lo = Character.digit(s[i + 2], 16)
+                if (hi >= 0 && lo >= 0) {
+                    out.write((hi shl 4) or lo)
+                    i += 3
+                    continue
+                }
+            }
+            if (c.code < 0x80) {
+                out.write(c.code)
+            } else {
+                out.write(c.toString().toByteArray(Charsets.UTF_8))
+            }
+            i++
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     private fun parseAttrs(s: String): Map<String, String> {
         val map = HashMap<String, String>()
         for (m in ATTR.findAll(s)) {
-            map[m.groupValues[1].lowercase()] = m.groupValues[2]
+            map[m.groupValues[1].lowercase()] = decodeXmlEntities(m.groupValues[2])
         }
         return map
     }
 
     private fun resolveZipPath(baseDir: String, href: String): String {
-        var h = href.replace('\\', '/').trim()
+        val h = percentDecode(href).replace('\\', '/').trim()
         if (h.startsWith("/")) return h.trimStart('/')
         val base = baseDir.trim('/')
         val parts = ArrayList<String>()
@@ -804,26 +868,29 @@ internal object EbookEngine {
 
     internal data class TocHref(val title: String, val href: String, val depth: Int)
 
-    private data class ManifestItem(val id: String, val href: String, val media: String)
+    private data class ManifestItem(
+        val id: String,
+        val href: String,
+        val media: String,
+        val properties: String = "",
+    )
     private data class OpfDoc(
         val spine: List<ManifestItem>,
         val toc: List<TocHref>,
         val coverHref: String? = null,
     )
 
-    private val IMG_TAG = Regex("""(?is)<(?:img|image)\b([^>]*)/?>""")
+    private val XML_COMMENT = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
+    private val IMG_TAG = Regex("""(?is)<(?:[\w.-]+:)?(?:img|image)\b([^>]*?)/?>""")
     private val MARKER = Regex("${EbookImages.START}[^${EbookImages.END}]*${EbookImages.END}")
-    private val META_COVER = Regex(
-        """(?is)<meta\b[^>]*name\s*=\s*["']cover["'][^>]*content\s*=\s*["']([^"']+)["']""" +
-            """|(?is)<meta\b[^>]*content\s*=\s*["']([^"']+)["'][^>]*name\s*=\s*["']cover["']""",
-    )
+    private val META_TAG = Regex("""(?is)<(?:[\w.-]+:)?meta\b([^>]*?)/?>""")
     private val CONTAINER_ROOTFILE = Regex(
-        """(?is)<rootfile[^>]*full-path\s*=\s*["']([^"']+)["']""",
+        """(?is)<(?:[\w.-]+:)?rootfile\b[^>]*full-path\s*=\s*["']([^"']+)["']""",
     )
-    private val MANIFEST_ITEM = Regex("""(?is)<item\b([^>]*?)/?>""")
+    private val MANIFEST_ITEM = Regex("""(?is)<(?:[\w.-]+:)?item\b([^>]*?)/?>""")
     private val ATTR = Regex("""(?i)([a-zA-Z_:][\w:.-]*)\s*=\s*["']([^"']*)["']""")
-    private val SPINE_ITEMREF = Regex("""(?is)<itemref\b([^>]*?)/?>""")
-    private val NCX_ID = Regex("""(?is)<spine\b[^>]*toc\s*=\s*["']([^"']+)["']""")
+    private val SPINE_ITEMREF = Regex("""(?is)<(?:[\w.-]+:)?itemref\b([^>]*?)/?>""")
+    private val NCX_ID = Regex("""(?is)<(?:[\w.-]+:)?spine\b[^>]*toc\s*=\s*["']([^"']+)["']""")
     private val NCX_LABEL = Regex("""(?is)<navLabel\b[^>]*>\s*<text\b[^>]*>(.*?)</text>""")
     private val NCX_CONTENT = Regex("""(?is)<content\b[^>]*src\s*=\s*["']([^"']+)["']""")
     private val TOC_NAV = Regex("""(?is)<nav\b[^>]*(?:epub:type|type)\s*=\s*["'][^"']*toc[^"']*["'][^>]*>.*?</nav>""")

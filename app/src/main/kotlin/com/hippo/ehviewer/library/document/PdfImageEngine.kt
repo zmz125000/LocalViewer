@@ -82,6 +82,11 @@ class PdfImageEngine private constructor(
         pages.getOrNull(index)?.ext
     }
 
+    fun pageAspect(index: Int): Float? = synchronized(pagesLock) {
+        val ref = pages.getOrNull(index) ?: return null
+        if (ref.width <= 0 || ref.height <= 0) null else ref.width.toFloat() / ref.height
+    }
+
     /** Indexed pages are saved whatever the reader network cache toggle says. */
     fun persistsExtract(index: Int): Boolean = synchronized(pagesLock) {
         pages.getOrNull(index)?.persistExtract == true

@@ -62,6 +62,7 @@ import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.HistoryHidePersist
+import com.hippo.ehviewer.library.HistoryListingMode
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.LocalLibrary
@@ -144,8 +145,13 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         }
     }
     val historySectionPref by Settings.historySection.collectAsState()
-    val historySection = HistorySection.fromPref(historySectionPref)
-    val ebookAsGallery by Settings.showEbookFilesAsGallery.collectAsState()
+    val historyListingPref by Settings.historyListingMode.collectAsState()
+    val listingMode = HistoryListingMode.fromPref(historyListingPref)
+    val historySection = if (listingMode == HistoryListingMode.Omni) {
+        HistorySection.Media
+    } else {
+        HistorySection.fromPref(historySectionPref)
+    }
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val filterQuery = keyword.trim()
     val historySource = if (historyLoaded || visibleHistory.isNotEmpty()) {
@@ -156,7 +162,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val historyKey = HistoryListKey(
         keyword = filterQuery,
         section = historySection,
-        ebookAsGallery = ebookAsGallery,
+        listingMode = listingMode,
     )
     val immediateHistory = HistoryListMemory.display(historySource, historyKey)
     var allDirectoryItems by remember { mutableStateOf(immediateHistory?.directories ?: emptyList()) }

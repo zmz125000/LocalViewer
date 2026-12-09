@@ -548,6 +548,7 @@ object LibraryScanner {
         folderPages: MutableMap<String, List<String>>,
     ): Boolean {
         return withLocalZipCentralDirectory(zipPath) { cd ->
+            if (cd.hasEncryptedEntries) return@withLocalZipCentralDirectory false
             val prefixes = ZipAsDirListing.imageBearingPrefixes(cd)
             if (prefixes.isEmpty()) return@withLocalZipCentralDirectory false
             val zipAbs = zipPath.toString()

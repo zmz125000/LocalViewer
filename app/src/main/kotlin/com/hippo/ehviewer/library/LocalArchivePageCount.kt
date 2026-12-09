@@ -146,6 +146,15 @@ private fun buildAndSaveLocalArchiveIndex(path: Path, liveSize: Long): Int {
 private fun countZipAndSaveIndex(path: Path, liveSize: Long): Int {
     val cacheKey = path.toString()
     return withLocalZipCentralDirectory(path) { cd ->
+        if (cd.entries.any { it.isEncrypted }) {
+            // Do not persist a raw ZIP seek index for encrypted ZIPs (they must reopen via
+            // libarchive for decryption, and an empty filtered index would misclassify as 0 pages).
+            return@withLocalZipCentralDirectory cd.entries.count { entry ->
+                !entry.isDirectory &&
+                    entry.uncompressedSize > 0L &&
+                    isImageFileName(entry.name.substringAfterLast('/'))
+            }
+        }
         val remoteSize = liveSize.takeIf { it > 0L }
             ?: runCatching { File(path.toString()).takeIf { it.isFile }?.length() ?: 0L }
                 .getOrDefault(0L)
@@ -214,11 +223,7 @@ private fun countLocalLibarchivePages(path: Path): Int = runBlocking {
         path.openFileDescriptor("r").use { pfd ->
             val opened = openArchive(pfd.fd, pfd.statSize, true)
             try {
-                when {
-                    opened <= 0 -> 0
-                    needPassword() -> 0
-                    else -> opened
-                }
+                opened.coerceAtLeast(0)
             } finally {
                 closeArchive()
             }

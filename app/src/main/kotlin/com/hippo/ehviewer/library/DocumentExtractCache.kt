@@ -68,6 +68,8 @@ object DocumentExtractCache {
          * v3+: optional [Member.offset] for direct stream Range extract.
          * v4+: [structureComplete] distinguishes progressive network-PDF indexes from a
          * complete page list. Missing on v1-v3 and therefore defaults to true.
+         * v5+: EPUB OPF/spine/cover ordering fix (SVG2 `<image href>`, URI decoding,
+         * namespace-prefixed OPF tags, cover placed first).
          */
         val v: Int = INDEX_VERSION,
         val cacheKey: String,
@@ -80,8 +82,9 @@ object DocumentExtractCache {
     )
 
     /** Minimum [Index.v] trusted for openFromIndex / complete-and-ready. */
-    const val INDEX_VERSION: Int = 4
+    const val INDEX_VERSION: Int = 5
     const val MIN_USABLE_INDEX_VERSION: Int = 2
+    const val MIN_USABLE_EPUB_INDEX_VERSION: Int = 5
 
     /** Raw JP2 was stored as-is; ImageDecoder cannot open it. Re-extract to WebP. */
     private fun Index.hasUnreadableJp2(): Boolean = members.any { member ->
@@ -165,6 +168,10 @@ object DocumentExtractCache {
     fun isCompleteAndReady(cacheKey: String, remoteSize: Long = 0L): Index? {
         val idx = loadIndex(cacheKey) ?: return null
         if (idx.v < MIN_USABLE_INDEX_VERSION) return null
+        if ((idx.format == "epub" || idx.format == "mobi") && idx.v < MIN_USABLE_EPUB_INDEX_VERSION) {
+            purge(cacheKey)
+            return null
+        }
         if (idx.hasUnreadableJp2()) {
             purge(cacheKey)
             return null
@@ -192,6 +199,10 @@ object DocumentExtractCache {
     fun loadUsableIndex(cacheKey: String, remoteSize: Long = 0L): Index? {
         val idx = loadIndex(cacheKey) ?: return null
         if (idx.v < MIN_USABLE_INDEX_VERSION) return null
+        if ((idx.format == "epub" || idx.format == "mobi") && idx.v < MIN_USABLE_EPUB_INDEX_VERSION) {
+            purge(cacheKey)
+            return null
+        }
         if (idx.hasUnreadableJp2()) {
             purge(cacheKey)
             return null

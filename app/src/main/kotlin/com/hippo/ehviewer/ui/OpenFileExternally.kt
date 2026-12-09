@@ -72,6 +72,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.util.PrivacyLog
+import com.hippo.ehviewer.util.findActivityOrNull
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
@@ -2657,8 +2658,13 @@ object OpenFileExternally {
                 requestStreamNotificationPermission(context)
             }
             if (internalPdf) {
+                // Launch inside the caller's Activity task (without FLAG_ACTIVITY_NEW_TASK) so
+                // that when VideoPlayerActivity is pinned in PiP with the same taskAffinity,
+                // Android does not route PdfReaderActivity into the PiP window.
+                val activity = context.findActivityOrNull()
+                val launchContext = activity ?: context
                 val intent = PdfReaderActivity.intent(
-                    context = context,
+                    context = launchContext,
                     uri = uri,
                     title = displayName,
                     streamToken = token,
@@ -2669,10 +2675,12 @@ object OpenFileExternally {
                     sourceId = pdfSourceId,
                     remotePath = pdfRemotePath,
                 ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (activity == null) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                     addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
-                withUIContext { context.startActivity(intent) }
+                withUIContext { launchContext.startActivity(intent) }
             } else if (internalPlayer) {
                 val intent = VideoPlayerActivity.intent(
                     context = context,

@@ -88,14 +88,29 @@ fun ReaderGeneralSetting(
         field = Settings.readerCameraRaw.asMutableState(),
     )
     val disableNetworkCache = Settings.disableReaderNetworkCache.asMutableState()
+    val allowNetworkCacheArchives = Settings.readerAllowNetworkCacheArchives.asMutableState()
     SwitchChoice(
         title = stringResource(id = R.string.settings_advanced_disable_reader_network_cache),
         field = disableNetworkCache,
     )
     AnimatedVisibility(visible = disableNetworkCache.value) {
-        SwitchChoice(
-            title = stringResource(id = R.string.settings_reader_allow_network_cache_raw),
-            field = Settings.readerAllowNetworkCacheRaw.asMutableState(),
+        Column {
+            SwitchChoice(
+                title = stringResource(id = R.string.settings_reader_allow_network_cache_raw),
+                field = Settings.readerAllowNetworkCacheRaw.asMutableState(),
+            )
+            SwitchChoice(
+                title = stringResource(id = R.string.settings_reader_allow_network_cache_archives),
+                field = allowNetworkCacheArchives,
+            )
+        }
+    }
+    AnimatedVisibility(visible = !disableNetworkCache.value || allowNetworkCacheArchives.value) {
+        SpinnerChoice(
+            title = stringResource(id = R.string.settings_reader_network_cache_compression),
+            entries = stringArrayResource(id = com.hippo.ehviewer.R.array.reader_network_cache_compression_entries),
+            values = integerArrayResource(id = com.hippo.ehviewer.R.array.reader_network_cache_compression_values).toList(),
+            field = Settings.readerNetworkCacheCompression.asMutableState(),
         )
     }
     SwitchChoice(
