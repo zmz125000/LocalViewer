@@ -2751,7 +2751,8 @@ object SmbGateway {
                                 readahead = false,
                             ).use { src ->
                                 val cd = ZipCentralDirectory.open(src, ZipCdParse.Parent) ?: return@use
-                                out[child.name] = ZipAsDirListing.zipRootListingFromCd(cd)
+                                val listing = ZipAsDirListing.zipRootListingFromCd(cd) ?: return@use
+                                out[child.name] = listing
                                 val added = ZipAsDirListing.parentListingInteriors(cd, child.name)
                                 interiors.putAll(added)
                                 for ((rel, entries) in added) {

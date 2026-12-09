@@ -108,7 +108,7 @@ object ZipAsDirListing {
     fun parentListingInteriors(
         cd: ZipCentralDirectory,
         zipFileName: String,
-    ): Map<String, List<BrowseEntryRemote>> = if (isGalleryZip(cd)) {
+    ): Map<String, List<BrowseEntryRemote>> = if (!cd.hasEncryptedEntries && isGalleryZip(cd)) {
         classifyAllVirtualFolders(cd, zipFileName)
     } else {
         emptyMap()
@@ -406,7 +406,8 @@ object ZipAsDirListing {
         return null
     }
 
-    fun zipRootListingFromCd(cd: ZipCentralDirectory, innerPrefix: String = ""): ZipRootListing {
+    fun zipRootListingFromCd(cd: ZipCentralDirectory, innerPrefix: String = ""): ZipRootListing? {
+        if (cd.hasEncryptedEntries) return null
         if (!cd.gallery) {
             return ZipRootListing(
                 children = emptyList(),
@@ -793,7 +794,9 @@ object ZipAsDirListing {
         for (entry in entries) {
             when (entry) {
                 is BrowseEntryRemote.Directory ->
-                    zipFileSegment(entry.relativeName.ifEmpty { entry.name }, entry.name)?.let { names += it }
+                    if (entry.presence != DirPresence.Empty) {
+                        zipFileSegment(entry.relativeName.ifEmpty { entry.name }, entry.name)?.let { names += it }
+                    }
                 is BrowseEntryRemote.FolderGallery ->
                     zipFileSegment(entry.relativeName, entry.name)?.let { names += it }
                 else -> Unit
@@ -965,6 +968,7 @@ object ZipAsDirListing {
         cd: ZipCentralDirectory,
         archive: BrowseEntryRemote.ArchiveGallery,
     ): List<BrowseEntryRemote> {
+        if (cd.hasEncryptedEntries) return listOf(archive)
         if (!isGalleryZip(cd)) {
             return listOf(
                 BrowseEntryRemote.Directory(
@@ -980,7 +984,7 @@ object ZipAsDirListing {
                 ),
             )
         }
-        val listing = zipRootListingFromCd(cd)
+        val listing = zipRootListingFromCd(cd) ?: return listOf(archive)
         val fake = RemoteChild(
             name = archive.fileName,
             isDirectory = true,

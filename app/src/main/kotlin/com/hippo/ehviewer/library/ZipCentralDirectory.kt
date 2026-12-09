@@ -57,6 +57,10 @@ class ZipCentralDirectory private constructor(
         val isDirectory: Boolean get() = name.endsWith('/')
     }
 
+    /** True when any member has the ZIP general-purpose encryption bit set. */
+    val hasEncryptedEntries: Boolean
+        get() = entries.any { it.isEncrypted }
+
     fun find(name: String): Entry? {
         val norm = name.trimStart('/')
         return entries.firstOrNull { it.name == norm || it.name == name }

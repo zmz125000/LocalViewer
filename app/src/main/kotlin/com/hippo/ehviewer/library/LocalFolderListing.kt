@@ -765,7 +765,8 @@ object LocalFolderListing {
         val out = ConcurrentHashMap<String, ZipAsDirListing.ZipRootListing>()
         runParallel(zips) { child ->
             withLocalZipCentralDirectory(dir / child.name, ZipCdParse.Parent) { cd ->
-                out[child.name] = ZipAsDirListing.zipRootListingFromCd(cd)
+                val listing = ZipAsDirListing.zipRootListingFromCd(cd) ?: return@withLocalZipCentralDirectory
+                out[child.name] = listing
                 zipInteriors?.putAll(ZipAsDirListing.parentListingInteriors(cd, child.name))
             }
         }
