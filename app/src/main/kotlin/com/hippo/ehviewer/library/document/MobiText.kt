@@ -22,7 +22,7 @@ internal object MobiText {
     private val TAGX = byteArrayOf('T'.code.toByte(), 'A'.code.toByte(), 'G'.code.toByte(), 'X'.code.toByte())
     private val BOUNDARY = "BOUNDARY".encodeToByteArray()
     private val KINDLE_EMBED = Regex("""(?i)kindle:embed:([0-9a-v]+)""")
-    private val IMG_TAG = Regex("""(?is)<img\b[^>]*>""")
+    private val IMG_TAG = Regex("""(?is)<(?:[\w.-]+:)?(?:img|image)\b([^>]*?)/?>""")
     private const val MAX_HEADER_RECORD = 256 * 1024
     private const val MAX_TEXT_RECORD = 1024 * 1024
     private const val MAX_COMIC_TEXT = 2 * 1024 * 1024
@@ -184,6 +184,19 @@ internal object MobiText {
         if (head == null) return null
         val firstImage = if (head.firstImage > 0) head.firstImage else fallbackFirstImage
         if (firstImage <= 0 || firstImage >= palm.offsets.size) return null
+        if (head.coverOffset >= 0) {
+            val coverRec = firstImage + head.coverOffset
+            if (coverRec in firstImage until palm.offsets.size) {
+                val len = palm.length(coverRec)
+                if (len >= 8) {
+                    val prefix = palm.bytes(coverRec, 16)
+                    val ext = prefix?.let(::imageExt)
+                    if (ext != null) {
+                        return ImagePage(head.coverOffset + 1, palm.offsets[coverRec].toLong(), len, ext)
+                    }
+                }
+            }
+        }
         val length = palm.length(firstImage)
         if (length < 8) return null
         val prefix = palm.bytes(firstImage, 16) ?: return null
@@ -199,6 +212,8 @@ internal object MobiText {
         val encoding: Int,
         val firstImage: Int,
         val ncxIndex: Int,
+        val coverOffset: Int = -1,
+        val thumbOffset: Int = -1,
     )
 
     private fun parseAt(
@@ -412,7 +427,11 @@ internal object MobiText {
             firstNonBook > textEnd && indxMagic(peek(firstNonBook, 4)) -> firstNonBook
             else -> -1
         }
-        return Section(compression, textLen, textRecords, extraFlags, encoding, firstImage, ncxIndex)
+        val hasExth = mobi && headerLen >= 0x74 && 16 + headerLen <= rec0.size &&
+            (u32(rec0, 16 + 0x70) and 0x40) != 0
+        val coverOffset = if (hasExth) readExthU32(rec0, 16 + headerLen, 201)?.takeIf { it >= 0 } ?: -1 else -1
+        val thumbOffset = if (hasExth) readExthU32(rec0, 16 + headerLen, 202)?.takeIf { it >= 0 } ?: -1 else -1
+        return Section(compression, textLen, textRecords, extraFlags, encoding, firstImage, ncxIndex, coverOffset, thumbOffset)
     }
 
     private fun isMobiAt(rec: ByteArray, at: Int): Boolean = rec.size >= at + 4 &&
@@ -461,19 +480,24 @@ internal object MobiText {
         return out.toByteArray()
     }
 
-    private fun markRecindex(html: String, images: Map<Int, ByteArray>): String {
-        val img = Regex("""(?is)<img\b([^>]*)/?>""")
-        return img.replace(html) { m ->
-            val attrs = attrs(m.groupValues[1])
-            val rec = attrs["recindex"]?.toIntOrNull() ?: kindleEmbedIndex(attrs["src"])
-            val bytes = if (rec != null) images[rec] else null
-            if (rec != null && bytes != null) {
-                val size = EbookImages.sizeOf(bytes)
-                val aspect = if (size != null) size.first.toFloat() / size.second else 0.75f
-                "\n\n${EbookImages.marker(key(rec), aspect, fullPage = false, size?.first ?: 0)}\n\n"
-            } else {
-                ""
-            }
+    private fun recindexOf(tag: Map<String, String>): Int? = tag["recindex"]?.toIntOrNull()?.takeIf { it > 0 }
+        ?: kindleEmbedIndex(
+            tag["src"]
+                ?: tag["xlink:href"]
+                ?: tag["href"]
+                ?: tag.entries.firstOrNull { it.key.endsWith(":href") }?.value,
+        )
+
+    private fun markRecindex(html: String, images: Map<Int, ByteArray>): String = IMG_TAG.replace(html) { m ->
+        val attrs = attrs(m.groupValues[1])
+        val rec = recindexOf(attrs)
+        val bytes = if (rec != null) images[rec] else null
+        if (rec != null && bytes != null) {
+            val size = EbookImages.sizeOf(bytes)
+            val aspect = if (size != null) size.first.toFloat() / size.second else 0.75f
+            "\n\n${EbookImages.marker(key(rec), aspect, fullPage = false, size?.first ?: 0)}\n\n"
+        } else {
+            ""
         }
     }
 
@@ -585,20 +609,20 @@ internal object MobiText {
         return spanList(palm, primaryHead, -1, citedRecindex(palm, 0, primaryHead))
     }
 
-    private fun citedRecindex(palm: Palm, section: Int, head: Section?): Set<Int> {
-        if (head == null) return emptySet()
-        return htmlOf(palm, section, head)?.let(::citedRecindex) ?: emptySet()
+    private fun citedRecindex(palm: Palm, section: Int, head: Section?): List<Int> {
+        if (head == null) return emptyList()
+        return htmlOf(palm, section, head)?.let(::citedRecindex) ?: emptyList()
     }
 
-    /** Recindex of every `<img>` in [html], by `recindex` or `kindle:embed`. */
-    private fun citedRecindex(html: String): Set<Int> {
-        val out = HashSet<Int>()
+    /** Ordered recindex of every `<img>`/`<image>` in [html], by `recindex` or `kindle:embed`. */
+    private fun citedRecindex(html: String): List<Int> {
+        val out = LinkedHashSet<Int>()
         for (m in IMG_TAG.findAll(html)) {
-            val tag = attrs(m.value)
-            val rec = tag["recindex"]?.toIntOrNull() ?: kindleEmbedIndex(tag["src"]) ?: continue
+            val tag = attrs(m.groupValues[1])
+            val rec = recindexOf(tag) ?: continue
             if (rec > 0) out += rec
         }
-        return out
+        return out.toList()
     }
 
     private fun sectionHeader(palm: Palm, section: Int, primary: ByteArray?): Section? {
@@ -617,7 +641,7 @@ internal object MobiText {
         palm: Palm,
         head: Section?,
         fallbackFirstImage: Int,
-        cited: Set<Int> = emptySet(),
+        cited: List<Int> = emptyList(),
     ): List<ImagePage> {
         if (head == null) return emptyList()
         val firstImage = if (head.firstImage > 0) head.firstImage else fallbackFirstImage
@@ -630,20 +654,46 @@ internal object MobiText {
             val ends = listOf(trusted.min(), trusted.max())
             if (ends.any { r -> palm.bytes(firstImage + r - 1, 16)?.let(::imageExt) == null }) trusted.clear()
         }
-        val out = ArrayList<ImagePage>()
+        val thumbRec = if (head.thumbOffset >= 0 && head.thumbOffset != head.coverOffset) {
+            head.thumbOffset + 1
+        } else {
+            -1
+        }
+        val byRec = LinkedHashMap<Int, ImagePage>()
         for (n in range) {
             val length = palm.length(n)
             if (length <= 0) continue
             val recindex = n - firstImage + 1
+            if (recindex == thumbRec && recindex !in trusted) continue
             val ext = if (recindex in trusted) {
                 null
             } else {
                 val prefix = palm.bytes(n, 16) ?: continue
                 imageExt(prefix) ?: continue
             }
-            out += ImagePage(recindex, palm.offsets[n].toLong(), length, ext)
+            byRec[recindex] = ImagePage(recindex, palm.offsets[n].toLong(), length, ext)
         }
-        return out
+        if (byRec.isEmpty()) return emptyList()
+        val ordered = ArrayList<ImagePage>(byRec.size)
+        val emitted = HashSet<Int>(byRec.size)
+        val coverRec = if (head.coverOffset >= 0) head.coverOffset + 1 else -1
+        if (coverRec > 0) {
+            byRec[coverRec]?.let {
+                emitted += coverRec
+                ordered += it
+            }
+        }
+        for (r in cited) {
+            if (emitted.add(r)) {
+                byRec[r]?.let { ordered += it }
+            }
+        }
+        for (page in byRec.values) {
+            if (emitted.add(page.recindex)) {
+                ordered += page
+            }
+        }
+        return ordered
     }
 
     private fun kf8Section(palm: Palm, rec0: ByteArray): Int? {
