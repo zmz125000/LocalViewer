@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.screen
 
 import com.ehviewer.core.model.GalleryInfo
+import com.hippo.ehviewer.library.HistoryListingMode
 import com.hippo.ehviewer.library.LocalHistory
 
 /**
@@ -89,7 +90,7 @@ internal data class HistoryScrollPosition(val index: Int, val offset: Int = 0)
 internal data class HistoryListKey(
     val keyword: String,
     val section: HistorySection,
-    val ebookAsGallery: Boolean,
+    val listingMode: HistoryListingMode,
 )
 
 internal data class HistoryListBuild<T : GalleryInfo>(
@@ -118,7 +119,7 @@ internal fun <T : GalleryInfo> buildHistoryList(source: List<T>, key: HistoryLis
         files,
         key.section,
         allTypes = key.keyword.isNotEmpty(),
-        ebookAsGallery = key.ebookAsGallery,
+        listingMode = key.listingMode,
     )
     return HistoryListBuild(
         source = source,

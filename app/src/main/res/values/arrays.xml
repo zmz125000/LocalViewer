@@ -57,6 +57,17 @@
         <item>4</item>
     </integer-array>
 
+    <string-array name="history_listing_entries" translatable="false">
+        <item>@string/history_listing_omni</item>
+        <item>@string/history_listing_pdf</item>
+        <item>@string/history_listing_textbook</item>
+    </string-array>
+    <integer-array name="history_listing_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
+
     <string-array name="toplist_entries" translatable="false">
         <item>@string/toplist_alltime</item>
         <item>@string/toplist_pastyear</item>

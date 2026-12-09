@@ -749,17 +749,17 @@ object Settings : DataStorePreferences(null) {
     /**
      * History file/gallery filter: 0 = media (default), 1 = documents.
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
-     * nav swaps the two lists. Gallery ebooks (EPUB, PDF, MOBI, …) also appear
-     * in the media list when [showEbookFilesAsGallery] is on.
+     * nav swaps the two lists when [historyListingMode] is not Omni.
      */
     val historySection = intPref("history_section", 0)
 
     /**
-     * When on, packaged ebooks (EPUB, PDF, MOBI, AZW, FB2) stay in the History
-     * media list as well as the document list. Off keeps them in the document
-     * list only. Loose text (TXT, HTML, Markdown) is always documents-only.
+     * History listing split mode:
+     * 0 = Omni (all files together, no separate section),
+     * 1 = PDF (media vs ebooks/PDF/text section, default),
+     * 2 = Textbook (media + packaged ebooks vs text-only section).
      */
-    val showEbookFilesAsGallery = boolPref("show_ebook_files_as_gallery", false)
+    val historyListingMode = intPref("history_listing_mode", 1)
 
     /**
      * Library Videos listing via the All videos toggle: 0 = folders that contain

@@ -132,9 +132,11 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                     )
                 }
             }
-            SwitchPreference(
-                title = stringResource(id = R.string.settings_privacy_show_ebook_as_gallery),
-                state = Settings.showEbookFilesAsGallery.asMutableState(),
+            SimpleMenuPreferenceInt(
+                title = stringResource(id = R.string.settings_privacy_history_listing),
+                entry = com.hippo.ehviewer.R.array.history_listing_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.history_listing_values,
+                state = Settings.historyListingMode.asMutableState(),
             )
             Media3FrameGrabPreference()
             // Turning master history off also wipes browse history and device search history.
