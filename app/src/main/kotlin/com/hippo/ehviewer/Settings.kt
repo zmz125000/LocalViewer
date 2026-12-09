@@ -418,6 +418,14 @@ object Settings : DataStorePreferences(null) {
     val photoGridMode = boolPref("photo_grid_mode", false)
 
     /**
+     * Library-only folder-gallery open gesture (Library overflow menu "Photo grid").
+     * Independent of [photoGridMode] (Settings / Browse / History).
+     * On: tap → photo-grid virtual folder; long-press → reader.
+     * Off (default): tap → reader; long-press → photo-grid virtual folder.
+     */
+    val libraryPhotoGridMode = boolPref("library_photo_grid_mode", false)
+
+    /**
      * When opening a photo-grid virtual folder, scroll the grid to the last reader page
      * (same progress gid as the folder reader). Off keeps the last photo-grid scroll position.
      * Default on.
