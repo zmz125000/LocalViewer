@@ -1428,7 +1428,7 @@ object Settings : DataStorePreferences(null) {
     internal val lastReaderScreenWidgetPosition = intPref("reader_last_screen_widget_position", 1)
     val readerShowClock = boolPref("reader_show_clock", true)
     val readerUseExifDate = boolPref("reader_use_exif_date", true)
-    val readerSmallClock = boolPref("reader_small_clock", false)
+    val readerSmallClock = boolPref("reader_small_clock", true)
     val readerShowImageInfo = boolPref("reader_show_image_info", true)
     val readerShowColorSpace = boolPref("reader_show_color_space", true)
     val readerShowExifInfo = boolPref("reader_show_exif_info", true)
