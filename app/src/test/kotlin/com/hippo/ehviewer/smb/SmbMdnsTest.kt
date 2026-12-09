@@ -160,6 +160,68 @@ class SmbMdnsTest {
         assertTrue(parseMdnsResponse(byteArrayOf(0, 1, 2), "nas.local").addresses.isEmpty())
     }
 
+    @Test
+    fun unscopedLinkLocalIpv6AndGoodbyeTtlZeroAreSkipped() {
+        val name = label("nas.local")
+        val fe80 = byteArrayOf(
+            0xFE.toByte(),
+            0x80.toByte(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+        )
+        val packet = header(qd = 0, an = 3) +
+            name + rr(type = 28, clazz = 1, ttl = 120, rdata = fe80) +
+            byteArrayOf(0xC0.toByte(), 12) + rr(type = 1, clazz = 1, ttl = 0, rdata = byteArrayOf(10, 0, 0, 9)) +
+            byteArrayOf(0xC0.toByte(), 12) + rr(type = 1, clazz = 1, ttl = 60, rdata = byteArrayOf(10, 0, 0, 2))
+        val parsed = parseMdnsResponse(packet, "nas.local")
+        assertEquals(1, parsed.addresses.size)
+        assertEquals("10.0.0.2", parsed.addresses[0].hostAddress)
+        assertEquals(60L, parsed.ttlSeconds)
+    }
+
+    @Test
+    fun additionalRecordsAreParsedAlongsideAnswers() {
+        val name = label("nas.local")
+        val v6 = byteArrayOf(
+            0xFD.toByte(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+        )
+        val packet = header(qd = 0, an = 1, ar = 1) +
+            name + rr(type = 1, clazz = 1, ttl = 120, rdata = byteArrayOf(192.toByte(), 168.toByte(), 1, 20)) +
+            byteArrayOf(0xC0.toByte(), 12) + rr(type = 28, clazz = 1, ttl = 90, rdata = v6)
+        val parsed = parseMdnsResponse(packet, "nas.local")
+        assertEquals(2, parsed.addresses.size)
+        assertTrue(parsed.addresses[0] is Inet4Address)
+        assertTrue(parsed.addresses[1] is Inet6Address)
+        assertEquals(90L, parsed.ttlSeconds)
+    }
+
     private fun u16(packet: ByteArray, offset: Int): Int = ((packet[offset].toInt() and 0xFF) shl 8) or
         (packet[offset + 1].toInt() and 0xFF)
 
@@ -173,7 +235,7 @@ class SmbMdnsTest {
         return out.toByteArray()
     }
 
-    private fun header(qd: Int, an: Int): ByteArray = byteArrayOf(
+    private fun header(qd: Int, an: Int, ns: Int = 0, ar: Int = 0): ByteArray = byteArrayOf(
         0,
         0,
         0x84.toByte(),
@@ -182,10 +244,10 @@ class SmbMdnsTest {
         qd.toByte(),
         (an shr 8).toByte(),
         an.toByte(),
-        0,
-        0,
-        0,
-        0,
+        (ns shr 8).toByte(),
+        ns.toByte(),
+        (ar shr 8).toByte(),
+        ar.toByte(),
     )
 
     private fun rr(type: Int, clazz: Int, ttl: Int, rdata: ByteArray): ByteArray = byteArrayOf(
