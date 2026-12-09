@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.util
 
 import android.content.Context
+import android.os.StrictMode
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import com.ehviewer.core.i18n.R
@@ -39,5 +40,14 @@ fun setAppLanguage(language: String) {
     } else {
         LocaleListCompat.forLanguageTags(language)
     }
-    AppCompatDelegate.setApplicationLocales(locales)
+    if (AppCompatDelegate.getApplicationLocales() == locales) return
+    // On API 33+, AppCompatDelegate.setApplicationLocales() calls system_server's
+    // LocaleManagerService over Binder, which commits SharedPreferences and propagates
+    // DiskRead/DiskWrite StrictMode violations back to the calling UI thread.
+    val oldPolicy = StrictMode.allowThreadDiskWrites()
+    try {
+        AppCompatDelegate.setApplicationLocales(locales)
+    } finally {
+        StrictMode.setThreadPolicy(oldPolicy)
+    }
 }

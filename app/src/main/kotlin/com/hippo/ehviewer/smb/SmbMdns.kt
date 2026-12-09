@@ -7,6 +7,7 @@ import com.ehviewer.core.util.logcat
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.MulticastSocket
 import java.net.NetworkInterface
@@ -166,18 +167,22 @@ internal fun parseMdnsResponse(packet: ByteArray, expectedName: String): MdnsLoo
     }
     val addresses = ArrayList<InetAddress>(2)
     var minTtl = Long.MAX_VALUE
-    repeat(u16(packet, 6)) {
-        if (off >= packet.size) return finish(addresses, minTtl)
+    val anCount = u16(packet, 6)
+    val nsCount = u16(packet, 8)
+    val arCount = u16(packet, 10)
+
+    fun readRr(collectAddress: Boolean): Boolean {
+        if (off >= packet.size) return false
         val (name, next) = readName(packet, off)
-        if (next <= off || next + 10 > packet.size) return finish(addresses, minTtl)
+        if (next <= off || next + 10 > packet.size) return false
         off = next
         val type = u16(packet, off)
         val klass = u16(packet, off + 2) and 0x7FFF
         val ttl = u32(packet, off + 4)
         val rdlen = u16(packet, off + 8)
         off += 10
-        if (off + rdlen > packet.size) return finish(addresses, minTtl)
-        if (klass == CLASS_IN && name.trim('.').lowercase() == want) {
+        if (off + rdlen > packet.size) return false
+        if (collectAddress && ttl > 0L && klass == CLASS_IN && name.trim('.').lowercase() == want) {
             val addr = when (type) {
                 TYPE_A -> if (rdlen == 4) packet.copyOfRange(off, off + 4) else null
                 TYPE_AAAA -> if (rdlen == 16) packet.copyOfRange(off, off + 16) else null
@@ -185,14 +190,19 @@ internal fun parseMdnsResponse(packet: ByteArray, expectedName: String): MdnsLoo
             }
             if (addr != null) {
                 val parsed = runCatching { InetAddress.getByAddress(addr) }.getOrNull()
-                if (parsed != null) {
+                if (parsed != null && !(parsed is Inet6Address && parsed.isLinkLocalAddress && parsed.scopeId == 0)) {
                     addresses += parsed
                     if (ttl < minTtl) minTtl = ttl
                 }
             }
         }
         off += rdlen
+        return true
     }
+
+    repeat(anCount) { if (!readRr(collectAddress = true)) return finish(addresses, minTtl) }
+    repeat(nsCount) { if (!readRr(collectAddress = false)) return finish(addresses, minTtl) }
+    repeat(arCount) { if (!readRr(collectAddress = true)) return finish(addresses, minTtl) }
     return finish(addresses, minTtl)
 }
 
@@ -263,6 +273,7 @@ internal data class MdnsLookup(
 internal object SmbMdns {
     private const val MDNS_PORT = 5353
     private const val QUERY_TIMEOUT_MS = 1_200
+    private const val COMPANION_FAMILY_GRACE_MS = 40L
     private const val NEGATIVE_CACHE_MS = 3_000L
 
     /** Keep a LAN address across the burst of SMB sockets a folder open creates. */
@@ -270,6 +281,7 @@ internal object SmbMdns {
     private const val MAX_TTL_SEC = 300L
 
     private val groupAddr: InetAddress by lazy { InetAddress.getByName("224.0.0.251") }
+    private val groupAddr6: InetAddress by lazy { InetAddress.getByName("ff02::fb") }
     private val dnsPool = Executors.newFixedThreadPool(2) { runnable ->
         Thread(
             {
@@ -481,42 +493,72 @@ internal object SmbMdns {
     }
 
     private fun sendQuery(socket: MulticastSocket, query: ByteArray) {
-        val packet = DatagramPacket(query, query.size, groupAddr, MDNS_PORT)
+        val packet4 = DatagramPacket(query, query.size, groupAddr, MDNS_PORT)
+        val packet6 = DatagramPacket(query, query.size, groupAddr6, MDNS_PORT)
         var sent = false
-        for (nif in lanIpv4Interfaces()) {
-            val ok = runCatching {
-                socket.networkInterface = nif
-                socket.send(packet)
-            }.isSuccess
-            sent = sent || ok
+        for (nif in lanMulticastInterfaces()) {
+            val addrs = nif.inetAddresses.toList()
+            val hasV4 = addrs.any { it is Inet4Address && !it.isLoopbackAddress }
+            val hasV6 = addrs.any { it is Inet6Address && !it.isLoopbackAddress }
+            if (hasV4) {
+                val ok = runCatching {
+                    socket.networkInterface = nif
+                    socket.send(packet4)
+                }.isSuccess
+                sent = sent || ok
+            }
+            if (hasV6) {
+                val ok = runCatching {
+                    socket.networkInterface = nif
+                    socket.send(packet6)
+                }.isSuccess
+                sent = sent || ok
+            }
         }
-        if (!sent) runCatching { socket.send(packet) }
+        if (!sent) {
+            runCatching { socket.send(packet4) }
+            runCatching { socket.send(packet6) }
+        }
     }
 
     private fun collect(socket: MulticastSocket, qname: String): MdnsLookup {
         val buf = ByteArray(4096)
-        val deadline = System.nanoTime() + QUERY_TIMEOUT_MS * 1_000_000L
+        var deadline = System.nanoTime() + QUERY_TIMEOUT_MS * 1_000_000L
+        val collected = ArrayList<InetAddress>(2)
+        var minTtl = Long.MAX_VALUE
         while (true) {
             val remainingMs = (deadline - System.nanoTime()) / 1_000_000L
-            if (remainingMs <= 0L) return MdnsLookup.EMPTY
+            if (remainingMs <= 0L) return finish(collected, minTtl)
             socket.soTimeout = remainingMs.toInt()
             val pkt = DatagramPacket(buf, buf.size)
             try {
                 socket.receive(pkt)
             } catch (_: SocketTimeoutException) {
-                return MdnsLookup.EMPTY
+                return finish(collected, minTtl)
             }
             val parsed = parseMdnsResponse(buf.copyOf(pkt.length), qname)
-            if (parsed.addresses.isNotEmpty()) return parsed
+            if (parsed.addresses.isEmpty()) continue
+            val hadAny = collected.isNotEmpty()
+            collected += parsed.addresses
+            if (parsed.ttlSeconds in 1 until minTtl) minTtl = parsed.ttlSeconds
+            val hasV4 = collected.any { it is Inet4Address }
+            val hasV6 = collected.any { it is Inet6Address }
+            if (hasV4 && hasV6) return finish(collected, minTtl)
+            if (!hadAny) {
+                val graceDeadline = System.nanoTime() + COMPANION_FAMILY_GRACE_MS * 1_000_000L
+                if (graceDeadline < deadline) deadline = graceDeadline
+            }
         }
     }
 
-    private fun lanIpv4Interfaces(): List<NetworkInterface> = runCatching {
+    private fun lanMulticastInterfaces(): List<NetworkInterface> = runCatching {
         NetworkInterface.getNetworkInterfaces().toList().filter { nif ->
             nif.isUp &&
                 !nif.isLoopback &&
                 nif.supportsMulticast() &&
-                nif.inetAddresses.asSequence().any { it is Inet4Address && !it.isLoopbackAddress }
+                nif.inetAddresses.asSequence().any {
+                    (it is Inet4Address || it is Inet6Address) && !it.isLoopbackAddress
+                }
         }
     }.getOrDefault(emptyList())
 

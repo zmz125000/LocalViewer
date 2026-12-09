@@ -3,6 +3,7 @@ package com.hippo.ehviewer.smb
 import android.net.TrafficStats
 import com.hippo.ehviewer.Settings
 import java.io.IOException
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -14,6 +15,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -41,6 +43,12 @@ internal object SmbDualStack {
 
     /** Let a known-good address win before a fresh lookup starts another socket. */
     private const val PROVEN_HEAD_START_MS = 300L
+
+    /**
+     * Race the first IPv4 and first IPv6 address immediately; stagger 2nd+ addresses
+     * of either family so multi-homed servers do not get a burst of simultaneous SYNs.
+     */
+    internal const val EXTRA_DIAL_STAGGER_MS = 150L
 
     /**
      * Publish a lookup result. An in-flight pool connect dials a new address
@@ -136,6 +144,9 @@ internal object SmbDualStack {
         val failed = AtomicInteger()
         val resolversLeft = AtomicInteger(0)
         val resolvePending = AtomicInteger(1)
+        val immediateV4 = AtomicBoolean(false)
+        val immediateV6 = AtomicBoolean(false)
+        val extraIndex = AtomicInteger(0)
 
         fun maybeFail(error: Exception) {
             if (winner.isDone) return
@@ -157,10 +168,31 @@ internal object SmbDualStack {
             }
             if (!smbOfferAddress(seen, address)) return
             val key = address.hostAddress ?: return
+            val immediate = if (address is Inet4Address) {
+                immediateV4.compareAndSet(false, true)
+            } else {
+                immediateV6.compareAndSet(false, true)
+            }
+            val staggerMs = if (immediate) 0L else extraIndex.incrementAndGet() * EXTRA_DIAL_STAGGER_MS
             attempts.incrementAndGet()
             pool.execute {
                 var socket: Socket? = null
                 try {
+                    if (staggerMs > 0L) {
+                        try {
+                            winner.get(staggerMs, TimeUnit.MILLISECONDS)
+                            return@execute
+                        } catch (_: TimeoutException) {
+                            // Primary wave has not won yet; proceed with this extra address.
+                        } catch (_: Exception) {
+                            return@execute
+                        }
+                        if (winner.isDone || SmbMdns.generationNow() != gen) {
+                            failed.incrementAndGet()
+                            maybeFail(IOException("SMB connect cancelled: $host"))
+                            return@execute
+                        }
+                    }
                     socket = newSocket()
                     sockets[key] = socket
                     socket.connect(InetSocketAddress(address, port), timeoutMs)
@@ -223,8 +255,10 @@ internal object SmbDualStack {
                 if (cause is IOException) throw cause
                 throw IOException(cause ?: e)
             } catch (_: TimeoutException) {
+                val timeoutError = IOException("SMB connect timed out: $host:$port")
+                winner.completeExceptionally(timeoutError)
                 sockets.values.forEach { runCatching { it.close() } }
-                throw IOException("SMB connect timed out: $host:$port")
+                throw timeoutError
             }
         } finally {
             listeners.remove(listener)

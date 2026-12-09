@@ -132,7 +132,7 @@ fun navToWebDavStreamArchiveReader(
 context(nav: DestinationsNavigator)
 private fun navToReader(args: ReaderScreenArgs) {
     if (OpenPdfBySettings.shouldRedirect(args)) {
-        OpenPdfBySettings.launch(appCtx, args)
+        OpenPdfBySettings.launch(MainActivity.current ?: appCtx, args)
         return
     }
     nav.navigate(ReaderScreenDestination(args)) { launchSingleTop = true }

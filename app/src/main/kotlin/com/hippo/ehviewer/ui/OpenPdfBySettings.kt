@@ -96,6 +96,8 @@ object OpenPdfBySettings {
     fun handoffGallery(context: Context, args: ReaderScreenArgs) {
         PendingReaderOpen.offer(args)
         val activity = context.findActivityOrNull()
+            ?.takeUnless { it.isInPictureInPictureMode }
+            ?: MainActivity.current
         val launchContext = activity ?: context
         val intent = Intent(launchContext, MainActivity::class.java).apply {
             action = PendingReaderOpen.ACTION

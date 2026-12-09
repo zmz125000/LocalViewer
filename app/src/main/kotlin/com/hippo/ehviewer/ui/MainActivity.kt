@@ -197,6 +197,7 @@ import com.ramcosta.composedestinations.spec.Direction
 import com.ramcosta.composedestinations.utils.currentDestinationAsState
 import com.ramcosta.composedestinations.utils.rememberDestinationsNavigator
 import eu.kanade.tachiyomi.util.view.setSecureScreen
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -506,6 +507,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { !initialized }
         super.onCreate(savedInstanceState)
+        currentRef = WeakReference(this)
         // Manifest colorMode=wideColorGamut makes the surface capable of WCG; start in DEFAULT
         // so browse/settings do not pay whole-app WCG cost. Reader requests HDR/WCG on demand.
         setReaderColorMode(hdr = false, wideColor = false)
@@ -1100,6 +1102,19 @@ class MainActivity : AppCompatActivity() {
     override fun onProvideAssistContent(outContent: AssistContent?) {
         super.onProvideAssistContent(outContent)
         shareUrl?.let { outContent?.webUri = it.toUri() }
+    }
+
+    override fun onDestroy() {
+        if (currentRef?.get() === this) currentRef = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile
+        private var currentRef: WeakReference<MainActivity>? = null
+
+        val current: MainActivity?
+            get() = currentRef?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
     }
 }
 
