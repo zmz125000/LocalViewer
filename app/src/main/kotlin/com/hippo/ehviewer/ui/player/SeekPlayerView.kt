@@ -1299,10 +1299,10 @@ internal const val SCRUB_WINDOW_PORTRAIT_MS = 60L * 1000L
 internal const val SCRUB_WINDOW_LANDSCAPE_MS = 2L * 60L * 1000L
 
 /** Full-width drag on tablet when the player is taller than it is wide (3x). */
-internal const val SCRUB_WINDOW_TABLET_PORTRAIT_MS = 3L * 60L * 1000L
+internal const val SCRUB_WINDOW_TABLET_PORTRAIT_MS = 2L * 60L * 1000L
 
 /** Full-width drag on tablet when the player is wider than it is tall, or square (4x). */
-internal const val SCRUB_WINDOW_TABLET_LANDSCAPE_MS = 4L * 60L * 1000L
+internal const val SCRUB_WINDOW_TABLET_LANDSCAPE_MS = 3L * 60L * 1000L
 
 internal fun scrubWindowMs(
     viewWidthPx: Int,
