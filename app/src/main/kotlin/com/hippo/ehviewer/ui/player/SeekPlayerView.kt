@@ -246,6 +246,13 @@ class SeekPlayerView @JvmOverloads constructor(
         if (previous !== player) cancelSurfaceDrag()
         previous?.removeListener(playbackListener)
         super.setPlayer(player)
+        if (player != null && player.isCommandAvailable(Player.COMMAND_GET_TEXT)) {
+            val current = player.currentCues.cues
+            val merged = mergeCoincidentPositionedCues(current)
+            if (merged !== current) {
+                subtitleView?.setCues(merged)
+            }
+        }
         player?.addListener(playbackListener)
         onPlaybackUiChanged()
         updateSubtitleButton()
