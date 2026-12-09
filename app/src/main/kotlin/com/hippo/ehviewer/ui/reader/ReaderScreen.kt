@@ -576,6 +576,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
             Settings.readerDecodeAhead.changesFlow(),
             Settings.disableReaderNetworkCache.changesFlow(),
             Settings.readerAllowNetworkCacheRaw.changesFlow(),
+            Settings.readerAllowNetworkCacheArchives.changesFlow(),
         ).collect {
             // Lookahead policy changes do not invalidate already decoded images.
             pageLoader.replan()

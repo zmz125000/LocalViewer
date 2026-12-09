@@ -334,6 +334,8 @@
     <string name="settings_advanced_disable_reader_network_cache_summary">不把 SMB、WebDAV 或流式压缩包页写入缓存。</string>
     <string name="settings_reader_allow_network_cache_raw">允许为 RAW 使用网络缓存</string>
     <string name="settings_reader_allow_network_cache_raw_summary">预加载仍会保存相机 RAW，只保留最近 10 个。</string>
+    <string name="settings_reader_allow_network_cache_archives">允许为压缩包使用网络缓存</string>
+    <string name="settings_reader_allow_network_cache_archives_summary">关闭网络缓存时仍将 RAR/7z 固实压缩包解压页面保留在磁盘中。ZIP 仍不写入磁盘缓存。</string>
     <string name="settings_reader_decode_ahead">预先解码</string>
     <string name="settings_reader_decode_ahead_summary">保持阅读方向上后续 %s 页处于已解码状态</string>
     <string name="settings_heavy_decode">重度解码</string>

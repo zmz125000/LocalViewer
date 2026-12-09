@@ -589,6 +589,13 @@ object Settings : DataStorePreferences(null) {
      */
     val readerAllowNetworkCacheRaw = boolPref("reader_allow_network_cache_raw", true)
 
+    /**
+     * Shown under [disableReaderNetworkCache]. Keeps extracted solid archive (RAR/7z)
+     * pages in [com.hippo.ehviewer.library.SolidExtractCache] when network cache is off.
+     * ZIP/TAR stream archives still skip disk cache.
+     */
+    val readerAllowNetworkCacheArchives = boolPref("reader_allow_network_cache_archives", true)
+
     /** Decoded images to keep ahead independently of [preloadImage]. */
     val readerDecodeAhead = intPref("pref_reader_decode_ahead", 3)
 

@@ -713,6 +713,8 @@
     <string name="settings_advanced_disable_reader_network_cache_summary">Do not write SMB, WebDAV, or stream-archive pages to cache.</string>
     <string name="settings_reader_allow_network_cache_raw">Allow network cache for RAW</string>
     <string name="settings_reader_allow_network_cache_raw_summary">Preload still saves camera RAW. Only the latest 10 files are kept.</string>
+    <string name="settings_reader_allow_network_cache_archives">Allow network cache for archives</string>
+    <string name="settings_reader_allow_network_cache_archives_summary">Keep extracted RAR/7z solid archive pages on disk when network cache is off. ZIP still skips disk cache.</string>
     <string name="settings_reader_decode_ahead">Decode ahead</string>
     <string name="settings_reader_decode_ahead_summary">Keep the next %s pages decoded in the reading direction</string>
     <string name="settings_heavy_decode">Heavy decode</string>

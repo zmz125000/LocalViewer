@@ -178,10 +178,17 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                 state = disableNetworkCache,
             )
             AnimatedVisibility(visible = disableNetworkCache.value) {
-                SwitchPreference(
-                    title = stringResource(id = R.string.settings_reader_allow_network_cache_raw),
-                    state = Settings.readerAllowNetworkCacheRaw.asMutableState(),
-                )
+                Column {
+                    SwitchPreference(
+                        title = stringResource(id = R.string.settings_reader_allow_network_cache_raw),
+                        state = Settings.readerAllowNetworkCacheRaw.asMutableState(),
+                    )
+                    SwitchPreference(
+                        title = stringResource(id = R.string.settings_reader_allow_network_cache_archives),
+                        summary = stringResource(id = R.string.settings_reader_allow_network_cache_archives_summary),
+                        state = Settings.readerAllowNetworkCacheArchives.asMutableState(),
+                    )
+                }
             }
             val preloadImage = Settings.preloadImage.asMutableState()
             LaunchedEffect(preloadImage.value) {

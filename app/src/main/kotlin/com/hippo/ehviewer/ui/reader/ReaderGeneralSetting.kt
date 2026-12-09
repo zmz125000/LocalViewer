@@ -93,10 +93,16 @@ fun ReaderGeneralSetting(
         field = disableNetworkCache,
     )
     AnimatedVisibility(visible = disableNetworkCache.value) {
-        SwitchChoice(
-            title = stringResource(id = R.string.settings_reader_allow_network_cache_raw),
-            field = Settings.readerAllowNetworkCacheRaw.asMutableState(),
-        )
+        Column {
+            SwitchChoice(
+                title = stringResource(id = R.string.settings_reader_allow_network_cache_raw),
+                field = Settings.readerAllowNetworkCacheRaw.asMutableState(),
+            )
+            SwitchChoice(
+                title = stringResource(id = R.string.settings_reader_allow_network_cache_archives),
+                field = Settings.readerAllowNetworkCacheArchives.asMutableState(),
+            )
+        }
     }
     SwitchChoice(
         title = stringResource(id = R.string.pref_reader_lib_direct_bitmap),

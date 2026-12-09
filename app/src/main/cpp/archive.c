@@ -2053,6 +2053,78 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_solidExtractCurrentToFd(JNIEnv *env, jclas
     return JNI_FALSE;
 }
 
+/** Extract current playable member into a RAM jbyteArray (no disk I/O). Advances cursor on success. */
+JNIEXPORT jbyteArray JNICALL
+Java_com_hippo_ehviewer_jni_ArchiveKt_solidExtractCurrentToBytes(JNIEnv *env, jclass thiz) {
+    EH_UNUSED(thiz);
+    pthread_mutex_lock(&stream_mutex);
+    if (!use_solid_seq || !solid_ctx || !solid_have_current) {
+        pthread_mutex_unlock(&stream_mutex);
+        return NULL;
+    }
+    const size_t MAX_BYTES = 256U * 1024U * 1024U;
+    size_t cap = (solid_unc_size > 0 && (size_t) solid_unc_size <= MAX_BYTES)
+        ? (size_t) solid_unc_size
+        : (256U * 1024U);
+    if (cap < 4096U) cap = 4096U;
+    uint8_t *buf = (uint8_t *) malloc(cap);
+    if (!buf) {
+        pthread_mutex_unlock(&stream_mutex);
+        return NULL;
+    }
+    size_t len = 0;
+    int ok = 1;
+    for (;;) {
+        if (len == cap) {
+            if (cap >= MAX_BYTES) {
+                LOGE("solidExtractCurrentToBytes: member exceeds %zu bytes", MAX_BYTES);
+                ok = 0;
+                break;
+            }
+            size_t new_cap = cap * 2;
+            if (new_cap > MAX_BYTES) new_cap = MAX_BYTES;
+            uint8_t *grown = (uint8_t *) realloc(buf, new_cap);
+            if (!grown) {
+                ok = 0;
+                break;
+            }
+            buf = grown;
+            cap = new_cap;
+        }
+        size_t want = cap - len;
+        if (want > 256U * 1024U) want = 256U * 1024U;
+        la_ssize_t n = archive_read_data(solid_ctx->arc, buf + len, want);
+        if (n > 0) {
+            len += (size_t) n;
+        } else if (n == 0) {
+            break;
+        } else {
+            LOGE("%s%s", "solidExtractCurrentToBytes: ", archive_error_string(solid_ctx->arc));
+            ok = 0;
+            break;
+        }
+    }
+    if (!ok) {
+        free(buf);
+        pthread_mutex_unlock(&stream_mutex);
+        return NULL;
+    }
+    solid_have_current = 0;
+    solid_next_index++;
+    pthread_mutex_unlock(&stream_mutex);
+
+    if ((*env)->ExceptionCheck(env)) {
+        free(buf);
+        return NULL;
+    }
+    jbyteArray out = (*env)->NewByteArray(env, (jsize) len);
+    if (out && len > 0) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize) len, (const jbyte *) buf);
+    }
+    free(buf);
+    return out;
+}
+
 /** Skip current playable body without writing (still decompresses solid). Advances cursor. */
 JNIEXPORT jboolean JNICALL
 Java_com_hippo_ehviewer_jni_ArchiveKt_solidSkipCurrent(JNIEnv *env, jclass thiz) {

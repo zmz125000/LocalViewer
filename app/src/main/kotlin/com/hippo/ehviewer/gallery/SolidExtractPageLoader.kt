@@ -7,12 +7,14 @@ import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
+import com.hippo.ehviewer.image.byteBufferSource
 import com.hippo.ehviewer.jni.closeArchive
 import com.hippo.ehviewer.jni.needPassword
 import com.hippo.ehviewer.jni.openSolidSequential
 import com.hippo.ehviewer.jni.solidCurrentExtension
 import com.hippo.ehviewer.jni.solidCurrentName
 import com.hippo.ehviewer.jni.solidCurrentUncSize
+import com.hippo.ehviewer.jni.solidExtractCurrentToBytes
 import com.hippo.ehviewer.jni.solidExtractCurrentToFd
 import com.hippo.ehviewer.jni.solidNextPlayable
 import com.hippo.ehviewer.jni.solidSkipCurrent
@@ -25,6 +27,7 @@ import com.hippo.ehviewer.library.CachePagePublish
 import com.hippo.ehviewer.library.SolidExtractCache
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -77,14 +80,22 @@ suspend inline fun <T> useSolidExtractPageLoader(
             // Soft-fail remote size (WebDAV restart): do not crash; fall back to 0 and open checks.
             val sizeHint = remoteSize.takeIf { it > 0L }
                 ?: runCatching { source.size }.getOrDefault(0L)
-            // Hard invalidate before any resume/cold path; pin while reader owns this key.
-            SolidExtractCache.invalidateIfRemoteSizeMismatch(cacheKey, sizeHint)
-            SolidExtractCache.pin(cacheKey)
-            install({ }, { _, _ -> SolidExtractCache.unpin(cacheKey) })
+            val persistCache = !Settings.disableReaderNetworkCache.value ||
+                Settings.readerAllowNetworkCacheArchives.value
+            if (persistCache) {
+                // Hard invalidate before any resume/cold path; pin while reader owns this key.
+                SolidExtractCache.invalidateIfRemoteSizeMismatch(cacheKey, sizeHint)
+                SolidExtractCache.pin(cacheKey)
+                install({ }, { _, _ -> SolidExtractCache.unpin(cacheKey) })
+            }
             // Own the transport from entry (cached resume still stats size).
             install({ source }, { s, _ -> s.close() })
 
-            val ready = SolidExtractCache.isCompleteAndReady(cacheKey, remoteSize = sizeHint)
+            val ready = if (persistCache) {
+                SolidExtractCache.isCompleteAndReady(cacheKey, remoteSize = sizeHint)
+            } else {
+                null
+            }
             if (ready != null) {
                 // LRU bump off the open critical path (setLastModified is disk I/O).
                 SolidExtractCache.touchAsync(cacheKey)
@@ -107,9 +118,12 @@ suspend inline fun <T> useSolidExtractPageLoader(
             val engine = SolidExtractEngine(
                 cacheKey = cacheKey,
                 remoteSize = sizeHint,
+                ramOnly = !persistCache,
             )
             // Disk-first: rebuild list from pages/ even when index.json is missing.
-            engine.seedFromDiskIndex()
+            if (persistCache) {
+                engine.seedFromDiskIndex()
+            }
 
             // Lazy native open — half-cache can show page 0 without touching the network.
             // (No local fun: not allowed inside inline.)
@@ -154,9 +168,11 @@ suspend inline fun <T> useSolidExtractPageLoader(
 
             val pagePaths = ConcurrentHashMap<Int, Path>()
             // Pre-map half-cache pages so onRequest hits memory, not network/ensureThrough.
-            for (i in engine.onDiskIndices()) {
-                val ext = engine.extOf(i) ?: continue
-                pagePaths[i] = SolidExtractCache.pagePath(cacheKey, i, ext)
+            if (persistCache) {
+                for (i in engine.onDiskIndices()) {
+                    val ext = engine.extOf(i) ?: continue
+                    pagePaths[i] = SolidExtractCache.pagePath(cacheKey, i, ext)
+                }
             }
             val readyWaiters = ConcurrentHashMap<Int, CopyOnWriteArrayList<() -> Unit>>()
             val extractJobs = ConcurrentHashMap<Int, Job>()
@@ -189,6 +205,11 @@ suspend inline fun <T> useSolidExtractPageLoader(
                     override fun getImageExtension(index: Int) = engine.extOf(index)
 
                     override fun savePage(index: Int, file: Path): Boolean = runCatching {
+                        if (!persistCache) {
+                            val bytes = engine.ramBytes(index) ?: return@runCatching false
+                            File(file.toString()).writeBytes(bytes)
+                            return@runCatching true
+                        }
                         val ext = engine.extOf(index) ?: return@runCatching false
                         // Prefer in-memory map (no File.stat on caller thread).
                         val path = pagePaths[index]
@@ -200,6 +221,11 @@ suspend inline fun <T> useSolidExtractPageLoader(
                     }.getOrDefault(false)
 
                     override fun openSource(index: Int): ImageSource {
+                        if (!persistCache) {
+                            val bytes = engine.ramBytes(index)
+                                ?: error("Solid page $index not extracted")
+                            return byteBufferSource(ByteBuffer.wrap(bytes)) {}
+                        }
                         val ext = engine.extOf(index) ?: "bin"
                         // notifySourceReady only after markPageExtracted mapped the path —
                         // do not File.length() here (decode may run on main-ish scope).
@@ -241,6 +267,7 @@ suspend inline fun <T> useSolidExtractPageLoader(
                         extractJobs.values.toList().forEach { it.cancel() }
                         extractJobs.clear()
                         readyWaiters.clear()
+                        engine.clearRam()
                         // Sync-enough flush via cache scope (outlives hostScope cancel).
                         engine.persistIndex(complete = engine.isComplete, async = true)
                         // Unblock any JNI/smbj read waiting on the network source.
@@ -254,10 +281,11 @@ suspend inline fun <T> useSolidExtractPageLoader(
                     }
 
                     /** In-memory only — safe on main / onRequest. */
-                    private fun isPageMapped(index: Int): Boolean = pagePaths.containsKey(index)
+                    private fun isPageMapped(index: Int): Boolean = if (!persistCache) engine.ramBytes(index) != null else pagePaths.containsKey(index)
 
                     /** Disk probe; call only from [Dispatchers.IO]. Prefers engine readdir set. */
                     private fun probePageOnDisk(index: Int): Boolean {
+                        if (!persistCache) return engine.ramBytes(index) != null
                         if (pagePaths.containsKey(index)) return true
                         val ext = engine.extOf(index) ?: return false
                         val p = SolidExtractCache.pagePath(cacheKey, index, ext)
@@ -275,15 +303,19 @@ suspend inline fun <T> useSolidExtractPageLoader(
                      */
                     fun markPageExtracted(index: Int) {
                         val ext = engine.extOf(index) ?: return
-                        val path = SolidExtractCache.pagePath(cacheKey, index, ext)
-                        pagePaths[index] = path
-                        growTo(engine.listedCount())
-                        if (index == 0 && coverWritten.compareAndSet(false, true)) {
-                            hostScope.launch(Dispatchers.IO) {
-                                runCatching {
-                                    ArchiveCoverCache.writeCoverFromExtractedPage(cacheKey, path)
-                                }.onFailure { logcat("SolidExtract", it) }
+                        if (persistCache) {
+                            val path = SolidExtractCache.pagePath(cacheKey, index, ext)
+                            pagePaths[index] = path
+                            growTo(engine.listedCount())
+                            if (index == 0 && coverWritten.compareAndSet(false, true)) {
+                                hostScope.launch(Dispatchers.IO) {
+                                    runCatching {
+                                        ArchiveCoverCache.writeCoverFromExtractedPage(cacheKey, path)
+                                    }.onFailure { logcat("SolidExtract", it) }
+                                }
                             }
+                        } else {
+                            growTo(engine.listedCount())
                         }
                         readyWaiters.remove(index)?.forEach { runCatching { it() } }
                     }
@@ -487,7 +519,15 @@ fun cachedSolidLoader(
 class SolidExtractEngine(
     private val cacheKey: String,
     private val remoteSize: Long,
+    private val ramOnly: Boolean = false,
 ) {
+    private val ramPages = ConcurrentHashMap<Int, ByteArray>()
+
+    fun ramBytes(index: Int): ByteArray? = ramPages[index]
+
+    fun clearRam() {
+        ramPages.clear()
+    }
     private val mutex = Mutex()
     private val members = CopyOnWriteArrayList<SolidExtractCache.Member>()
 
@@ -688,6 +728,7 @@ class SolidExtractEngine(
     }
 
     fun persistIndex(complete: Boolean, async: Boolean = false) {
+        if (ramOnly) return
         // Snapshot ConcurrentHashMaps — live key iteration races with extract/seed
         // and has thrown NoSuchElementException on Android EntryIterator.
         val extSnap = HashMap(memberExt)
@@ -725,6 +766,32 @@ class SolidExtractEngine(
      */
     private fun extractCurrentToCache(index: Int, ext: String, expectedSize: Long) {
         throwIfAborted()
+        if (ramOnly) {
+            val bytes = try {
+                solidExtractCurrentToBytes()
+            } catch (e: ArchiveStreamClosedException) {
+                throw CancellationException("Solid extract aborted during page $index", e)
+            } catch (e: IOException) {
+                if (aborted.get()) {
+                    throw CancellationException("Solid extract aborted during page $index", e)
+                }
+                throw e
+            }
+            if (aborted.get()) {
+                throw CancellationException("Solid extract aborted during page $index")
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                error("solidExtractCurrentToBytes failed at $index")
+            }
+            val expect = expectedSize.takeIf { it > 0L }
+                ?: memberUnc[index]?.takeIf { it > 0L }
+                ?: 0L
+            if (expect > 0L && bytes.size.toLong() < expect) {
+                error("Incomplete solid page $index (${bytes.size} < $expect)")
+            }
+            ramPages[index] = bytes
+            return
+        }
         val dest = SolidExtractCache.pagePath(cacheKey, index, ext)
         val destFile = File(dest.toString())
         File(dest.parent!!.toString()).mkdirs()

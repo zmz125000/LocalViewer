@@ -316,6 +316,8 @@
     <string name="settings_advanced_disable_reader_network_cache_summary">SMB / WebDAV / ストリームアーカイブのページをキャッシュに書き込みません。</string>
     <string name="settings_reader_allow_network_cache_raw">RAW のネットワークキャッシュを許可</string>
     <string name="settings_reader_allow_network_cache_raw_summary">先読みでカメラ RAW を保存します。最新 10 件だけ残します。</string>
+    <string name="settings_reader_allow_network_cache_archives">アーカイブのネットワークキャッシュを許可</string>
+    <string name="settings_reader_allow_network_cache_archives_summary">ネットワークキャッシュ無効時でも RAR/7z ソリッドアーカイブの展開ページをディスクに保持します。ZIP は引き続きスキップします。</string>
     <string name="settings_reader_decode_ahead">先行デコード</string>
     <string name="settings_reader_decode_ahead_summary">読み進める方向の次の %s ページをデコード済みに保つ</string>
     <string name="settings_heavy_decode">ヘビーデコード</string>
