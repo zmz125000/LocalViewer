@@ -8,6 +8,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.jni.closeArchive
+import com.hippo.ehviewer.jni.needPassword
 import com.hippo.ehviewer.jni.openSolidSequential
 import com.hippo.ehviewer.jni.solidCurrentExtension
 import com.hippo.ehviewer.jni.solidCurrentName
@@ -124,8 +125,16 @@ suspend inline fun <T> useSolidExtractPageLoader(
                     // maxScanBytes = 0: no scan limit
                     val opened = openSolidSequential(bridge, sizeHint, 0L)
                     check(opened > 0) { "Solid sequential open failed" }
-                    resolveArchivePassword(cacheKey, passwdProvider)
                     solidOpen.set(true)
+                    // Probe first header so needPassword() detects both data-encrypted
+                    // (RAR5 EX_CRYPT / 7z AES) and header-encrypted (RAR5 -hp / 7z -mhe)
+                    // archives before resolveArchivePassword() runs.
+                    val firstIdx = solidNextPlayable()
+                    if (needPassword()) {
+                        resolveArchivePassword(cacheKey, passwdProvider)
+                    } else if (firstIdx < 0) {
+                        check(firstIdx == -1) { "Solid sequential open failed ($firstIdx)" }
+                    }
                 }
             }
             install({ }, { _, _ ->

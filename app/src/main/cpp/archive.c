@@ -1966,7 +1966,7 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_solidNextPlayable(JNIEnv *env, jclass thiz
             pthread_mutex_unlock(&stream_mutex);
             return -1; // treat as end; isArchiveScanLimited distinguishes budget
         }
-        if (archive_entry_is_encrypted(solid_ctx->entry))
+        if (archive_entry_is_encrypted(solid_ctx->entry) && !passwd)
             need_encrypt = true;
         if (!archive_entry_is_playable(solid_ctx->entry)) {
             // Consume non-image bodies so solid stream advances.
