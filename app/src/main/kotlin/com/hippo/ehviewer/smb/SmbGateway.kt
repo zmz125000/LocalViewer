@@ -1597,6 +1597,7 @@ object SmbGateway {
                     runCatching { connection.close(true) }
                 }
             } catch (e: Throwable) {
+                connectJob?.ensureActive()
                 if (e is CancellationException) throw e
                 noteConnectFailure(host, e)
                 logcat {
@@ -1902,6 +1903,9 @@ object SmbGateway {
                     } finally {
                         runCatching { connection.close(true) }
                     }
+                } catch (e: Throwable) {
+                    connectJob?.ensureActive()
+                    throw e
                 } finally {
                     cancelClose?.dispose()
                     connecting.set(null)
@@ -3637,8 +3641,11 @@ object SmbGateway {
                 if (!mayReplaceForeignSticky(source, host, loc.share, videoPlayEpoch)) {
                     throw SmbStickyMovedException()
                 }
+                val connectContext = coroutineContext
                 guardedConnect(source, password) {
-                    withSmbTrafficTag { connectReusableSticky(source, password, host, loc.share, videoPlayEpoch) }
+                    withSmbTrafficTag {
+                        connectReusableSticky(source, password, host, loc.share, videoPlayEpoch, connectContext)
+                    }
                 }
             }
         }
@@ -3686,12 +3693,18 @@ object SmbGateway {
         host: String,
         shareName: String,
         videoPlayEpoch: Int?,
+        connectContext: kotlin.coroutines.CoroutineContext,
     ): DiskShare {
         val smbClient = SMBClient(smbConfig(TransportRole.Video))
+        val connecting = AtomicReference<SMBClient?>(smbClient)
+        val cancelClose = connectContext[Job]?.closeFileOnCancelling(connecting)
         val connection = try {
             smbClient.connectSmb(host, source.port)
         } catch (error: Throwable) {
+            cancelClose?.dispose()
+            connecting.set(null)
             runCatching { smbClient.close() }
+            connectContext.ensureActive()
             noteConnectFailure(host, error)
             throw error
         }
@@ -3700,6 +3713,8 @@ object SmbGateway {
         videoSticky?.let { videoStickies.add(it) }
         val share = try {
             val session = connection.authenticate(auth(source, password))
+            connecting.set(null)
+            cancelClose?.dispose()
             logNegotiated("sticky", host, source.port, connection, session)
             val tree = session.connectShare(shareName) as DiskShare
             val created = ReusableSticky(
@@ -3748,6 +3763,8 @@ object SmbGateway {
             }
             tree
         } catch (e: Throwable) {
+            cancelClose?.dispose()
+            connecting.set(null)
             // Connect / auth / tree failed before any other file could multiplex.
             videoSticky?.let { videoStickies.remove(it) }
             stickyConnections.remove(connection)
@@ -3756,6 +3773,7 @@ object SmbGateway {
             }
             runCatching { connection.close() }
             runCatching { smbClient.close() }
+            connectContext.ensureActive()
             noteConnectFailure(host, e)
             throw e
         }
@@ -4611,8 +4629,8 @@ object SmbGateway {
                     }
                 } catch (e: Throwable) {
                     runCatching { smbClient.close() }
-                    noteConnectFailure(host, e)
                     connectContext.ensureActive()
+                    noteConnectFailure(host, e)
                     throw e
                 } finally {
                     cancelClose?.dispose()
