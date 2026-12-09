@@ -1297,6 +1297,14 @@ private class EbookSession(
 ) : PageBitmapSession {
     private val source = body
     private val mutex = Mutex()
+
+    /** True for reflowable text books (TXT/EPUB/FB2/HTML/MD); false for pure full-page-image comics. */
+    val isTextBook: Boolean = source.isEmpty() || source.any { ch ->
+        val parts = EbookImages.split(ch.text)
+        val singleFullImage = parts.size == 1 &&
+            (parts[0] as? EbookImages.Part.Image)?.ref?.fullPage == true
+        !singleFullImage
+    }
     private var style = initialStyle
     private var pages: List<EbookPage> = emptyList()
     private var nextChapter = 0
@@ -1925,7 +1933,7 @@ private fun PdfReaderScreen(
     var photoGridOpen by remember { mutableStateOf(false) }
     var contentsOpen by remember { mutableStateOf(false) }
     val thumbGridState = rememberLazyGridState()
-    var thumbAspect by remember { mutableStateOf<Float?>(null) }
+    var thumbAspect by remember(doc) { mutableStateOf<Float?>(null) }
     val contentsListState = rememberLazyListState()
     val scrollGridToProgress by Settings.photoGridScrollToProgress.collectAsState()
     val directImage by Settings.pdfDirectImage.collectAsState()
@@ -2950,9 +2958,7 @@ private fun PdfReaderScreen(
                 allowGenerate = !networkPdf || downloadNetworkThumbs,
                 gridState = thumbGridState,
                 cellAspect = thumbAspect,
-                onCellAspect = { aspect ->
-                    if (thumbAspect == null) thumbAspect = aspect
-                },
+                onCellAspect = { aspect -> thumbAspect = aspect },
                 onDismiss = { photoGridOpen = false },
                 onPick = { page ->
                     photoGridOpen = false
@@ -3828,6 +3834,31 @@ private fun PdfThumbGridSheet(
     onDismiss: () -> Unit,
     onPick: (Int) -> Unit,
 ) {
+    val isTextFormat = doc is PdfDocumentModel.Vector && (doc.session as? EbookSession)?.isTextBook == true
+    LaunchedEffect(doc, imageLoader, pageCount, styleGeneration, cacheKey, allowGenerate, isTextFormat) {
+        if (isTextFormat) {
+            onCellAspect(EbookPaginator.ASPECT)
+            return@LaunchedEffect
+        }
+        if (cellAspect != null || pageCount <= 0) return@LaunchedEffect
+        val sampled = withContext(Dispatchers.IO) {
+            sampleFixedGridAspect(
+                doc = doc,
+                imageLoader = imageLoader,
+                pageCount = pageCount,
+                styleGeneration = styleGeneration,
+                cacheKey = cacheKey,
+                allowGenerate = allowGenerate,
+            )
+        }
+        onCellAspect(sampled)
+    }
+    val resolvedAspect = if (isTextFormat) {
+        EbookPaginator.ASPECT
+    } else {
+        cellAspect ?: 1f
+    }
+    val thumbScale = if (isTextFormat) ContentScale.Crop else ContentScale.Fit
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -3857,13 +3888,115 @@ private fun PdfThumbGridSheet(
                     cacheKey = cacheKey,
                     allowGenerate = allowGenerate,
                     selected = index == currentPage - 1,
-                    cellAspect = cellAspect,
-                    onCellAspect = onCellAspect,
+                    cellAspect = resolvedAspect,
+                    contentScale = thumbScale,
                     onClick = { onPick(index + 1) },
                 )
             }
         }
     }
+}
+
+private fun quantizeAspect(aspect: Float): Int = (aspect * 100f).roundToInt()
+
+/**
+ * Sample 1st, 3rd, and 5th pages (0-based indices 0, 2, 4) for fixed-layout documents.
+ * Round aspect ratios to 2 decimals for comparison; if all sampled pages mismatch, fall back to 1:1.
+ */
+private suspend fun sampleFixedGridAspect(
+    doc: PdfDocumentModel,
+    imageLoader: PdfRamPageLoader?,
+    pageCount: Int,
+    styleGeneration: Int,
+    cacheKey: String?,
+    allowGenerate: Boolean,
+): Float {
+    val indices = listOf(0, 2, 4).filter { it < pageCount }
+    if (indices.isEmpty()) return 1f
+    val samples = ArrayList<Float>(indices.size)
+    for (index in indices) {
+        val ar = probePageAspect(
+            doc = doc,
+            imageLoader = imageLoader,
+            index = index,
+            styleGeneration = styleGeneration,
+            cacheKey = cacheKey,
+            allowGenerate = allowGenerate,
+        )
+        if (ar != null && ar.isFinite() && ar > 0.05f) {
+            samples += ar.coerceIn(0.35f, 3f)
+        }
+    }
+    return matchSampledAspects(samples)
+}
+
+private fun matchSampledAspects(samples: List<Float>): Float = when (samples.size) {
+    0 -> 1f
+    1 -> samples[0]
+    2 -> if (quantizeAspect(samples[0]) == quantizeAspect(samples[1])) samples[0] else 1f
+    else -> {
+        val q0 = quantizeAspect(samples[0])
+        val q1 = quantizeAspect(samples[1])
+        val q2 = quantizeAspect(samples[2])
+        when {
+            q0 == q1 || q0 == q2 -> samples[0]
+            q1 == q2 -> samples[1]
+            else -> 1f
+        }
+    }
+}
+
+private suspend fun probePageAspect(
+    doc: PdfDocumentModel,
+    imageLoader: PdfRamPageLoader?,
+    index: Int,
+    styleGeneration: Int,
+    cacheKey: String?,
+    allowGenerate: Boolean,
+): Float? {
+    when (doc) {
+        is PdfDocumentModel.Vector -> {
+            return runCatching { doc.session.pageAspect(index) }.getOrNull()
+        }
+        is PdfDocumentModel.Images -> {
+            doc.engine.pageAspect(index)?.let { return it }
+            if (allowGenerate) {
+                runCatching { doc.engine.ensureListedThrough(index) }
+                doc.engine.pageAspect(index)?.let { return it }
+            }
+        }
+        is PdfDocumentModel.MobiImages -> Unit
+    }
+    val identity = cacheKey?.let { key ->
+        val prefix = if (doc is PdfDocumentModel.Vector) "pdfrender" else "doc"
+        if (styleGeneration > 0) "$prefix:$key:$index:e$styleGeneration" else "$prefix:$key:$index"
+    }
+    identity?.let { id ->
+        ReaderPageThumb.find(id)?.let { path ->
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path.toString(), bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                return bounds.outWidth.toFloat() / bounds.outHeight
+            }
+        }
+    }
+    if (!allowGenerate) return null
+    val bytes = when (doc) {
+        is PdfDocumentModel.Images -> runCatching {
+            imageLoader?.extractGridThumb(index) { true } ?: run {
+                doc.engine.ensureListedThrough(index)
+                doc.engine.extractBytes(index)
+            }
+        }.getOrNull()
+        is PdfDocumentModel.MobiImages -> runCatching { doc.pageBytes(index) }.getOrNull()
+        is PdfDocumentModel.Vector -> null
+    } ?: return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        return bounds.outWidth.toFloat() / bounds.outHeight
+    }
+    return null
 }
 
 @Composable
@@ -3875,8 +4008,8 @@ private fun PdfPageThumb(
     cacheKey: String?,
     allowGenerate: Boolean,
     selected: Boolean,
-    cellAspect: Float?,
-    onCellAspect: (Float) -> Unit,
+    cellAspect: Float,
+    contentScale: ContentScale,
     onClick: () -> Unit,
 ) {
     val identity = cacheKey?.let { key ->
@@ -3957,20 +4090,11 @@ private fun PdfPageThumb(
         onDispose { bitmap?.recycle() }
     }
     val bmp = bitmap
-    val measured = if (bmp != null && !bmp.isRecycled && bmp.height > 0) {
-        bmp.width.toFloat() / bmp.height
-    } else {
-        null
-    }
-    if (cellAspect == null && measured != null) {
-        SideEffect { onCellAspect(measured) }
-    }
-    val aspect = cellAspect ?: measured ?: (1f / 1.414f)
     val shape = MaterialTheme.shapes.medium
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(aspect)
+            .aspectRatio(cellAspect)
             .clip(shape)
             .clickable(onClick = onClick)
             .then(
@@ -3988,7 +4112,7 @@ private fun PdfPageThumb(
             Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = stringResource(R.string.pdf_reader_page, index + 1, doc.pageCount),
-                contentScale = ContentScale.Fit,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize(),
             )
         }
