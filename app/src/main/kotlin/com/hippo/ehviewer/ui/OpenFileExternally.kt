@@ -2662,6 +2662,8 @@ object OpenFileExternally {
                 // that when VideoPlayerActivity is pinned in PiP with the same taskAffinity,
                 // Android does not route PdfReaderActivity into the PiP window.
                 val activity = context.findActivityOrNull()
+                    ?.takeUnless { it.isInPictureInPictureMode }
+                    ?: MainActivity.current
                 val launchContext = activity ?: context
                 val intent = PdfReaderActivity.intent(
                     context = launchContext,
