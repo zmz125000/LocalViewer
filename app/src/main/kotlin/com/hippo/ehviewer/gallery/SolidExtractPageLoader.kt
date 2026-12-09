@@ -8,6 +8,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.image.byteBufferSource
+import com.hippo.ehviewer.image.hdr.NetworkCacheCompression
 import com.hippo.ehviewer.jni.closeArchive
 import com.hippo.ehviewer.jni.needPassword
 import com.hippo.ehviewer.jni.openSolidSequential
@@ -25,6 +26,7 @@ import com.hippo.ehviewer.library.ArchiveStreamBridge
 import com.hippo.ehviewer.library.ArchiveStreamClosedException
 import com.hippo.ehviewer.library.CachePagePublish
 import com.hippo.ehviewer.library.SolidExtractCache
+import com.hippo.ehviewer.util.FileUtils
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -684,7 +686,11 @@ class SolidExtractEngine(
                             rememberMember(n, name, ext, unc)
                             listedDirty = true
                         }
-                        extractCurrentToCache(n, ext, expectedSize = unc)
+                        val storedExt = extractCurrentToCache(n, ext, expectedSize = unc)
+                        if (storedExt != ext) {
+                            rememberMember(n, name, storedExt, unc, notify = false)
+                            listedDirty = true
+                        }
                         onDisk.add(n)
                         noteIndex(n)
                         extractedAny = true
@@ -764,7 +770,7 @@ class SolidExtractEngine(
      * Reader exit closes the network mid-[solidExtractCurrentToFd] — native may still
      * return success with a truncated body; we refuse to rename half images into cache.
      */
-    private fun extractCurrentToCache(index: Int, ext: String, expectedSize: Long) {
+    private suspend fun extractCurrentToCache(index: Int, ext: String, expectedSize: Long): String {
         throwIfAborted()
         if (ramOnly) {
             val bytes = try {
@@ -790,7 +796,7 @@ class SolidExtractEngine(
                 error("Incomplete solid page $index (${bytes.size} < $expect)")
             }
             ramPages[index] = bytes
-            return
+            return ext
         }
         val dest = SolidExtractCache.pagePath(cacheKey, index, ext)
         val destFile = File(dest.toString())
@@ -827,6 +833,17 @@ class SolidExtractEngine(
             val expect = expectedSize.takeIf { it > 0L }
                 ?: memberUnc[index]?.takeIf { it > 0L }
                 ?: 0L
+            if (!CachePagePublish.isCompleteCachedFile(tmp, expectedSize = expect, ext = ext)) {
+                destFile.delete()
+                error("Incomplete solid page $index (truncated or bad header)")
+            }
+            if (NetworkCacheCompression.isActiveForExtension(ext)) {
+                val compressed = NetworkCacheCompression.compressFileIfNeeded(tmp, dest, "page.$ext")
+                if (compressed != null) {
+                    tmp.delete()
+                    return FileUtils.getExtensionFromFilename(compressed.name) ?: ext
+                }
+            }
             if (!CachePagePublish.publishTmp(
                     tmp = tmp,
                     dest = destFile,
@@ -837,6 +854,7 @@ class SolidExtractEngine(
                 destFile.delete()
                 error("Incomplete solid page $index (truncated or bad header)")
             }
+            return ext
         } catch (e: Throwable) {
             // Never leave a partial final path after cancel / failure.
             if (destFile.exists() &&

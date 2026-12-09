@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.library
 
+import com.hippo.ehviewer.image.hdr.HdrConvertCache
+import com.hippo.ehviewer.util.FileUtils
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -76,7 +78,12 @@ object SolidExtractCache {
         return dirFor(cacheKey) / "pages" / "%06d.%s".format(index, safeExt)
     }
 
-    fun isPageCached(cacheKey: String, index: Int, ext: String): Boolean = isCachedFile(pagePath(cacheKey, index, ext), ext = ext)
+    fun isPageCached(cacheKey: String, index: Int, ext: String): Boolean {
+        val primary = pagePath(cacheKey, index, ext)
+        val resolved = HdrConvertCache.resolvePagePath(primary)
+        val resolvedExt = FileUtils.getExtensionFromFilename(resolved.name) ?: ext
+        return isCachedFile(resolved, ext = resolvedExt)
+    }
 
     fun isCachedFile(path: Path, ext: String = ""): Boolean {
         val f = File(path.toString())

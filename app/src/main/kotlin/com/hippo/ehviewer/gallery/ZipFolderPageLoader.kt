@@ -7,6 +7,7 @@ import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.image.byteBufferSource
 import com.hippo.ehviewer.image.hdr.HdrConvertCache
+import com.hippo.ehviewer.image.hdr.NetworkCacheCompression
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.OriginDiskCache
 import com.hippo.ehviewer.library.ZipAsDirListing
@@ -19,6 +20,7 @@ import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import moe.tarsin.kt.install
 import okio.Path
 import okio.Path.Companion.toPath
@@ -130,7 +132,9 @@ suspend inline fun <T> useZipFolderPageLoader(
                     return object : PathSource {
                         override val source = path
                         override val type by lazy {
-                            FileUtils.getExtensionFromFilename(imageNames[index])!!
+                            FileUtils.getExtensionFromFilename(path.name)
+                                ?: FileUtils.getExtensionFromFilename(imageNames[index])
+                                ?: "jpg"
                         }
 
                         override fun close() = Unit
@@ -170,10 +174,10 @@ internal fun zipFolderMember(prefix: String, fileName: String): String = if (pre
 @PublishedApi
 internal fun zipFolderPageCached(zipKey: String, prefix: String, fileName: String): Boolean {
     val dest = ZipMemberCover.destFile(zipKey, zipFolderMember(prefix, fileName))
-    if (dest.isFile && dest.length() > 0L) return true
-    val uhdr = HdrConvertCache.uhdrSiblingOf(dest.absolutePath.toPath())
-    val f = File(uhdr.toString())
-    return f.isFile && f.length() > 0L
+    return HdrConvertCache.pageCacheCandidates(dest.absolutePath.toPath()).any { cand ->
+        val f = File(cand.toString())
+        f.isFile && f.length() > 0L
+    }
 }
 
 @PublishedApi
@@ -216,7 +220,10 @@ internal class ZipFolderExtractSession(
     ): Path {
         val member = zipFolderMember(prefix, imageNames[index])
         val dest = ZipMemberCover.destFile(zipKey, member)
-        if (dest.isFile && dest.length() > 0L) return dest.absolutePath.toPath()
+        val destPath = dest.absolutePath.toPath()
+        val existing = HdrConvertCache.resolvePagePath(destPath)
+        val existingFile = File(existing.toString())
+        if (existingFile.isFile && existingFile.length() > 0L) return existing
         val cd = cd() ?: error("Cannot read ZIP: $zipKey")
         val entry = cd.find(member) ?: error("Missing ZIP member: $member")
         if (ZipMemberCover.rejectIfTooLarge(entry, notify = true)) {
@@ -225,8 +232,15 @@ internal class ZipFolderExtractSession(
         check(cd.extractToFile(entry, dest, maxBytes = ZipMemberCover.MAX_CACHE_BYTES)) {
             "Extract failed: $member"
         }
+        val finalPath = if (!Settings.disableReaderNetworkCache.value && NetworkCacheCompression.isActiveForName(member)) {
+            runBlocking {
+                NetworkCacheCompression.compressFileIfNeeded(dest, destPath, member)
+            } ?: destPath
+        } else {
+            destPath
+        }
         OriginDiskCache.scheduleTrim()
-        return dest.absolutePath.toPath()
+        return finalPath
     }
 
     fun copyPageTo(zipKey: String, prefix: String, imageNames: List<String>, index: Int, destination: File) {

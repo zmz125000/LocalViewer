@@ -190,8 +190,12 @@ object ZipMemberCover {
     }
 
     /** Existing member files stay on disk; readers can hand this path to their decoder. */
-    fun cachedPath(zipKey: String, memberRel: String): Path? = destFile(zipKey, memberRel)
-        .takeIf { it.isFile && it.length() > 0L }?.absolutePath?.toPath()
+    fun cachedPath(zipKey: String, memberRel: String): Path? {
+        val primary = destFile(zipKey, memberRel).absolutePath.toPath()
+        val resolved = HdrConvertCache.resolvePagePath(primary)
+        val file = File(resolved.toString())
+        return resolved.takeIf { file.isFile && file.length() > 0L }
+    }
 
     /** Stream a cached or remote member without building a full compressed/uncompressed array. */
     fun copyTo(

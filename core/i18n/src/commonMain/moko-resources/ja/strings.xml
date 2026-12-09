@@ -318,6 +318,13 @@
     <string name="settings_reader_allow_network_cache_raw_summary">先読みでカメラ RAW を保存します。最新 10 件だけ残します。</string>
     <string name="settings_reader_allow_network_cache_archives">アーカイブのネットワークキャッシュを許可</string>
     <string name="settings_reader_allow_network_cache_archives_summary">ネットワークキャッシュ無効時でも RAR/7z ソリッドアーカイブの展開ページをディスクに保持します。ZIP は引き続きスキップします。</string>
+    <string name="settings_reader_network_cache_compression">ネットワークキャッシュ圧縮</string>
+    <string name="settings_reader_network_cache_compression_summary">ネットワークページのキャッシュ時に非効率な形式（PNG、JXR、BMP、JP2）を圧縮します。自動は 8bit SDR に WebP、HDR または 8bit 超に JXL を使用します。</string>
+    <string name="network_cache_compression_original">オリジナル</string>
+    <string name="network_cache_compression_auto">自動</string>
+    <string name="network_cache_compression_webp">WebP</string>
+    <string name="network_cache_compression_jpg">JPG</string>
+    <string name="network_cache_compression_jxl">JXL</string>
     <string name="settings_reader_decode_ahead">先行デコード</string>
     <string name="settings_reader_decode_ahead_summary">読み進める方向の次の %s ページをデコード済みに保つ</string>
     <string name="settings_heavy_decode">ヘビーデコード</string>

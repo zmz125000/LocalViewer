@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.library
 
+import com.hippo.ehviewer.image.hdr.HdrConvertCache
+import com.hippo.ehviewer.util.FileUtils
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -141,7 +143,12 @@ object ArchiveStreamPageCache {
         return CachePagePublish.isCompleteCachedFile(f, ext = ext)
     }
 
-    fun isPageCached(cacheKey: String, index: Int, ext: String): Boolean = isCached(pagePath(cacheKey, index, ext), ext = ext)
+    fun isPageCached(cacheKey: String, index: Int, ext: String): Boolean {
+        val primary = pagePath(cacheKey, index, ext)
+        val resolved = HdrConvertCache.resolvePagePath(primary)
+        val resolvedExt = FileUtils.getExtensionFromFilename(resolved.name) ?: ext
+        return isCached(resolved, ext = resolvedExt)
+    }
 
     /**
      * One readdir of extract dir → index → ext for present page files (skip tmp/index).

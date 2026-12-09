@@ -596,6 +596,12 @@ object Settings : DataStorePreferences(null) {
      */
     val readerAllowNetworkCacheArchives = boolPref("reader_allow_network_cache_archives", true)
 
+    /**
+     * Network page cache compression for inefficient formats (PNG, JXR, BMP, JP2).
+     * 0 = Original, 1 = Auto (WebP for SDR, JXL for HDR), 2 = WebP, 3 = JPG, 4 = JXL.
+     */
+    val readerNetworkCacheCompression = intPref("reader_network_cache_compression", 1)
+
     /** Decoded images to keep ahead independently of [preloadImage]. */
     val readerDecodeAhead = intPref("pref_reader_decode_ahead", 3)
 
