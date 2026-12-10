@@ -72,7 +72,6 @@ import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.util.PrivacyLog
-import com.hippo.ehviewer.util.findActivityOrNull
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
@@ -660,10 +659,14 @@ object OpenFileExternally {
         )
     }
 
-    private suspend fun launchPreparedPdfReader(context: Context, intent: Intent) {
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        withUIContext { context.startActivity(intent) }
+    internal suspend fun launchPreparedPdfReader(context: Context, intent: Intent) {
+        withUIContext {
+            // Keep the reader in the caller's task so Android cannot reuse the player's PiP task.
+            val activity = MainActivity.readerLaunchActivity(context)
+            if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            (activity ?: context).startActivity(intent)
+        }
     }
 
     private suspend fun launchInternalVideo(
@@ -2643,47 +2646,14 @@ object OpenFileExternally {
         playlistSessionId: String? = null,
         playlistIndex: Int = 0,
         subtitleTokens: List<String> = emptyList(),
-        internalPdf: Boolean = false,
         usePreferredPlayer: Boolean = true,
-        progressGid: Long = 0L,
-        startPage: Int = 0,
-        pdfKind: String? = null,
-        pdfLocalPath: String? = null,
-        pdfSourceId: Long = 0L,
-        pdfRemotePath: String? = null,
     ) {
         val uri = StreamDocumentProvider.uriFor(token, displayName)
         try {
-            if (networkStream && !internalPlayer && !internalPdf) {
+            if (networkStream && !internalPlayer) {
                 requestStreamNotificationPermission(context)
             }
-            if (internalPdf) {
-                // Launch inside the caller's Activity task (without FLAG_ACTIVITY_NEW_TASK) so
-                // that when VideoPlayerActivity is pinned in PiP with the same taskAffinity,
-                // Android does not route PdfReaderActivity into the PiP window.
-                val activity = context.findActivityOrNull()
-                    ?.takeUnless { it.isInPictureInPictureMode }
-                    ?: MainActivity.current
-                val launchContext = activity ?: context
-                val intent = PdfReaderActivity.intent(
-                    context = launchContext,
-                    uri = uri,
-                    title = displayName,
-                    streamToken = token,
-                    progressGid = progressGid,
-                    startPage = startPage,
-                    sourceKind = pdfKind,
-                    localPath = pdfLocalPath,
-                    sourceId = pdfSourceId,
-                    remotePath = pdfRemotePath,
-                ).apply {
-                    if (activity == null) {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
-                withUIContext { launchContext.startActivity(intent) }
-            } else if (internalPlayer) {
+            if (internalPlayer) {
                 val intent = VideoPlayerActivity.intent(
                     context = context,
                     uri = uri,
