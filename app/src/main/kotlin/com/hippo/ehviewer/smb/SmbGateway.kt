@@ -1456,22 +1456,35 @@ object SmbGateway {
         val key = hostKey(endpointHost(source), source.port)
         val credential = credKey(source, password)
         connectGuard.checkAllowed(key, credential)
-        try {
-            return block().also {
-                connectGuard.connected(key)
-                SmbConnectionNotices.connected(endpointHost(source))
+        var attempt = 0
+        while (true) {
+            try {
+                return block().also {
+                    connectGuard.connected(key)
+                    SmbConnectionNotices.connected(endpointHost(source))
+                }
+            } catch (error: Throwable) {
+                if (error !is CancellationException &&
+                    attempt == 0 &&
+                    isPeerResetError(error)
+                ) {
+                    attempt++
+                    logcat {
+                        "SmbGateway: peer reset during connect to $key (${error.message}) — retrying once"
+                    }
+                    continue
+                }
+                if (error !is CancellationException) {
+                    connectGuard.failed(
+                        key,
+                        credential,
+                        authentication = isSmbAuthenticationFailure(error),
+                        transient = isSmbTransientConnectFailure(error),
+                    )
+                    SmbConnectionNotices.failed(endpointHost(source), error)
+                }
+                throw error
             }
-        } catch (error: Throwable) {
-            if (error !is CancellationException) {
-                connectGuard.failed(
-                    key,
-                    credential,
-                    authentication = isSmbAuthenticationFailure(error),
-                    transient = isSmbTransientConnectFailure(error),
-                )
-                SmbConnectionNotices.failed(endpointHost(source), error)
-            }
-            throw error
         }
     }
 
@@ -4522,42 +4535,50 @@ object SmbGateway {
                 throw first
             }
 
-            // Transport error: failed op already retired its session; retry once on a new slot.
-            try {
-                trackSource(source)
-                val result = hostPoolFor(host, source.port).borrowForShare(
-                    credKey = ck,
-                    shareName = share,
-                    kind = kind,
-                    openSession = open,
-                    block = block,
-                )
-                clearHostCircuit(host, source.port)
-                setHostConnected(hostKey(host, source.port), true)
-                result
-            } catch (second: Throwable) {
-                if (second is kotlinx.coroutines.CancellationException) throw second
-                ensureActive()
-                logcat(second)
-                if (isPoolClosedFailure(second)) {
-                    // Second closed-pool race: one more fresh attempt, still no circuit.
+            // Transport error: failed op already retired its session; retry up to twice
+            // so multiple stale NAT/idle-reset pooled sessions can drain into a fresh TCP.
+            var lastError: Throwable = first
+            for (retry in 1..2) {
+                try {
                     trackSource(source)
-                    return@withContext hostPoolFor(host, source.port).borrowForShare(
+                    val result = hostPoolFor(host, source.port).borrowForShare(
                         credKey = ck,
                         shareName = share,
                         kind = kind,
                         openSession = open,
                         block = block,
                     )
+                    clearHostCircuit(host, source.port)
+                    setHostConnected(hostKey(host, source.port), true)
+                    return@withContext result
+                } catch (err: Throwable) {
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    ensureActive()
+                    logcat(err)
+                    lastError = err
+                    if (isPoolClosedFailure(err)) {
+                        // Closed-pool race: one fresh attempt, still no circuit.
+                        trackSource(source)
+                        return@withContext hostPoolFor(host, source.port).borrowForShare(
+                            credKey = ck,
+                            shareName = share,
+                            kind = kind,
+                            openSession = open,
+                            block = block,
+                        )
+                    }
+                    if (isSmbAuthenticationFailure(err) || err is SmbConnectSuppressedException) throw err
+                    if (isHostCapacityError(err)) throw err
+                    if (isNetworkUnreachable(err)) {
+                        noteConnectFailure(host, err)
+                        disconnectHost(host, source.port)
+                        tripHostCircuit(host, source.port, err)
+                        throw err
+                    }
+                    if (!isTransportError(err)) throw err
                 }
-                if (isHostCapacityError(second)) throw second
-                if (isNetworkUnreachable(second)) {
-                    noteConnectFailure(host, second)
-                    disconnectHost(host, source.port)
-                    tripHostCircuit(host, source.port, second)
-                }
-                throw second
             }
+            throw lastError
         }
     }
 
@@ -4922,6 +4943,31 @@ internal fun isSmbTransientConnectFailure(error: Throwable): Boolean = isHostCap
     isTransportError(error) ||
     isNetworkUnreachable(error) ||
     isNameLookupFailure(error)
+
+/**
+ * Transient peer TCP reset during connect/negotiate/auth (e.g. server or L3 VPN reset
+ * right after a prior RST-closed session such as RPC share-enum). Worth one immediate retry
+ * before arming host backoff.
+ */
+internal fun isPeerResetError(t: Throwable): Boolean {
+    if (isSmbAuthenticationFailure(t) || t is SmbConnectSuppressedException || isNetworkUnreachable(t)) {
+        return false
+    }
+    var cur: Throwable? = t
+    while (cur != null) {
+        if (cur is java.io.EOFException) return true
+        val msg = cur.message.orEmpty()
+        if (msg.contains("Connection reset", ignoreCase = true) ||
+            msg.contains("ECONNRESET", ignoreCase = true) ||
+            msg.contains("Broken pipe", ignoreCase = true) ||
+            msg.contains("Connection closed by server", ignoreCase = true)
+        ) {
+            return true
+        }
+        cur = cur.cause
+    }
+    return false
+}
 
 private fun isTransportError(t: Throwable): Boolean {
     if (isShareClosedError(t)) return true
