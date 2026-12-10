@@ -16,9 +16,11 @@
 package com.hippo.ehviewer.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.assist.AssistContent
 import android.content.ContentResolver.SCHEME_CONTENT
 import android.content.ContentResolver.SCHEME_FILE
+import android.content.Context
 import android.content.Intent
 import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_NONE
@@ -186,6 +188,7 @@ import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.displayName
 import com.hippo.ehviewer.util.displayString
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.util.findActivityOrNull
 import com.hippo.ehviewer.util.getParcelableExtraCompat
 import com.hippo.ehviewer.util.getUrlFromClipboard
 import com.hippo.ehviewer.util.setReaderColorMode
@@ -1113,8 +1116,9 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         private var currentRef: WeakReference<MainActivity>? = null
 
-        val current: MainActivity?
-            get() = currentRef?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+        internal fun readerLaunchActivity(context: Context): Activity? = context.findActivityOrNull()
+            ?.takeUnless { it.isFinishing || it.isDestroyed || it.isInPictureInPictureMode }
+            ?: currentRef?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
     }
 }
 

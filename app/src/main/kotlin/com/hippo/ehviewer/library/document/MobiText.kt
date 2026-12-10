@@ -5,11 +5,10 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 
 /**
- * MOBI / AZW / AZW3: PalmDOC (none or LZ77) text plus raw image records.
- * Hybrid files prefer the KF8 section after the BOUNDARY record (EXTH 121)
- * when that section is PalmDOC or uncompressed. kindle:embed:NNNN is Kindle
- * base32 (0-9 then A-V). Digits 0-9 and A-F match hex. DRM and Huff/CDIC
- * (typical Kindle-store KF8) are skipped.
+ * MOBI / AZW / AZW3: PalmDOC (none, LZ77, or HUFF/CDIC) text plus raw image records.
+ * Hybrid files prefer the KF8 section after the BOUNDARY record (EXTH 121).
+ * kindle:embed:NNNN is Kindle base32 (0-9 then A-V). Digits 0-9 and A-F match hex.
+ * DRM-encrypted books are skipped.
  */
 internal object MobiText {
     private const val COMPRESSION_NONE = 1
@@ -214,6 +213,8 @@ internal object MobiText {
         val ncxIndex: Int,
         val coverOffset: Int = -1,
         val thumbOffset: Int = -1,
+        val huffOffset: Int = 0,
+        val huffCount: Int = 0,
     )
 
     private fun parseAt(
@@ -224,6 +225,11 @@ internal object MobiText {
         fallbackFirstImage: Int,
     ): Book? {
         val head = readSection(bytes, records, section) ?: return null
+        val huff = if (head.compression == HUFF) {
+            buildHuffCdic(section, head) { idx -> recordBytes(bytes, records, idx) } ?: return null
+        } else {
+            null
+        }
         val firstImage = if (head.firstImage > 0) head.firstImage else fallbackFirstImage
         // PalmDOC splits the uncompressed stream every 4096 bytes, which cuts UTF-8
         // characters in half. Decode the joined bytes once; per-record decode turns
@@ -239,6 +245,7 @@ internal object MobiText {
             }
             val plain = when (head.compression) {
                 COMPRESSION_NONE -> chunk
+                HUFF -> huff!!.unpack(chunk) ?: return null
                 else -> palmdoc(chunk)
             }
             if (head.textLen > 0) {
@@ -399,11 +406,16 @@ internal object MobiText {
         val textRecords = u16(rec0, 8)
         val encryption = u16(rec0, 12)
         if (encryption != 0 || textRecords <= 0) return null
-        if (compression == HUFF || (compression != COMPRESSION_NONE && compression != COMPRESSION_PALMDOC)) {
+        if (compression != COMPRESSION_NONE && compression != COMPRESSION_PALMDOC && compression != HUFF) {
             return null
         }
         val mobi = isMobiAt(rec0, 16)
         val headerLen = if (mobi && rec0.size >= 24) u32(rec0, 20) else 0
+        val huffOffset = if (mobi && headerLen >= 0x68 && rec0.size >= 16 + 0x68) u32(rec0, 16 + 0x60) else 0
+        val huffCount = if (mobi && headerLen >= 0x68 && rec0.size >= 16 + 0x68) u32(rec0, 16 + 0x64) else 0
+        if (compression == HUFF && (huffOffset <= 0 || huffCount < 2)) {
+            return null
+        }
         val encoding = if (mobi && headerLen >= 16 && rec0.size >= 16 + 16) u32(rec0, 16 + 12) else 1252
         // Trailers sit on every text record. MOBI+0xF2 holds the flags once headerLen
         // reaches 0xF4. 0 and 0xFFFF mean none. Record offset 0xF2 is the FCIS low half,
@@ -431,7 +443,19 @@ internal object MobiText {
             (u32(rec0, 16 + 0x70) and 0x40) != 0
         val coverOffset = if (hasExth) readExthU32(rec0, 16 + headerLen, 201)?.takeIf { it >= 0 } ?: -1 else -1
         val thumbOffset = if (hasExth) readExthU32(rec0, 16 + headerLen, 202)?.takeIf { it >= 0 } ?: -1 else -1
-        return Section(compression, textLen, textRecords, extraFlags, encoding, firstImage, ncxIndex, coverOffset, thumbOffset)
+        return Section(
+            compression = compression,
+            textLen = textLen,
+            textRecords = textRecords,
+            extraFlags = extraFlags,
+            encoding = encoding,
+            firstImage = firstImage,
+            ncxIndex = ncxIndex,
+            coverOffset = coverOffset,
+            thumbOffset = thumbOffset,
+            huffOffset = huffOffset,
+            huffCount = huffCount,
+        )
     }
 
     private fun isMobiAt(rec: ByteArray, at: Int): Boolean = rec.size >= at + 4 &&
@@ -576,6 +600,11 @@ internal object MobiText {
     private fun htmlOf(palm: Palm, section: Int, head: Section): String? {
         if (head.textLen <= 0) return ""
         if (head.textLen > MAX_COMIC_TEXT) return null
+        val huff = if (head.compression == HUFF) {
+            buildHuffCdic(section, head) { idx -> palm.bytes(idx, MAX_TEXT_RECORD) } ?: return null
+        } else {
+            null
+        }
         val raw = ByteArrayOutputStream()
         for (n in 1..head.textRecords) {
             val recIndex = section + n
@@ -584,6 +613,7 @@ internal object MobiText {
             val stripped = if (head.extraFlags != 0) stripExtra(chunk, head.extraFlags) else chunk
             val plain = when (head.compression) {
                 COMPRESSION_NONE -> stripped
+                HUFF -> huff!!.unpack(stripped) ?: return null
                 else -> palmdoc(stripped)
             }
             val room = head.textLen - raw.size()
@@ -1031,6 +1061,145 @@ internal object MobiText {
         return bytes.copyOfRange(start, to)
     }
 
+    private fun buildHuffCdic(
+        section: Int,
+        head: Section,
+        readRecord: (Int) -> ByteArray?,
+    ): HuffCdic? {
+        if (head.huffOffset <= 0 || head.huffCount < 2 || head.huffCount > 256) return null
+        val base = section + head.huffOffset
+        val huff = readRecord(base) ?: return null
+        val cdics = ArrayList<ByteArray>(head.huffCount - 1)
+        for (k in 1 until head.huffCount) {
+            cdics += readRecord(base + k) ?: return null
+        }
+        return HuffCdic.parse(huff, cdics)
+    }
+
+    private class HuffCdic(
+        private val codelen1: IntArray,
+        private val term1: BooleanArray,
+        private val maxcode1: LongArray,
+        private val mincode: LongArray,
+        private val maxcode: LongArray,
+        private val entries: Array<DictEntry>,
+    ) {
+        class DictEntry(var bytes: ByteArray, var decoded: Boolean)
+
+        fun unpack(data: ByteArray, depth: Int = 0): ByteArray? {
+            if (depth > 32) return null
+            if (data.isEmpty()) return ByteArray(0)
+            val buf = data.copyOf(data.size + 8)
+            var bitsLeft = data.size * 8
+            var pos = 0
+            var x = read64be(buf, 0)
+            var n = 32
+            val out = ByteArrayOutputStream(data.size * 2)
+            while (true) {
+                if (n <= 0) {
+                    pos += 4
+                    if (pos + 8 > buf.size) break
+                    x = read64be(buf, pos)
+                    n += 32
+                }
+                val code = (x ushr n) and 0xFFFFFFFFL
+                val idx = (code ushr 24).toInt()
+                var cl = codelen1[idx]
+                var mc = maxcode1[idx]
+                if (!term1[idx]) {
+                    if (cl <= 0) return null
+                    while (cl < 32 && code < mincode[cl]) {
+                        cl++
+                    }
+                    mc = maxcode[cl]
+                }
+                if (cl !in 1..32) return null
+                n -= cl
+                bitsLeft -= cl
+                if (bitsLeft < 0) break
+                val r = ((mc - code) ushr (32 - cl)).toInt()
+                if (r !in entries.indices) return null
+                val entry = entries[r]
+                if (!entry.decoded) {
+                    val expanded = unpack(entry.bytes, depth + 1) ?: return null
+                    entry.bytes = expanded
+                    entry.decoded = true
+                }
+                if (out.size() + entry.bytes.size > MAX_TEXT_RECORD) return null
+                out.write(entry.bytes)
+            }
+            return out.toByteArray()
+        }
+
+        companion object {
+            private val HUFF_MAGIC = byteArrayOf('H'.code.toByte(), 'U'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte())
+            private val CDIC_MAGIC = byteArrayOf('C'.code.toByte(), 'D'.code.toByte(), 'I'.code.toByte(), 'C'.code.toByte())
+
+            fun parse(huff: ByteArray, cdics: List<ByteArray>): HuffCdic? {
+                if (huff.size < 16 || !huff.startsWith(HUFF_MAGIC)) return null
+                val off1 = u32(huff, 8)
+                val off2 = u32(huff, 12)
+                if (off1 < 16 || off1 + 256 * 4 > huff.size) return null
+                if (off2 < 16 || off2 + 64 * 4 > huff.size) return null
+                val codelen1 = IntArray(256)
+                val term1 = BooleanArray(256)
+                val maxcode1 = LongArray(256)
+                for (i in 0 until 256) {
+                    val v = u32u(huff, off1 + i * 4)
+                    val cl = (v and 0x1FL).toInt()
+                    val t = (v and 0x80L) != 0L
+                    var mc = v ushr 8
+                    if (t && cl in 1..32) {
+                        mc = ((mc + 1L) shl (32 - cl)) - 1L
+                    }
+                    codelen1[i] = cl
+                    term1[i] = t
+                    maxcode1[i] = mc
+                }
+                val mincode = LongArray(33)
+                val maxcode = LongArray(33)
+                for (cl in 1..32) {
+                    val mn = u32u(huff, off2 + (cl - 1) * 8)
+                    val mx = u32u(huff, off2 + (cl - 1) * 8 + 4)
+                    mincode[cl] = mn shl (32 - cl)
+                    maxcode[cl] = ((mx + 1L) shl (32 - cl)) - 1L
+                }
+                val entries = ArrayList<DictEntry>()
+                for (cdic in cdics) {
+                    if (cdic.size < 16 || !cdic.startsWith(CDIC_MAGIC)) return null
+                    val hlen = u32(cdic, 4)
+                    val phrases = u32(cdic, 8)
+                    val bits = u32(cdic, 12)
+                    if (hlen < 16 || bits !in 1..20 || phrases <= 0 || phrases > 1_000_000) return null
+                    val n = minOf(1 shl bits, phrases - entries.size)
+                    if (n <= 0) break
+                    if (hlen + n * 2 > cdic.size) return null
+                    for (i in 0 until n) {
+                        val off = u16(cdic, hlen + i * 2)
+                        val entryAt = hlen + off
+                        if (entryAt + 2 > cdic.size) return null
+                        val blen = u16(cdic, entryAt)
+                        val sliceLen = blen and 0x7FFF
+                        if (entryAt + 2 + sliceLen > cdic.size) return null
+                        val slice = cdic.copyOfRange(entryAt + 2, entryAt + 2 + sliceLen)
+                        entries += DictEntry(slice, (blen and 0x8000) != 0)
+                    }
+                }
+                if (entries.isEmpty()) return null
+                return HuffCdic(codelen1, term1, maxcode1, mincode, maxcode, entries.toTypedArray())
+            }
+
+            private fun read64be(b: ByteArray, i: Int): Long = ((b[i].toLong() and 0xFF) shl 56) or
+                ((b[i + 1].toLong() and 0xFF) shl 48) or
+                ((b[i + 2].toLong() and 0xFF) shl 40) or
+                ((b[i + 3].toLong() and 0xFF) shl 32) or
+                ((b[i + 4].toLong() and 0xFF) shl 24) or
+                ((b[i + 5].toLong() and 0xFF) shl 16) or
+                ((b[i + 6].toLong() and 0xFF) shl 8) or
+                (b[i + 7].toLong() and 0xFF)
+        }
+    }
+
     private fun u16(b: ByteArray, i: Int): Int {
         if (i + 1 >= b.size) return 0
         return ((b[i].toInt() and 0xFF) shl 8) or (b[i + 1].toInt() and 0xFF)
@@ -1040,5 +1209,11 @@ internal object MobiText {
         if (i + 3 >= b.size) return 0
         return ((b[i].toInt() and 0xFF) shl 24) or ((b[i + 1].toInt() and 0xFF) shl 16) or
             ((b[i + 2].toInt() and 0xFF) shl 8) or (b[i + 3].toInt() and 0xFF)
+    }
+
+    private fun u32u(b: ByteArray, i: Int): Long {
+        if (i + 3 >= b.size) return 0L
+        return ((b[i].toLong() and 0xFF) shl 24) or ((b[i + 1].toLong() and 0xFF) shl 16) or
+            ((b[i + 2].toLong() and 0xFF) shl 8) or (b[i + 3].toLong() and 0xFF)
     }
 }

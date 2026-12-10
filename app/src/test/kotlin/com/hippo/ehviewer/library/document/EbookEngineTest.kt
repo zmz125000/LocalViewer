@@ -1298,6 +1298,21 @@ class EbookEngineTest {
         assertTrue(marsTitles.contains("28. At the Arizona Cave"))
     }
 
+    @Test
+    fun sampleAzw3HuffCdicAllParse() {
+        val samples = File("/home/zlx22/LocalViewer/samples")
+        val azw3Files = samples.listFiles { f -> f.isFile && f.name.endsWith(".azw3", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        assumeTrue(azw3Files.isNotEmpty())
+        for (file in azw3Files) {
+            val book = MobiText.parse(file.readBytes(), file.nameWithoutExtension)
+            assertTrue("failed to parse ${file.name}", book != null && book.chapters.isNotEmpty())
+            val totalChars = book!!.chapters.sumOf { it.text.length }
+            assertTrue("empty text for ${file.name}", totalChars > 1000)
+        }
+    }
+
     private fun ncxRecords(
         entries: List<Pair<String, Int>>,
         depths: List<Int> = emptyList(),

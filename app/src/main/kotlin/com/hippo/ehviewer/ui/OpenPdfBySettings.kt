@@ -28,7 +28,6 @@ import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
-import com.hippo.ehviewer.util.findActivityOrNull
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -95,9 +94,7 @@ object OpenPdfBySettings {
     /** Bring [MainActivity] forward with [args] (skip PDF redirect). */
     fun handoffGallery(context: Context, args: ReaderScreenArgs) {
         PendingReaderOpen.offer(args)
-        val activity = context.findActivityOrNull()
-            ?.takeUnless { it.isInPictureInPictureMode }
-            ?: MainActivity.current
+        val activity = MainActivity.readerLaunchActivity(context)
         val launchContext = activity ?: context
         val intent = Intent(launchContext, MainActivity::class.java).apply {
             action = PendingReaderOpen.ACTION
@@ -210,9 +207,7 @@ object OpenPdfBySettings {
 
     private suspend fun openInternal(context: Context, args: ReaderScreenArgs) {
         val intent = prepareInternal(context, args)
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        withUIContext { context.startActivity(intent) }
+        OpenFileExternally.launchPreparedPdfReader(context, intent)
     }
 
     /**
