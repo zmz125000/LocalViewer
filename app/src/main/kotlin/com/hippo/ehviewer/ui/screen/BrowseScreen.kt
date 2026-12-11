@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -127,7 +129,7 @@ private const val URI_FLAGS = FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE
 
 /**
  * Hub for library/folder SAF roots and SMB / WebDAV network sources.
- * Top bar: add library, add browse folder, add SMB, add WebDAV, manage sources.
+ * Top bar: EasyTier, add library, add network source, add cloud storage, manage sources.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Destination<RootGraph>
@@ -182,6 +184,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
+    var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
+    var showNetworkSourceChooser by remember { mutableStateOf(false) }
     var showEasyTierDialog by remember { mutableStateOf(false) }
     val easyTierState by EasyTierRuntime.state.collectAsState()
     val startEasyTierVpn = rememberEasyTierStartButtonAction()
@@ -450,12 +454,12 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         )
                     }
                     IconButton(
-                        onClick = { smbEditor = SmbEditorState() },
+                        onClick = { showNetworkSourceChooser = true },
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
                             Icons.Default.Lan,
-                            contentDescription = stringResource(R.string.network_add_smb),
+                            contentDescription = stringResource(R.string.network_add_source),
                         )
                     }
                     IconButton(
@@ -741,6 +745,38 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         }
     }
 
+    if (showNetworkSourceChooser) {
+        AlertDialog(
+            onDismissRequest = { showNetworkSourceChooser = false },
+            title = { Text(stringResource(R.string.network_add_source)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SourceAccessOption(
+                        icon = Icons.Default.Lan,
+                        title = stringResource(R.string.network_add_smb),
+                        onClick = {
+                            showNetworkSourceChooser = false
+                            smbEditor = SmbEditorState()
+                        },
+                    )
+                    SourceAccessOption(
+                        icon = Icons.Default.Cloud,
+                        title = stringResource(R.string.webdav_add),
+                        onClick = {
+                            showNetworkSourceChooser = false
+                            webDavEditor = WebDavEditorState()
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showNetworkSourceChooser = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
     smbEditor?.let { state ->
         SmbEditDialog(
             state = state,
@@ -753,6 +789,27 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 smbEditor = null
             },
             onTest = { testState, password, messages -> testSmb(testState, password, messages) },
+        )
+    }
+
+    webDavEditor?.let { state ->
+        WebDavEditDialog(
+            state = state,
+            onDismiss = { webDavEditor = null },
+            onSave = { saved, password ->
+                launchIO {
+                    WebDavRepository.add(
+                        displayName = saved.resolvedDisplayName(),
+                        baseUrl = saved.baseUrl,
+                        pathPrefix = saved.pathPrefix,
+                        username = saved.username,
+                        password = password,
+                        easytierHost = saved.easytierHost,
+                    )
+                }
+                webDavEditor = null
+            },
+            onTest = { testState, password, messages -> testWebDavSource(testState, password, messages) },
         )
     }
 
