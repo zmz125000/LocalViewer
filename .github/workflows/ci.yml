@@ -101,12 +101,14 @@ jobs:
       - name: Build
         run: ./gradlew assembleDefaultRelease
 
-      # Artifact channel token must match BuildConfig.RELEASE_CHANNEL (default | easytier)
+      # Artifact channel token must match BuildConfig.RELEASE_CHANNEL.
       # so in-app CI update picks the same build family as the installed app.
       - name: Detect release channel
         id: channel
         run: |
-          if [ -f app/src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so ]; then
+          if [ -f app/src/main/jniLibs/arm64-v8a/libalist_jni.so ]; then
+            echo "name=alist" >> "$GITHUB_OUTPUT"
+          elif [ -f app/src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so ]; then
             echo "name=easytier" >> "$GITHUB_OUTPUT"
           else
             echo "name=default" >> "$GITHUB_OUTPUT"

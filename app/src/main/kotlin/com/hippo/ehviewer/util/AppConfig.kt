@@ -44,10 +44,10 @@ object AppConfig {
     } ?: "universal"
 
     /**
-     * Installed release channel: `default` or `easytier`.
+     * Installed release channel: `default`, `easytier`, or `alist`.
      * Must match the token in GitHub asset names
      * (`LocalViewer-<tag>-default-arm64-v8a.apk` / `…-easytier-arm64-v8a.apk`).
-     * Not the same as [BuildConfig.FLAVOR] (both channels use product flavor `default`).
+     * The release channels use the `default` product flavor.
      */
     val releaseChannel: String = BuildConfig.RELEASE_CHANNEL
 
@@ -63,7 +63,7 @@ object AppConfig {
         val channelOk = n.contains("-$channel-") ||
             n.startsWith("$channel-") ||
             n.contains("_${channel}_")
-        // EasyTier publishes arm64 only; still require that ABI in the asset name.
+        // EasyTier and AList publish arm64 only; still require the ABI in the asset name.
         val abiOk = n.contains(abi.lowercase())
         return channelOk && abiOk
     }

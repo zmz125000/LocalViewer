@@ -596,6 +596,13 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
                 checked = showGalleryPages,
                 onClick = { showGalleryPages = !showGalleryPages },
             )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.theme_selector)) },
+                onClick = {
+                    expanded = false
+                    ThemeSelectorRequest.open = true
+                },
+            )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.browse_menu_reading_progress),
                 checked = showReadingProgress,

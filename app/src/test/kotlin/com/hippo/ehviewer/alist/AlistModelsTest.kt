@@ -54,10 +54,11 @@ class AlistModelsTest {
         val alist = WebDavSourceEntity(
             id = 1,
             displayName = "OneDrive",
-            baseUrl = "http://127.0.0.1:15244/dav",
+            baseUrl = "http://127.0.0.1/dav/",
             pathPrefix = "OneDrive",
             username = "admin",
             addedAt = 0L,
+            alistStorageId = 17L,
         )
         val regular = WebDavSourceEntity(
             id = 2,
@@ -67,9 +68,9 @@ class AlistModelsTest {
             username = "admin",
             addedAt = 0L,
         )
-        val localOtherPath = alist.copy(baseUrl = "http://127.0.0.1:8080/webdav")
+        val manualLoopback = alist.copy(baseUrl = "http://127.0.0.1:15244/dav/", alistStorageId = null)
         assertTrue(AlistWebDavBridge.isAlistSource(alist))
         assertFalse(AlistWebDavBridge.isAlistSource(regular))
-        assertFalse(AlistWebDavBridge.isAlistSource(localOtherPath))
+        assertFalse(AlistWebDavBridge.isAlistSource(manualLoopback))
     }
 }

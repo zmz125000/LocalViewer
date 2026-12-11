@@ -59,6 +59,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
     var mediaDenied by remember { mutableStateOf(false) }
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
+    var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
 
     LaunchedEffect(mediaDenied) {
         if (mediaDenied) {
@@ -149,6 +150,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
             onDismiss = onDismiss,
             onChooseSmb = { smbEditor = SmbEditorState() },
             onChooseWebDav = { webDavEditor = WebDavEditorState() },
+            onChooseAlist = { alistEditor = AlistEditorState() },
             onChooseDeviceMedia = { mediaPermission.request(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseFolderMedia = { launchFolderPicker(LIBRARY_ROOT_ACCESS_MEDIA) },
             onChooseFolderFiles = { launchFolderPicker(LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE) },
@@ -171,6 +173,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
                         username = saved.username,
                         domain = saved.domain,
                         password = password,
+                        easytierHost = saved.easytierHost,
                     )
                     BrowseFavorites.addSmb(id)
                 }
@@ -193,6 +196,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
                         pathPrefix = saved.pathPrefix,
                         username = saved.username,
                         password = password,
+                        easytierHost = saved.easytierHost,
                     )
                     BrowseFavorites.addWebDav(id)
                 }
@@ -200,6 +204,19 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
             },
             onTest = { testState, password, messages -> testWebDavSource(testState, password, messages) },
             onDelete = null,
+        )
+    }
+
+    alistEditor?.let { state ->
+        AlistStorageEditDialog(
+            state = state,
+            onDismiss = { alistEditor = null },
+            onSaved = { storageId ->
+                launchIO {
+                    WebDavRepository.loadAlist(storageId)?.let { BrowseFavorites.addWebDav(it.id) }
+                }
+                alistEditor = null
+            },
         )
     }
 }
@@ -214,7 +231,7 @@ private fun testSmbSource(state: SmbEditorState, password: String, messages: Sna
         }
         val entity = SmbSourceEntity(
             id = state.id, displayName = state.resolvedDisplayName(), host = state.host.trim(),
-            port = state.port.toIntOrNull() ?: 445, share = share, pathPrefix = pathPrefix,
+            port = state.port.toIntOrNull() ?: 445, easytierHost = state.easytierHost, share = share, pathPrefix = pathPrefix,
             username = state.username, domain = state.domain, addedAt = 0L,
         )
         val result = SmbGateway.testConnection(entity, password)
@@ -237,6 +254,7 @@ private fun testWebDavSource(state: WebDavEditorState, password: String, message
             id = state.id,
             displayName = state.resolvedDisplayName(),
             baseUrl = state.baseUrl.trim(),
+            easytierHost = state.easytierHost,
             pathPrefix = state.pathPrefix,
             username = state.username,
             addedAt = 0L,

@@ -20,6 +20,7 @@ import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.Directory
 import com.hierynomus.smbj.share.DiskShare
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.easytier.EasyTierPath
 import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseMutationRefresh
@@ -1496,12 +1497,11 @@ object SmbGateway {
     /**
      * TCP host used for connect / pool / circuit keys.
      *
-     * Main (default channel): always [SmbSourceEntity.host].
-     * EasyTier channel overrides this to prefer [SmbSourceEntity.easytierHost] while the
-     * tunnel is up — keep all connect sites on [endpointHost] so merges stay one-line.
+     * EasyTier virtual host when the tunnel is up and [SmbSourceEntity.easytierHost]
+     * is set; otherwise regular [SmbSourceEntity.host].
      * Disk cache / [sourceConfigKey] identity stay on the regular host.
      */
-    private fun endpointHost(source: SmbSourceEntity): String = source.host
+    private fun endpointHost(source: SmbSourceEntity): String = EasyTierPath.smbConnectHost(source)
 
     private fun credPrefix(source: SmbSourceEntity): String = buildString {
         append(endpointHost(source).trim().lowercase(Locale.US))
@@ -1871,7 +1871,7 @@ object SmbGateway {
 
     /**
      * Stable identity for browse config / content (regular host only).
-     * Alternate connect hosts must not fork cache keys.
+     * EasyTier alternate host is connect-path only and must not fork cache keys.
      */
     fun sourceConfigKey(source: SmbSourceEntity): String = buildString {
         append(source.host)

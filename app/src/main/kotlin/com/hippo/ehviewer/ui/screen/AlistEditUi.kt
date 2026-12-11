@@ -130,7 +130,7 @@ private fun formatFieldLabel(name: String): String = name
 fun AlistStorageEditDialog(
     state: AlistEditorState,
     onDismiss: () -> Unit,
-    onSaved: () -> Unit,
+    onSaved: (storageId: Long) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -226,14 +226,12 @@ fun AlistStorageEditDialog(
                 addition = encodedAddition,
             )
             val result = if (state.isNew) {
-                AlistRuntime.createStorage(payload).map { Unit }
+                AlistRuntime.createStorage(payload)
             } else {
-                AlistRuntime.updateStorage(payload)
+                AlistRuntime.updateStorage(payload).map { payload.id }
             }
             saving = false
-            result.onSuccess {
-                onSaved()
-            }.onFailure { err ->
+            result.onSuccess(onSaved).onFailure { err ->
                 snackbarHostState.showSnackbar(err.message ?: "Error")
             }
         }
@@ -269,7 +267,7 @@ fun AlistStorageEditDialog(
                             saving = true
                             val res = AlistRuntime.deleteStorage(state.storage.id)
                             saving = false
-                            res.onSuccess { onSaved() }.onFailure { err ->
+                            res.onSuccess { onDismiss() }.onFailure { err ->
                                 snackbarHostState.showSnackbar(err.message ?: "Error")
                             }
                         }

@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Settings
@@ -36,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -50,16 +54,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE
-import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_FOLDER
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
 import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.database.model.SmbSourceEntity
@@ -75,6 +81,7 @@ import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.easytier.EasyTierRuntime
 import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseSession
@@ -92,10 +99,13 @@ import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.ExplorerGestureEnabled
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.destinations.EasyTierScreenDestination
 import com.hippo.ehviewer.ui.destinations.FolderBrowserScreenDestination
 import com.hippo.ehviewer.ui.destinations.LibrarySettingsScreenDestination
 import com.hippo.ehviewer.ui.destinations.SmbBrowserScreenDestination
 import com.hippo.ehviewer.ui.destinations.WebDavBrowserScreenDestination
+import com.hippo.ehviewer.ui.easytier.EasyTierDialog
+import com.hippo.ehviewer.ui.easytier.rememberEasyTierStartButtonAction
 import com.hippo.ehviewer.ui.main.BrowseEmptyHint
 import com.hippo.ehviewer.ui.main.BrowseFavoriteTitle
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
@@ -103,7 +113,6 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
-import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -173,7 +182,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
-    var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
+    var showEasyTierDialog by remember { mutableStateOf(false) }
+    val easyTierState by EasyTierRuntime.state.collectAsState()
+    val startEasyTierVpn = rememberEasyTierStartButtonAction()
+    val haptic = LocalHapticFeedback.current
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
     // Pending role and access mode for the next OpenDocumentTree result.
     var pendingSafRole by remember { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
@@ -313,63 +325,6 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         navigate(WebDavBrowserScreenDestination(source.id, ""))
     }
 
-    fun saveWebDav(saved: WebDavEditorState, password: String) {
-        launchIO {
-            if (saved.id == 0L) {
-                WebDavRepository.add(
-                    displayName = saved.resolvedDisplayName(),
-                    baseUrl = saved.baseUrl,
-                    pathPrefix = saved.pathPrefix,
-                    username = saved.username,
-                    password = password,
-                )
-            } else {
-                val existing = WebDavRepository.load(saved.id)
-                WebDavRepository.update(
-                    com.ehviewer.core.database.model.WebDavSourceEntity(
-                        id = saved.id,
-                        displayName = saved.resolvedDisplayName(),
-                        baseUrl = saved.baseUrl.trim(),
-                        pathPrefix = saved.pathPrefix,
-                        username = saved.username,
-                        addedAt = existing?.addedAt
-                            ?: Clock.System.now().toEpochMilliseconds(),
-                        lastOkAt = existing?.lastOkAt,
-                        lastError = existing?.lastError,
-                    ),
-                    password = password,
-                )
-            }
-        }
-        webDavEditor = null
-    }
-
-    fun testWebDav(testState: WebDavEditorState, password: String, messages: SnackbarHostState) {
-        launch {
-            if (!ensureLocalNetworkPermission()) {
-                messages.showSnackbar(string(R.string.network_test_fail, LocalNetworkPermission.deniedMessage()))
-                return@launch
-            }
-            val entity = com.ehviewer.core.database.model.WebDavSourceEntity(
-                id = testState.id,
-                displayName = testState.resolvedDisplayName(),
-                baseUrl = testState.baseUrl.trim(),
-                pathPrefix = testState.pathPrefix,
-                username = testState.username,
-                addedAt = 0L,
-            )
-            val result = WebDavClient.testConnection(entity, password)
-            if (result.isSuccess) {
-                if (testState.id != 0L) WebDavRepository.markOk(testState.id)
-                messages.showSnackbar(string(R.string.network_test_ok))
-            } else {
-                val msg = result.exceptionOrNull()?.message ?: "error"
-                if (testState.id != 0L) WebDavRepository.markError(testState.id, msg)
-                messages.showSnackbar(string(R.string.network_test_fail, msg))
-            }
-        }
-    }
-
     fun saveSmb(saved: SmbEditorState, password: String) {
         val (share, pathPrefix) = saved.resolvedShareAndPath()
         launchIO {
@@ -383,6 +338,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                     username = saved.username,
                     domain = saved.domain,
                     password = password,
+                    easytierHost = saved.easytierHost,
                 )
             } else {
                 val existing = SmbRepository.load(saved.id)
@@ -392,6 +348,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         displayName = saved.resolvedDisplayName(),
                         host = saved.host.trim(),
                         port = saved.port.toIntOrNull() ?: 445,
+                        easytierHost = saved.easytierHost.trim(),
                         share = share,
                         pathPrefix = pathPrefix,
                         username = saved.username,
@@ -420,6 +377,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 displayName = testState.resolvedDisplayName(),
                 host = testState.host.trim(),
                 port = testState.port.toIntOrNull() ?: 445,
+                easytierHost = testState.easytierHost.trim(),
                 share = share,
                 pathPrefix = pathPrefix,
                 username = testState.username,
@@ -460,6 +418,28 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                 colors = adaptiveTopAppBarColors(),
                 actions = {
+                    Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .combinedClickable(
+                                onClick = startEasyTierVpn,
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showEasyTierDialog = true
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Hub,
+                            contentDescription = stringResource(R.string.settings_easytier),
+                            tint = if (easyTierState.connectingOrRunning) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                LocalContentColor.current
+                            },
+                        )
+                    }
                     IconButton(
                         onClick = { launchAddLocalSource(LIBRARY_ROOT_ROLE_LIBRARY) },
                         shapes = IconButtonDefaults.shapes(),
@@ -467,15 +447,6 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         Icon(
                             Icons.AutoMirrored.Filled.LibraryBooks,
                             contentDescription = stringResource(R.string.library_add_library_source),
-                        )
-                    }
-                    IconButton(
-                        onClick = { alistEditor = AlistEditorState() },
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_alist),
-                            contentDescription = stringResource(R.string.alist_add_storage),
                         )
                     }
                     IconButton(
@@ -488,12 +459,12 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         )
                     }
                     IconButton(
-                        onClick = { webDavEditor = WebDavEditorState() },
+                        onClick = { alistEditor = AlistEditorState() },
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
-                            Icons.Default.Cloud,
-                            contentDescription = stringResource(R.string.webdav_add),
+                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_alist),
+                            contentDescription = stringResource(R.string.alist_add_storage),
                         )
                     }
                     IconButton(
@@ -785,21 +756,15 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         )
     }
 
-    webDavEditor?.let { state ->
-        WebDavEditDialog(
-            state = state,
-            onDismiss = { webDavEditor = null },
-            onSave = { saved, password -> saveWebDav(saved, password) },
-            onTest = { testState, password, messages -> testWebDav(testState, password, messages) },
-            onDelete = {
-                launchIO {
-                    WebDavRepository.load(state.id)?.let { WebDavRepository.delete(it) }
-                }
-                webDavEditor = null
-            }.takeIf { state.id != 0L },
+    if (showEasyTierDialog) {
+        EasyTierDialog(
+            onDismiss = { showEasyTierDialog = false },
+            onOpenFullSettings = {
+                showEasyTierDialog = false
+                navigate(EasyTierScreenDestination)
+            },
         )
     }
-
     alistEditor?.let { state ->
         AlistStorageEditDialog(
             state = state,

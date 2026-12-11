@@ -24,13 +24,13 @@ val jxlEncoderEnabled = providers.gradleProperty("jxlEncoder").map(String::toBoo
 // GitHub release APKs: LocalViewer-<tag>-{default|easytier|alist}-<abi>.apk
 // Product flavor stays "default"; channel identifies the installed build family.
 val releaseChannel = if (
-    file("src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so").exists()
-) {
-    "easytier"
-} else if (
     file("src/main/jniLibs/arm64-v8a/libalist_jni.so").exists()
 ) {
     "alist"
+} else if (
+    file("src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so").exists()
+) {
+    "easytier"
 } else {
     "default"
 }
@@ -243,6 +243,7 @@ dependencies {
     implementation(libs.zxing.core)
     // Share enumeration: in-house [MsSrvsShareEnum] (NetrShareEnum over IPC$), no dcerpc.
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation(libs.material.motion.core)
     implementation(libs.material.kolor)
 

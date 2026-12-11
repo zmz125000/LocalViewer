@@ -130,7 +130,10 @@ import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.TabReselectHandler
+import com.hippo.ehviewer.ui.destinations.EasyTierScreenDestination
 import com.hippo.ehviewer.ui.destinations.LibraryScreenDestination
+import com.hippo.ehviewer.ui.easytier.EasyTierDialog
+import com.hippo.ehviewer.ui.easytier.rememberEasyTierStartButtonAction
 import com.hippo.ehviewer.ui.main.BrowseFolderListItem
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseGridPlaceholderIconSize
@@ -205,6 +208,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     var keyword by rememberSaveable { mutableStateOf("") }
     var searchFocused by rememberSaveable { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var showEasyTierDialog by remember { mutableStateOf(false) }
+    val startEasyTierVpn = rememberEasyTierStartButtonAction()
     var showAddMediaSource by rememberSaveable { mutableStateOf(false) }
     LibraryAddMediaSourceFlow(
         showDialog = showAddMediaSource,
@@ -1317,6 +1322,16 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 }
             }
         }
+    }
+
+    if (showEasyTierDialog) {
+        EasyTierDialog(
+            onDismiss = { showEasyTierDialog = false },
+            onOpenFullSettings = {
+                showEasyTierDialog = false
+                navigate(EasyTierScreenDestination)
+            },
+        )
     }
 }
 
