@@ -222,26 +222,43 @@ abstract class PageLoader(
         // Lib stills (JXL/JXR/PQ-AVIF) convert to UHDR jpeg even when network cache is off —
         // ImageDecoder cannot open those codecs. Folder/network PathSource as before.
         // Experimental [Settings.readerLibDirectBitmap]: lib → Bitmap, skip convert.
-        bracketCase(
-            { openSource(index) },
-            { raw ->
-                val image = decodeOpened(index, raw, forceOriginal)
-                try {
-                    currentCoroutineContext().ensureActive()
-                } catch (e: CancellationException) {
-                    image.unpin()
-                    throw e
-                }
-                val runningJob = currentCoroutineContext()[Job]
-                if (!commitDecodedImage(index, image, runningJob)) {
-                    // Navigation changed or this job was replaced before publication.
-                    image.unpin()
-                } else {
-                    schedulePhotoGridThumb(index, raw, image)
-                }
-            },
-            { src, case -> if (case !is ExitCase.Completed) src.close() },
-        )
+        for (attempt in 0..1) {
+            try {
+                bracketCase(
+                    { openSource(index) },
+                    { raw ->
+                        val image = decodeOpened(index, raw, forceOriginal)
+                        try {
+                            currentCoroutineContext().ensureActive()
+                        } catch (e: CancellationException) {
+                            image.unpin()
+                            throw e
+                        }
+                        val runningJob = currentCoroutineContext()[Job]
+                        if (!commitDecodedImage(index, image, runningJob)) {
+                            // Navigation changed or this job was replaced before publication.
+                            image.unpin()
+                        } else {
+                            schedulePhotoGridThumb(index, raw, image)
+                        }
+                    },
+                    { src, case -> if (case !is ExitCase.Completed) src.close() },
+                )
+                return
+            } catch (e: Throwable) {
+                if (attempt == 0 && isMissingFileError(e)) continue
+                throw e
+            }
+        }
+    }
+
+    private fun isMissingFileError(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is java.io.FileNotFoundException || cur is java.nio.file.NoSuchFileException) return true
+            cur = cur.cause
+        }
+        return false
     }
 
     private suspend fun decodeOpened(index: Int, raw: ImageSource, forceOriginal: Boolean): Image {

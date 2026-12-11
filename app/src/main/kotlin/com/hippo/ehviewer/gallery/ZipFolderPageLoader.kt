@@ -20,7 +20,6 @@ import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import moe.tarsin.kt.install
 import okio.Path
 import okio.Path.Companion.toPath
@@ -236,15 +235,11 @@ internal class ZipFolderExtractSession(
         check(cd.extractToFile(entry, dest, maxBytes = ZipMemberCover.MAX_CACHE_BYTES)) {
             "Extract failed: $member"
         }
-        val finalPath = if (!Settings.isReaderNetworkCacheDisabled(isCloudSource) && NetworkCacheCompression.isActiveForName(member)) {
-            runBlocking {
-                NetworkCacheCompression.compressFileIfNeeded(dest, destPath, member)
-            } ?: destPath
-        } else {
-            destPath
+        if (!Settings.isReaderNetworkCacheDisabled(isCloudSource) && NetworkCacheCompression.isActiveForName(member)) {
+            NetworkCacheCompression.scheduleBackgroundCompress(destPath, member)
         }
         OriginDiskCache.scheduleTrim()
-        return finalPath
+        return destPath
     }
 
     fun copyPageTo(zipKey: String, prefix: String, imageNames: List<String>, index: Int, destination: File) {
