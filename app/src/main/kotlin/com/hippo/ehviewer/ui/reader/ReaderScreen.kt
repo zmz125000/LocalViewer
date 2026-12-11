@@ -85,6 +85,7 @@ import com.ehviewer.core.util.unreachable
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.gallery.NavigationKind
 import com.hippo.ehviewer.gallery.Page
@@ -577,6 +578,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
             Settings.disableReaderNetworkCache.changesFlow(),
             Settings.readerAllowNetworkCacheRaw.changesFlow(),
             Settings.readerAllowNetworkCacheArchives.changesFlow(),
+            Settings.readerAllowNetworkCacheCloud.changesFlow(),
         ).collect {
             // Lookahead policy changes do not invalidate already decoded images.
             pageLoader.replan()
@@ -1665,6 +1667,7 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
             val (zipRel, inner) = zipSplit
             useZipFolderPageLoader(
                 zipPath = "webdav:${source.id}:$zipRel",
+                isCloudSource = AlistWebDavBridge.isAlistSource(source),
                 innerRel = inner,
                 imageNames = names,
                 info = info,
@@ -1846,6 +1849,7 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
         val tar = isTarArchiveFileName(remote)
         val document = isDocumentFileName(remote) || isMobiContainerFileName(remote)
         val cacheKey = "webdav:${source.id}:$remote"
+        val isCloudSource = AlistWebDavBridge.isAlistSource(source)
         val titleHint = remote.substringAfterLast('/').ifEmpty { source.displayName }
         val passwdProvider: PasswdProvider = { invalidator ->
             awaitArchivePassword(
@@ -1872,6 +1876,7 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
             }
             useDocumentExtractPageLoader(
                 source = byteSource,
+                isCloudSource = isCloudSource,
                 cacheKey = cacheKey,
                 titleHint = titleHint,
                 formatHint = documentFormat,
@@ -1899,6 +1904,7 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
             try {
                 useSolidExtractPageLoader(
                     source = byteSource,
+                    isCloudSource = isCloudSource,
                     cacheKey = cacheKey,
                     titleHint = titleHint,
                     info = info,
@@ -1937,6 +1943,7 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
         } else {
             useStreamArchivePageLoader(
                 source = byteSource,
+                isCloudSource = isCloudSource,
                 cacheKey = cacheKey,
                 titleHint = titleHint,
                 info = info,

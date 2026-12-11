@@ -4,11 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import android.util.Log
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.PathSource
+import com.hippo.ehviewer.image.sourceGainmapMarker
 import com.hippo.ehviewer.jni.decodeJpeg2000BufferBitmap
 import com.hippo.ehviewer.library.CachePagePublish
 import com.hippo.ehviewer.util.FileUtils
@@ -23,9 +25,8 @@ import okio.Path
 import okio.Path.Companion.toOkioPath
 
 /**
- * Network page cache compression mode for inefficient raster formats
- * (PNG, BMP, JXR, JP2). Already-compressed formats (JPG, WebP, HEIC, AVIF, JXL,
- * GIF, APNG, SVG, camera RAW) are never re-encoded.
+ * Network page cache compression for inefficient formats and, when enabled,
+ * large still images in formats that benefit from recompression.
  */
 enum class NetworkCacheCompression(val value: Int) {
     Original(0),
@@ -39,6 +40,7 @@ enum class NetworkCacheCompression(val value: Int) {
         private const val TAG = "NetCacheCompress"
         private const val CACHE_WEBP_QUALITY = 90
         private const val CACHE_JPEG_QUALITY = 90
+        private const val LOSSY_RECOMPRESSION_MIN_BYTES = 512L * 1024
 
         /** Mid preset (JXL distance 1.0, JPEG 90), no tone-mapping, preserve scRGB on JXR→JXL. */
         private val CACHE_EXPORT_QUALITY = StillExportQuality(
@@ -67,6 +69,8 @@ enum class NetworkCacheCompression(val value: Int) {
         )
 
         private val JXR_EXTENSIONS = setOf("jxr", "wdp", "hdp")
+        private val JPEG_EXTENSIONS = setOf("jpg", "jpeg", "jpe", "jfif")
+        private val RECOMPRESSION_EXTENSIONS = JPEG_EXTENSIONS + setOf("gif", "ico", "wbmp", "jxl")
 
         fun fromValue(v: Int): NetworkCacheCompression = entries.firstOrNull { it.value == v } ?: Original
 
@@ -82,9 +86,16 @@ enum class NetworkCacheCompression(val value: Int) {
             return isIneffectiveExtension(FileUtils.getExtensionFromFilename(leaf))
         }
 
-        fun isActiveForExtension(ext: String?): Boolean = current() != Original && isIneffectiveExtension(ext)
+        fun hasCompressedSiblings(ext: String?): Boolean = isIneffectiveExtension(ext) ||
+            ext?.lowercase()?.removePrefix(".") in RECOMPRESSION_EXTENSIONS
 
-        fun isActiveForName(fileName: String?): Boolean = current() != Original && isIneffectiveName(fileName)
+        fun isActiveForExtension(ext: String?): Boolean = current() != Original &&
+            (isIneffectiveExtension(ext) || Settings.readerNetworkCacheCompressLossy.value && hasCompressedSiblings(ext))
+
+        fun isActiveForName(fileName: String?): Boolean = isActiveForExtension(FileUtils.getExtensionFromFilename(fileName?.substringAfterLast('/')?.substringAfterLast('\\')))
+
+        internal fun shouldCompress(ext: String, size: Long, compressLossy: Boolean): Boolean = size > 0 &&
+            (isIneffectiveExtension(ext) || compressLossy && size > LOSSY_RECOMPRESSION_MIN_BYTES && hasCompressedSiblings(ext))
 
         internal enum class ResolvedFormat(val ext: String) {
             Webp("webp"),
@@ -112,7 +123,7 @@ enum class NetworkCacheCompression(val value: Int) {
 
         /**
          * Compress a staged temp file [sourceFile] into a sibling of [primaryPath] if
-         * compression is enabled and [originalFileName] is an ineffective format.
+         * compression is enabled and [originalFileName] is eligible.
          *
          * Returns the published compressed sibling [Path] on success (with [sourceFile]
          * untouched; caller deletes [sourceFile] as appropriate), or `null` if skipped
@@ -129,24 +140,17 @@ enum class NetworkCacheCompression(val value: Int) {
             val ext = FileUtils.getExtensionFromFilename(
                 originalFileName.substringAfterLast('/').substringAfterLast('\\'),
             )?.lowercase()?.removePrefix(".") ?: return null
-            if (ext !in INEFFECTIVE_EXTENSIONS) return null
-            if (!sourceFile.isFile || sourceFile.length() <= 0L) return null
+            if (!sourceFile.isFile || !shouldCompress(ext, sourceFile.length(), Settings.readerNetworkCacheCompressLossy.value)) return null
 
             return withContext(Dispatchers.IO) {
                 HdrConvertCache.withFullConvertSlot {
                     try {
                         when {
-                            ext == "png" || ext == "bmp" -> compressPlatformFile(
+                            ext in JXR_EXTENSIONS || ext == "jxl" -> compressLibFile(
                                 sourceFile = sourceFile,
                                 primaryPath = primaryPath,
                                 originalFileName = originalFileName,
-                                ext = ext,
-                                mode = mode,
-                            )
-                            ext in JXR_EXTENSIONS -> compressJxrFile(
-                                sourceFile = sourceFile,
-                                primaryPath = primaryPath,
-                                originalFileName = originalFileName,
+                                codec = if (ext == "jxl") LibCodec.Jxl else LibCodec.Jxr,
                                 mode = mode,
                             )
                             ext in JPEG2000_EXTENSIONS -> compressJpeg2000File(
@@ -155,7 +159,13 @@ enum class NetworkCacheCompression(val value: Int) {
                                 originalFileName = originalFileName,
                                 mode = mode,
                             )
-                            else -> null
+                            else -> compressPlatformFile(
+                                sourceFile = sourceFile,
+                                primaryPath = primaryPath,
+                                originalFileName = originalFileName,
+                                ext = ext,
+                                mode = mode,
+                            )
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -177,7 +187,8 @@ enum class NetworkCacheCompression(val value: Int) {
             primaryPath: Path,
             originalFileName: String,
         ): Path? {
-            if (bytes.isEmpty() || !isActiveForName(originalFileName)) return null
+            val ext = FileUtils.getExtensionFromFilename(originalFileName.substringAfterLast('/').substringAfterLast('\\')) ?: return null
+            if (current() == Original || !shouldCompress(ext, bytes.size.toLong(), Settings.readerNetworkCacheCompressLossy.value)) return null
             return withContext(Dispatchers.IO) {
                 val parent = File(primaryPath.parent!!.toString()).apply { mkdirs() }
                 val tmp = File(parent, "${primaryPath.name}.ncsrc.${System.nanoTime()}")
@@ -197,6 +208,19 @@ enum class NetworkCacheCompression(val value: Int) {
             ext: String,
             mode: NetworkCacheCompression,
         ): Path? {
+            if (ext == "gif") {
+                val thumbnail = ImageDecoder.decodeDrawable(ImageDecoder.createSource(sourceFile)) { decoder, _, _ ->
+                    decoder.setTargetSize(1, 1)
+                }
+                if (thumbnail is AnimatedImageDrawable) return null
+            }
+            if (ext in JPEG_EXTENSIONS) {
+                val hasGainMap = withStillInput(sourceFile.toOkioPath()) { input ->
+                    val header = ByteArray(minOf(input.remaining(), 128 * 1024)).also { input.duplicate().get(it) }
+                    sourceGainmapMarker(header) != null || AppleHdr.looksLike(header, header.size)
+                }
+                if (hasGainMap != false) return null
+            }
             var isAnimated = false
             var isHdr = false
             var isDeepColor = false
@@ -221,7 +245,7 @@ enum class NetworkCacheCompression(val value: Int) {
                     ResolvedFormat.Jpg -> encodePlatformFileToJpg(sourceFile, originalFileName, isHdr, tmpOut)
                 }
                 if (!ok || tmpOut.length() <= 0L) return null
-                // Don't keep a compressed file that is larger than the original PNG/BMP.
+                // Keep the original when re-encoding would not save space.
                 if (tmpOut.length() >= sourceFile.length()) return null
                 return publishCompressed(tmpOut, primaryPath, outPath)
             } finally {
@@ -229,13 +253,15 @@ enum class NetworkCacheCompression(val value: Int) {
             }
         }
 
-        private suspend fun compressJxrFile(
+        private suspend fun compressLibFile(
             sourceFile: File,
             primaryPath: Path,
             originalFileName: String,
+            codec: LibCodec,
             mode: NetworkCacheCompression,
         ): Path? {
-            if (mode == Jpg) {
+            if (codec == LibCodec.Jxl && withStillInput(sourceFile.toOkioPath()) { it.keepReaderContainer(codec) } != false) return null
+            if (codec == LibCodec.Jxr && mode == Jpg) {
                 val outPath = HdrConvertCache.siblingOf(primaryPath, ResolvedFormat.Jpg.ext)
                 val outFile = File(outPath.toString())
                 File(outFile.parent ?: return null).mkdirs()
@@ -248,7 +274,7 @@ enum class NetworkCacheCompression(val value: Int) {
 
             val decodeTarget = when (mode) {
                 Jxl, Auto -> StillExportTarget.JxlScRgb
-                Webp -> StillExportTarget.Jpeg
+                Webp, Jpg -> StillExportTarget.Jpeg
                 else -> return null
             }
             val src = sourceFile.toOkioPath().asPathSource()
@@ -276,6 +302,7 @@ enum class NetworkCacheCompression(val value: Int) {
                             )
                         }
                         if (!ok || tmpOut.length() <= 0L) return@withExportPixels null
+                        if (codec == LibCodec.Jxl && tmpOut.length() >= sourceFile.length()) return@withExportPixels null
                         publishCompressed(tmpOut, primaryPath, outPath)
                     } finally {
                         if (tmpOut.exists()) tmpOut.delete()

@@ -80,6 +80,7 @@ suspend inline fun <T> useStreamArchivePageLoader(
     info: GalleryInfo? = null,
     startPage: Int = 0,
     hasAds: Boolean = false,
+    isCloudSource: Boolean = false,
     crossinline passwdProvider: PasswdProvider,
     crossinline block: suspend (PageLoader) -> T,
 ) = autoCloseScope {
@@ -249,6 +250,8 @@ suspend inline fun <T> useStreamArchivePageLoader(
                     listedCount,
                     hasAds,
                 ) {
+                    private fun cacheOff() = Settings.isReaderNetworkCacheDisabled(isCloudSource)
+
                     override val title by lazy { info?.title ?: titleHint }
 
                     init {
@@ -272,7 +275,7 @@ suspend inline fun <T> useStreamArchivePageLoader(
                                                 growTo(n)
                                                 // Persist offsets periodically so kill/resume skips re-walk.
                                                 if (n % 24 == 0 || isStreamIndexComplete()) {
-                                                    if (!Settings.disableReaderNetworkCache.value) {
+                                                    if (!cacheOff()) {
                                                         persistMembers(isStreamIndexComplete())
                                                     }
                                                 }
@@ -283,7 +286,7 @@ suspend inline fun <T> useStreamArchivePageLoader(
                                                         prior = null,
                                                     ),
                                                 )
-                                                if (!Settings.disableReaderNetworkCache.value) {
+                                                if (!cacheOff()) {
                                                     persistMembers(true)
                                                 }
                                                 break
@@ -344,10 +347,10 @@ suspend inline fun <T> useStreamArchivePageLoader(
                     }
 
                     override fun prefetchPages(pages: List<Int>, bounds: IntRange) {
-                        val cacheOff = Settings.disableReaderNetworkCache.value
+                        val cacheOff = cacheOff()
                         if (cacheOff && !Settings.readerAllowNetworkCacheRaw.value) return
                         pages.forEach { index ->
-                            if (cacheOff && !RawNetworkPageCache.wantsDisk(getExtension(index))) return@forEach
+                            if (cacheOff && !RawNetworkPageCache.wantsDisk(getExtension(index), cacheDisabled = true)) return@forEach
                             ensureExtract(index, interactive = false)
                         }
                     }
@@ -394,7 +397,7 @@ suspend inline fun <T> useStreamArchivePageLoader(
                         val memoryComplete = n > 0 &&
                             indexDone &&
                             (0 until n).all { pagePaths.containsKey(it) }
-                        if (!Settings.disableReaderNetworkCache.value) {
+                        if (!cacheOff()) {
                             ArchiveStreamPageCache.saveIndexOnCloseAsync(
                                 index = ArchiveStreamPageCache.Index(
                                     v = ArchiveStreamPageCache.INDEX_VERSION,
@@ -479,12 +482,12 @@ suspend inline fun <T> useStreamArchivePageLoader(
                         val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                             try {
                                 if (isPageCached(index)) {
-                                    pagePaths[index]?.let { RawNetworkPageCache.note(getExtension(index), it) }
+                                    pagePaths[index]?.let { RawNetworkPageCache.note(getExtension(index), it, cacheOff()) }
                                     dispatchReady(index)
                                     return@launch
                                 }
-                                val skipDisk = Settings.disableReaderNetworkCache.value &&
-                                    !RawNetworkPageCache.wantsDisk(getExtension(index))
+                                val skipDisk = cacheOff() &&
+                                    !RawNetworkPageCache.wantsDisk(getExtension(index), cacheDisabled = true)
                                 if (skipDisk) {
                                     extractToRam(index)
                                     if (ramPages.containsKey(index) || isPageCached(index)) {
@@ -498,7 +501,7 @@ suspend inline fun <T> useStreamArchivePageLoader(
                                 } else {
                                     val path = extractToCache(index)
                                     if (path != null && ArchiveStreamPageCache.isCached(path)) {
-                                        RawNetworkPageCache.note(getExtension(index), path)
+                                        RawNetworkPageCache.note(getExtension(index), path, cacheOff())
                                         dispatchReady(index)
                                     } else {
                                         val waiters = takeReadyWaiters(index)
@@ -538,7 +541,7 @@ suspend inline fun <T> useStreamArchivePageLoader(
                     }
 
                     private fun markCompleteIfReady() {
-                        if (Settings.disableReaderNetworkCache.value) return
+                        if (cacheOff()) return
                         // Hot path: only session map (no readdir). Disk-complete repair is
                         // handled on next open via [ArchiveStreamPageCache.isCompleteAndReady].
                         // TAR progressive: only flip complete when index walk finished + all pages.

@@ -46,6 +46,7 @@ suspend inline fun <T> useZipFolderPageLoader(
     imageNames: List<String>,
     info: GalleryInfo? = null,
     startPage: Int = 0,
+    isCloudSource: Boolean = false,
     noinline openSource: () -> ArchiveByteSource = {
         openLocalArchiveByteSource(zipPath.toPath()) ?: error("Cannot open ZIP: $zipPath")
     },
@@ -58,7 +59,7 @@ suspend inline fun <T> useZipFolderPageLoader(
         val prefix = ZipAsDirListing.normalizePrefix(innerRel)
         val start = startPage.coerceIn(0, size - 1)
         val session = install(
-            { ZipFolderExtractSession { openSource() } },
+            { ZipFolderExtractSession(isCloudSource) { openSource() } },
             { s, _ -> s.close() },
         )
         if (!zipFolderPageCached(zipKey, prefix, imageNames[start])) {
@@ -67,6 +68,8 @@ suspend inline fun <T> useZipFolderPageLoader(
 
         val loader = install(
             object : PageLoader(this, info, start, size) {
+                private fun cacheOff() = Settings.isReaderNetworkCacheDisabled(isCloudSource)
+
                 override val title by lazy {
                     info?.title
                         ?: prefix.substringAfterLast('/').ifEmpty {
@@ -79,9 +82,9 @@ suspend inline fun <T> useZipFolderPageLoader(
                 override fun getOriginalImageFileName(index: Int) = imageNames[index].substringAfterLast('/').substringAfterLast('\\')
 
                 override fun savePage(index: Int, file: Path): Boolean = runCatching {
-                    if (RawNetworkPageCache.wantsDisk(imageNames[index]) || !Settings.disableReaderNetworkCache.value) {
+                    if (RawNetworkPageCache.wantsDisk(imageNames[index], cacheOff()) || !cacheOff()) {
                         val src = session.ensurePage(zipKey, prefix, imageNames, index)
-                        RawNetworkPageCache.note(imageNames[index], src)
+                        RawNetworkPageCache.note(imageNames[index], src, cacheOff())
                         File(src.toString()).copyTo(File(file.toString()), overwrite = true)
                     } else {
                         session.copyPageTo(zipKey, prefix, imageNames, index, File(file.toString()))
@@ -95,9 +98,9 @@ suspend inline fun <T> useZipFolderPageLoader(
                 }
 
                 override fun openSource(index: Int): ImageSource {
-                    if (RawNetworkPageCache.wantsDisk(imageNames[index])) {
+                    if (RawNetworkPageCache.wantsDisk(imageNames[index], cacheOff())) {
                         val path = session.ensurePage(zipKey, prefix, imageNames, index)
-                        RawNetworkPageCache.note(imageNames[index], path)
+                        RawNetworkPageCache.note(imageNames[index], path, cacheOff())
                         return object : PathSource {
                             override val source = path
                             override val type by lazy {
@@ -108,7 +111,7 @@ suspend inline fun <T> useZipFolderPageLoader(
                             override fun close() = Unit
                         }
                     }
-                    if (Settings.disableReaderNetworkCache.value) {
+                    if (cacheOff()) {
                         val member = zipFolderMember(prefix, imageNames[index])
                         val dest = ZipMemberCover.destFile(zipKey, member)
                         val destPath = dest.absolutePath.toPath()
@@ -143,11 +146,11 @@ suspend inline fun <T> useZipFolderPageLoader(
 
                 override fun prefetchPages(pages: List<Int>, bounds: IntRange) {
                     pages.forEach { index ->
-                        if (!RawNetworkPageCache.wantsDisk(imageNames[index])) return@forEach
+                        if (!RawNetworkPageCache.wantsDisk(imageNames[index], cacheOff())) return@forEach
                         scope.launch(Dispatchers.IO) {
                             runCatching {
                                 val path = session.ensurePage(zipKey, prefix, imageNames, index)
-                                RawNetworkPageCache.note(imageNames[index], path)
+                                RawNetworkPageCache.note(imageNames[index], path, cacheOff())
                             }
                         }
                     }
@@ -182,6 +185,7 @@ internal fun zipFolderPageCached(zipKey: String, prefix: String, fileName: Strin
 
 @PublishedApi
 internal class ZipFolderExtractSession(
+    private val isCloudSource: Boolean = false,
     private val openSource: () -> ArchiveByteSource,
 ) : AutoCloseable {
     private val lock = Any()
@@ -232,7 +236,7 @@ internal class ZipFolderExtractSession(
         check(cd.extractToFile(entry, dest, maxBytes = ZipMemberCover.MAX_CACHE_BYTES)) {
             "Extract failed: $member"
         }
-        val finalPath = if (!Settings.disableReaderNetworkCache.value && NetworkCacheCompression.isActiveForName(member)) {
+        val finalPath = if (!Settings.isReaderNetworkCacheDisabled(isCloudSource) && NetworkCacheCompression.isActiveForName(member)) {
             runBlocking {
                 NetworkCacheCompression.compressFileIfNeeded(dest, destPath, member)
             } ?: destPath

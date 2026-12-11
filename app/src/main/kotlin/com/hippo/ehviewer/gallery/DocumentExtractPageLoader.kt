@@ -69,6 +69,7 @@ suspend inline fun <T> useDocumentExtractPageLoader(
     startPage: Int = 0,
     hasAds: Boolean = false,
     remoteSize: Long = 0L,
+    isCloudSource: Boolean = false,
     /** Network PDFs may publish a prefix and grow their page list on demand. */
     progressivePdf: Boolean = false,
     /** Optional local path for library page-count updates. */
@@ -85,6 +86,7 @@ suspend inline fun <T> useDocumentExtractPageLoader(
     startPage = startPage,
     hasAds = hasAds,
     remoteSize = remoteSize,
+    isCloudSource = isCloudSource,
     progressivePdf = progressivePdf,
     localPathForLibrary = localPathForLibrary,
     openExtractSource = openExtractSource,
@@ -102,6 +104,7 @@ internal suspend fun <T> runDocumentExtractPageLoader(
     startPage: Int = 0,
     hasAds: Boolean = false,
     remoteSize: Long = 0L,
+    isCloudSource: Boolean = false,
     progressivePdf: Boolean = false,
     localPathForLibrary: String? = null,
     openExtractSource: (() -> ArchiveByteSource)? = null,
@@ -164,7 +167,7 @@ internal suspend fun <T> runDocumentExtractPageLoader(
         val ramPages = ConcurrentHashMap<Int, ByteArray>()
 
         /** Reader network cache off: page bytes stay in [ramPages], for every format and source. */
-        fun cacheOff(): Boolean = Settings.disableReaderNetworkCache.value
+        fun cacheOff(): Boolean = Settings.isReaderNetworkCacheDisabled(isCloudSource)
 
         /** Indexed-color WebP is always written; the encode is too heavy to repeat. */
         fun storePdfExtract(index: Int, ext: String, bytes: ByteArray): Path? {

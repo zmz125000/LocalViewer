@@ -39,6 +39,7 @@ import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.image.hdr.NetworkCacheCompression
 import com.hippo.ehviewer.image.hdr.ReaderToneMapper
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.ReaderGallerySortMode
@@ -89,6 +90,8 @@ fun ReaderGeneralSetting(
     )
     val disableNetworkCache = Settings.disableReaderNetworkCache.asMutableState()
     val allowNetworkCacheArchives = Settings.readerAllowNetworkCacheArchives.asMutableState()
+    val allowNetworkCacheCloud = Settings.readerAllowNetworkCacheCloud.asMutableState()
+    val networkCacheCompression = Settings.readerNetworkCacheCompression.asMutableState()
     SwitchChoice(
         title = stringResource(id = R.string.settings_advanced_disable_reader_network_cache),
         field = disableNetworkCache,
@@ -103,15 +106,27 @@ fun ReaderGeneralSetting(
                 title = stringResource(id = R.string.settings_reader_allow_network_cache_archives),
                 field = allowNetworkCacheArchives,
             )
+            SwitchChoice(
+                title = stringResource(id = R.string.settings_reader_allow_network_cache_cloud),
+                field = allowNetworkCacheCloud,
+            )
         }
     }
-    AnimatedVisibility(visible = !disableNetworkCache.value || allowNetworkCacheArchives.value) {
-        SpinnerChoice(
-            title = stringResource(id = R.string.settings_reader_network_cache_compression),
-            entries = stringArrayResource(id = com.hippo.ehviewer.R.array.reader_network_cache_compression_entries),
-            values = integerArrayResource(id = com.hippo.ehviewer.R.array.reader_network_cache_compression_values).toList(),
-            field = Settings.readerNetworkCacheCompression.asMutableState(),
-        )
+    AnimatedVisibility(visible = !disableNetworkCache.value || allowNetworkCacheArchives.value || allowNetworkCacheCloud.value) {
+        Column {
+            SpinnerChoice(
+                title = stringResource(id = R.string.settings_reader_network_cache_compression),
+                entries = stringArrayResource(id = com.hippo.ehviewer.R.array.reader_network_cache_compression_entries),
+                values = integerArrayResource(id = com.hippo.ehviewer.R.array.reader_network_cache_compression_values).toList(),
+                field = networkCacheCompression,
+            )
+            AnimatedVisibility(visible = networkCacheCompression.value != NetworkCacheCompression.Original.value) {
+                SwitchChoice(
+                    title = stringResource(id = R.string.settings_reader_network_cache_compress_lossy),
+                    field = Settings.readerNetworkCacheCompressLossy.asMutableState(),
+                )
+            }
+        }
     }
     SwitchChoice(
         title = stringResource(id = R.string.pref_reader_lib_direct_bitmap),
