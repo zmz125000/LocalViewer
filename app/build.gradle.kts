@@ -1,3 +1,4 @@
+import com.android.build.api.variant.FilterConfiguration
 import com.mikepenz.aboutlibraries.plugin.DuplicateMode
 import com.mikepenz.aboutlibraries.plugin.DuplicateRule
 import java.util.regex.Pattern
@@ -36,11 +37,11 @@ android {
             isEnable = true
             reset()
             when {
-                hasEmbeddedCloudStorage || (isRelease && releaseChannel == "easytier") -> {
+                isRelease && releaseChannel == "easytier" -> {
                     include("arm64-v8a")
                     isUniversalApk = false
                 }
-                isRelease -> {
+                isRelease && !hasEmbeddedCloudStorage -> {
                     include(*supportedAbis)
                     isUniversalApk = true
                 }
@@ -188,6 +189,19 @@ android {
     }
 
     namespace = "com.hippo.ehviewer"
+}
+
+androidComponents {
+    if (hasEmbeddedCloudStorage) {
+        onVariants(selector().withBuildType("release")) { variant ->
+            // Keep x86_64 available to the baseline-profile emulator and debug builds.
+            variant.outputs.forEach { output ->
+                output.enabled.set(
+                    output.filters.any { it.filterType == FilterConfiguration.FilterType.ABI && it.identifier == "arm64-v8a" },
+                )
+            }
+        }
+    }
 }
 
 baselineProfile {
