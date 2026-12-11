@@ -96,7 +96,33 @@ object AlistRuntime {
         }
     }
 
-    suspend fun createStorage(storage: AlistStorage): Result<Long> = changeStorage { AlistApiClient.createStorage(it, storage) }
+    suspend fun createStorage(storage: AlistStorage): Result<Long> = withServer { port ->
+        val beforeIds = AlistApiClient.listStorages(port).getOrNull()
+            ?.mapTo(HashSet()) { it.id }
+            ?: _storages.value.mapTo(HashSet()) { it.id }
+        val created = AlistApiClient.createStorage(port, storage)
+        val after = AlistApiClient.listStorages(port).getOrNull().orEmpty()
+        val createdId = created.getOrNull()?.takeIf { it > 0L }
+        val inserted = after.firstOrNull { row ->
+            (createdId != null && row.id == createdId) ||
+                (row.id !in beforeIds && row.mountPath == storage.mountPath)
+        }
+        if (created.isFailure) {
+            if (inserted != null) {
+                AlistApiClient.deleteStorage(port, inserted.id)
+            }
+            refreshStoragesLocked(port)
+            throw created.exceptionOrNull()!!
+        }
+        if (inserted != null && !inserted.disabled && !inserted.status.equals("work", ignoreCase = true)) {
+            val reason = inserted.status.ifBlank { "Storage verification failed" }
+            AlistApiClient.deleteStorage(port, inserted.id)
+            refreshStoragesLocked(port)
+            throw IOException(reason)
+        }
+        refreshStoragesLocked(port)
+        inserted?.id ?: created.getOrThrow()
+    }
 
     suspend fun updateStorage(storage: AlistStorage): Result<Unit> = changeStorage { AlistApiClient.updateStorage(it, storage) }
 
