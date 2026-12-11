@@ -13,13 +13,19 @@ import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.image.sourceGainmapMarker
 import com.hippo.ehviewer.jni.decodeJpeg2000BufferBitmap
 import com.hippo.ehviewer.library.CachePagePublish
+import com.hippo.ehviewer.library.OriginDiskCache
 import com.hippo.ehviewer.util.FileUtils
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.Path
 import okio.Path.Companion.toOkioPath
@@ -41,6 +47,10 @@ enum class NetworkCacheCompression(val value: Int) {
         private const val CACHE_WEBP_QUALITY = 90
         private const val CACHE_JPEG_QUALITY = 90
         private const val LOSSY_RECOMPRESSION_MIN_BYTES = 512L * 1024
+        private const val BACKGROUND_START_DELAY_MS = 400L
+
+        private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val scheduledPaths = ConcurrentHashMap.newKeySet<String>()
 
         /** Mid preset (JXL distance 1.0, JPEG 90), no tone-mapping, preserve scRGB on JXR→JXL. */
         private val CACHE_EXPORT_QUALITY = StillExportQuality(
@@ -119,6 +129,43 @@ enum class NetworkCacheCompression(val value: Int) {
             Webp -> ResolvedFormat.Webp
             Jpg -> ResolvedFormat.Jpg
             Jxl -> if (jxlAvailable) ResolvedFormat.Jxl else null
+        }
+
+        /**
+         * Schedule asynchronous background compression for an already-published cache file
+         * [primaryPath] so the reader can decode and display [primaryPath] immediately without
+         * waiting for transcode. Deduplicated per path and serialized via
+         * [HdrConvertCache.withFullConvertSlot].
+         */
+        fun scheduleBackgroundCompress(
+            primaryPath: Path,
+            originalFileName: String,
+            onPublished: ((Path) -> Unit)? = null,
+        ) {
+            if (current() == Original) return
+            val ext = FileUtils.getExtensionFromFilename(
+                originalFileName.substringAfterLast('/').substringAfterLast('\\'),
+            )?.lowercase()?.removePrefix(".") ?: return
+            val sourceFile = File(primaryPath.toString())
+            if (!sourceFile.isFile || !shouldCompress(ext, sourceFile.length(), Settings.readerNetworkCacheCompressLossy.value)) {
+                return
+            }
+            val key = sourceFile.absolutePath
+            if (!scheduledPaths.add(key)) return
+            backgroundScope.launch {
+                try {
+                    // Let foreground decode + display finish without CPU/RAM contention.
+                    delay(BACKGROUND_START_DELAY_MS)
+                    if (!sourceFile.isFile) return@launch
+                    val published = compressFileIfNeeded(sourceFile, primaryPath, originalFileName)
+                    if (published != null) {
+                        OriginDiskCache.scheduleTrim()
+                        onPublished?.invoke(published)
+                    }
+                } finally {
+                    scheduledPaths.remove(key)
+                }
+            }
         }
 
         /**

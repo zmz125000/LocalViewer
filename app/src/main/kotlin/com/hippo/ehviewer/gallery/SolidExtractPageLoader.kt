@@ -837,13 +837,6 @@ class SolidExtractEngine(
                 destFile.delete()
                 error("Incomplete solid page $index (truncated or bad header)")
             }
-            if (NetworkCacheCompression.isActiveForExtension(ext)) {
-                val compressed = NetworkCacheCompression.compressFileIfNeeded(tmp, dest, "page.$ext")
-                if (compressed != null) {
-                    tmp.delete()
-                    return FileUtils.getExtensionFromFilename(compressed.name) ?: ext
-                }
-            }
             if (!CachePagePublish.publishTmp(
                     tmp = tmp,
                     dest = destFile,
@@ -853,6 +846,9 @@ class SolidExtractEngine(
             ) {
                 destFile.delete()
                 error("Incomplete solid page $index (truncated or bad header)")
+            }
+            if (NetworkCacheCompression.isActiveForExtension(ext)) {
+                NetworkCacheCompression.scheduleBackgroundCompress(dest, "page.$ext")
             }
             return ext
         } catch (e: Throwable) {
