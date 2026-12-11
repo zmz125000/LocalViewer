@@ -244,7 +244,7 @@ private fun testSmbSource(state: SmbEditorState, password: String, messages: Sna
 }
 
 context(_: MainActivity, _: CoroutineScope)
-private fun testWebDavSource(state: WebDavEditorState, password: String, messages: SnackbarHostState) {
+internal fun testWebDavSource(state: WebDavEditorState, password: String, messages: SnackbarHostState) {
     launch {
         if (!ensureLocalNetworkPermission()) {
             messages.showSnackbar(string(R.string.network_test_fail, LocalNetworkPermission.deniedMessage()))

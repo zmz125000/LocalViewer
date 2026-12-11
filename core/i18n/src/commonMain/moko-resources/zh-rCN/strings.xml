@@ -236,6 +236,7 @@
     <string name="folder_no_roots">暂无图库文件夹。请到设置 → 图库 添加。</string>
     <string name="folder_open_gallery">打开图库</string>
     <string name="network_empty">暂无网络源。</string>
+    <string name="network_add_source">添加网络源</string>
     <string name="network_add_smb">添加 SMB 共享</string>
     <string name="network_edit_smb">编辑 SMB 共享</string>
     <string name="network_display_name">显示名称</string>

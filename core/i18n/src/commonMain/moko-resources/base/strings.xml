@@ -256,6 +256,7 @@
     <string name="folder_no_roots">No library folders. Add one in Settings → Library.</string>
     <string name="folder_open_gallery">Open gallery</string>
     <string name="network_empty">No network sources.</string>
+    <string name="network_add_source">Add network source</string>
     <string name="network_add_smb">Add SMB Share</string>
     <string name="network_edit_smb">Edit SMB Share</string>
     <string name="network_display_name">Display name</string>

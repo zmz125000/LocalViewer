@@ -212,6 +212,7 @@
     <string name="folder_no_roots">ライブラリフォルダがありません。設定 → ライブラリ で追加してください。</string>
     <string name="folder_open_gallery">ギャラリーを開く</string>
     <string name="network_empty">ネットワークソースがありません。</string>
+    <string name="network_add_source">ネットワークソースを追加</string>
     <string name="network_add_smb">SMB 共有を追加</string>
     <string name="network_edit_smb">SMB 共有を編集</string>
     <string name="network_display_name">表示名</string>
