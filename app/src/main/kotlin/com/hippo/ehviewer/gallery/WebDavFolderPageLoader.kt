@@ -5,6 +5,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.image.ImageSource
 import com.hippo.ehviewer.image.PathSource
 import com.hippo.ehviewer.image.byteBufferSource
@@ -57,6 +58,7 @@ suspend inline fun <T> useWebDavFolderPageLoader(
     coroutineScope {
         check(imageFileNames.isNotEmpty()) { "No images in WebDAV folder" }
         val password = WebDavPasswordStore.get(source.id)
+        val isCloudSource = AlistWebDavBridge.isAlistSource(source)
         val size = imageFileNames.size
         // History/library opens may have no live listing, or only name-only photo-grid rows.
         val originalImageMetadata = try {
@@ -82,6 +84,8 @@ suspend inline fun <T> useWebDavFolderPageLoader(
 
         val loader = install(
             object : PageLoader(this, info, startPage.coerceIn(0, size - 1), size) {
+                private fun cacheOff() = Settings.isReaderNetworkCacheDisabled(isCloudSource)
+
                 override val title by lazy {
                     info?.title
                         ?: remoteDir.substringAfterLast('/').ifEmpty { source.displayName }
@@ -155,10 +159,10 @@ suspend inline fun <T> useWebDavFolderPageLoader(
                 }
 
                 override fun prefetchPages(pages: List<Int>, bounds: IntRange) {
-                    val cacheOff = Settings.disableReaderNetworkCache.value
+                    val cacheOff = cacheOff()
                     if (cacheOff && !Settings.readerAllowNetworkCacheRaw.value) return
                     pages.forEach { index ->
-                        if (cacheOff && !RawNetworkPageCache.wantsDisk(imageFileNames[index])) return@forEach
+                        if (cacheOff && !RawNetworkPageCache.wantsDisk(imageFileNames[index], cacheOff)) return@forEach
                         ensureDownload(index)
                     }
                 }
@@ -227,7 +231,7 @@ suspend inline fun <T> useWebDavFolderPageLoader(
                     if (closed.get() || index !in 0 until size) return
                     val name = imageFileNames[index]
                     val cache = WebDavCache.cachePath(source.id, remoteDir, name)
-                    val skipDisk = Settings.disableReaderNetworkCache.value && !RawNetworkPageCache.wantsDisk(name)
+                    val skipDisk = cacheOff() && !RawNetworkPageCache.wantsDisk(name, cacheDisabled = true)
                     // Never probe disk here — onRequest/retryPage run on main (lifecycle).
                     if (onReady == null && !skipDisk && WebDavCache.isPageCached(cache)) {
                         markSourceReady(index)
@@ -244,14 +248,14 @@ suspend inline fun <T> useWebDavFolderPageLoader(
 
                     val job = launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                         try {
-                            val skipDisk = Settings.disableReaderNetworkCache.value && !RawNetworkPageCache.wantsDisk(name)
+                            val skipDisk = cacheOff() && !RawNetworkPageCache.wantsDisk(name, cacheDisabled = true)
                             if (skipDisk && ramPages.containsKey(index)) {
                                 dispatchReady(index)
                                 return@launch
                             }
                             // Authoritative disk check on IO (StrictMode + LRU correctness).
                             if (!skipDisk && WebDavCache.isPageCachedOnDisk(cache)) {
-                                RawNetworkPageCache.note(name, cache)
+                                RawNetworkPageCache.note(name, cache, cacheOff())
                                 dispatchReady(index)
                                 return@launch
                             }
@@ -286,7 +290,7 @@ suspend inline fun <T> useWebDavFolderPageLoader(
                                     }
                                 } else {
                                     if (WebDavCache.isPageCachedOnDisk(cache)) {
-                                        RawNetworkPageCache.note(name, cache)
+                                        RawNetworkPageCache.note(name, cache, cacheOff())
                                         dispatchReady(index)
                                         return@withFolderNetworkPermit
                                     }
@@ -294,7 +298,7 @@ suspend inline fun <T> useWebDavFolderPageLoader(
                                     WebDavCache.downloadIfNeeded(cache, originalFileName = name) { out ->
                                         WebDavClient.downloadFile(source, password, remote, out)
                                     }
-                                    RawNetworkPageCache.note(name, cache)
+                                    RawNetworkPageCache.note(name, cache, cacheOff())
                                     if (WebDavCache.isPageCachedOnDisk(cache)) {
                                         dispatchReady(index)
                                     } else if (readyWaiters.containsKey(index)) {

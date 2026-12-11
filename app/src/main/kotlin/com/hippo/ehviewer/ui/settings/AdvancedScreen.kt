@@ -46,6 +46,7 @@ import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
+import com.hippo.ehviewer.image.hdr.NetworkCacheCompression
 import com.hippo.ehviewer.ktor.isCronetAvailable
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.main.NavigationIcon
@@ -173,6 +174,8 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
             }
             val disableNetworkCache = Settings.disableReaderNetworkCache.asMutableState()
             val allowNetworkCacheArchives = Settings.readerAllowNetworkCacheArchives.asMutableState()
+            val allowNetworkCacheCloud = Settings.readerAllowNetworkCacheCloud.asMutableState()
+            val networkCacheCompression = Settings.readerNetworkCacheCompression.asMutableState()
             SwitchPreference(
                 title = stringResource(id = R.string.settings_advanced_disable_reader_network_cache),
                 summary = stringResource(id = R.string.settings_advanced_disable_reader_network_cache_summary),
@@ -186,19 +189,29 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                     )
                     SwitchPreference(
                         title = stringResource(id = R.string.settings_reader_allow_network_cache_archives),
-                        summary = stringResource(id = R.string.settings_reader_allow_network_cache_archives_summary),
                         state = allowNetworkCacheArchives,
+                    )
+                    SwitchPreference(
+                        title = stringResource(id = R.string.settings_reader_allow_network_cache_cloud),
+                        state = allowNetworkCacheCloud,
                     )
                 }
             }
-            AnimatedVisibility(visible = !disableNetworkCache.value || allowNetworkCacheArchives.value) {
-                SimpleMenuPreferenceInt(
-                    title = stringResource(id = R.string.settings_reader_network_cache_compression),
-                    summary = stringResource(id = R.string.settings_reader_network_cache_compression_summary),
-                    entry = com.hippo.ehviewer.R.array.reader_network_cache_compression_entries,
-                    entryValueRes = com.hippo.ehviewer.R.array.reader_network_cache_compression_values,
-                    state = Settings.readerNetworkCacheCompression.asMutableState(),
-                )
+            AnimatedVisibility(visible = !disableNetworkCache.value || allowNetworkCacheArchives.value || allowNetworkCacheCloud.value) {
+                Column {
+                    SimpleMenuPreferenceInt(
+                        title = stringResource(id = R.string.settings_reader_network_cache_compression),
+                        entry = com.hippo.ehviewer.R.array.reader_network_cache_compression_entries,
+                        entryValueRes = com.hippo.ehviewer.R.array.reader_network_cache_compression_values,
+                        state = networkCacheCompression,
+                    )
+                    AnimatedVisibility(visible = networkCacheCompression.value != NetworkCacheCompression.Original.value) {
+                        SwitchPreference(
+                            title = stringResource(id = R.string.settings_reader_network_cache_compress_lossy),
+                            state = Settings.readerNetworkCacheCompressLossy.asMutableState(),
+                        )
+                    }
+                }
             }
             val preloadImage = Settings.preloadImage.asMutableState()
             LaunchedEffect(preloadImage.value) {

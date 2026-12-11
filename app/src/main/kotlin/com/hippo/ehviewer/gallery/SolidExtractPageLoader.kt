@@ -74,6 +74,7 @@ suspend inline fun <T> useSolidExtractPageLoader(
     startPage: Int = 0,
     hasAds: Boolean = false,
     remoteSize: Long = 0L,
+    isCloudSource: Boolean = false,
     crossinline passwdProvider: PasswdProvider,
     crossinline block: suspend (PageLoader) -> T,
 ): T = ArchiveAccess.withArchive {
@@ -82,7 +83,7 @@ suspend inline fun <T> useSolidExtractPageLoader(
             // Soft-fail remote size (WebDAV restart): do not crash; fall back to 0 and open checks.
             val sizeHint = remoteSize.takeIf { it > 0L }
                 ?: runCatching { source.size }.getOrDefault(0L)
-            val persistCache = !Settings.disableReaderNetworkCache.value ||
+            val persistCache = !Settings.isReaderNetworkCacheDisabled(isCloudSource) ||
                 Settings.readerAllowNetworkCacheArchives.value
             if (persistCache) {
                 // Hard invalidate before any resume/cold path; pin while reader owns this key.

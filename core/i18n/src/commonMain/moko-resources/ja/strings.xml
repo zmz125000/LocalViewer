@@ -321,6 +321,10 @@
     <string name="settings_reader_allow_network_cache_archives_summary">ネットワークキャッシュ無効時でも RAR/7z ソリッドアーカイブの展開ページをディスクに保持します。ZIP は引き続きスキップします。</string>
     <string name="settings_reader_network_cache_compression">ネットワークキャッシュ圧縮</string>
     <string name="settings_reader_network_cache_compression_summary">ネットワークページのキャッシュ時に非効率な形式（PNG、JXR、BMP、JP2）を圧縮します。自動は 8bit SDR に WebP、HDR または 8bit 超に JXL を使用します。</string>
+    <string name="settings_reader_allow_network_cache_cloud">クラウドページのキャッシュを許可</string>
+    <string name="settings_reader_allow_network_cache_cloud_summary">内蔵クラウドストレージの閲覧ページをディスクにキャッシュします。</string>
+    <string name="settings_reader_network_cache_compress_lossy">非可逆形式も圧縮</string>
+    <string name="settings_reader_network_cache_compress_lossy_summary">512 KiB を超える対象の静止画を再圧縮します。WebP、HEIC、AVIF は対象外です。</string>
     <string name="network_cache_compression_original">オリジナル</string>
     <string name="network_cache_compression_auto">自動</string>
     <string name="network_cache_compression_webp">WebP</string>

@@ -25,8 +25,8 @@ object RawNetworkPageCache {
         WebDavCache.markAbsent(okio)
     }
 
-    fun wantsDisk(fileNameOrExt: String?): Boolean {
-        if (!Settings.disableReaderNetworkCache.value) return false
+    fun wantsDisk(fileNameOrExt: String?, cacheDisabled: Boolean = Settings.disableReaderNetworkCache.value): Boolean {
+        if (!cacheDisabled) return false
         if (!Settings.readerAllowNetworkCacheRaw.value) return false
         // Preview mode already range-reads a small embedded JPEG into RAM.
         if (!Settings.readerCameraRaw.value) return false
@@ -35,8 +35,8 @@ object RawNetworkPageCache {
     }
 
     /** Call from a background thread. [primary] is the page-cache path before UHDR rename. */
-    fun note(fileNameOrExt: String?, primary: Path) {
-        if (!wantsDisk(fileNameOrExt)) return
+    fun note(fileNameOrExt: String?, primary: Path, cacheDisabled: Boolean = Settings.disableReaderNetworkCache.value) {
+        if (!wantsDisk(fileNameOrExt, cacheDisabled)) return
         val resolved = HdrConvertCache.resolvePagePath(primary)
         val chosen = when {
             File(resolved.toString()).isFile -> resolved

@@ -176,7 +176,7 @@ object HdrConvertCache {
     fun pageCacheCandidates(primary: Path): List<Path> {
         val ext = FileUtils.getExtensionFromFilename(primary.name)?.lowercase().orEmpty()
         return when {
-            NetworkCacheCompression.isIneffectiveExtension(ext) -> buildList(4) {
+            NetworkCacheCompression.hasCompressedSiblings(ext) -> buildList(4) {
                 add(primary)
                 for (s in COMPRESSED_SIBLING_EXTS) {
                     if (s != ext) add(siblingOf(primary, s))
