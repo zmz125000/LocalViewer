@@ -16,6 +16,10 @@ jobs:
             suffix: default
           - ref: easytier
             suffix: easytier
+          - ref: alist
+            suffix: alist
+          - ref: openlist
+            suffix: openlist
     steps:
       - name: Free disk space
         run: rm -rf $AGENT_TOOLSDIRECTORY
@@ -92,11 +96,11 @@ jobs:
           mv app/build/outputs/apk/default/release/app-default-x86_64-release.apk LocalViewer-${TAG}-default-x86_64.apk
           mv app/build/outputs/apk/default/release/app-default-armeabi-v7a-release.apk LocalViewer-${TAG}-default-armeabi-v7a.apk
 
-      - name: Rename Apks (easytier)
-        if: matrix.suffix == 'easytier'
+      - name: Rename arm64 APK
+        if: matrix.suffix != 'default'
         run: |
           TAG="${{ github.ref_name }}"
-          mv app/build/outputs/apk/default/release/app-default-arm64-v8a-release.apk LocalViewer-${TAG}-easytier-arm64-v8a.apk
+          mv app/build/outputs/apk/default/release/app-default-arm64-v8a-release.apk "LocalViewer-${TAG}-${{ matrix.suffix }}-arm64-v8a.apk"
 
       - name: Releases (main)
         if: matrix.suffix == 'default'
@@ -110,10 +114,10 @@ jobs:
             LocalViewer-${{ github.ref_name }}-default-x86_64.apk
             LocalViewer-${{ github.ref_name }}-default-armeabi-v7a.apk
 
-      - name: Releases (easytier)
-        if: matrix.suffix == 'easytier'
+      - name: Release arm64 APK
+        if: matrix.suffix != 'default'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           files: |
-            LocalViewer-${{ github.ref_name }}-easytier-arm64-v8a.apk
+            LocalViewer-${{ github.ref_name }}-${{ matrix.suffix }}-arm64-v8a.apk
