@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -48,6 +51,7 @@ import com.hippo.ehviewer.alist.AlistDriverInfo
 import com.hippo.ehviewer.alist.AlistDriverItem
 import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.alist.AlistStorage
+import com.hippo.ehviewer.alist.setupFields
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -68,46 +72,38 @@ data class AlistEditorState(
     val isNew: Boolean get() = storage.id == 0L
 }
 
-internal fun parseAdditionMap(rawJson: String): Map<String, String> {
-    if (rawJson.isBlank()) return emptyMap()
-    return runCatching {
-        val obj = alistAdditionJson.parseToJsonElement(rawJson).jsonObject
-        obj.mapValues { (_, v) ->
-            runCatching { v.jsonPrimitive.contentOrNull ?: v.toString() }.getOrDefault(v.toString())
-        }
-    }.getOrDefault(emptyMap())
+private fun parseAdditionObject(rawJson: String): JsonObject = runCatching {
+    alistAdditionJson.parseToJsonElement(rawJson).jsonObject
+}.getOrDefault(JsonObject(emptyMap()))
+
+internal fun parseAdditionMap(rawJson: String): Map<String, String> = parseAdditionObject(rawJson).mapValues { (_, value) ->
+    (value as? JsonPrimitive)?.contentOrNull ?: value.toString()
 }
 
 internal fun encodeAdditionJson(
     items: List<AlistDriverItem>,
     values: Map<String, String>,
+    originalAddition: String = "",
 ): String {
-    val itemByName = items.associateBy { it.name }
-    val obj: JsonObject = buildJsonObject {
+    val itemNames = items.mapTo(hashSetOf(), AlistDriverItem::name)
+    val original = parseAdditionObject(originalAddition)
+    return buildJsonObject {
         for (item in items) {
             val raw = values[item.name] ?: item.default
-            when (item.type.lowercase()) {
-                "bool" -> put(item.name, JsonPrimitive(raw.equals("true", ignoreCase = true)))
-                "number" -> {
-                    val asLong = raw.trim().toLongOrNull()
-                    val asDouble = raw.trim().toDoubleOrNull()
-                    when {
-                        asLong != null -> put(item.name, JsonPrimitive(asLong))
-                        asDouble != null -> put(item.name, JsonPrimitive(asDouble))
-                        else -> put(item.name, JsonPrimitive(0))
-                    }
+            val value = when (item.type.lowercase()) {
+                "bool" -> JsonPrimitive(raw.equals("true", ignoreCase = true))
+                "number", "float" -> {
+                    val number = raw.trim().toLongOrNull() ?: raw.trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0
+                    JsonPrimitive(number)
                 }
-                else -> put(item.name, JsonPrimitive(raw))
+                else -> JsonPrimitive(raw)
             }
+            put(item.name, value)
         }
-        // Preserve any extra keys present in existing storage addition JSON.
-        for ((k, v) in values) {
-            if (k !in itemByName) {
-                put(k, JsonPrimitive(v))
-            }
+        for ((key, value) in values) {
+            if (key !in itemNames) put(key, original[key] ?: JsonPrimitive(value))
         }
-    }
-    return obj.toString()
+    }.toString()
 }
 
 private fun formatFieldLabel(name: String): String = name
@@ -133,6 +129,7 @@ fun AlistStorageEditDialog(
     var loadingDrivers by remember { mutableStateOf(drivers.isEmpty()) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var showAdvanced by remember(state.storage.id) { mutableStateOf(false) }
 
     var selectedDriver by remember(state.storage.id) { mutableStateOf(state.storage.driver) }
     var mountPath by remember(state.storage.id) { mutableStateOf(state.storage.mountPath) }
@@ -198,8 +195,12 @@ fun AlistStorageEditDialog(
     }
 
     val driverInfo = drivers[selectedDriver]
-    val visibleAdditional = remember(driverInfo, additionValues.toMap()) {
-        driverInfo?.additional.orEmpty().filter { it.isVisibleFor(additionValues) }
+    val values = additionValues.toMap()
+    val setupFields = remember(driverInfo, values) { driverInfo?.setupFields(values).orEmpty() }
+    val advancedFields = remember(driverInfo, values, setupFields) {
+        val extra = driverInfo?.additional.orEmpty()
+        val effectiveValues = extra.associate { it.name to it.default } + values
+        extra.filter { it !in setupFields && it.isVisibleFor(effectiveValues) }
     }
 
     val canSave = !saving &&
@@ -215,6 +216,7 @@ fun AlistStorageEditDialog(
             val encodedAddition = encodeAdditionJson(
                 items = driverInfo?.additional.orEmpty(),
                 values = additionValues.toMap(),
+                originalAddition = state.storage.addition,
             )
             val payload = state.storage.copy(
                 driver = selectedDriver,
@@ -336,45 +338,76 @@ fun AlistStorageEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Optional display name / remark
-                OutlinedTextField(
-                    value = remark,
-                    onValueChange = { remark = it },
-                    label = { Text(stringResource(R.string.network_display_name)) },
-                    placeholder = { Text(mountPath.trim().trim('/').ifBlank { selectedDriver }) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                // WebDAV policy selector
-                AlistSelectField(
-                    label = stringResource(R.string.alist_webdav_policy),
-                    value = webdavPolicy,
-                    options = listOf(
-                        AlistStorage.WEBDAV_POLICY_NATIVE_PROXY,
-                        AlistStorage.WEBDAV_POLICY_302_REDIRECT,
-                        AlistStorage.WEBDAV_POLICY_USE_PROXY_URL,
-                    ),
-                    onSelect = { webdavPolicy = it },
-                )
-
-                OutlinedTextField(
-                    value = cacheExpiration,
-                    onValueChange = { cacheExpiration = it.filter(Char::isDigit) },
-                    label = { Text(stringResource(R.string.alist_cache_expiration)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                if (visibleAdditional.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    for (item in visibleAdditional) {
+                for (item in setupFields) {
+                    key(item.name) {
                         AlistDriverField(
                             item = item,
                             value = additionValues[item.name] ?: item.default,
                             onValueChange = { additionValues[item.name] = it },
                         )
+                    }
+                }
+
+                if (selectedDriver.isNotBlank()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = showAdvanced,
+                                enabled = !saving,
+                                role = Role.Switch,
+                                onValueChange = { showAdvanced = it },
+                            )
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.settings_advanced))
+                        Switch(checked = showAdvanced, onCheckedChange = null, enabled = !saving)
+                    }
+                }
+
+                if (selectedDriver.isNotBlank() && showAdvanced) {
+                    // Optional display name / remark
+                    OutlinedTextField(
+                        value = remark,
+                        onValueChange = { remark = it },
+                        label = { Text(stringResource(R.string.network_display_name)) },
+                        placeholder = { Text(mountPath.trim().trim('/').ifBlank { selectedDriver }) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    // WebDAV policy selector
+                    AlistSelectField(
+                        label = stringResource(R.string.alist_webdav_policy),
+                        value = webdavPolicy,
+                        options = listOf(
+                            AlistStorage.WEBDAV_POLICY_NATIVE_PROXY,
+                            AlistStorage.WEBDAV_POLICY_302_REDIRECT,
+                            AlistStorage.WEBDAV_POLICY_USE_PROXY_URL,
+                        ),
+                        onSelect = { webdavPolicy = it },
+                    )
+
+                    OutlinedTextField(
+                        value = cacheExpiration,
+                        onValueChange = { cacheExpiration = it.filter(Char::isDigit) },
+                        label = { Text(stringResource(R.string.alist_cache_expiration)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    for (item in advancedFields) {
+                        key(item.name) {
+                            AlistDriverField(
+                                item = item,
+                                value = additionValues[item.name] ?: item.default,
+                                onValueChange = { additionValues[item.name] = it },
+                            )
+                        }
                     }
                 }
             }
@@ -440,13 +473,15 @@ private fun AlistDriverField(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        "number" -> {
+        "number", "float" -> {
             OutlinedTextField(
                 value = value,
                 onValueChange = onValueChange,
                 label = { Text(labelText) },
                 supportingText = item.help.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (item.type.equals("float", ignoreCase = true)) KeyboardType.Decimal else KeyboardType.Number,
+                ),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
