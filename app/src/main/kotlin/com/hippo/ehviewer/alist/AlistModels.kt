@@ -87,6 +87,91 @@ data class AlistDriverInfo(
     val config: AlistDriverConfig = AlistDriverConfig(),
 )
 
+/**
+ * The driver schema supplies defaults, required inputs, and AList's optional visibility hints.
+ * Providers whose metadata omits an authentication alternative or a mode dependency are handled here.
+ */
+internal fun AlistDriverInfo.setupFields(values: Map<String, String>): List<AlistDriverItem> {
+    val effectiveValues = additional.associate { it.name to it.default } + values
+    val modeFields = additional.mapNotNull {
+        it.showWhen.takeIf { expr -> '=' in expr }?.substringBefore('=')?.trim()
+    }.toSet()
+    val sharePoint = effectiveValues["is_sharepoint"].equals("true", ignoreCase = true)
+    val onlineApi = effectiveValues["use_online_api"]?.equals("true", ignoreCase = true)
+
+    val providerFields = when (config.name) {
+        "115 Cloud", "115 Share" -> setOf("cookie", "qrcode_token")
+        "123 Open" -> if ("auth_mode" in effectiveValues) {
+            setOf("auth_mode", "refresh_token")
+        } else if (!effectiveValues["AccessToken"].isNullOrBlank() || !effectiveValues["RefreshToken"].isNullOrBlank()) {
+            setOf("AccessToken", "RefreshToken")
+        } else {
+            setOf("ClientID", "ClientSecret")
+        }
+        "139Yun" -> setOf("type", "authorization", "username", "password", "mail_cookies")
+        "189CloudPC" -> setOf("login_type", "username", "password", "access_token", "refresh_token")
+        "189CloudTV" -> setOf("access_token")
+        "AList V3", "OpenList" -> setOf("username", "password", "token", "meta_password")
+        "Seafile" -> setOf("username", "password", "token")
+        "Cloudreve" -> setOf("username", "password", "cookie")
+        "Cloudreve V4" -> setOf("username", "password", "refresh_token", "access_token")
+        "Degoo", "KodBox", "360AIYunPan", "Quqi" -> setOf("username", "password", "cookie", "api_key")
+        "Doubao", "DoubaoNew", "DoubaoShare" -> setOf("cookie", "authorization")
+        "Emby" -> setOf("username", "password", "api_key", "user_id")
+        "GitHub Releases" -> setOf("repo_structure")
+        "GuangYaPan" -> setOf("phone_number", "send_code", "verify_code", "access_token", "refresh_token")
+        "HalalCloudOpen" -> setOf("refresh_token")
+        "Lanzou" -> when (effectiveValues["type"]) {
+            "account" -> setOf("type", "account", "password")
+            "url" -> setOf("type", "shareUrl", "share_password")
+            else -> setOf("type", "cookie")
+        }
+        "Lark" -> setOf("app_id", "app_secret", "refresh_token")
+        "Local" -> setOf("root_folder_path")
+        "Onedrive" -> if (sharePoint) setOf("region", "site_id") else setOf("region")
+        "OnedriveAPP" -> if (sharePoint) setOf("region", "tenant_id", "site_id") else setOf("region", "tenant_id", "email")
+        "PikPak" -> setOf("username", "password")
+        "QuarkOpen" -> setOf("access_token")
+        "QuarkTV", "UCTV" -> setOf("query_token", "refresh_token", "device_id")
+        "SFTP" -> setOf("password", "private_key", "passphrase")
+        "SMB" -> setOf("password")
+        "UrlTree" -> setOf("url_structure")
+        "WoPan" -> setOf("refresh_token", "access_token")
+        else -> emptySet()
+    }
+
+    return additional.filter { item ->
+        if (!item.isVisibleFor(effectiveValues)) return@filter false
+        when {
+            // The metadata marks both Thunder Expert login and signing methods as required.
+            "login_type" in effectiveValues && config.name.startsWith("Thunder") -> when (item.name) {
+                "login_type" -> true
+                "username", "password" -> effectiveValues["login_type"] != "refresh_token"
+                "refresh_token" -> effectiveValues["login_type"] == "refresh_token"
+                "captcha_sign", "timestamp" -> effectiveValues["sign_type"] == "captcha_sign"
+                else -> item.name in modeFields || item.needsSetupValue()
+            }
+            config.name == "PikPak" && item.name == "refresh_token" -> false
+            item.name in providerFields || item.name in modeFields -> true
+            config.name == "Onedrive" && item.name == "redirect_uri" -> onlineApi == false
+            (item.name == "client_id" || item.name == "client_secret") && onlineApi != null &&
+                config.name in customOAuthDrivers -> !onlineApi && item.default.isBlank()
+            else -> item.needsSetupValue()
+        }
+    }
+}
+
+private val customOAuthDrivers = setOf(
+    "AliyundriveOpen",
+    "BaiduNetdisk",
+    "Dropbox",
+    "GoogleDrive",
+    "Onedrive",
+    "YandexDisk",
+)
+
+private fun AlistDriverItem.needsSetupValue(): Boolean = required && default.isBlank() && !type.equals("bool", ignoreCase = true)
+
 @Serializable
 data class AlistStoragePage(
     val content: List<AlistStorage> = emptyList(),

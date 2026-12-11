@@ -30,6 +30,7 @@ class AlistModelsTest {
             AlistDriverItem(name = "root_folder_id", type = "string", default = "root"),
             AlistDriverItem(name = "chunk_size", type = "number", default = "5"),
             AlistDriverItem(name = "use_proxy", type = "bool", default = "false"),
+            AlistDriverItem(name = "limit_rate", type = "float", default = "1.5"),
         )
         val encoded = encodeAdditionJson(
             items = items,
@@ -38,15 +39,57 @@ class AlistModelsTest {
                 "chunk_size" to "16",
                 "use_proxy" to "true",
                 "legacy_extra" to "keep",
+                "provider_state" to """{"access":42}""",
             ),
+            originalAddition = """{"provider_state":{"access":42}}""",
         )
         assertTrue(encoded.contains("\"chunk_size\":16"))
         assertTrue(encoded.contains("\"use_proxy\":true"))
+        assertTrue(encoded.contains("\"limit_rate\":1.5"))
+        assertTrue(encoded.contains("\"provider_state\":{\"access\":42}"))
         val parsed = parseAdditionMap(encoded)
         assertEquals("abc123", parsed["root_folder_id"])
         assertEquals("16", parsed["chunk_size"])
         assertEquals("true", parsed["use_proxy"])
         assertEquals("keep", parsed["legacy_extra"])
+    }
+
+    @Test
+    fun setupFieldsKeepCredentialsAndSkipDriverDefaults() {
+        val root = AlistDriverItem(name = "root_folder_id", required = true, default = "0")
+        val access = AlistDriverItem(name = "access_token", required = true)
+        val refresh = AlistDriverItem(name = "refresh_token", required = true)
+        val cookie = AlistDriverItem(name = "cookie")
+        val qr = AlistDriverItem(name = "qrcode_token")
+        val open = AlistDriverInfo(additional = listOf(root, access, refresh), config = AlistDriverConfig(name = "115 Open"))
+        val cloud = AlistDriverInfo(additional = listOf(root, cookie, qr), config = AlistDriverConfig(name = "115 Cloud"))
+
+        assertEquals(listOf(access, refresh), open.setupFields(emptyMap()))
+        assertEquals(listOf(cookie, qr), cloud.setupFields(emptyMap()))
+    }
+
+    @Test
+    fun setupFieldsUseTheSelectedAuthenticationMode() {
+        val mode = AlistDriverItem(name = "auth_mode", type = "select", default = "client_credentials")
+        val clientId = AlistDriverItem(name = "client_id", required = true, showWhen = "auth_mode=client_credentials")
+        val access = AlistDriverItem(name = "access_token", required = true, showWhen = "auth_mode=token")
+        val auth = AlistDriverInfo(additional = listOf(mode, clientId, access))
+        assertEquals(listOf(mode, clientId), auth.setupFields(emptyMap()))
+        assertEquals(listOf(mode, access), auth.setupFields(mapOf("auth_mode" to "token")))
+    }
+
+    @Test
+    fun setupFieldsShowCustomOAuthCredentialsWhenOnlineApiIsDisabled() {
+        val online = AlistDriverItem(name = "use_online_api", type = "bool", default = "true")
+        val refresh = AlistDriverItem(name = "refresh_token", required = true)
+        val clientId = AlistDriverItem(name = "client_id")
+        val clientSecret = AlistDriverItem(name = "client_secret")
+        val google = AlistDriverInfo(
+            additional = listOf(online, refresh, clientId, clientSecret),
+            config = AlistDriverConfig(name = "GoogleDrive"),
+        )
+        assertEquals(listOf(refresh), google.setupFields(emptyMap()))
+        assertEquals(listOf(refresh, clientId, clientSecret), google.setupFields(mapOf("use_online_api" to "false")))
     }
 
     @Test
