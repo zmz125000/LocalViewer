@@ -1517,12 +1517,12 @@
     <string name="video_frame_grab_hidden_off">隐藏视频的帧截取已关闭。</string>
     <string name="video_frame_grab_hidden_hint">长按帧截取按钮，保存此隐藏视频的当前帧。</string>
     <string name="alist">AList</string>
-    <string name="alist_server">内置 AList 服务</string>
+    <string name="alist_server">AList 服务</string>
     <string name="alist_add_storage">添加 AList 网盘</string>
     <string name="alist_edit_storage">编辑 AList 网盘</string>
     <string name="alist_driver">驱动</string>
     <string name="alist_select_driver">选择网盘驱动</string>
-    <string name="alist_search_driver">搜索驱动</string>
+    <string name="alist_no_matching_drivers">没有匹配的驱动</string>
     <string name="alist_mount_path">挂载路径</string>
     <string name="alist_webdav_policy">WebDAV 策略</string>
     <string name="alist_cache_expiration">缓存过期时间（分钟）</string>

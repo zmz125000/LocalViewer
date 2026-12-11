@@ -2,22 +2,16 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,7 +21,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -135,14 +128,15 @@ fun AlistStorageEditDialog(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val drivers by AlistRuntime.drivers.collectAsState()
+    val storages by AlistRuntime.storages.collectAsState()
 
     var loadingDrivers by remember { mutableStateOf(drivers.isEmpty()) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var showDriverPicker by remember { mutableStateOf(false) }
 
     var selectedDriver by remember(state.storage.id) { mutableStateOf(state.storage.driver) }
     var mountPath by remember(state.storage.id) { mutableStateOf(state.storage.mountPath) }
+    var customMountPath by remember(state.storage.id) { mutableStateOf(state.storage.mountPath.isNotBlank()) }
     var remark by remember(state.storage.id) { mutableStateOf(state.storage.remark) }
     var webdavPolicy by remember(state.storage.id) {
         mutableStateOf(
@@ -159,9 +153,18 @@ fun AlistStorageEditDialog(
     }
 
     fun applyDriverDefaults(driverName: String, info: AlistDriverInfo?) {
+        if (selectedDriver == driverName) return
         selectedDriver = driverName
-        if (state.isNew && mountPath.isBlank()) {
-            mountPath = "/$driverName"
+        if (!customMountPath) {
+            val basePath = "/$driverName"
+            val usedPaths = storages.mapTo(hashSetOf()) { "/" + it.mountPath.trim('/') }
+            mountPath = if (basePath !in usedPaths) {
+                basePath
+            } else {
+                generateSequence(1) { it + 1 }
+                    .map { "$basePath-${it.toString().padStart(2, '0')}" }
+                    .first { it !in usedPaths }
+            }
         }
         additionValues.clear()
         info?.additional?.forEach { item ->
@@ -174,13 +177,9 @@ fun AlistStorageEditDialog(
             loadingDrivers = true
             loadError = null
             AlistRuntime.loadDrivers().onSuccess { map ->
-                if (selectedDriver.isBlank() && map.isNotEmpty()) {
-                    // Leave blank so user explicitly picks their cloud provider.
-                } else if (selectedDriver.isNotBlank() && additionValues.isEmpty()) {
+                if (additionValues.isEmpty()) {
                     map[selectedDriver]?.additional?.forEach { item ->
-                        if (item.name !in additionValues) {
-                            additionValues[item.name] = item.default
-                        }
+                        additionValues[item.name] = item.default
                     }
                 }
             }.onFailure { err ->
@@ -314,36 +313,23 @@ fun AlistStorageEditDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Driver selector
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = selectedDriver,
-                        onValueChange = {},
-                        readOnly = true,
-                        enabled = state.isNew,
-                        label = { Text(stringResource(R.string.alist_driver)) },
-                        placeholder = { Text(stringResource(R.string.alist_select_driver)) },
-                        trailingIcon = {
-                            if (state.isNew) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (state.isNew) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clickable { showDriverPicker = true },
-                        )
-                    }
-                }
+                AlistSelectField(
+                    label = stringResource(R.string.alist_driver),
+                    value = selectedDriver,
+                    options = drivers.keys.toList(),
+                    placeholder = stringResource(R.string.alist_select_driver),
+                    searchable = state.isNew,
+                    enabled = state.isNew && !saving,
+                    onSelect = { applyDriverDefaults(it, drivers[it]) },
+                )
 
                 // Mount path
                 OutlinedTextField(
                     value = mountPath,
-                    onValueChange = { mountPath = it },
+                    onValueChange = {
+                        mountPath = it
+                        customMountPath = it.isNotBlank()
+                    },
                     label = { Text(stringResource(R.string.alist_mount_path)) },
                     placeholder = { Text("/MyDrive") },
                     singleLine = true,
@@ -393,18 +379,6 @@ fun AlistStorageEditDialog(
                 }
             }
         }
-    }
-
-    if (showDriverPicker) {
-        AlistDriverPickerDialog(
-            driverNames = drivers.keys.toList(),
-            selected = selectedDriver,
-            onDismiss = { showDriverPicker = false },
-            onSelect = { name ->
-                applyDriverDefaults(name, drivers[name])
-                showDriverPicker = false
-            },
-        )
     }
 }
 
@@ -517,102 +491,88 @@ private fun AlistSelectField(
     value: String,
     options: List<String>,
     supportingText: String? = null,
+    placeholder: String? = null,
+    searchable: Boolean = false,
+    enabled: Boolean = true,
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf<String?>(null) }
+    fun dismiss() {
+        expanded = false
+        query = null
+    }
+
+    val filtered = remember(options, query) {
+        val term = query?.trim().orEmpty()
+        if (term.isEmpty()) options else options.filter { it.contains(term, ignoreCase = true) }
+    }
+    val anchorType = if (searchable) {
+        ExposedDropdownMenuAnchorType.PrimaryEditable
+    } else {
+        ExposedDropdownMenuAnchorType.PrimaryNotEditable
+    }
     ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
+        expanded = enabled && expanded,
+        onExpandedChange = {
+            if (it && enabled) expanded = true else dismiss()
+        },
     ) {
         OutlinedTextField(
-            value = value,
-            onValueChange = {},
-            readOnly = true,
+            value = query ?: value,
+            onValueChange = {
+                if (searchable) {
+                    query = it
+                    expanded = true
+                }
+            },
+            enabled = enabled,
+            readOnly = !searchable,
             label = { Text(label) },
+            placeholder = placeholder?.let { { Text(it) } },
             supportingText = supportingText?.let { { Text(it) } },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            trailingIcon = if (enabled) {
+                {
+                    ExposedDropdownMenuDefaults.TrailingIcon(
+                        expanded = expanded,
+                        modifier = if (searchable) {
+                            Modifier.menuAnchor(ExposedDropdownMenuAnchorType.SecondaryEditable)
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
+            } else {
+                null
+            },
             singleLine = true,
             modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(anchorType, enabled = enabled)
                 .fillMaxWidth(),
         )
         ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
+            expanded = enabled && expanded && (searchable || filtered.isNotEmpty()),
+            onDismissRequest = { dismiss() },
+            modifier = Modifier.heightIn(max = 320.dp),
         ) {
-            options.forEach { opt ->
+            if (filtered.isEmpty()) {
                 DropdownMenuItem(
-                    text = { Text(opt) },
+                    text = { Text(stringResource(R.string.alist_no_matching_drivers)) },
+                    onClick = {},
+                    enabled = false,
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                )
+            }
+            filtered.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
                     onClick = {
-                        onSelect(opt)
-                        expanded = false
+                        dismiss()
+                        onSelect(option)
                     },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                 )
             }
         }
     }
-}
-
-@Composable
-private fun AlistDriverPickerDialog(
-    driverNames: List<String>,
-    selected: String,
-    onDismiss: () -> Unit,
-    onSelect: (String) -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    val filtered = remember(driverNames, query) {
-        val q = query.trim()
-        if (q.isEmpty()) {
-            driverNames
-        } else {
-            driverNames.filter { it.contains(q, ignoreCase = true) }
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.alist_select_driver)) },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text(stringResource(R.string.alist_search_driver)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                ) {
-                    items(filtered, key = { it }) { name ->
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    text = name,
-                                    color = if (name == selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                )
-                            },
-                            modifier = Modifier.clickable { onSelect(name) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(android.R.string.cancel))
-            }
-        },
-    )
 }

@@ -33,17 +33,8 @@ object AlistRuntime {
     private val dataDir: File
         get() = File(appCtx.filesDir, "alist")
 
-    fun hasExistingData(): Boolean = File(dataDir, "data.db").exists()
-
     private fun currentPortOrNull(): Int? = (_state.value as? AlistServerState.Running)
         ?.port?.takeIf { it == AlistJni.getPort() }
-
-    suspend fun autoStartIfNeeded() {
-        if (!hasExistingData() && !AlistWebDavBridge.hasManagedSources()) return
-        ensureStarted().onFailure {
-            logcat("AlistRuntime") { "Auto-start failed: ${it.message}" }
-        }
-    }
 
     suspend fun ensureStarted(): Result<Int> = withServer { it }
 
@@ -96,8 +87,6 @@ object AlistRuntime {
             }
         }
     }
-
-    suspend fun refreshStorages(): Result<List<AlistStorage>> = withServer { port -> refreshStoragesLocked(port) }
 
     suspend fun loadDrivers(forceRefresh: Boolean = false): Result<Map<String, AlistDriverInfo>> = withServer { port ->
         val cached = _drivers.value
