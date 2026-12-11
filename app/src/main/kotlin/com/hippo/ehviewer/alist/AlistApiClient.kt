@@ -107,7 +107,7 @@ object AlistApiClient {
             bodyJson = body,
             dataSerializer = JsonElement.serializer(),
         )
-    }.map { Unit }
+    }
 
     suspend fun deleteStorage(port: Int, id: Long): Result<Unit> = runCatching {
         authedRequest(
@@ -117,7 +117,7 @@ object AlistApiClient {
             bodyJson = "{}",
             dataSerializer = JsonElement.serializer(),
         )
-    }.map { Unit }
+    }
 
     suspend fun enableStorage(port: Int, id: Long): Result<Unit> = runCatching {
         authedRequest(
@@ -127,7 +127,7 @@ object AlistApiClient {
             bodyJson = "{}",
             dataSerializer = JsonElement.serializer(),
         )
-    }.map { Unit }
+    }
 
     suspend fun disableStorage(port: Int, id: Long): Result<Unit> = runCatching {
         authedRequest(
@@ -137,7 +137,7 @@ object AlistApiClient {
             bodyJson = "{}",
             dataSerializer = JsonElement.serializer(),
         )
-    }.map { Unit }
+    }
 
     suspend fun reloadStorages(port: Int): Result<Unit> = runCatching {
         authedRequest(
@@ -147,7 +147,7 @@ object AlistApiClient {
             bodyJson = "{}",
             dataSerializer = JsonElement.serializer(),
         )
-    }.map { Unit }
+    }
 
     private suspend fun getToken(port: Int, forceRefresh: Boolean = false): String = tokenMutex.withLock {
         val existing = cachedToken
