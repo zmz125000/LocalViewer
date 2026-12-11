@@ -1,85 +1,83 @@
 package com.hippo.ehviewer.alist
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
-import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
+import java.io.IOException
 import java.net.URI
-import kotlinx.coroutines.flow.first
 
-/**
- * Maps embedded AList mounted storages to managed [WebDavSourceEntity] rows pointing
- * at `http://127.0.0.1:<port>/dav` so the existing folder viewer, image/archive/PDF
- * reader, thumbnailer, and Media3 player work identically on cloud drives.
- */
+/** Maps AList storage IDs to persistent WebDAV source IDs used by history and favorites. */
 object AlistWebDavBridge {
+    private const val MANAGED_BASE_URL = "http://127.0.0.1/dav/"
+
     fun davBaseUrl(port: Int): String = "http://${AlistRuntime.LOOPBACK_HOST}:$port/dav"
 
-    /**
-     * Identifies [WebDavSourceEntity] rows managed by the embedded AList server.
-     */
-    fun isAlistSource(source: WebDavSourceEntity): Boolean {
-        val uri = runCatching { URI(source.baseUrl) }.getOrNull() ?: return false
-        val host = uri.host ?: return false
-        val path = (uri.path ?: "").trimEnd('/')
-        return host == AlistRuntime.LOOPBACK_HOST &&
-            path.equals("/dav", ignoreCase = true) &&
-            source.username == AlistRuntime.ADMIN_USER
+    fun isAlistSource(source: WebDavSourceEntity): Boolean = source.alistStorageId != null
+
+    suspend fun hasManagedSources(): Boolean = WebDavRepository.allSources().any(::isAlistSource)
+
+    suspend fun managedStorageId(source: WebDavSourceEntity): Long? {
+        source.alistStorageId?.let { return it }
+        if (!hasLegacyEndpoint(source)) return null
+        val password = AlistPasswordStore.existingAdminPassword() ?: return null
+        if (WebDavPasswordStore.get(source.id) != password) return null
+        AlistRuntime.ensureStarted().getOrThrow()
+        return WebDavRepository.load(source.id)?.alistStorageId
+            ?: throw IOException("AList could not identify the existing mount ${source.displayName}")
     }
 
-    suspend fun hasManagedSources(): Boolean = withIOContext {
-        WebDavRepository.sourcesFlow().first().any { isAlistSource(it) }
-    }
-
-    suspend fun syncStorages(port: Int, storages: List<AlistStorage>) = withIOContext {
-        val baseUrl = davBaseUrl(port)
+    suspend fun syncStorages(storages: List<AlistStorage>) {
         val password = AlistPasswordStore.getOrCreateAdminPassword()
-        val existing = WebDavRepository.sourcesFlow().first().filter { isAlistSource(it) }
-        val existingByPrefix = existing.associateBy { it.pathPrefix.trim().trim('/') }
+        val existing = WebDavRepository.allSources()
+        val managed = existing.filter(::isAlistSource).associateBy { it.alistStorageId }
+        val legacy = existing.filter { hasLegacyEndpoint(it) && WebDavPasswordStore.get(it.id) == password }
+            .groupBy { it.pathPrefix.trim().trim('/') }
 
-        val enabled = storages.filter { !it.disabled }
-        val desiredPrefixes = HashSet<String>(enabled.size)
-
-        for (storage in enabled) {
+        for (storage in storages) {
             val prefix = storage.mountPath.trim().trim('/')
-            desiredPrefixes += prefix
             val displayName = storage.remark.trim().ifBlank { storage.displayLabel }
-            val match = existingByPrefix[prefix]
-            if (match == null) {
+            // The previous branch did not persist ownership. Adopt a single matching row only
+            // if it holds the local instance's random password.
+            val source = managed[storage.id] ?: legacy[prefix]?.singleOrNull()
+            if (source == null) {
+                if (storage.disabled) continue
                 WebDavRepository.add(
                     displayName = displayName,
-                    baseUrl = baseUrl,
+                    baseUrl = MANAGED_BASE_URL,
                     pathPrefix = prefix,
                     username = AlistRuntime.ADMIN_USER,
                     password = password,
+                    alistStorageId = storage.id,
                 )
             } else {
-                val passwordChanged = WebDavPasswordStore.get(match.id) != password
-                if (match.baseUrl != baseUrl || match.displayName != displayName || passwordChanged) {
-                    WebDavRepository.update(
-                        match.copy(
-                            displayName = displayName,
-                            baseUrl = baseUrl,
-                            pathPrefix = prefix,
-                        ),
-                        password = password,
-                    )
+                val updated = source.copy(
+                    baseUrl = MANAGED_BASE_URL,
+                    displayName = displayName,
+                    pathPrefix = prefix,
+                    alistStorageId = storage.id,
+                    alistDisabled = storage.disabled,
+                )
+                val passwordChanged = WebDavPasswordStore.get(source.id) != password
+                if (source != updated || passwordChanged) {
+                    WebDavRepository.update(updated, password.takeIf { passwordChanged })
                 }
             }
         }
 
-        for (source in existing) {
-            val prefix = source.pathPrefix.trim().trim('/')
-            if (prefix !in desiredPrefixes) {
-                WebDavRepository.delete(source)
+        val currentIds = storages.mapTo(HashSet(), AlistStorage::id)
+        for (source in managed.values) {
+            if (source.alistStorageId !in currentIds && !source.alistDisabled) {
+                WebDavRepository.update(source.copy(alistDisabled = true), password = null)
             }
         }
     }
 
-    suspend fun findSourceForStorage(storage: AlistStorage): WebDavSourceEntity? = withIOContext {
-        val prefix = storage.mountPath.trim().trim('/')
-        WebDavRepository.sourcesFlow().first().firstOrNull {
-            isAlistSource(it) && it.pathPrefix.trim().trim('/') == prefix
-        }
+    suspend fun findSourceForStorage(storage: AlistStorage): WebDavSourceEntity? = WebDavRepository.loadAlist(storage.id)?.takeUnless { it.alistDisabled }
+
+    private fun hasLegacyEndpoint(source: WebDavSourceEntity): Boolean {
+        if (isAlistSource(source) || source.username != AlistRuntime.ADMIN_USER) return false
+        val uri = runCatching { URI(source.baseUrl) }.getOrNull() ?: return false
+        return uri.scheme == "http" && uri.host == AlistRuntime.LOOPBACK_HOST &&
+            uri.port > 0 && uri.path.orEmpty().trimEnd('/') == "/dav"
     }
 }

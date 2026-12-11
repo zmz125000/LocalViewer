@@ -2,7 +2,9 @@ package com.hippo.ehviewer.alist
 
 import com.ehviewer.core.util.withIOContext
 import java.io.IOException
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
@@ -28,6 +30,9 @@ object AlistApiClient {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private val http = OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -52,10 +57,10 @@ object AlistApiClient {
                 .url("http://${AlistRuntime.LOOPBACK_HOST}:$port/ping")
                 .get()
                 .build()
-            http.newCall(req).execute().use { resp ->
+            http.newCall(req).apply { timeout().timeout(2, TimeUnit.SECONDS) }.execute().use { resp ->
                 resp.isSuccessful && resp.body.string().trim() == "pong"
             }
-        }.getOrDefault(false)
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
     }
 
     suspend fun listDrivers(port: Int): Result<Map<String, AlistDriverInfo>> = runCatching {
@@ -73,11 +78,12 @@ object AlistApiClient {
         val page = authedRequest(
             port = port,
             method = "GET",
-            path = "/api/admin/storage/list?page=1&per_page=200",
+            path = "/api/admin/storage/list?page=1&per_page=0",
             bodyJson = null,
             dataSerializer = AlistStoragePage.serializer(),
         )
-        page?.content.orEmpty()
+        if (page == null || page.content.size != page.total) throw IOException("AList returned an incomplete storage list")
+        page.content
     }
 
     suspend fun createStorage(port: Int, storage: AlistStorage): Result<Long> = runCatching {

@@ -132,6 +132,7 @@ android {
             useLegacyPackaging = false
         }
         jniLibs {
+            if (releaseChannel == "alist") useLegacyPackaging = true
             excludes += "**/libdatastore_shared_counter.so" // DataStore multi-process
         }
         resources {

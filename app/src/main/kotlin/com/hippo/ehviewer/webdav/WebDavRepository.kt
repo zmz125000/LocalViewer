@@ -17,12 +17,17 @@ object WebDavRepository {
 
     suspend fun load(id: Long): WebDavSourceEntity? = dao.load(id)
 
+    suspend fun allSources(): List<WebDavSourceEntity> = dao.list()
+
+    suspend fun loadAlist(storageId: Long): WebDavSourceEntity? = dao.loadAlist(storageId)
+
     suspend fun add(
         displayName: String,
         baseUrl: String,
         pathPrefix: String,
         username: String,
         password: String,
+        alistStorageId: Long? = null,
     ): Long = withIOContext {
         val normalized = WebDavClient.normalizeBaseUrl(baseUrl)
         val id = dao.insert(
@@ -34,6 +39,7 @@ object WebDavRepository {
                 pathPrefix = pathPrefix.trim().trim('/'),
                 username = username,
                 addedAt = Clock.System.now().toEpochMilliseconds(),
+                alistStorageId = alistStorageId,
             ),
         )
         WebDavPasswordStore.set(id, password)
@@ -65,17 +71,10 @@ object WebDavRepository {
     }
 
     suspend fun markOk(id: Long) = withIOContext {
-        val src = dao.load(id) ?: return@withIOContext
-        dao.update(
-            src.copy(
-                lastOkAt = Clock.System.now().toEpochMilliseconds(),
-                lastError = null,
-            ),
-        )
+        dao.markOk(id, Clock.System.now().toEpochMilliseconds())
     }
 
     suspend fun markError(id: Long, message: String) = withIOContext {
-        val src = dao.load(id) ?: return@withIOContext
-        dao.update(src.copy(lastError = message.take(500)))
+        dao.markError(id, message.take(500))
     }
 }

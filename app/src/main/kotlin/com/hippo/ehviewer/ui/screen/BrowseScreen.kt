@@ -73,7 +73,6 @@ import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.AddRootResult
@@ -304,7 +303,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         navigate(SmbBrowserScreenDestination(source.id, ""))
     }
 
-    fun navigateWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
+    fun openWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
         ExplorerWindows.prepareSpawn()
         BrowseSession.setWebDavSegments(source.id, emptyList())
         BrowseSession.setWebDavPhotoGrid(source.id, null)
@@ -312,21 +311,6 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         ExplorerWindows.finishWebDavSpawn(source.id, source.displayName)
         ExplorerWindows.activeId?.let { NavTabWindows.remember(NavTabWindows.Tab.Browse, it) }
         navigate(WebDavBrowserScreenDestination(source.id, ""))
-    }
-
-    fun openWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
-        if (AlistWebDavBridge.isAlistSource(source) && AlistRuntime.currentPortOrNull() == null) {
-            launch {
-                val res = AlistRuntime.ensureStarted()
-                if (res.isSuccess) {
-                    navigateWebDav(source)
-                } else {
-                    snackbar(res.exceptionOrNull()?.message ?: string(R.string.alist_error))
-                }
-            }
-        } else {
-            navigateWebDav(source)
-        }
     }
 
     fun saveWebDav(saved: WebDavEditorState, password: String) {

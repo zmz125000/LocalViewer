@@ -5,6 +5,9 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.alist.AlistPasswordStore
+import com.hippo.ehviewer.alist.AlistRuntime
+import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.RemoteChild
@@ -121,7 +124,7 @@ object WebDavClient {
                 method = PropFind
                 header("Depth", "0")
                 attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-                basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
+                basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
                 contentType(ContentType.Application.Xml)
                 setBody(PropfindBody)
                 timeout {
@@ -146,7 +149,7 @@ object WebDavClient {
     ): T = withIOContext {
         http().prepareGet(absoluteUrl(source, relative)) {
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-            basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
+            basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
             timeout {
                 requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                 socketTimeoutMillis = DL_SOCKET_MS
@@ -161,7 +164,7 @@ object WebDavClient {
         val response = http().request(absoluteUrl(source, relative)) {
             method = HttpMethod.Head
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-            basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
+            basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
         }
         when (response.status.value) {
             404 -> false
@@ -174,7 +177,7 @@ object WebDavClient {
         val response = http().request(dirUrl(source, relative)) {
             method = HttpMethod("MKCOL")
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-            basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
+            basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
         }
         if (response.status.value == 405) {
             val parent = relative.substringBeforeLast('/', "")
@@ -194,7 +197,7 @@ object WebDavClient {
         val response = trashHttp().request(if (directory) dirUrl(source, relative) else absoluteUrl(source, relative)) {
             method = HttpMethod.Delete
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-            basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
+            basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
             timeout {
                 connectTimeoutMillis = LIST_CONNECT_MS
                 requestTimeoutMillis = DL_REQUEST_MS
@@ -219,8 +222,9 @@ object WebDavClient {
 
     private suspend fun moveEntryRequest(source: WebDavSourceEntity, password: String, operation: WebDavTrashRequest): WebDavTrashResponse {
         val client = trashHttp()
-        val auth = basicAuthHeader(source.username, password)
-        val url = if (operation.directory) dirUrl(source, operation.path) else absoluteUrl(source, operation.path)
+        val auth = basicAuthHeader(source, password)
+        val root = rootUrl(source)
+        val url = if (operation.directory) dirUrl(root, operation.path) else absoluteUrl(root, operation.path)
         val response = client.request(url) {
             method = HttpMethod(operation.method)
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
@@ -228,7 +232,7 @@ object WebDavClient {
             operation.depth?.let { header("Depth", it) }
             operation.overwrite?.let { header("Overwrite", it) }
             operation.destination?.let {
-                header("Destination", (if (operation.directory) dirUrl(source, it) else absoluteUrl(source, it)).toString())
+                header("Destination", (if (operation.directory) dirUrl(root, it) else absoluteUrl(root, it)).toString())
             }
             if (operation.method == "PROPFIND") {
                 contentType(ContentType.Application.Xml)
@@ -288,7 +292,7 @@ object WebDavClient {
     ): Boolean = withIOContext {
         val parent = relative.substringBeforeLast('/', "")
         val temp = (if (parent.isEmpty()) "" else "$parent/") + ".upload-${java.util.UUID.randomUUID()}"
-        val auth = basicAuthHeader(source.username, password)
+        val auth = basicAuthHeader(source, password)
         // A cancelled/failed PUT may already have created a partial file on the server.
         var ownsTemp = true
         var putCompleted = false
@@ -335,11 +339,12 @@ object WebDavClient {
             }
             checkpoint()
             if (replaceExisting && !Settings.enableFileDeletion.value) throw com.hippo.ehviewer.library.TransferReplacementDisabled()
-            val moved = http().request(absoluteUrl(source, temp)) {
+            val root = rootUrl(source)
+            val moved = http().request(absoluteUrl(root, temp)) {
                 method = HttpMethod("MOVE")
                 attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                 auth?.let { header(HttpHeaders.Authorization, it) }
-                header("Destination", absoluteUrl(source, relative).toString())
+                header("Destination", absoluteUrl(root, relative).toString())
                 header("Overwrite", if (replaceExisting) "T" else "F")
             }
             if (moved.status.value == 412) throw com.hippo.ehviewer.library.TransferNameConflict(relative)
@@ -753,27 +758,16 @@ object WebDavClient {
         return s
     }
 
-    /**
-     * Base URL used for HTTP connect.
-     *
-     * Main (default channel): always [WebDavSourceEntity.baseUrl].
-     * EasyTier channel overrides this to swap in [WebDavSourceEntity.easytierHost] while
-     * the tunnel is up. Keep call sites on [connectBaseUrl] so merges stay one-line.
-     * Cache / config identity stays on [WebDavSourceEntity.baseUrl].
-     */
-    fun connectBaseUrl(source: WebDavSourceEntity): String {
-        if (com.hippo.ehviewer.alist.AlistWebDavBridge.isAlistSource(source)) {
-            val port = com.hippo.ehviewer.alist.AlistRuntime.currentPortOrNull()
-            if (port != null) {
-                return com.hippo.ehviewer.alist.AlistWebDavBridge.davBaseUrl(port)
-            }
+    private suspend fun rootUrl(source: WebDavSourceEntity): Url {
+        val storageId = AlistWebDavBridge.managedStorageId(source)
+        val (baseUrl, pathPrefix) = if (storageId == null) {
+            source.baseUrl to source.pathPrefix
+        } else {
+            val (port, mountPath) = AlistRuntime.resolveMount(storageId)
+            AlistWebDavBridge.davBaseUrl(port) to mountPath
         }
-        return source.baseUrl
-    }
-
-    fun rootUrl(source: WebDavSourceEntity): Url {
-        val base = normalizeBaseUrl(connectBaseUrl(source))
-        val prefix = source.pathPrefix.trim().trim('/')
+        val base = normalizeBaseUrl(baseUrl)
+        val prefix = pathPrefix.trim().trim('/')
         return if (prefix.isEmpty()) {
             Url(base)
         } else {
@@ -784,8 +778,9 @@ object WebDavClient {
         }
     }
 
-    fun absoluteUrl(source: WebDavSourceEntity, relativePath: String): Url {
-        val root = rootUrl(source)
+    private suspend fun absoluteUrl(source: WebDavSourceEntity, relativePath: String): Url = absoluteUrl(rootUrl(source), relativePath)
+
+    private fun absoluteUrl(root: Url, relativePath: String): Url {
         val rel = relativePath.replace('\\', '/').trim('/')
         if (rel.isEmpty()) return root
         return URLBuilder().takeFrom(root).apply {
@@ -795,8 +790,10 @@ object WebDavClient {
         }.build()
     }
 
-    fun dirUrl(source: WebDavSourceEntity, relativeDir: String): Url {
-        val u = absoluteUrl(source, relativeDir)
+    private suspend fun dirUrl(source: WebDavSourceEntity, relativeDir: String): Url = dirUrl(rootUrl(source), relativeDir)
+
+    private fun dirUrl(root: Url, relativeDir: String): Url {
+        val u = absoluteUrl(root, relativeDir)
         val builder = URLBuilder().takeFrom(u)
         if (!builder.encodedPath.endsWith('/')) {
             builder.encodedPath = builder.encodedPath + "/"
@@ -806,7 +803,9 @@ object WebDavClient {
 
     private fun encodePathSegment(seg: String): String = java.net.URLEncoder.encode(seg, Charsets.UTF_8.name()).replace("+", "%20")
 
-    private fun basicAuthHeader(username: String, password: String): String? {
+    private fun basicAuthHeader(source: WebDavSourceEntity, savedPassword: String): String? {
+        val username = source.username
+        val password = if (AlistWebDavBridge.isAlistSource(source)) AlistPasswordStore.getOrCreateAdminPassword() else savedPassword
         if (username.isEmpty() && password.isEmpty()) return null
         val token = Base64.getEncoder().encodeToString("$username:$password".toByteArray(Charsets.UTF_8))
         return "Basic $token"
@@ -861,7 +860,7 @@ object WebDavClient {
         downloadGate().withPermit {
             withTransportRetry {
                 val url = absoluteUrl(source, relativeFilePath)
-                val auth = basicAuthHeader(source.username, password)
+                val auth = basicAuthHeader(source, password)
                 http().prepareGet(url) {
                     timeout {
                         connectTimeoutMillis = DL_CONNECT_MS
@@ -908,7 +907,7 @@ object WebDavClient {
         downloadGate().withPermit {
             withTransportRetry {
                 val url = absoluteUrl(source, relativeFilePath)
-                val auth = basicAuthHeader(source.username, password)
+                val auth = basicAuthHeader(source, password)
                 val end = maxBytes - 1L
                 http().prepareGet(url) {
                     timeout {
@@ -1020,7 +1019,7 @@ object WebDavClient {
             downloadGate().withPermit {
                 withTransportRetry(sticky) {
                     val url = absoluteUrl(source, relativeFilePath)
-                    val auth = basicAuthHeader(source.username, password)
+                    val auth = basicAuthHeader(source, password)
                     // Fallback: 1-byte Range — works when HEAD is unsupported/broken after restart.
                     val response = http(sticky).prepareGet(url) {
                         timeout {
@@ -1079,7 +1078,7 @@ object WebDavClient {
             listSlots.withPermit {
                 withTransportRetry(sticky) {
                     val url = absoluteUrl(source, relativeFilePath)
-                    val auth = basicAuthHeader(source.username, password)
+                    val auth = basicAuthHeader(source, password)
                     var size: Long? = null
                     var mtime: Long? = null
                     runCatching {
@@ -1152,7 +1151,7 @@ object WebDavClient {
                     }
                     header("Depth", "0")
                     attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-                    basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
+                    basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
                     contentType(ContentType.Application.Xml)
                     setBody(PropfindBody)
                 }
@@ -1233,7 +1232,7 @@ object WebDavClient {
         downloadGate().withPermit {
             withTransportRetry(sticky) {
                 val url = absoluteUrl(source, relativeFilePath)
-                val auth = basicAuthHeader(source.username, password)
+                val auth = basicAuthHeader(source, password)
                 val end = fileOffset + len - 1
                 http(sticky).prepareGet(url) {
                     timeout {
@@ -1310,8 +1309,9 @@ object WebDavClient {
         password: String,
         relativeDir: String,
     ): List<RemoteChild> {
-        val url = dirUrl(source, relativeDir)
-        val auth = basicAuthHeader(source.username, password)
+        val root = rootUrl(source)
+        val url = dirUrl(root, relativeDir)
+        val auth = basicAuthHeader(source, password)
         val response = try {
             http().request(url) {
                 method = PropFind
@@ -1340,9 +1340,7 @@ object WebDavClient {
             error("WebDAV PROPFIND ${code.value}: ${body.take(200)}")
         }
         val xml = response.bodyAsText()
-        val root = rootUrl(source)
-        val dirAbs = dirUrl(source, relativeDir)
-        return parseMultistatus(xml, root, dirAbs, relativeDir)
+        return parseMultistatus(xml, root, url, relativeDir)
     }
 
     /**

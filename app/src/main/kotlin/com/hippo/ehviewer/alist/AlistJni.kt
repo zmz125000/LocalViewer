@@ -10,12 +10,14 @@ import com.ehviewer.core.util.logcat
  * methods degrade safely without crashing.
  */
 object AlistJni {
-    val isAvailable: Boolean = runCatching {
-        System.loadLibrary("alist_jni")
-        true
-    }.onFailure {
-        logcat("AlistJni") { "libalist_jni.so not available: ${it.message}" }
-    }.getOrDefault(false)
+    val isAvailable: Boolean by lazy {
+        runCatching {
+            System.loadLibrary("alist_jni")
+            true
+        }.onFailure {
+            logcat("AlistJni") { "libalist_jni.so not available: ${it.message}" }
+        }.getOrDefault(false)
+    }
 
     @JvmStatic
     external fun start(dataDir: String, host: String, port: Int, adminPassword: String): String

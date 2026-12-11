@@ -126,7 +126,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (AlistRuntime.hasExistingData() || AlistRuntime.currentPortOrNull() != null) {
+        if (AlistRuntime.hasExistingData() || alistState is AlistServerState.Running) {
             AlistRuntime.refreshStorages()
         }
     }

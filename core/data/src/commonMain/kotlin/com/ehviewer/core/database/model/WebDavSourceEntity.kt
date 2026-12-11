@@ -2,9 +2,10 @@ package com.ehviewer.core.database.model
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "WEBDAV_SOURCES")
+@Entity(tableName = "WEBDAV_SOURCES", indices = [Index(value = ["ALIST_STORAGE_ID"], unique = true)])
 data class WebDavSourceEntity(
     @PrimaryKey(autoGenerate = true)
     @ColumnInfo(name = "ID")
@@ -42,4 +43,10 @@ data class WebDavSourceEntity(
 
     @ColumnInfo(name = "LAST_ERROR")
     val lastError: String? = null,
+
+    @ColumnInfo(name = "ALIST_STORAGE_ID")
+    val alistStorageId: Long? = null,
+
+    @ColumnInfo(name = "ALIST_DISABLED", defaultValue = "0")
+    val alistDisabled: Boolean = false,
 )

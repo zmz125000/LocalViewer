@@ -1,0 +1,2 @@
+# Unified diff context keeps its leading space before Go indentation.
+embedded.patch whitespace=-blank-at-eol,-space-before-tab

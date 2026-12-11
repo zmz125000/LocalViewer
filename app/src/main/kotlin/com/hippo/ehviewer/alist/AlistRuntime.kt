@@ -4,30 +4,24 @@ import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import splitties.init.appCtx
 
-/**
- * Lifecycle manager for the embedded AList v3 server.
- *
- * Starts lazily when the user opens AList management or accesses an AList-backed
- * cloud source, or automatically at app launch if AList was previously configured.
- */
+/** Lifecycle and mount management for the embedded AList server. */
 object AlistRuntime {
     const val LOOPBACK_HOST = "127.0.0.1"
-    const val DEFAULT_PORT = 15244
     const val ADMIN_USER = "admin"
 
     private val mutex = Mutex()
 
-    private val _state = MutableStateFlow<AlistServerState>(
-        if (AlistJni.isAvailable) AlistServerState.Stopped else AlistServerState.Unavailable,
-    )
+    private val _state = MutableStateFlow<AlistServerState>(AlistServerState.Stopped)
     val state: StateFlow<AlistServerState> = _state.asStateFlow()
 
     private val _storages = MutableStateFlow<List<AlistStorage>>(emptyList())
@@ -36,156 +30,130 @@ object AlistRuntime {
     private val _drivers = MutableStateFlow<Map<String, AlistDriverInfo>>(emptyMap())
     val drivers: StateFlow<Map<String, AlistDriverInfo>> = _drivers.asStateFlow()
 
-    val dataDir: File
+    private val dataDir: File
         get() = File(appCtx.filesDir, "alist")
 
     fun hasExistingData(): Boolean = File(dataDir, "data.db").exists()
 
-    fun currentPortOrNull(): Int? = (_state.value as? AlistServerState.Running)?.port
+    private fun currentPortOrNull(): Int? = (_state.value as? AlistServerState.Running)
+        ?.port?.takeIf { it == AlistJni.getPort() }
 
     suspend fun autoStartIfNeeded() {
-        if (!AlistJni.isAvailable) return
         if (!hasExistingData() && !AlistWebDavBridge.hasManagedSources()) return
         ensureStarted().onFailure {
             logcat("AlistRuntime") { "Auto-start failed: ${it.message}" }
         }
     }
 
-    suspend fun ensureStarted(): Result<Int> = mutex.withLock {
+    suspend fun ensureStarted(): Result<Int> = withServer { it }
+
+    suspend fun resolveMount(storageId: Long): Pair<Int, String> {
+        val port = currentPortOrNull() ?: ensureStarted().getOrThrow()
+        val mount = _storages.value.firstOrNull { it.id == storageId && !it.disabled }
+            ?: throw IOException("AList storage $storageId is unavailable")
+        return port to mount.mountPath
+    }
+
+    private suspend fun startLocked(): Int {
+        currentPortOrNull()?.let { return it }
         if (!AlistJni.isAvailable) {
             _state.value = AlistServerState.Unavailable
-            return Result.failure(IOException("Embedded AList native library is not bundled for this ABI"))
+            throw IOException("Embedded AList native library is not bundled for this ABI")
         }
-
-        val current = _state.value
-        if (current is AlistServerState.Running && AlistJni.isRunning()) {
-            val port = AlistJni.getPort()
-            if (port > 0 && AlistApiClient.ping(port)) {
-                return Result.success(port)
-            }
-        }
-
         _state.value = AlistServerState.Starting
-        return withIOContext {
-            runCatching {
-                val dir = dataDir
-                dir.mkdirs()
-                val password = AlistPasswordStore.getOrCreateAdminPassword()
-                val err = AlistJni.start(dir.absolutePath, LOOPBACK_HOST, DEFAULT_PORT, password)
-                if (err.isNotEmpty()) {
-                    throw IOException(err)
-                }
+        try {
+            AlistApiClient.invalidateToken()
+            val password = AlistPasswordStore.getOrCreateAdminPassword()
+            val error = AlistJni.start(dataDir.absolutePath, LOOPBACK_HOST, 0, password)
+            if (error.isNotEmpty()) throw IOException(error)
+            val port = AlistJni.getPort().takeIf { it > 0 } ?: throw IOException("AList started without a valid port")
+            awaitReady(port)
+            refreshStoragesLocked(port)
+            _state.value = AlistServerState.Running(port, AlistJni.getVersion())
+            return port
+        } catch (failure: Exception) {
+            AlistJni.stop()
+            _state.value = if (failure is CancellationException) {
+                AlistServerState.Stopped
+            } else {
+                AlistServerState.Error(failure.message ?: "Failed to start AList")
+            }
+            throw failure
+        }
+    }
 
-                val port = AlistJni.getPort()
-                if (port <= 0) {
-                    throw IOException("AList started without a valid port")
-                }
-
-                // Wait until HTTP router responds to /ping.
-                var ready = false
-                repeat(40) {
-                    if (AlistApiClient.ping(port)) {
-                        ready = true
-                        return@repeat
-                    }
-                    delay(150)
-                }
-                if (!ready) {
-                    throw IOException("AList server did not respond on 127.0.0.1:$port")
-                }
-
-                val version = runCatching { AlistJni.getVersion() }.getOrDefault("3.x")
-                _state.value = AlistServerState.Running(port = port, version = version)
-
-                // Sync storages to WebDAV bridge best-effort.
-                refreshStoragesInternal(port)
-                port
-            }.onFailure { t ->
-                logcat(t)
-                _state.value = AlistServerState.Error(t.message ?: "Failed to start AList")
+    suspend fun stop(): Result<Unit> = withIOContext {
+        mutex.withLock {
+            if (!AlistJni.isAvailable) return@withLock Result.success(Unit)
+            _state.value = AlistServerState.Stopped
+            AlistApiClient.invalidateToken()
+            val error = AlistJni.stop()
+            if (error.isEmpty()) {
+                Result.success(Unit)
+            } else {
+                _state.value = AlistServerState.Error(error)
+                Result.failure(IOException(error))
             }
         }
     }
 
-    suspend fun stop(): Result<Unit> = mutex.withLock {
-        if (!AlistJni.isAvailable) return Result.success(Unit)
-        return withIOContext {
-            runCatching {
-                val err = AlistJni.stop()
-                AlistApiClient.invalidateToken()
-                _state.value = AlistServerState.Stopped
-                if (err.isNotEmpty()) {
-                    throw IOException(err)
-                }
-            }.onFailure { t ->
-                logcat(t)
-                _state.value = AlistServerState.Error(t.message ?: "Failed to stop AList")
-            }
-        }
-    }
+    suspend fun refreshStorages(): Result<List<AlistStorage>> = withServer { port -> refreshStoragesLocked(port) }
 
-    suspend fun refreshStorages(): Result<List<AlistStorage>> {
-        val port = ensureStarted().getOrElse { return Result.failure(it) }
-        return refreshStoragesInternal(port)
-    }
-
-    suspend fun loadDrivers(forceRefresh: Boolean = false): Result<Map<String, AlistDriverInfo>> {
+    suspend fun loadDrivers(forceRefresh: Boolean = false): Result<Map<String, AlistDriverInfo>> = withServer { port ->
         val cached = _drivers.value
-        if (!forceRefresh && cached.isNotEmpty()) {
-            return Result.success(cached)
-        }
-        val port = ensureStarted().getOrElse { return Result.failure(it) }
-        return AlistApiClient.listDrivers(port).onSuccess { map ->
-            _drivers.value = map.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        if (!forceRefresh && cached.isNotEmpty()) return@withServer cached
+        AlistApiClient.listDrivers(port).getOrThrow().toSortedMap(String.CASE_INSENSITIVE_ORDER).also {
+            _drivers.value = it
         }
     }
 
-    suspend fun createStorage(storage: AlistStorage): Result<Long> {
-        val port = ensureStarted().getOrElse { return Result.failure(it) }
-        return AlistApiClient.createStorage(port, storage).onSuccess {
-            refreshStoragesInternal(port)
+    suspend fun createStorage(storage: AlistStorage): Result<Long> = changeStorage { AlistApiClient.createStorage(it, storage) }
+
+    suspend fun updateStorage(storage: AlistStorage): Result<Unit> = changeStorage { AlistApiClient.updateStorage(it, storage) }
+
+    suspend fun deleteStorage(id: Long): Result<Unit> = changeStorage { AlistApiClient.deleteStorage(it, id) }
+
+    suspend fun setStorageEnabled(id: Long, enabled: Boolean): Result<Unit> = changeStorage { port ->
+        if (enabled) AlistApiClient.enableStorage(port, id) else AlistApiClient.disableStorage(port, id)
+    }
+
+    suspend fun reloadStorages(): Result<Unit> = changeStorage { port ->
+        AlistApiClient.reloadStorages(port).onSuccess { awaitReady(port) }
+    }
+
+    private suspend fun <T> changeStorage(change: suspend (Int) -> Result<T>): Result<T> = withServer { port ->
+        val result = change(port)
+        // AList can persist a source even if its driver fails to initialize.
+        refreshStoragesLocked(port)
+        result.getOrThrow()
+    }
+
+    private suspend fun <T> withServer(block: suspend (Int) -> T): Result<T> = withIOContext {
+        mutex.withLock {
+            try {
+                Result.success(block(startLocked()))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                logcat(error)
+                Result.failure(error)
+            }
         }
     }
 
-    suspend fun updateStorage(storage: AlistStorage): Result<Unit> {
-        val port = ensureStarted().getOrElse { return Result.failure(it) }
-        return AlistApiClient.updateStorage(port, storage).onSuccess {
-            refreshStoragesInternal(port)
+    private suspend fun awaitReady(port: Int) {
+        val ready = withTimeoutOrNull(30_000) {
+            while (!AlistApiClient.ping(port)) delay(150)
+            true
         }
+        if (ready != true) throw IOException("AList did not finish loading its storages")
     }
 
-    suspend fun deleteStorage(id: Long): Result<Unit> {
-        val port = ensureStarted().getOrElse { return Result.failure(it) }
-        return AlistApiClient.deleteStorage(port, id).onSuccess {
-            refreshStoragesInternal(port)
-        }
-    }
-
-    suspend fun setStorageEnabled(id: Long, enabled: Boolean): Result<Unit> {
-        val port = ensureStarted().getOrElse { return Result.failure(it) }
-        val result = if (enabled) {
-            AlistApiClient.enableStorage(port, id)
-        } else {
-            AlistApiClient.disableStorage(port, id)
-        }
-        return result.onSuccess {
-            refreshStoragesInternal(port)
-        }
-    }
-
-    suspend fun reloadStorages(): Result<Unit> {
-        val port = ensureStarted().getOrElse { return Result.failure(it) }
-        return AlistApiClient.reloadStorages(port).onSuccess {
-            delay(400)
-            refreshStoragesInternal(port)
-        }
-    }
-
-    private suspend fun refreshStoragesInternal(port: Int): Result<List<AlistStorage>> = AlistApiClient.listStorages(port).onSuccess { list ->
+    private suspend fun refreshStoragesLocked(port: Int): List<AlistStorage> {
+        val list = AlistApiClient.listStorages(port).getOrThrow()
         val sorted = list.sortedWith(compareBy<AlistStorage> { it.order }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.mountPath })
         _storages.value = sorted
-        runCatching {
-            AlistWebDavBridge.syncStorages(port, sorted)
-        }.onFailure { logcat(it) }
+        AlistWebDavBridge.syncStorages(sorted)
+        return sorted
     }
 }
