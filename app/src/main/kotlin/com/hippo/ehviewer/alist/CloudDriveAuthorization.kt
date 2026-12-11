@@ -63,19 +63,23 @@ internal fun AlistDriverInfo.automaticAuthorization(values: Map<String, String>)
     else -> null
 }
 
+// APIPages also supports browser sign-in for drivers that cannot return credentials to the app.
 internal val AlistDriverInfo.supportsTokenPage: Boolean
     get() = config.name in tokenPageDrivers
 
 private val tokenPageDrivers = setOf(
+    "115 Cloud",
     "115 Open",
+    "115 Share",
     "123 Open",
+    "Aliyundrive",
     "AliyundriveOpen",
+    "AliyundriveShare",
     "BaiduNetdisk",
     "Dropbox",
     "GoogleDrive",
-    "GooglePhoto",
     "Onedrive",
-    "WoPan",
+    "QuarkOpen",
     "YandexDisk",
 )
 
@@ -226,7 +230,7 @@ private suspend fun pollForToken(
 private fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
 
 private const val TOKEN_ORIGIN = "https://api.oplist.org"
-internal const val ALIST_TOKEN_PAGE = "https://alistgo.com/tool/"
+internal const val OPENLIST_TOKEN_PAGE = "$TOKEN_ORIGIN/"
 private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 private val tokenClient = OkHttpClient.Builder()
     .retryOnConnectionFailure(false)

@@ -52,12 +52,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.ehviewer.core.i18n.R
-import com.hippo.ehviewer.alist.ALIST_TOKEN_PAGE
 import com.hippo.ehviewer.alist.AlistDriverInfo
 import com.hippo.ehviewer.alist.AlistDriverItem
 import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.alist.AlistStorage
 import com.hippo.ehviewer.alist.CloudDriveAuthorization
+import com.hippo.ehviewer.alist.OPENLIST_TOKEN_PAGE
 import com.hippo.ehviewer.alist.automaticAuthorization
 import com.hippo.ehviewer.alist.setupFields
 import com.hippo.ehviewer.alist.storageSetupGuideUrl
@@ -412,7 +412,7 @@ fun AlistStorageEditDialog(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (driverInfo?.supportsTokenPage == true) {
                             TextButton(
-                                onClick = { openInBrowser(ALIST_TOKEN_PAGE) },
+                                onClick = { openInBrowser(OPENLIST_TOKEN_PAGE) },
                                 enabled = !saving,
                             ) {
                                 Text(stringResource(R.string.alist_get_token))

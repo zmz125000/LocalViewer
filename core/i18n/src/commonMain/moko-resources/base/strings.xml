@@ -1561,7 +1561,7 @@
     <string name="alist_no_matching_drivers">No matching drivers</string>
     <string name="alist_automatic_sign_in">Automatic sign-in</string>
     <string name="alist_get_token">Get token</string>
-    <string name="alist_storage_setup_guide">Storage Setup Guide</string>
+    <string name="alist_storage_setup_guide">Setup Guide</string>
     <string name="alist_no_browser">No browser available.</string>
     <string name="alist_qr_scan">Scan this QR code with the cloud drive app on another device.</string>
     <string name="alist_qr_confirm">Approve sign-in in the cloud drive app.</string>
