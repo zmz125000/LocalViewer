@@ -51,6 +51,8 @@ import com.hippo.ehviewer.alist.AlistDriverInfo
 import com.hippo.ehviewer.alist.AlistDriverItem
 import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.alist.AlistStorage
+import com.hippo.ehviewer.alist.CloudDriveAuthorization
+import com.hippo.ehviewer.alist.automaticAuthorization
 import com.hippo.ehviewer.alist.setupFields
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -196,6 +198,12 @@ fun AlistStorageEditDialog(
 
     val driverInfo = drivers[selectedDriver]
     val values = additionValues.toMap()
+    val authorization = driverInfo?.automaticAuthorization(values)
+    var automaticSignIn by remember(selectedDriver) { mutableStateOf(false) }
+    var authorizedFor by remember(selectedDriver) { mutableStateOf<CloudDriveAuthorization?>(null) }
+    val activeAuthorization = authorization.takeIf { automaticSignIn }
+    val authorized = activeAuthorization != null && activeAuthorization == authorizedFor
+
     val setupFields = remember(driverInfo, values) { driverInfo?.setupFields(values).orEmpty() }
     val advancedFields = remember(driverInfo, values, setupFields) {
         val extra = driverInfo?.additional.orEmpty()
@@ -206,7 +214,8 @@ fun AlistStorageEditDialog(
     val canSave = !saving &&
         !loadingDrivers &&
         selectedDriver.isNotBlank() &&
-        mountPath.trim().trim('/').isNotEmpty()
+        mountPath.trim().trim('/').isNotEmpty() &&
+        (activeAuthorization == null || authorized)
 
     fun submit() {
         if (!canSave) return
@@ -338,7 +347,39 @@ fun AlistStorageEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                for (item in setupFields) {
+                if (authorization != null && driverInfo != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = automaticSignIn,
+                                enabled = !saving,
+                                role = Role.Switch,
+                                onValueChange = {
+                                    automaticSignIn = it
+                                    authorizedFor = null
+                                },
+                            )
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.alist_automatic_sign_in))
+                        Switch(checked = automaticSignIn, onCheckedChange = null, enabled = !saving)
+                    }
+                    if (activeAuthorization != null) {
+                        CloudDriveQrSignIn(activeAuthorization, authorized) { token ->
+                            if (selectedDriver == driverInfo.config.name && automaticSignIn &&
+                                activeAuthorization == driverInfo.automaticAuthorization(additionValues)
+                            ) {
+                                additionValues.putAll(activeAuthorization.credentials(token, driverInfo))
+                                authorizedFor = activeAuthorization
+                            }
+                        }
+                    }
+                }
+
+                for (item in setupFields.filterNot { activeAuthorization?.managesField(it.name) == true }) {
                     key(item.name) {
                         AlistDriverField(
                             item = item,
@@ -400,7 +441,7 @@ fun AlistStorageEditDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    for (item in advancedFields) {
+                    for (item in advancedFields.filterNot { activeAuthorization?.managesField(it.name) == true }) {
                         key(item.name) {
                             AlistDriverField(
                                 item = item,
