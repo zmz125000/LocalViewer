@@ -15,7 +15,10 @@ object WebDavRepository {
 
     fun sourcesFlow(): Flow<List<WebDavSourceEntity>> = dao.listFlow()
 
-    suspend fun load(id: Long): WebDavSourceEntity? = dao.load(id)
+    // Managed mounts are stored for the cloud editions, which provide their WebDAV server.
+    suspend fun load(id: Long): WebDavSourceEntity? = dao.load(id)?.takeIf { it.alistStorageId == null }
+
+    suspend fun hasStoredSource(id: Long): Boolean = dao.load(id) != null
 
     suspend fun add(
         displayName: String,
@@ -68,7 +71,7 @@ object WebDavRepository {
     }
 
     suspend fun markOk(id: Long) = withIOContext {
-        val src = dao.load(id) ?: return@withIOContext
+        val src = load(id) ?: return@withIOContext
         dao.update(
             src.copy(
                 lastOkAt = Clock.System.now().toEpochMilliseconds(),
@@ -78,7 +81,7 @@ object WebDavRepository {
     }
 
     suspend fun markError(id: Long, message: String) = withIOContext {
-        val src = dao.load(id) ?: return@withIOContext
+        val src = load(id) ?: return@withIOContext
         dao.update(src.copy(lastError = message.take(500)))
     }
 }
