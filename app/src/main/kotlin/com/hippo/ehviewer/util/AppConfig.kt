@@ -63,7 +63,7 @@ object AppConfig {
         val channelOk = n.contains("-$channel-") ||
             n.startsWith("$channel-") ||
             n.contains("_${channel}_")
-        // EasyTier and AList publish arm64 only; still require the ABI in the asset name.
+        // EasyTier, AList, and OpenList assets require the arm64 ABI in the filename.
         val abiOk = n.contains(abi.lowercase())
         return channelOk && abiOk
     }

@@ -18,6 +18,8 @@ jobs:
             suffix: easytier
           - ref: alist
             suffix: alist
+          - ref: openlist
+            suffix: openlist
     steps:
       - name: Free disk space
         run: rm -rf $AGENT_TOOLSDIRECTORY

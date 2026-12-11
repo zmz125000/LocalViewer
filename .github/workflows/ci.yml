@@ -106,7 +106,9 @@ jobs:
       - name: Detect release channel
         id: channel
         run: |
-          if [ -f app/src/main/jniLibs/arm64-v8a/libalist_jni.so ]; then
+          if [ -f app/src/main/jniLibs/arm64-v8a/libopenlist_jni.so ]; then
+            echo "name=openlist" >> "$GITHUB_OUTPUT"
+          elif [ -f app/src/main/jniLibs/arm64-v8a/libalist_jni.so ]; then
             echo "name=alist" >> "$GITHUB_OUTPUT"
           elif [ -f app/src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so ]; then
             echo "name=easytier" >> "$GITHUB_OUTPUT"

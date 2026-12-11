@@ -21,36 +21,30 @@ val supportedAbis = arrayOf("arm64-v8a", "x86_64", "armeabi-v7a")
 // Ship JPEG XL export by default; allow smaller builds with -PjxlEncoder=false.
 val jxlEncoderEnabled = providers.gradleProperty("jxlEncoder").map(String::toBoolean).getOrElse(true)
 
-// GitHub release APKs: LocalViewer-<tag>-{default|easytier|alist}-<abi>.apk
 // Product flavor stays "default"; channel identifies the installed build family.
-val releaseChannel = if (
-    file("src/main/jniLibs/arm64-v8a/libalist_jni.so").exists()
-) {
-    "alist"
-} else if (
-    file("src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so").exists()
-) {
-    "easytier"
-} else {
-    "default"
+val releaseChannel = when {
+    file("src/main/jniLibs/arm64-v8a/libopenlist_jni.so").exists() -> "openlist"
+    file("src/main/jniLibs/arm64-v8a/libalist_jni.so").exists() -> "alist"
+    file("src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so").exists() -> "easytier"
+    else -> "default"
 }
+val hasEmbeddedCloudStorage = releaseChannel == "alist" || releaseChannel == "openlist"
 
 android {
     splits {
         abi {
             isEnable = true
             reset()
-            if (isRelease) {
-                // EasyTier / AList releases are arm64-only (matches GitHub asset naming).
-                if (releaseChannel == "easytier" || releaseChannel == "alist") {
+            when {
+                hasEmbeddedCloudStorage || (isRelease && releaseChannel == "easytier") -> {
                     include("arm64-v8a")
                     isUniversalApk = false
-                } else {
+                }
+                isRelease -> {
                     include(*supportedAbis)
                     isUniversalApk = true
                 }
-            } else {
-                include("arm64-v8a", "x86_64")
+                else -> include("arm64-v8a", "x86_64")
             }
         }
     }
@@ -100,10 +94,8 @@ android {
         buildConfigField("String", "REPO_NAME", "\"$repoName\"")
         buildConfigField("String", "RELEASE_CHANNEL", "\"$releaseChannel\"")
         ndk {
-            if (isRelease) {
-                if (releaseChannel != "easytier" && releaseChannel != "alist") {
-                    abiFilters.addAll(supportedAbis)
-                }
+            if (isRelease && releaseChannel == "default") {
+                abiFilters.addAll(supportedAbis)
             }
             debugSymbolLevel = "FULL"
         }
@@ -132,7 +124,7 @@ android {
             useLegacyPackaging = false
         }
         jniLibs {
-            if (releaseChannel == "alist") useLegacyPackaging = true
+            if (hasEmbeddedCloudStorage) useLegacyPackaging = true
             excludes += "**/libdatastore_shared_counter.so" // DataStore multi-process
         }
         resources {
