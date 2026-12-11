@@ -3,19 +3,19 @@ package com.hippo.ehviewer.alist
 import com.ehviewer.core.util.logcat
 
 /**
- * JNI bridge to the embedded AList v3 Go server (`libalist_jni.so`).
+ * JNI bridge to the embedded OpenList v4 Go server (`libopenlist_jni.so`).
  *
- * Only bundled for `arm64-v8a` on the `alist` branch. On ABIs or unit-test
+ * Only bundled for `arm64-v8a` on the `openlist` branch. On ABIs or unit-test
  * environments where the native library is absent, [isAvailable] is false and
  * methods degrade safely without crashing.
  */
 object AlistJni {
     val isAvailable: Boolean by lazy {
         runCatching {
-            System.loadLibrary("alist_jni")
+            System.loadLibrary("openlist_jni")
             true
         }.onFailure {
-            logcat("AlistJni") { "libalist_jni.so not available: ${it.message}" }
+            logcat("AlistJni") { "libopenlist_jni.so not available: ${it.message}" }
         }.getOrDefault(false)
     }
 

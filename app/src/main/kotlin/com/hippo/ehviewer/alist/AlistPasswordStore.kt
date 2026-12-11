@@ -4,7 +4,7 @@ import com.hippo.ehviewer.util.KeystoreSecretStore
 import java.security.SecureRandom
 
 /**
- * Stores the per-install random admin password used for the local embedded AList
+ * Stores the per-install random admin password used for the local embedded OpenList
  * instance (encrypted with Android Keystore AES-256-GCM, same as SMB/WebDAV).
  */
 object AlistPasswordStore {

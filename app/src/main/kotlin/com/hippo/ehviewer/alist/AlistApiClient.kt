@@ -18,7 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * Local loopback HTTP client for the embedded AList v3 admin API.
+ * Local loopback HTTP client for the embedded OpenList v4 admin API.
  */
 object AlistApiClient {
     private val json = Json {
@@ -82,7 +82,7 @@ object AlistApiClient {
             bodyJson = null,
             dataSerializer = AlistStoragePage.serializer(),
         )
-        if (page == null || page.content.size != page.total) throw IOException("AList returned an incomplete storage list")
+        if (page == null || page.content.size != page.total) throw IOException("OpenList returned an incomplete storage list")
         page.content
     }
 
@@ -168,7 +168,7 @@ object AlistApiClient {
             dataSerializer = AlistLoginData.serializer(),
         )
         if (parsed.code != 200 || parsed.data?.token.isNullOrEmpty()) {
-            throw IOException("AList login failed (${parsed.code}): ${parsed.message}")
+            throw IOException("OpenList login failed (${parsed.code}): ${parsed.message}")
         }
         val fresh = parsed.data.token
         cachedToken = fresh
@@ -190,7 +190,7 @@ object AlistApiClient {
             parsed = executeRequest(port, method, path, bodyJson, token, dataSerializer)
         }
         if (parsed.code != 200) {
-            throw IOException(parsed.message.ifBlank { "AList API error ${parsed.code}" })
+            throw IOException(parsed.message.ifBlank { "OpenList API error ${parsed.code}" })
         }
         return parsed.data
     }

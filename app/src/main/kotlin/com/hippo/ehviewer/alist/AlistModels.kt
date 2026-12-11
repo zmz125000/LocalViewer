@@ -43,7 +43,7 @@ data class AlistDriverItem(
         .filter { it.isNotEmpty() }
 
     /**
-     * Evaluates AList's `show_when` UI hint, e.g. `auth_mode=token` or
+     * Evaluates OpenList's `show_when` UI hint, e.g. `auth_mode=token` or
      * `auth_mode=token|client_credentials`. Empty means always shown.
      */
     fun isVisibleFor(values: Map<String, String>): Boolean {
@@ -128,7 +128,7 @@ data class AlistStorage(
     val downProxySign: Boolean = true,
 ) {
     val displayLabel: String
-        get() = mountPath.trim().trim('/').ifBlank { driver.ifBlank { "AList" } }
+        get() = mountPath.trim().trim('/').ifBlank { driver.ifBlank { "OpenList" } }
 
     companion object {
         const val WEBDAV_POLICY_NATIVE_PROXY = "native_proxy"

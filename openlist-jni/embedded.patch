@@ -1,0 +1,128 @@
+--- a/internal/bootstrap/db.go
++++ b/internal/bootstrap/db.go
+@@ -1,7 +1,6 @@
+ package bootstrap
+ 
+ import (
+-	"fmt"
+ 	stdlog "log"
+ 	"strings"
+ 	"time"
+@@ -10,8 +9,6 @@
+ 	"github.com/OpenListTeam/OpenList/v4/internal/conf"
+ 	"github.com/OpenListTeam/OpenList/v4/internal/db"
+ 	log "github.com/sirupsen/logrus"
+-	"gorm.io/driver/mysql"
+-	"gorm.io/driver/postgres"
+ 	"gorm.io/gorm"
+ 	"gorm.io/gorm/logger"
+ 	"gorm.io/gorm/schema"
+@@ -52,30 +49,6 @@
+ 				}
+ 				dB, err = gorm.Open(openSQLite(database.DBFile), gormConfig)
+ 			}
+-		case "mysql":
+-			{
+-				dsn := database.DSN
+-				if dsn == "" {
+-					//[username[:password]@][protocol[(address)]]/dbname[?param1=value1&...&paramN=valueN]
+-					dsn = fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=utf8mb4&parseTime=True&loc=Local&tls=%s",
+-						database.User, database.Password, database.Host, database.Port, database.Name, database.SSLMode)
+-				}
+-				dB, err = gorm.Open(mysql.Open(dsn), gormConfig)
+-			}
+-		case "postgres":
+-			{
+-				dsn := database.DSN
+-				if dsn == "" {
+-					if database.Password != "" {
+-						dsn = fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%d sslmode=%s TimeZone=Asia/Shanghai",
+-							database.Host, database.User, database.Password, database.Name, database.Port, database.SSLMode)
+-					} else {
+-						dsn = fmt.Sprintf("host=%s user=%s dbname=%s port=%d sslmode=%s TimeZone=Asia/Shanghai",
+-							database.Host, database.User, database.Name, database.Port, database.SSLMode)
+-					}
+-				}
+-				dB, err = gorm.Open(postgres.Open(dsn), gormConfig)
+-			}
+ 		default:
+ 			log.Fatalf("not supported database type: %s", database.Type)
+ 		}
+--- a/internal/search/import.go
++++ b/internal/search/import.go
+@@ -1,8 +1,6 @@
+ package search
+ 
+ import (
+-	_ "github.com/OpenListTeam/OpenList/v4/internal/search/bleve"
+ 	_ "github.com/OpenListTeam/OpenList/v4/internal/search/db"
+ 	_ "github.com/OpenListTeam/OpenList/v4/internal/search/db_non_full_text"
+-	_ "github.com/OpenListTeam/OpenList/v4/internal/search/meilisearch"
+ )
+--- a/internal/bootstrap/storage.go
++++ b/internal/bootstrap/storage.go
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"context"
++	"fmt"
+ 
+ 	"github.com/OpenListTeam/OpenList/v4/internal/conf"
+ 	"github.com/OpenListTeam/OpenList/v4/internal/db"
+@@ -11,9 +12,15 @@
+ )
+ 
+ func LoadStorages() {
++	if err := LoadStoragesForEmbedded(); err != nil {
++		utils.Log.Fatal(err)
++	}
++}
++
++func LoadStoragesForEmbedded() error {
+ 	storages, err := db.GetEnabledStorages()
+ 	if err != nil {
+-		utils.Log.Fatalf("failed get enabled storages: %+v", err)
++		return fmt.Errorf("load OpenList storages: %w", err)
+ 	}
+ 	go func(storages []model.Storage) {
+ 		for i := range storages {
+@@ -27,4 +34,5 @@
+ 		}
+ 		conf.SendStoragesLoadedSignal()
+ 	}(storages)
++	return nil
+ }
+--- a/server/middlewares/check.go
++++ b/server/middlewares/check.go
+@@ -10,7 +10,10 @@
+ )
+ 
+ func StoragesLoaded(c *gin.Context) {
+-	if !conf.StoragesLoaded {
++	ready := conf.StoragesLoadSignal()
++	select {
++	case <-ready:
++	default:
+ 		if utils.SliceContains([]string{"", "/", "/favicon.ico"}, c.Request.URL.Path) {
+ 			c.Next()
+ 			return
+@@ -23,7 +26,7 @@
+ 			}
+ 		}
+ 		select {
+-		case <-conf.StoragesLoadSignal():
++		case <-ready:
+ 		case <-c.Request.Context().Done():
+ 			c.Abort()
+ 			return
+--- a/server/handles/storage.go
++++ b/server/handles/storage.go
+@@ -88,7 +88,7 @@
+ 		return
+ 	}
+ 	common.SuccessResp(c, common.PageResp{
+-		Content: makeStorageResp(c, storages),
++		Content: storages,
+ 		Total:   total,
+ 	})
+ }

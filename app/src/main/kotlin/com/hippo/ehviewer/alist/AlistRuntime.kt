@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import splitties.init.appCtx
 
-/** Lifecycle and mount management for the embedded AList server. */
+/** Lifecycle and mount management for the embedded OpenList server. */
 object AlistRuntime {
     const val LOOPBACK_HOST = "127.0.0.1"
     const val ADMIN_USER = "admin"
@@ -31,9 +31,9 @@ object AlistRuntime {
     val drivers: StateFlow<Map<String, AlistDriverInfo>> = _drivers.asStateFlow()
 
     private val dataDir: File
-        get() = File(appCtx.filesDir, "alist")
+        get() = File(appCtx.filesDir, "openlist")
 
-    fun hasExistingData(): Boolean = File(dataDir, "data.db").exists()
+    fun hasExistingData(): Boolean = File(dataDir, "data.db").exists() || File(appCtx.filesDir, "alist/data.db").exists()
 
     private fun currentPortOrNull(): Int? = (_state.value as? AlistServerState.Running)
         ?.port?.takeIf { it == AlistJni.getPort() }
@@ -50,7 +50,7 @@ object AlistRuntime {
     suspend fun resolveMount(storageId: Long): Pair<Int, String> {
         val port = currentPortOrNull() ?: ensureStarted().getOrThrow()
         val mount = _storages.value.firstOrNull { it.id == storageId && !it.disabled }
-            ?: throw IOException("AList storage $storageId is unavailable")
+            ?: throw IOException("OpenList storage $storageId is unavailable")
         return port to mount.mountPath
     }
 
@@ -58,7 +58,7 @@ object AlistRuntime {
         currentPortOrNull()?.let { return it }
         if (!AlistJni.isAvailable) {
             _state.value = AlistServerState.Unavailable
-            throw IOException("Embedded AList native library is not bundled for this ABI")
+            throw IOException("Embedded OpenList native library is not bundled for this ABI")
         }
         _state.value = AlistServerState.Starting
         try {
@@ -66,7 +66,7 @@ object AlistRuntime {
             val password = AlistPasswordStore.getOrCreateAdminPassword()
             val error = AlistJni.start(dataDir.absolutePath, LOOPBACK_HOST, 0, password)
             if (error.isNotEmpty()) throw IOException(error)
-            val port = AlistJni.getPort().takeIf { it > 0 } ?: throw IOException("AList started without a valid port")
+            val port = AlistJni.getPort().takeIf { it > 0 } ?: throw IOException("OpenList started without a valid port")
             awaitReady(port)
             refreshStoragesLocked(port)
             _state.value = AlistServerState.Running(port, AlistJni.getVersion())
@@ -76,7 +76,7 @@ object AlistRuntime {
             _state.value = if (failure is CancellationException) {
                 AlistServerState.Stopped
             } else {
-                AlistServerState.Error(failure.message ?: "Failed to start AList")
+                AlistServerState.Error(failure.message ?: "Failed to start OpenList")
             }
             throw failure
         }
@@ -123,7 +123,7 @@ object AlistRuntime {
 
     private suspend fun <T> changeStorage(change: suspend (Int) -> Result<T>): Result<T> = withServer { port ->
         val result = change(port)
-        // AList can persist a source even if its driver fails to initialize.
+        // OpenList can persist a source even if its driver fails to initialize.
         refreshStoragesLocked(port)
         result.getOrThrow()
     }
@@ -146,7 +146,7 @@ object AlistRuntime {
             while (!AlistApiClient.ping(port)) delay(150)
             true
         }
-        if (ready != true) throw IOException("AList did not finish loading its storages")
+        if (ready != true) throw IOException("OpenList did not finish loading its storages")
     }
 
     private suspend fun refreshStoragesLocked(port: Int): List<AlistStorage> {

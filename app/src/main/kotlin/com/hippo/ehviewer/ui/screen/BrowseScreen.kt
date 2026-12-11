@@ -463,7 +463,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
-                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_alist),
+                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_openlist),
                             contentDescription = stringResource(R.string.alist_add_storage),
                         )
                     }
@@ -543,7 +543,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                             icon = {
                                 if (isAlist) {
                                     Icon(
-                                        painter = painterResource(com.hippo.ehviewer.R.drawable.ic_alist),
+                                        painter = painterResource(com.hippo.ehviewer.R.drawable.ic_openlist),
                                         contentDescription = null,
                                     )
                                 } else {
@@ -675,7 +675,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                                 leadingContent = {
                                     if (isAlist) {
                                         Icon(
-                                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_alist),
+                                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_openlist),
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                         )
@@ -791,7 +791,7 @@ internal fun storageKindIcon(volume: UsbVolume) = when (volume.kind) {
 internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourceEntity): String {
     if (AlistWebDavBridge.isAlistSource(source)) {
         val mount = source.pathPrefix.trim().trim('/')
-        return if (mount.isEmpty()) "AList" else "AList · /$mount"
+        return if (mount.isEmpty()) "OpenList" else "OpenList · /$mount"
     }
     return buildString {
         append(source.baseUrl.trimEnd('/'))

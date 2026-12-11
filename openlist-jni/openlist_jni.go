@@ -7,6 +7,7 @@ import "C"
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net"
@@ -18,23 +19,25 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alist-org/alist/v3/cmd/flags"
-	_ "github.com/alist-org/alist/v3/drivers"
-	"github.com/alist-org/alist/v3/drivers/base"
-	"github.com/alist-org/alist/v3/internal/bootstrap"
-	"github.com/alist-org/alist/v3/internal/bootstrap/data"
-	"github.com/alist-org/alist/v3/internal/bootstrap/patch/v3_46_0"
-	"github.com/alist-org/alist/v3/internal/conf"
-	alistnet "github.com/alist-org/alist/v3/internal/net"
-	"github.com/alist-org/alist/v3/internal/op"
-	"github.com/alist-org/alist/v3/internal/sign"
-	"github.com/alist-org/alist/v3/pkg/utils"
-	"github.com/alist-org/alist/v3/server"
-	"github.com/alist-org/alist/v3/server/common"
-	"github.com/alist-org/alist/v3/server/handles"
-	"github.com/alist-org/alist/v3/server/middlewares"
+	"github.com/OpenListTeam/OpenList/v4/cmd/flags"
+	_ "github.com/OpenListTeam/OpenList/v4/drivers"
+	"github.com/OpenListTeam/OpenList/v4/drivers/base"
+	"github.com/OpenListTeam/OpenList/v4/internal/bootstrap"
+	"github.com/OpenListTeam/OpenList/v4/internal/bootstrap/data"
+	"github.com/OpenListTeam/OpenList/v4/internal/conf"
+	"github.com/OpenListTeam/OpenList/v4/internal/model"
+	opennet "github.com/OpenListTeam/OpenList/v4/internal/net"
+	"github.com/OpenListTeam/OpenList/v4/internal/op"
+	"github.com/OpenListTeam/OpenList/v4/internal/sign"
+	"github.com/OpenListTeam/OpenList/v4/pkg/utils"
+	"github.com/OpenListTeam/OpenList/v4/server"
+	"github.com/OpenListTeam/OpenList/v4/server/common"
+	"github.com/OpenListTeam/OpenList/v4/server/handles"
+	"github.com/OpenListTeam/OpenList/v4/server/middlewares"
 	"github.com/gin-gonic/gin"
+	_ "github.com/mattn/go-sqlite3"
 	"github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 var (
@@ -88,7 +91,7 @@ func alistGetPort() C.int {
 func alistGetVersion() *C.char {
 	v := conf.Version
 	if v == "" {
-		v = "3.x-embedded"
+		v = "4.x-embedded"
 	}
 	return C.CString(v)
 }
@@ -96,7 +99,7 @@ func alistGetVersion() *C.char {
 func startServer(dataDir, host string, port int, adminPassword string) (err error) {
 	defer func() {
 		if failure := recover(); failure != nil {
-			err = fmt.Errorf("start AList: %v", failure)
+			err = fmt.Errorf("start OpenList: %v", failure)
 		}
 	}()
 	mu.Lock()
@@ -109,7 +112,7 @@ func startServer(dataDir, host string, port int, adminPassword string) (err erro
 		return errors.New("dataDir must not be empty")
 	}
 	if host != "127.0.0.1" || adminPassword == "" {
-		return errors.New("AList requires an authenticated loopback endpoint")
+		return errors.New("OpenList requires an authenticated loopback endpoint")
 	}
 
 	if !initialized {
@@ -151,7 +154,7 @@ func startServer(dataDir, host string, port int, adminPassword string) (err erro
 		}
 		mu.Unlock()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			_, _ = fmt.Fprintf(os.Stderr, "alist http server error: %v\n", err)
+			_, _ = fmt.Fprintf(os.Stderr, "OpenList HTTP server error: %v\n", err)
 		}
 	}()
 
@@ -165,36 +168,46 @@ func initialize(dataDir, adminPassword string) (err error) {
 	for _, logger := range loggers {
 		exit := logger.ExitFunc
 		defer func() { logger.ExitFunc = exit }()
-		logger.ExitFunc = func(code int) { panic(fmt.Errorf("AList initialization failed (exit %d); see AList log", code)) }
+		logger.ExitFunc = func(code int) { panic(fmt.Errorf("OpenList initialization failed (exit %d); see OpenList log", code)) }
 	}
 	defer func() {
 		if failure := recover(); failure != nil {
-			err = fmt.Errorf("initialize AList: %v", failure)
+			err = fmt.Errorf("initialize OpenList: %v", failure)
 		}
 	}()
 
 	if err := initConfig(dataDir); err != nil {
 		return err
 	}
+	if err := importAlistDatabase(dataDir); err != nil {
+		return fmt.Errorf("import AList database: %w", err)
+	}
 	bootstrap.Log()
 	bootstrap.InitDB()
-	if v3_46_0.IsLegacyRoleDetected() {
-		if err := v3_46_0.ConvertLegacyRoles(); err != nil {
-			return err
-		}
-	}
 	data.InitData()
 	bootstrap.InitStreamLimit()
-	if err := bootstrap.InitUpgradePatch(); err != nil {
-		return err
-	}
+	bootstrap.InitUpgradePatch()
 	admin, err := op.GetAdmin()
-	if err != nil {
-		return fmt.Errorf("load AList admin: %w", err)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		admin = &model.User{
+			Username:   "admin",
+			Role:       model.ADMIN,
+			BasePath:   "/",
+			Authn:      "[]",
+			Permission: 0x73FF, // OpenList admin defaults plus WebDAV write access.
+		}
+		if err := op.CreateUser(admin.SetPassword(adminPassword)); err != nil {
+			return fmt.Errorf("create OpenList admin: %w", err)
+		}
+	} else if err != nil {
+		return fmt.Errorf("load OpenList admin: %w", err)
+	} else if err := admin.ValidateRawPassword(adminPassword); err != nil {
+		if err := op.UpdateUser(admin.SetPassword(adminPassword)); err != nil {
+			return fmt.Errorf("set OpenList admin password: %w", err)
+		}
 	}
-	admin.SetPassword(adminPassword)
-	if err := op.UpdateUser(admin); err != nil {
-		return fmt.Errorf("set AList admin password: %w", err)
+	if err := saveConfigVersion(); err != nil {
+		return fmt.Errorf("save OpenList configuration: %w", err)
 	}
 	bootstrap.InitTaskManager()
 	return bootstrap.LoadStoragesForEmbedded()
@@ -202,37 +215,35 @@ func initialize(dataDir, adminPassword string) (err error) {
 
 func initConfig(dataDir string) error {
 	if !filepath.IsAbs(dataDir) {
-		return errors.New("AList data directory must be absolute")
+		return errors.New("OpenList data directory must be absolute")
 	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return err
 	}
 	flags.DataDir = dataDir
-	conf.Conf = conf.DefaultConfig()
+	conf.DataDir = dataDir
+	conf.Conf = conf.DefaultConfig(dataDir)
 	configFile := filepath.Join(dataDir, "config.json")
+	conf.ConfigPath = configFile
 	if content, err := os.ReadFile(configFile); err == nil {
 		if err := utils.Json.Unmarshal(content, conf.Conf); err != nil {
-			return fmt.Errorf("read AList configuration: %w", err)
+			return fmt.Errorf("read OpenList configuration: %w", err)
 		}
-	} else if errors.Is(err, os.ErrNotExist) {
-		conf.Conf.LastLaunchedVersion = conf.Version
-		content, err := utils.Json.MarshalIndent(conf.Conf, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(configFile, content, 0o600); err != nil {
-			return err
-		}
-	} else {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	bootstrap.LastLaunchedVersion = conf.Conf.LastLaunchedVersion
+	if bootstrap.LastLaunchedVersion == "" {
+		// Run the OpenList driver migrations on the first start, including imports
+		// from the app's embedded AList v3.66 database.
+		bootstrap.LastLaunchedVersion = "v3.66.0"
+	}
 	if conf.Conf.Database.Type != "sqlite3" {
-		return errors.New("embedded AList supports only SQLite")
+		return errors.New("embedded OpenList supports only SQLite")
 	}
 	conf.Conf.Database.DBFile = filepath.Join(dataDir, "data.db")
 	conf.Conf.TempDir = filepath.Join(dataDir, "temp")
-	conf.Conf.Log.Name = filepath.Join(dataDir, "log", "alist.log")
+	conf.Conf.Log.Name = filepath.Join(dataDir, "log", "openlist.log")
 	conf.Conf.Log.MaxSize = 5
 	conf.Conf.Log.MaxBackups = 2
 	conf.Conf.Scheme.Address = "127.0.0.1"
@@ -243,34 +254,111 @@ func initConfig(dataDir string) error {
 		return err
 	}
 	if conf.Conf.MaxConcurrency > 0 {
-		alistnet.DefaultConcurrencyLimit = &alistnet.ConcurrencyLimit{Limit: conf.Conf.MaxConcurrency}
+		opennet.DefaultConcurrencyLimit = &opennet.ConcurrencyLimit{Limit: uint32(conf.Conf.MaxConcurrency)}
 	}
 	base.InitClient()
 	return nil
 }
 
+func saveConfigVersion() error {
+	if conf.Conf.LastLaunchedVersion == conf.Version {
+		return nil
+	}
+	conf.Conf.LastLaunchedVersion = conf.Version
+	content, err := utils.Json.MarshalIndent(conf.Conf, "", "  ")
+	if err != nil {
+		return err
+	}
+	staged := conf.ConfigPath + ".tmp"
+	defer os.Remove(staged)
+	if err := os.WriteFile(staged, content, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(staged, conf.ConfigPath)
+}
+
+// Preserve storage IDs and credentials without changing the database used by AList.
+func importAlistDatabase(dataDir string) error {
+	target := conf.Conf.Database.DBFile
+	if _, err := os.Stat(target); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	legacy := filepath.Join(filepath.Dir(dataDir), "alist", "data.db")
+	if legacy == target {
+		return nil
+	}
+	if _, err := os.Stat(legacy); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+
+	stagingDir, err := os.MkdirTemp(dataDir, ".alist-import-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stagingDir)
+	staged := filepath.Join(stagingDir, "data.db")
+
+	sourceURL := url.URL{Scheme: "file", Path: legacy, RawQuery: "mode=ro"}
+	source, err := sql.Open("sqlite3", sourceURL.String())
+	if err != nil {
+		return err
+	}
+	// SQLite includes committed changes from the WAL in the snapshot.
+	_, err = source.Exec("VACUUM INTO ?", staged)
+	_ = source.Close()
+	if err != nil {
+		return err
+	}
+
+	snapshot, err := sql.Open("sqlite3", staged)
+	if err != nil {
+		return err
+	}
+	// AList v3.66 stores its built-in role IDs in JSON arrays. OpenList expects
+	// the same IDs as scalar integers for the embedded admin and guest accounts.
+	_, err = snapshot.Exec(`
+		UPDATE x_users SET role = CASE username WHEN 'admin' THEN ? ELSE ? END
+		WHERE (username = 'admin' AND CAST(role AS TEXT) = '[2]')
+		   OR (username = 'guest' AND CAST(role AS TEXT) = '[1]')
+	`, model.ADMIN, model.GUEST)
+	closeErr := snapshot.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(staged, target)
+}
+
 func embeddedRouter() *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
-	router.Use(gin.Recovery(), middlewares.SessionRefresh)
+	_ = router.SetTrustedProxies(nil)
+	router.Use(gin.Recovery())
 	common.SecretKey = []byte(conf.Conf.JwtSecret)
 	router.GET("/ping", func(c *gin.Context) {
-		if !conf.StoragesLoaded.Load() {
+		select {
+		case <-conf.StoragesLoadSignal():
+			c.String(http.StatusOK, "pong")
+		default:
 			c.Status(http.StatusServiceUnavailable)
-			return
 		}
-		c.String(http.StatusOK, "pong")
 	})
 	server.WebDav(router.Group("/dav", middlewares.StoragesLoaded))
 	// Some drivers, including Alias and Netease Music, return signed URLs
-	// pointing back to AList for the actual file contents.
-	files := router.Group("", middlewares.StoragesLoaded, requireSignedFile)
+	// pointing back to OpenList for the actual file contents.
+	files := router.Group("", middlewares.StoragesLoaded, middlewares.PathParse, requireSignedFile)
 	files.GET("/d/*path", handles.Down)
 	files.HEAD("/d/*path", handles.Down)
 	files.GET("/p/*path", handles.Proxy)
 	files.HEAD("/p/*path", handles.Proxy)
 	router.POST("/api/auth/login", handles.Login)
-	admin := router.Group("/api/admin", middlewares.Auth, middlewares.AuthAdmin)
+	admin := router.Group("/api/admin", middlewares.Auth(false), middlewares.AuthAdmin)
 	admin.GET("/driver/list", handles.ListDriverInfo)
 	admin.GET("/storage/list", handles.ListStorages)
 	admin.POST("/storage/create", middlewares.StoragesLoaded, handles.CreateStorage)
@@ -283,12 +371,11 @@ func embeddedRouter() *gin.Engine {
 }
 
 func requireSignedFile(c *gin.Context) {
-	path := utils.FixAndCleanPath(c.Param("path"))
+	path := c.Request.Context().Value(conf.PathKey).(string)
 	if err := sign.Verify(path, strings.TrimSuffix(c.Query("sign"), "/")); err != nil {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	c.Set("path", path)
 	c.Next()
 }
 

@@ -44,7 +44,7 @@ object AppConfig {
     } ?: "universal"
 
     /**
-     * Installed release channel: `default`, `easytier`, or `alist`.
+     * Installed release channel: `default`, `easytier`, `alist`, or `openlist`.
      * Must match the token in GitHub asset names
      * (`LocalViewer-<tag>-default-arm64-v8a.apk` / `…-easytier-arm64-v8a.apk`).
      * The release channels use the `default` product flavor.

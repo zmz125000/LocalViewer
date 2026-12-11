@@ -184,7 +184,7 @@ fun AlistStorageEditDialog(
                     }
                 }
             }.onFailure { err ->
-                loadError = err.message ?: "Failed to start AList"
+                loadError = err.message ?: "Failed to start OpenList"
             }
             loadingDrivers = false
         }

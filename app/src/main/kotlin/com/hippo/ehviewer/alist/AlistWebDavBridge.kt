@@ -6,7 +6,7 @@ import com.hippo.ehviewer.webdav.WebDavRepository
 import java.io.IOException
 import java.net.URI
 
-/** Maps AList storage IDs to persistent WebDAV source IDs used by history and favorites. */
+/** Maps OpenList storage IDs to persistent WebDAV source IDs used by history and favorites. */
 object AlistWebDavBridge {
     private const val MANAGED_BASE_URL = "http://127.0.0.1/dav/"
 
@@ -23,7 +23,7 @@ object AlistWebDavBridge {
         if (WebDavPasswordStore.get(source.id) != password) return null
         AlistRuntime.ensureStarted().getOrThrow()
         return WebDavRepository.load(source.id)?.alistStorageId
-            ?: throw IOException("AList could not identify the existing mount ${source.displayName}")
+            ?: throw IOException("OpenList could not identify the existing mount ${source.displayName}")
     }
 
     suspend fun syncStorages(storages: List<AlistStorage>) {

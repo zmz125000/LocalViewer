@@ -189,7 +189,7 @@ fun AddMediaSourceDialog(
                         },
                     )
                     SourceAccessOption(
-                        icon = ImageVector.vectorResource(com.hippo.ehviewer.R.drawable.ic_alist),
+                        icon = ImageVector.vectorResource(com.hippo.ehviewer.R.drawable.ic_openlist),
                         title = stringResource(R.string.alist_add_storage),
                         onClick = {
                             onDismiss()

@@ -1,28 +1,33 @@
 # Native libraries
 
-## AList native library
+## OpenList native library
 
-The `arm64-v8a` JNI library bundles **AList v3** (`github.com/alist-org/alist/v3`),
-compiled as a stripped Go `c-shared` library via [`alist-jni/`](../../../../alist-jni/).
-It keeps all AList drivers and serves WebDAV, signed driver file URLs, and the
-storage-management API. The embedded build uses SQLite and has no web frontend.
-The AList APK packages its native libraries with ZIP compression.
+The arm64 JNI library bundles [OpenList v4.2.10](https://github.com/OpenListTeam/OpenList/tree/v4.2.10)
+from commit `7c26f1012c2951441233dce4ef309753fc76165d`.
+The embedded build keeps the storage drivers and serves WebDAV, signed driver
+URLs, and the storage-management API over loopback. It uses SQLite and builds
+without the web frontend, MySQL, PostgreSQL, or the external search engines.
+The release APK packages OpenList and EasyTier with ZIP compression.
+On the first launch after updating from AList, the app imports a SQLite
+snapshot into its OpenList data directory and preserves the mount IDs.
 
-Build environment: Linux x86_64, Go `1.25.0`, Android NDK `29.0.14206865`,
-Android API 31 (`aarch64-linux-android31-clang`). All ELF `LOAD` segments have
-16 KiB (`0x4000`) alignment.
+The build uses Linux x86_64, Go `1.27.3`, Android NDK `29.0.14206865`,
+and Android API 31. The resulting library uses 16 KiB ELF load alignment.
 
-To rebuild with the upstream source at `samples/alist` (AList `v3.66.0`, commit
-`92e745360766cce32564f94a468cb576f577d27e`):
+To rebuild, clone the upstream repository into `samples/OpenList` and run:
 
 ```bash
-./alist-jni/build.sh
+./openlist-jni/build.sh
 ```
+
+The script stages the pinned revision, applies [the embedded build patch](../../../../openlist-jni/embedded.patch),
+and compiles [the JNI bridge](../../../../openlist-jni/). OpenList source is
+available under the [AGPL-3.0 license](https://github.com/OpenListTeam/OpenList/blob/v4.2.10/LICENSE).
 
 Bundled library SHA-256 checksum:
 
 ```text
-3783ac4073216e8f21243e52788c0473431b4d8b50ea4c531c3215bb5453fff6  libalist_jni.so
+20b6a1a4e14521a42305dd8776b351d108069edcb456b0e7b3faf32e384eefec  libopenlist_jni.so
 ```
 
 ## EasyTier native library
