@@ -604,22 +604,18 @@ suspend inline fun <T> useStreamArchivePageLoader(
                                 ensureActive()
                                 check(buffer.isDirect)
                                 val written = ArchiveStreamPageCache.writePage(cacheKey, index, ext, buffer)
-                                val finalPath = if (NetworkCacheCompression.isActiveForExtension(ext)) {
-                                    NetworkCacheCompression.compressFileIfNeeded(
-                                        File(written.toString()),
-                                        written,
-                                        "page.$ext",
-                                    ) ?: written
-                                } else {
-                                    written
+                                pagePaths[index] = written
+                                if (NetworkCacheCompression.isActiveForExtension(ext)) {
+                                    NetworkCacheCompression.scheduleBackgroundCompress(written, "page.$ext") { compressed ->
+                                        pagePaths[index] = compressed
+                                    }
                                 }
-                                pagePaths[index] = finalPath
                                 // Promote to offline-capable as soon as every page is mapped
                                 // (don't wait for close — close often only saw a subset in pagePaths).
                                 markCompleteIfReady()
                                 // No warm(next): readahead extend-tail + pipeline continue the
                                 // sequential high-water without re-GETting overlapping ranges.
-                                finalPath
+                                written
                             } finally {
                                 releaseByteBuffer(buffer)
                             }
