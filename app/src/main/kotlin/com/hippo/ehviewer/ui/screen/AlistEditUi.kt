@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +60,7 @@ import com.hippo.ehviewer.alist.CloudDriveAuthorization
 import com.hippo.ehviewer.alist.OPENLIST_TOKEN_PAGE
 import com.hippo.ehviewer.alist.automaticAuthorization
 import com.hippo.ehviewer.alist.setupFields
+import com.hippo.ehviewer.alist.storageSetupGuideUrl
 import com.hippo.ehviewer.alist.supportsTokenPage
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -133,6 +135,15 @@ fun AlistStorageEditDialog(
     val noBrowser = stringResource(R.string.alist_no_browser)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    fun openInBrowser(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            scope.launch { snackbarHostState.showSnackbar(noBrowser) }
+        }
+    }
     val drivers by AlistRuntime.drivers.collectAsState()
     val storages by AlistRuntime.storages.collectAsState()
 
@@ -397,23 +408,23 @@ fun AlistStorageEditDialog(
                     }
                 }
 
-                if (driverInfo?.supportsTokenPage == true) {
-                    TextButton(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, OPENLIST_TOKEN_PAGE.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: ActivityNotFoundException) {
-                                scope.launch { snackbarHostState.showSnackbar(noBrowser) }
-                            }
-                        },
-                        enabled = !saving,
-                    ) {
-                        Text(stringResource(R.string.alist_get_token))
-                    }
-                }
-
                 if (selectedDriver.isNotBlank()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (driverInfo?.supportsTokenPage == true) {
+                            TextButton(
+                                onClick = { openInBrowser(OPENLIST_TOKEN_PAGE) },
+                                enabled = !saving,
+                            ) {
+                                Text(stringResource(R.string.alist_get_token))
+                            }
+                        }
+                        TextButton(
+                            onClick = { openInBrowser(storageSetupGuideUrl(selectedDriver)) },
+                            enabled = !saving,
+                        ) {
+                            Text(stringResource(R.string.alist_storage_setup_guide))
+                        }
+                    }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Row(
                         modifier = Modifier

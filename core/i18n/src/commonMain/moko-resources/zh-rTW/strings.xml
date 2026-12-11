@@ -1403,6 +1403,7 @@
     <string name="alist_no_matching_drivers">沒有符合的驅動</string>
     <string name="alist_automatic_sign_in">自動登入</string>
     <string name="alist_get_token">取得權杖</string>
+    <string name="alist_storage_setup_guide">儲存空間設定指南</string>
     <string name="alist_no_browser">沒有可用的瀏覽器。</string>
     <string name="alist_qr_scan">請用另一部裝置上的雲端硬碟應用程式掃描此 QR Code。</string>
     <string name="alist_qr_confirm">請在雲端硬碟應用程式中確認登入。</string>
