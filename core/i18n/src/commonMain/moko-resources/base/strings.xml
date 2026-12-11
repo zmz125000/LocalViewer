@@ -1559,6 +1559,12 @@
     <string name="alist_driver">Driver</string>
     <string name="alist_select_driver">Select cloud drive driver</string>
     <string name="alist_no_matching_drivers">No matching drivers</string>
+    <string name="alist_automatic_sign_in">Automatic sign-in</string>
+    <string name="alist_qr_scan">Scan this QR code with the cloud drive app on another device.</string>
+    <string name="alist_qr_confirm">Approve sign-in in the cloud drive app.</string>
+    <string name="alist_qr_authorized">Signed in. Save to apply the credentials.</string>
+    <string name="alist_qr_failed">Could not sign in. Try again or enter credentials manually.</string>
+    <string name="alist_qr_expired">The sign-in code expired. Try again.</string>
     <string name="alist_mount_path">Mount path</string>
     <string name="alist_webdav_policy">WebDAV policy</string>
     <string name="alist_cache_expiration">Cache expiration (min)</string>

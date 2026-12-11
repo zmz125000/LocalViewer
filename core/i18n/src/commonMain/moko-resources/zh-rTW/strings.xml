@@ -1401,6 +1401,12 @@
     <string name="alist_driver">驅動</string>
     <string name="alist_select_driver">選擇雲端硬碟驅動</string>
     <string name="alist_no_matching_drivers">沒有符合的驅動</string>
+    <string name="alist_automatic_sign_in">自動登入</string>
+    <string name="alist_qr_scan">請用另一部裝置上的雲端硬碟應用程式掃描此 QR Code。</string>
+    <string name="alist_qr_confirm">請在雲端硬碟應用程式中確認登入。</string>
+    <string name="alist_qr_authorized">已登入。儲存後套用憑證。</string>
+    <string name="alist_qr_failed">無法登入。請重試或手動輸入憑證。</string>
+    <string name="alist_qr_expired">登入 QR Code 已過期，請重試。</string>
     <string name="alist_mount_path">掛載路徑</string>
     <string name="alist_webdav_policy">WebDAV 策略</string>
     <string name="alist_cache_expiration">快取過期時間（分鐘）</string>
