@@ -1524,6 +1524,8 @@
     <string name="alist_select_driver">选择网盘驱动</string>
     <string name="alist_no_matching_drivers">没有匹配的驱动</string>
     <string name="alist_automatic_sign_in">自动登录</string>
+    <string name="alist_get_token">获取令牌</string>
+    <string name="alist_no_browser">没有可用的浏览器。</string>
     <string name="alist_qr_scan">请用另一台设备上的网盘应用扫描此二维码。</string>
     <string name="alist_qr_confirm">请在网盘应用中确认登录。</string>
     <string name="alist_qr_authorized">已登录。保存后应用凭据。</string>
