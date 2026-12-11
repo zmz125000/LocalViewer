@@ -366,7 +366,7 @@ fun AlistStorageEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (authorization != null && driverInfo != null) {
+                if (authorization != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
