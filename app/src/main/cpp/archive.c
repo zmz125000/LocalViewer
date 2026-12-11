@@ -87,6 +87,9 @@ static archive_ctx **ctx_pool = NULL;
 static pthread_mutex_t buffer_mutex = PTHREAD_MUTEX_INITIALIZER;
 static void *decode_buffer[MAX_PARALLEL_DECOMP];
 static bool need_encrypt = false;
+static jboolean last_open_sort_entries = JNI_FALSE;
+static bool last_open_cover_only = false;
+static bool last_open_progressive_tar = false;
 static char *passwd = NULL;
 static void *archiveAddr = MAP_FAILED;
 static size_t archiveSize = 0;
@@ -1691,8 +1694,13 @@ static jint archive_open_stream_single_pass(jboolean sort_entries, bool cover_on
 static jint archive_open_common(JNIEnv *env, jboolean sort_entries, bool cover_only,
                                 bool progressive_tar) {
     EH_UNUSED(env);
+    last_open_sort_entries = sort_entries;
+    last_open_cover_only = cover_only;
+    last_open_progressive_tar = progressive_tar;
     archive_ctx *ctx = NULL;
-    ctx_pool = calloc(CTX_POOL_SIZE, sizeof(archive_ctx **));
+    if (!ctx_pool) {
+        ctx_pool = calloc(CTX_POOL_SIZE, sizeof(archive_ctx **));
+    }
 
     // Stream: ZIP full CD, or TAR progressive / full.
     if (use_stream_io) {
@@ -1958,7 +1966,7 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_solidNextPlayable(JNIEnv *env, jclass thiz
             pthread_mutex_unlock(&stream_mutex);
             return -1; // treat as end; isArchiveScanLimited distinguishes budget
         }
-        if (archive_entry_is_encrypted(solid_ctx->entry))
+        if (archive_entry_is_encrypted(solid_ctx->entry) && !passwd)
             need_encrypt = true;
         if (!archive_entry_is_playable(solid_ctx->entry)) {
             // Consume non-image bodies so solid stream advances.
@@ -2043,6 +2051,78 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_solidExtractCurrentToFd(JNIEnv *env, jclas
     LOGE("%s%s", "solidExtractCurrentToFd: ", archive_error_string(solid_ctx->arc));
     pthread_mutex_unlock(&stream_mutex);
     return JNI_FALSE;
+}
+
+/** Extract current playable member into a RAM jbyteArray (no disk I/O). Advances cursor on success. */
+JNIEXPORT jbyteArray JNICALL
+Java_com_hippo_ehviewer_jni_ArchiveKt_solidExtractCurrentToBytes(JNIEnv *env, jclass thiz) {
+    EH_UNUSED(thiz);
+    pthread_mutex_lock(&stream_mutex);
+    if (!use_solid_seq || !solid_ctx || !solid_have_current) {
+        pthread_mutex_unlock(&stream_mutex);
+        return NULL;
+    }
+    const size_t MAX_BYTES = 256U * 1024U * 1024U;
+    size_t cap = (solid_unc_size > 0 && (size_t) solid_unc_size <= MAX_BYTES)
+        ? (size_t) solid_unc_size
+        : (256U * 1024U);
+    if (cap < 4096U) cap = 4096U;
+    uint8_t *buf = (uint8_t *) malloc(cap);
+    if (!buf) {
+        pthread_mutex_unlock(&stream_mutex);
+        return NULL;
+    }
+    size_t len = 0;
+    int ok = 1;
+    for (;;) {
+        if (len == cap) {
+            if (cap >= MAX_BYTES) {
+                LOGE("solidExtractCurrentToBytes: member exceeds %zu bytes", MAX_BYTES);
+                ok = 0;
+                break;
+            }
+            size_t new_cap = cap * 2;
+            if (new_cap > MAX_BYTES) new_cap = MAX_BYTES;
+            uint8_t *grown = (uint8_t *) realloc(buf, new_cap);
+            if (!grown) {
+                ok = 0;
+                break;
+            }
+            buf = grown;
+            cap = new_cap;
+        }
+        size_t want = cap - len;
+        if (want > 256U * 1024U) want = 256U * 1024U;
+        la_ssize_t n = archive_read_data(solid_ctx->arc, buf + len, want);
+        if (n > 0) {
+            len += (size_t) n;
+        } else if (n == 0) {
+            break;
+        } else {
+            LOGE("%s%s", "solidExtractCurrentToBytes: ", archive_error_string(solid_ctx->arc));
+            ok = 0;
+            break;
+        }
+    }
+    if (!ok) {
+        free(buf);
+        pthread_mutex_unlock(&stream_mutex);
+        return NULL;
+    }
+    solid_have_current = 0;
+    solid_next_index++;
+    pthread_mutex_unlock(&stream_mutex);
+
+    if ((*env)->ExceptionCheck(env)) {
+        free(buf);
+        return NULL;
+    }
+    jbyteArray out = (*env)->NewByteArray(env, (jsize) len);
+    if (out && len > 0) {
+        (*env)->SetByteArrayRegion(env, out, 0, (jsize) len, (const jbyte *) buf);
+    }
+    free(buf);
+    return out;
 }
 
 /** Skip current playable body without writing (still decompresses solid). Advances cursor. */
@@ -2169,6 +2249,37 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_closeArchive(JNIEnv *env, jclass thiz) {
     pthread_mutex_unlock(&stream_mutex);
 }
 
+JNIEXPORT jint JNICALL
+Java_com_hippo_ehviewer_jni_ArchiveKt_getArchiveEntryCount(JNIEnv *env, jclass thiz) {
+    EH_UNUSED(env);
+    EH_UNUSED(thiz);
+    return (jint) entryCount;
+}
+
+static bool probe_first_encrypted_entry(struct archive *arc) {
+    // Drain up to 32 MiB of the first encrypted playable entry so formats without a
+    // header MAC (notably 7-Zip Copy+AES, which checks CRC32 at entry EOF) reliably
+    // reject wrong passphrases instead of succeeding on the first 4 KiB.
+    const size_t PROBE_BUF_SIZE = 64 * 1024;
+    const size_t MAX_PROBE_BYTES = 32 * 1024 * 1024;
+    uint8_t *buf = (uint8_t *) malloc(PROBE_BUF_SIZE);
+    if (!buf) return false;
+    size_t total = 0;
+    bool ok = true;
+    while (total < MAX_PROBE_BYTES) {
+        la_ssize_t n = archive_read_data(arc, buf, PROBE_BUF_SIZE);
+        if (n < 0) {
+            LOGE("%s%s", "Archive password probe failed: ", archive_error_string(arc));
+            ok = false;
+            break;
+        }
+        if (n == 0) break;
+        total += (size_t) n;
+    }
+    free(buf);
+    return ok;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_hippo_ehviewer_jni_ArchiveKt_needPassword(JNIEnv *env, jclass thiz) {
     EH_UNUSED(env);
@@ -2201,30 +2312,50 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_providePassword(JNIEnv *env, jclass thiz, 
             pthread_mutex_unlock(&stream_mutex);
             return JNI_FALSE;
         }
-        // Probe first encrypted playable.
-        char tmpBuf[4096];
-        while (archive_read_next_header(solid_ctx->arc, &solid_ctx->entry) == ARCHIVE_OK) {
+        bool saw_header = false;
+        int hr;
+        while ((hr = archive_read_next_header(solid_ctx->arc, &solid_ctx->entry)) == ARCHIVE_OK) {
+            saw_header = true;
             if (!archive_entry_is_playable(solid_ctx->entry)) {
                 archive_read_data_skip(solid_ctx->arc);
                 continue;
             }
             if (archive_entry_is_encrypted(solid_ctx->entry)) {
-                if (archive_read_data(solid_ctx->arc, tmpBuf, sizeof(tmpBuf)) < ARCHIVE_OK) {
-                    LOGE("%s%s", "Solid password probe failed: ", archive_error_string(solid_ctx->arc));
+                if (!probe_first_encrypted_entry(solid_ctx->arc)) {
                     ret = false;
                 }
             }
             break;
+        }
+        if (!saw_header && hr != ARCHIVE_EOF) {
+            LOGE("%s%s", "Solid header password probe failed: ", archive_error_string(solid_ctx->arc));
+            ret = false;
         }
         // Re-open clean for pull API after probe.
         archive_release_ctx(solid_ctx);
         solid_ctx = archive_alloc_solid_seq_ctx();
         solid_next_index = 0;
         solid_have_current = 0;
-        need_encrypt = false;
+        if (ret && solid_ctx != NULL) {
+            need_encrypt = false;
+        } else {
+            need_encrypt = true;
+        }
         jboolean result = ret && solid_ctx != NULL;
         pthread_mutex_unlock(&stream_mutex);
         return result;
+    }
+
+    // Header-encrypted archive (RAR5 -hp / 7z -mhe): initial open returned 0 entries.
+    // Re-index now that passwd is set.
+    if (entryCount == 0) {
+        jint indexed = archive_open_common(
+                env, last_open_sort_entries, last_open_cover_only, last_open_progressive_tar);
+        if (indexed <= 0) {
+            need_encrypt = true;
+            pthread_mutex_unlock(&stream_mutex);
+            return JNI_FALSE;
+        }
     }
 
     ctx = archive_alloc_ctx();
@@ -2232,19 +2363,25 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_providePassword(JNIEnv *env, jclass thiz, 
         pthread_mutex_unlock(&stream_mutex);
         return JNI_FALSE;
     }
-    char tmpBuf[4096];
-    while (archive_read_next_header(ctx->arc, &entry) == ARCHIVE_OK) {
+    bool saw_header = false;
+    int hr;
+    while ((hr = archive_read_next_header(ctx->arc, &entry)) == ARCHIVE_OK) {
+        saw_header = true;
         if (!archive_entry_is_playable(entry))
             continue;
         if (!archive_entry_is_encrypted(entry))
             continue;
-        if (archive_read_data(ctx->arc, tmpBuf, 4096) < ARCHIVE_OK) {
-            LOGE("%s%s", "Archive read failed: ", archive_error_string(ctx->arc));
+        if (!probe_first_encrypted_entry(ctx->arc)) {
             ret = false;
         }
         break;
     }
+    if (!saw_header && hr != ARCHIVE_EOF) {
+        LOGE("%s%s", "Archive header read failed: ", archive_error_string(ctx->arc));
+        ret = false;
+    }
     archive_release_ctx(ctx);
+    need_encrypt = !ret;
     pthread_mutex_unlock(&stream_mutex);
     return ret;
 }

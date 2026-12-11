@@ -172,15 +172,32 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                 }
             }
             val disableNetworkCache = Settings.disableReaderNetworkCache.asMutableState()
+            val allowNetworkCacheArchives = Settings.readerAllowNetworkCacheArchives.asMutableState()
             SwitchPreference(
                 title = stringResource(id = R.string.settings_advanced_disable_reader_network_cache),
                 summary = stringResource(id = R.string.settings_advanced_disable_reader_network_cache_summary),
                 state = disableNetworkCache,
             )
             AnimatedVisibility(visible = disableNetworkCache.value) {
-                SwitchPreference(
-                    title = stringResource(id = R.string.settings_reader_allow_network_cache_raw),
-                    state = Settings.readerAllowNetworkCacheRaw.asMutableState(),
+                Column {
+                    SwitchPreference(
+                        title = stringResource(id = R.string.settings_reader_allow_network_cache_raw),
+                        state = Settings.readerAllowNetworkCacheRaw.asMutableState(),
+                    )
+                    SwitchPreference(
+                        title = stringResource(id = R.string.settings_reader_allow_network_cache_archives),
+                        summary = stringResource(id = R.string.settings_reader_allow_network_cache_archives_summary),
+                        state = allowNetworkCacheArchives,
+                    )
+                }
+            }
+            AnimatedVisibility(visible = !disableNetworkCache.value || allowNetworkCacheArchives.value) {
+                SimpleMenuPreferenceInt(
+                    title = stringResource(id = R.string.settings_reader_network_cache_compression),
+                    summary = stringResource(id = R.string.settings_reader_network_cache_compression_summary),
+                    entry = com.hippo.ehviewer.R.array.reader_network_cache_compression_entries,
+                    entryValueRes = com.hippo.ehviewer.R.array.reader_network_cache_compression_values,
+                    state = Settings.readerNetworkCacheCompression.asMutableState(),
                 )
             }
             val preloadImage = Settings.preloadImage.asMutableState()

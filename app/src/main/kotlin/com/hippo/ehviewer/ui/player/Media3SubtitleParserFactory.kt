@@ -150,17 +150,16 @@ private data class CuePositionKey(
 )
 
 /**
- * Stacks simultaneous cues that share the exact same fractional position (e.g. dual-language
- * `{\an9}` or `{\an8}` lines) with line breaks so [androidx.media3.ui.SubtitleView] does not
- * draw them on top of each other.
+ * Stacks simultaneous text cues that share the exact same position — including default/unpositioned
+ * SRT cues (`line == Cue.DIMEN_UNSET`), fractional ASS/SRT cues (`{\an1}`–`{\an9}`), and
+ * line-numbered cues — with line breaks so [androidx.media3.ui.SubtitleView] does not draw them
+ * on top of each other.
  */
 @UnstableApi
 internal fun mergeCoincidentPositionedCues(cues: List<Cue>): List<Cue> {
     if (cues.size <= 1) return cues
     val keyFor: (Cue) -> CuePositionKey? = { cue ->
-        if (cue.bitmap == null && cue.text != null &&
-            cue.line != Cue.DIMEN_UNSET && cue.lineType == Cue.LINE_TYPE_FRACTION
-        ) {
+        if (cue.bitmap == null && cue.text != null) {
             CuePositionKey(
                 line = cue.line,
                 lineType = cue.lineType,

@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.smb
 
+import android.net.InetAddresses
 import android.net.TrafficStats
 import com.ehviewer.core.util.logcat
 import com.hierynomus.protocol.transport.PacketHandlers
@@ -173,14 +174,20 @@ internal object SmbAsyncTransport {
             } catch (e: IOException) {
                 throw TransportException.Wrapper.wrap(e)
             }
-            val probed = SmbDualStack.open(remoteAddress.hostString, remoteAddress.port, CONNECT_TIMEOUT_MS.toInt()) {
-                Socket()
+            val host = remoteAddress.hostString
+            val targetAddress = if (InetAddresses.isNumericAddress(host)) {
+                InetAddresses.parseNumericAddress(host)
+            } else {
+                val probed = SmbDualStack.open(host, remoteAddress.port, CONNECT_TIMEOUT_MS.toInt()) {
+                    Socket()
+                }
+                val winner = probed.remoteSocketAddress as InetSocketAddress
+                runCatching { probed.close() }
+                winner.address
             }
-            val winner = probed.remoteSocketAddress as InetSocketAddress
-            runCatching { probed.close() }
             val channel = socketChannel(inner)
                 ?: throw TransportException("async transport has no socketChannel")
-            val future = channel.connect(InetSocketAddress(winner.address, remoteAddress.port))
+            val future = channel.connect(InetSocketAddress(targetAddress, remoteAddress.port))
             try {
                 future.get(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             } catch (e: TimeoutException) {

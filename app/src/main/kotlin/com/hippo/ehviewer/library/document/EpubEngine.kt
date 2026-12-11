@@ -7,6 +7,7 @@ import com.hippo.ehviewer.library.IMAGE_EXTENSIONS
 import com.hippo.ehviewer.library.ZipCentralDirectory
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.util.FileUtils
+import java.io.ByteArrayOutputStream
 import okio.Path
 
 /**
@@ -69,24 +70,24 @@ class EpubEngine private constructor(
     }
 
     companion object {
-        private val IMG_SRC_REGEX = Regex(
-            """(?i)(?:src|xlink:href)\s*=\s*["']([^"']+)["']""",
+        private val XML_COMMENT = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
+        private val IMG_TAG = Regex(
+            """(?is)<(?:[\w.-]+:)?(?:img|image)\b([^>]*?)/?>""",
         )
         private val CONTAINER_ROOTFILE = Regex(
-            """(?is)<rootfile[^>]*full-path\s*=\s*["']([^"']+)["']""",
+            """(?is)<(?:[\w.-]+:)?rootfile\b[^>]*full-path\s*=\s*["']([^"']+)["']""",
         )
         private val MANIFEST_ITEM = Regex(
-            """(?is)<item\b([^>]*?)/?>""",
+            """(?is)<(?:[\w.-]+:)?item\b([^>]*?)/?>""",
         )
         private val ATTR = Regex(
             """(?i)([a-zA-Z_:][\w:.-]*)\s*=\s*["']([^"']*)["']""",
         )
         private val SPINE_ITEMREF = Regex(
-            """(?is)<itemref\b([^>]*?)/?>""",
+            """(?is)<(?:[\w.-]+:)?itemref\b([^>]*?)/?>""",
         )
-        private val META_COVER = Regex(
-            """(?is)<meta\b[^>]*name\s*=\s*["']cover["'][^>]*content\s*=\s*["']([^"']+)["']""" +
-                """|(?is)<meta\b[^>]*content\s*=\s*["']([^"']+)["'][^>]*name\s*=\s*["']cover["']""",
+        private val META_TAG = Regex(
+            """(?is)<(?:[\w.-]+:)?meta\b([^>]*?)/?>""",
         )
 
         /**
@@ -152,14 +153,20 @@ class EpubEngine private constructor(
 
         private fun parseOpf(zip: ZipCentralDirectory): OpfParse? {
             val containerEntry = zip.find("META-INF/container.xml") ?: return null
-            val containerXml = zip.extract(containerEntry)?.toString(Charsets.UTF_8) ?: return null
-            val opfPath = CONTAINER_ROOTFILE.find(containerXml)?.groupValues?.get(1)
-                ?.replace('\\', '/')
-                ?.trimStart('/')
+            val containerXml = zip.extract(containerEntry)?.toString(Charsets.UTF_8)
+                ?.let(::stripComments) ?: return null
+            val rawOpfPath = CONTAINER_ROOTFILE.find(containerXml)?.groupValues?.get(1)
+                ?.let(::decodeXmlEntities)
                 ?: return null
-            val opfEntry = zip.find(opfPath) ?: return null
-            val opf = zip.extract(opfEntry)?.toString(Charsets.UTF_8) ?: return null
-            val opfDir = opfPath.substringBeforeLast('/', missingDelimiterValue = "")
+            val opfPath = percentDecode(rawOpfPath)
+                .replace('\\', '/')
+                .trimStart('/')
+            val opfEntry = zip.find(opfPath)
+                ?: zip.find(rawOpfPath.replace('\\', '/').trimStart('/'))
+                ?: return null
+            val opf = zip.extract(opfEntry)?.toString(Charsets.UTF_8)
+                ?.let(::stripComments) ?: return null
+            val opfDir = opfEntry.name.substringBeforeLast('/', missingDelimiterValue = "")
 
             val manifest = LinkedHashMap<String, ManifestItem>()
             for (m in MANIFEST_ITEM.findAll(opf)) {
@@ -171,6 +178,7 @@ class EpubEngine private constructor(
                 manifest[id] = ManifestItem(
                     id = id,
                     href = resolveZipPath(opfDir, href),
+                    rawHref = resolveZipPath(opfDir, href, decodePercent = false),
                     mediaType = media.lowercase(),
                     properties = props.lowercase(),
                 )
@@ -182,50 +190,80 @@ class EpubEngine private constructor(
             }.toList()
             if (spineIds.isEmpty()) return null
 
-            val coverId = META_COVER.find(opf)?.let { mr ->
-                mr.groupValues[1].ifBlank { mr.groupValues[2] }
-            }?.takeIf { it.isNotBlank() }
-                ?: manifest.values.firstOrNull { "cover-image" in it.properties }?.id
+            val metaCoverValue = META_TAG.findAll(opf).firstNotNullOfOrNull { m ->
+                val attrs = parseAttrs(m.groupValues[1])
+                if (attrs["name"].equals("cover", ignoreCase = true)) {
+                    attrs["content"]?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            }
+            val coverItem = metaCoverValue?.let { v ->
+                manifest[v]
+                    ?: manifest.values.firstOrNull {
+                        it.href.equals(resolveZipPath(opfDir, v), ignoreCase = true) ||
+                            it.href.substringAfterLast('/').equals(v, ignoreCase = true)
+                    }
+            } ?: manifest.values.firstOrNull {
+                it.properties.split(Regex("""\s+""")).contains("cover-image")
+            }
 
-            fun pageRefForPath(path: String): PageRef? {
-                val e = zip.find(path) ?: return null
+            fun findEntry(path: String, rawPath: String? = null): ZipCentralDirectory.Entry? = zip.find(path) ?: rawPath?.takeIf { it != path }?.let { zip.find(it) }
+
+            fun pageRefForPath(path: String, rawPath: String? = null): PageRef? {
+                val e = findEntry(path, rawPath) ?: return null
                 if (e.isDirectory || e.isEncrypted) return null
                 val ext = FileUtils.getExtensionFromFilename(e.name)?.lowercase() ?: return null
                 if (ext !in IMAGE_EXTENSIONS) return null
                 return PageRef(zipName = e.name, ext = ext, uncSize = e.uncompressedSize)
             }
 
+            fun extractImagesFromXhtml(item: ManifestItem): List<PageRef> {
+                val xhtmlEntry = findEntry(item.href, item.rawHref) ?: return emptyList()
+                if (xhtmlEntry.uncompressedSize > 2L * 1024 * 1024) return emptyList()
+                val xhtml = zip.extract(xhtmlEntry)?.toString(Charsets.UTF_8)
+                    ?.let(::stripComments) ?: return emptyList()
+                val baseDir = xhtmlEntry.name.substringBeforeLast('/', missingDelimiterValue = "")
+                val found = ArrayList<PageRef>()
+                for (mm in IMG_TAG.findAll(xhtml)) {
+                    val attrs = parseAttrs(mm.groupValues[1])
+                    val raw = (
+                        attrs["src"]
+                            ?: attrs["xlink:href"]
+                            ?: attrs["href"]
+                            ?: attrs.entries.firstOrNull { it.key.endsWith(":href") }?.value
+                        )?.trim() ?: continue
+                    if (raw.isEmpty()) continue
+                    if (raw.startsWith("data:", ignoreCase = true)) continue
+                    if (raw.startsWith("http://", ignoreCase = true) ||
+                        raw.startsWith("https://", ignoreCase = true)
+                    ) {
+                        continue
+                    }
+                    val clean = raw.substringBefore('#').substringBefore('?')
+                    val resolved = resolveZipPath(baseDir, clean)
+                    val rawResolved = resolveZipPath(baseDir, clean, decodePercent = false)
+                    pageRefForPath(resolved, rawResolved)?.let { found += it }
+                }
+                return found
+            }
+
             val ordered = LinkedHashSet<String>()
-            fun addImagePath(path: String) {
-                pageRefForPath(path)?.let { ordered += it.zipName }
+            fun addImagePath(path: String, rawPath: String? = null) {
+                pageRefForPath(path, rawPath)?.let { ordered += it.zipName }
             }
 
             for (idref in spineIds) {
                 val item = manifest[idref] ?: continue
                 when {
                     item.mediaType.startsWith("image/") || extOf(item.href) in IMAGE_EXTENSIONS -> {
-                        addImagePath(item.href)
+                        addImagePath(item.href, item.rawHref)
                     }
                     item.mediaType.contains("html") ||
                         item.mediaType.contains("xml") ||
-                        extOf(item.href) in setOf("xhtml", "html", "htm", "xml") -> {
-                        val xhtmlEntry = zip.find(item.href) ?: continue
-                        if (xhtmlEntry.uncompressedSize > 2L * 1024 * 1024) continue
-                        val xhtml = zip.extract(xhtmlEntry)?.toString(Charsets.UTF_8) ?: continue
-                        val baseDir = item.href.substringBeforeLast('/', missingDelimiterValue = "")
-                        for (mm in IMG_SRC_REGEX.findAll(xhtml)) {
-                            val raw = mm.groupValues[1].trim()
-                            if (raw.startsWith("data:", ignoreCase = true)) continue
-                            if (raw.startsWith("http://", ignoreCase = true) ||
-                                raw.startsWith("https://", ignoreCase = true)
-                            ) {
-                                continue
-                            }
-                            val resolved = resolveZipPath(
-                                baseDir,
-                                raw.substringBefore('#').substringBefore('?'),
-                            )
-                            addImagePath(resolved)
+                        extOf(item.href) in setOf("xhtml", "html", "htm", "xml", "svg") -> {
+                        for (ref in extractImagesFromXhtml(item)) {
+                            ordered += ref.zipName
                         }
                     }
                 }
@@ -237,51 +275,109 @@ class EpubEngine private constructor(
                         it.mediaType.startsWith("image/") || extOf(it.href) in IMAGE_EXTENSIONS
                     }
                     .sortedWith { a, b -> naturalCompare(a.href, b.href) }
-                    .forEach { addImagePath(it.href) }
+                    .forEach { addImagePath(it.href, it.rawHref) }
             }
 
-            val pages = ordered.mapNotNull { pageRefForPath(it) }
+            val coverPage = coverItem?.let { item ->
+                pageRefForPath(item.href, item.rawHref)
+                    ?: extractImagesFromXhtml(item).firstOrNull()
+            }
+
+            val rawPages = ordered.mapNotNull { pageRefForPath(it) }
+            val pages = if (coverPage != null && rawPages.firstOrNull()?.zipName != coverPage.zipName) {
+                listOf(coverPage) + rawPages.filterNot { it.zipName == coverPage.zipName }
+            } else {
+                rawPages
+            }
             if (pages.isEmpty()) return null
 
-            val coverPage = coverId?.let { id ->
-                manifest[id]?.let { pageRefForPath(it.href) }
-            }
             return OpfParse(pages = pages, coverPage = coverPage)
         }
 
-        private fun fallbackImagePages(zip: ZipCentralDirectory): List<PageRef> = zip.entries
-            .filter { !it.isDirectory && !it.isEncrypted }
-            .filter { e ->
-                val ext = FileUtils.getExtensionFromFilename(e.name)?.lowercase()
-                ext != null && ext in IMAGE_EXTENSIONS
+        private fun fallbackImagePages(zip: ZipCentralDirectory): List<PageRef> {
+            val sorted = zip.entries
+                .filter { !it.isDirectory && !it.isEncrypted }
+                .filter { e ->
+                    val ext = FileUtils.getExtensionFromFilename(e.name)?.lowercase()
+                    ext != null && ext in IMAGE_EXTENSIONS
+                }
+                .filter { e ->
+                    !e.name.contains("__MACOSX") &&
+                        !e.name.substringAfterLast('/').startsWith('.')
+                }
+                .sortedWith { a, b -> naturalCompare(a.name, b.name) }
+                .map { e ->
+                    val ext = FileUtils.getExtensionFromFilename(e.name)?.lowercase() ?: "bin"
+                    PageRef(zipName = e.name, ext = ext, uncSize = e.uncompressedSize)
+                }
+            val coverIdx = sorted.indexOfFirst { p ->
+                val stem = p.zipName.substringAfterLast('/').substringBeforeLast('.').lowercase()
+                stem == "cover" || stem.startsWith("cover_") || stem.startsWith("cover-")
             }
-            .filter { e ->
-                !e.name.contains("__MACOSX") &&
-                    !e.name.substringAfterLast('/').startsWith('.')
+            return if (coverIdx > 0) {
+                listOf(sorted[coverIdx]) + sorted.filterIndexed { i, _ -> i != coverIdx }
+            } else {
+                sorted
             }
-            .sortedWith { a, b -> naturalCompare(a.name, b.name) }
-            .map { e ->
-                val ext = FileUtils.getExtensionFromFilename(e.name)?.lowercase() ?: "bin"
-                PageRef(zipName = e.name, ext = ext, uncSize = e.uncompressedSize)
-            }
+        }
 
         private data class ManifestItem(
             val id: String,
             val href: String,
+            val rawHref: String,
             val mediaType: String,
             val properties: String,
         )
 
+        private fun stripComments(xml: String): String = XML_COMMENT.replace(xml, "")
+
+        private fun decodeXmlEntities(s: String): String {
+            if ('&' !in s) return s
+            return s
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&#39;", "'")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+        }
+
+        private fun percentDecode(s: String): String {
+            if ('%' !in s) return s
+            val out = ByteArrayOutputStream(s.length)
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                if (c == '%' && i + 2 < s.length) {
+                    val hi = Character.digit(s[i + 1], 16)
+                    val lo = Character.digit(s[i + 2], 16)
+                    if (hi >= 0 && lo >= 0) {
+                        out.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                if (c.code < 0x80) {
+                    out.write(c.code)
+                } else {
+                    out.write(c.toString().toByteArray(Charsets.UTF_8))
+                }
+                i++
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+
         private fun parseAttrs(s: String): Map<String, String> {
             val map = HashMap<String, String>()
             for (m in ATTR.findAll(s)) {
-                map[m.groupValues[1].lowercase()] = m.groupValues[2]
+                map[m.groupValues[1].lowercase()] = decodeXmlEntities(m.groupValues[2])
             }
             return map
         }
 
-        private fun resolveZipPath(baseDir: String, href: String): String {
-            var h = href.replace('\\', '/').trim()
+        private fun resolveZipPath(baseDir: String, href: String, decodePercent: Boolean = true): String {
+            val decoded = if (decodePercent) percentDecode(href) else href
+            val h = decoded.replace('\\', '/').trim()
             if (h.startsWith("/")) return h.trimStart('/')
             val base = baseDir.trim('/')
             val parts = ArrayList<String>()

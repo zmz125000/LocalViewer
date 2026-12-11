@@ -1,6 +1,5 @@
 package com.hippo.ehviewer.ui
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -95,13 +94,15 @@ object OpenPdfBySettings {
     /** Bring [MainActivity] forward with [args] (skip PDF redirect). */
     fun handoffGallery(context: Context, args: ReaderScreenArgs) {
         PendingReaderOpen.offer(args)
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val activity = MainActivity.readerLaunchActivity(context)
+        val launchContext = activity ?: context
+        val intent = Intent(launchContext, MainActivity::class.java).apply {
             action = PendingReaderOpen.ACTION
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        launchContext.startActivity(intent)
     }
 
     fun isPdfArgs(args: ReaderScreenArgs): Boolean = when (args) {
@@ -206,9 +207,7 @@ object OpenPdfBySettings {
 
     private suspend fun openInternal(context: Context, args: ReaderScreenArgs) {
         val intent = prepareInternal(context, args)
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        withUIContext { context.startActivity(intent) }
+        OpenFileExternally.launchPreparedPdfReader(context, intent)
     }
 
     /**

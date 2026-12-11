@@ -5,6 +5,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 
+tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivityOrNull()
+    else -> null
+}
+
 context(ctx: Context)
 inline fun <reified T : Activity> findActivity(): T {
     var context = ctx

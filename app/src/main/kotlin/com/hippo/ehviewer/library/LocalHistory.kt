@@ -13,6 +13,22 @@ import com.hippo.ehviewer.webdav.WebDavRepository
 import kotlinx.coroutines.flow.first
 // LocalLibrary used for archive path → library row history
 
+/** History listing split mode ([com.hippo.ehviewer.Settings.historyListingMode]). */
+enum class HistoryListingMode(val prefValue: Int) {
+    Omni(0),
+    Pdf(1),
+    Textbook(2),
+    ;
+
+    companion object {
+        fun fromPref(value: Int): HistoryListingMode = when (value) {
+            Omni.prefValue -> Omni
+            Textbook.prefValue -> Textbook
+            else -> Pdf
+        }
+    }
+}
+
 /** Library gallery (scanned). Click → reader. */
 const val LOCAL_GALLERY_TOKEN = "local"
 
@@ -254,18 +270,27 @@ object LocalHistory {
 
     /**
      * History file/gallery filter. Directories are excluded by the caller.
-     * Documents → the document list. Other files → the media list.
-     * When [ebookAsGallery] is on, packaged ebooks appear in both.
+     * - [HistoryListingMode.Omni]: all files together in one list.
+     * - [HistoryListingMode.Pdf]: documents (PDF, EPUB, MOBI, text) in the document section,
+     *   other files in the media section.
+     * - [HistoryListingMode.Textbook]: packaged ebooks (EPUB, PDF, MOBI, AZW, FB2) in the
+     *   media section; only loose text formats in the document section.
      */
     fun matchesHistorySection(
         info: GalleryInfo,
         documents: Boolean,
-        ebookAsGallery: Boolean = true,
-    ): Boolean {
-        val doc = isHistoryDocument(info)
-        if (documents) return doc
-        if (!doc) return true
-        return ebookAsGallery && isHistoryGalleryEbook(info)
+        listingMode: HistoryListingMode = HistoryListingMode.Pdf,
+    ): Boolean = when (listingMode) {
+        HistoryListingMode.Omni -> true
+        HistoryListingMode.Pdf -> {
+            val doc = isHistoryDocument(info)
+            if (documents) doc else !doc
+        }
+        HistoryListingMode.Textbook -> {
+            val doc = isHistoryDocument(info)
+            val packagedEbook = doc && isHistoryGalleryEbook(info)
+            if (documents) doc && !packagedEbook else !doc || packagedEbook
+        }
     }
 
     /**

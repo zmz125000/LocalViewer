@@ -713,6 +713,15 @@
     <string name="settings_advanced_disable_reader_network_cache_summary">Do not write SMB, WebDAV, or stream-archive pages to cache.</string>
     <string name="settings_reader_allow_network_cache_raw">Allow network cache for RAW</string>
     <string name="settings_reader_allow_network_cache_raw_summary">Preload still saves camera RAW. Only the latest 10 files are kept.</string>
+    <string name="settings_reader_allow_network_cache_archives">Allow network cache for archives</string>
+    <string name="settings_reader_allow_network_cache_archives_summary">Keep extracted RAR/7z solid archive pages on disk when network cache is off. ZIP still skips disk cache.</string>
+    <string name="settings_reader_network_cache_compression">Network cache compression</string>
+    <string name="settings_reader_network_cache_compression_summary">Compress inefficient formats (PNG, JXR, BMP, JP2) when caching network pages. Auto uses WebP for 8-bit SDR and JXL for HDR or &gt;8-bit.</string>
+    <string name="network_cache_compression_original">Original</string>
+    <string name="network_cache_compression_auto">Auto</string>
+    <string name="network_cache_compression_webp">WebP</string>
+    <string name="network_cache_compression_jpg">JPG</string>
+    <string name="network_cache_compression_jxl">JXL</string>
     <string name="settings_reader_decode_ahead">Decode ahead</string>
     <string name="settings_reader_decode_ahead_summary">Keep the next %s pages decoded in the reading direction</string>
     <string name="settings_heavy_decode">Heavy decode</string>
@@ -855,7 +864,10 @@
     <string name="settings_privacy_save_ebook_history_summary">Record opened text ebooks (TXT, EPUB, HTML, FB2, Markdown). The parent folder is not recorded when this is off.</string>
     <string name="settings_privacy_save_gallery_history">Save gallery history</string>
     <string name="settings_privacy_save_gallery_history_summary">Record opened library and folder galleries. The parent folder is not recorded when this is off.</string>
-    <string name="settings_privacy_show_ebook_as_gallery">History list ebook as gallery</string>
+    <string name="settings_privacy_history_listing">History listing</string>
+    <string name="history_listing_omni">Omni</string>
+    <string name="history_listing_pdf">PDF</string>
+    <string name="history_listing_textbook">Textbook</string>
     <string name="settings_media3_frame_grab">Media3 frame grab</string>
     <string name="settings_media3_frame_grab_off">Off</string>
     <string name="settings_media3_frame_grab_on">On</string>
@@ -864,7 +876,6 @@
     <string name="video_frame_grab_off">Frame grab is off.</string>
     <string name="video_frame_grab_hidden_off">Frame grab is off for hidden videos.</string>
     <string name="video_frame_grab_hidden_hint">Long-press the frame grab button to save a frame from this hidden video.</string>
-    <string name="settings_privacy_show_ebook_as_gallery_summary">Also list EPUB, PDF, MOBI, and similar ebooks in the History gallery filter. Off keeps them in the ebook filter only.</string>
     <string name="settings_general_back_to_upper_dir">Back to upper dir</string>
     <string name="settings_general_back_to_upper_dir_summary">When opening a folder from History, Library, or Favourites, system back walks to the parent directory. Turn off (default) to return to that list instead.</string>
     <string name="settings_general_history_dir_back_to_upper">History dir back to upper</string>

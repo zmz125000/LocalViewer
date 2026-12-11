@@ -418,6 +418,14 @@ object Settings : DataStorePreferences(null) {
     val photoGridMode = boolPref("photo_grid_mode", false)
 
     /**
+     * Library-only folder-gallery open gesture (Library overflow menu "Photo grid").
+     * Independent of [photoGridMode] (Settings / Browse / History).
+     * On: tap → photo-grid virtual folder; long-press → reader.
+     * Off (default): tap → reader; long-press → photo-grid virtual folder.
+     */
+    val libraryPhotoGridMode = boolPref("library_photo_grid_mode", false)
+
+    /**
      * When opening a photo-grid virtual folder, scroll the grid to the last reader page
      * (same progress gid as the folder reader). Off keeps the last photo-grid scroll position.
      * Default on.
@@ -589,6 +597,19 @@ object Settings : DataStorePreferences(null) {
      */
     val readerAllowNetworkCacheRaw = boolPref("reader_allow_network_cache_raw", true)
 
+    /**
+     * Shown under [disableReaderNetworkCache]. Keeps extracted solid archive (RAR/7z)
+     * pages in [com.hippo.ehviewer.library.SolidExtractCache] when network cache is off.
+     * ZIP/TAR stream archives still skip disk cache.
+     */
+    val readerAllowNetworkCacheArchives = boolPref("reader_allow_network_cache_archives", true)
+
+    /**
+     * Network page cache compression for inefficient formats (PNG, JXR, BMP, JP2).
+     * 0 = Original, 1 = Auto (WebP for SDR, JXL for HDR), 2 = WebP, 3 = JPG, 4 = JXL.
+     */
+    val readerNetworkCacheCompression = intPref("reader_network_cache_compression", 1)
+
     /** Decoded images to keep ahead independently of [preloadImage]. */
     val readerDecodeAhead = intPref("pref_reader_decode_ahead", 3)
 
@@ -736,17 +757,17 @@ object Settings : DataStorePreferences(null) {
     /**
      * History file/gallery filter: 0 = media (default), 1 = documents.
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
-     * nav swaps the two lists. Gallery ebooks (EPUB, PDF, MOBI, …) also appear
-     * in the media list when [showEbookFilesAsGallery] is on.
+     * nav swaps the two lists when [historyListingMode] is not Omni.
      */
     val historySection = intPref("history_section", 0)
 
     /**
-     * When on, packaged ebooks (EPUB, PDF, MOBI, AZW, FB2) stay in the History
-     * media list as well as the document list. Off keeps them in the document
-     * list only. Loose text (TXT, HTML, Markdown) is always documents-only.
+     * History listing split mode:
+     * 0 = Omni (all files together, no separate section),
+     * 1 = PDF (media vs ebooks/PDF/text section, default),
+     * 2 = Textbook (media + packaged ebooks vs text-only section).
      */
-    val showEbookFilesAsGallery = boolPref("show_ebook_files_as_gallery", false)
+    val historyListingMode = intPref("history_listing_mode", 1)
 
     /**
      * Library Videos listing via the All videos toggle: 0 = folders that contain
@@ -1407,7 +1428,7 @@ object Settings : DataStorePreferences(null) {
     internal val lastReaderScreenWidgetPosition = intPref("reader_last_screen_widget_position", 1)
     val readerShowClock = boolPref("reader_show_clock", true)
     val readerUseExifDate = boolPref("reader_use_exif_date", true)
-    val readerSmallClock = boolPref("reader_small_clock", false)
+    val readerSmallClock = boolPref("reader_small_clock", true)
     val readerShowImageInfo = boolPref("reader_show_image_info", true)
     val readerShowColorSpace = boolPref("reader_show_color_space", true)
     val readerShowExifInfo = boolPref("reader_show_exif_info", true)

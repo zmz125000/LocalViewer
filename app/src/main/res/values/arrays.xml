@@ -42,6 +42,32 @@
         <item>4</item>
     </integer-array>
 
+    <string-array name="reader_network_cache_compression_entries" translatable="false">
+        <item>@string/network_cache_compression_original</item>
+        <item>@string/network_cache_compression_auto</item>
+        <item>@string/network_cache_compression_webp</item>
+        <item>@string/network_cache_compression_jpg</item>
+        <item>@string/network_cache_compression_jxl</item>
+    </string-array>
+    <integer-array name="reader_network_cache_compression_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+    </integer-array>
+
+    <string-array name="history_listing_entries" translatable="false">
+        <item>@string/history_listing_omni</item>
+        <item>@string/history_listing_pdf</item>
+        <item>@string/history_listing_textbook</item>
+    </string-array>
+    <integer-array name="history_listing_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
+
     <string-array name="toplist_entries" translatable="false">
         <item>@string/toplist_alltime</item>
         <item>@string/toplist_pastyear</item>

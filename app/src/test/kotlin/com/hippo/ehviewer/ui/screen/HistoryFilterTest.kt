@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.screen
 
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.hippo.ehviewer.library.ExplorerWindows
+import com.hippo.ehviewer.library.HistoryListingMode
 import com.hippo.ehviewer.library.LOCAL_ARCHIVE_TOKEN
 import com.hippo.ehviewer.library.LOCAL_BROWSE_TOKEN
 import com.hippo.ehviewer.library.LOCAL_FILE_TOKEN
@@ -83,39 +84,56 @@ class HistoryFilterTest {
     }
 
     @Test
-    fun pdfAndMobiAppearInBoth() {
+    fun pdfAndMobiFollowListingMode() {
         val pdf = item(LOCAL_ARCHIVE_TOKEN, "guide.pdf", "/docs/guide.pdf")
         val mobi = item(LOCAL_FILE_TOKEN, "novel.mobi", "/books/novel.mobi")
         val items = listOf(pdf, mobi)
-        assertEquals(items, filterHistoryFileItems(items, HistorySection.Media))
-        assertEquals(items, filterHistoryFileItems(items, HistorySection.Documents))
-        assertTrue(filterHistoryFileItems(items, HistorySection.Media, ebookAsGallery = false).isEmpty())
-        assertEquals(items, filterHistoryFileItems(items, HistorySection.Documents, ebookAsGallery = false))
+        // PDF mode (default): ebooks stay in Documents section only.
+        assertTrue(filterHistoryFileItems(items, HistorySection.Media, listingMode = HistoryListingMode.Pdf).isEmpty())
+        assertEquals(items, filterHistoryFileItems(items, HistorySection.Documents, listingMode = HistoryListingMode.Pdf))
+        // Textbook mode: packaged ebooks sit in Media, not in the text-only Documents section.
+        assertEquals(items, filterHistoryFileItems(items, HistorySection.Media, listingMode = HistoryListingMode.Textbook))
+        assertTrue(filterHistoryFileItems(items, HistorySection.Documents, listingMode = HistoryListingMode.Textbook).isEmpty())
+        // Omni mode: all files appear together.
+        assertEquals(items, filterHistoryFileItems(items, HistorySection.Media, listingMode = HistoryListingMode.Omni))
+        assertEquals(items, filterHistoryFileItems(items, HistorySection.Documents, listingMode = HistoryListingMode.Omni))
         assertTrue(LocalHistory.isHistoryPdfOrMobi(pdf))
         assertTrue(LocalHistory.isHistoryPdfOrMobi(mobi))
     }
 
     @Test
-    fun epubFollowsShowAsGalleryToggle() {
+    fun epubFollowsListingMode() {
         val epub = item(LOCAL_ARCHIVE_TOKEN, "book.epub", "/books/book.epub")
-        assertEquals(listOf(epub), filterHistoryFileItems(listOf(epub), HistorySection.Media))
-        assertEquals(listOf(epub), filterHistoryFileItems(listOf(epub), HistorySection.Documents))
         assertTrue(
-            filterHistoryFileItems(listOf(epub), HistorySection.Media, ebookAsGallery = false).isEmpty(),
+            filterHistoryFileItems(listOf(epub), HistorySection.Media, listingMode = HistoryListingMode.Pdf).isEmpty(),
         )
         assertEquals(
             listOf(epub),
-            filterHistoryFileItems(listOf(epub), HistorySection.Documents, ebookAsGallery = false),
+            filterHistoryFileItems(listOf(epub), HistorySection.Documents, listingMode = HistoryListingMode.Pdf),
+        )
+        assertEquals(
+            listOf(epub),
+            filterHistoryFileItems(listOf(epub), HistorySection.Media, listingMode = HistoryListingMode.Textbook),
+        )
+        assertTrue(
+            filterHistoryFileItems(listOf(epub), HistorySection.Documents, listingMode = HistoryListingMode.Textbook).isEmpty(),
+        )
+        assertEquals(
+            listOf(epub),
+            filterHistoryFileItems(listOf(epub), HistorySection.Media, listingMode = HistoryListingMode.Omni),
         )
         assertFalse(LocalHistory.isHistoryPdfOrMobi(epub))
         assertTrue(LocalHistory.isHistoryGalleryEbook(epub))
     }
 
     @Test
-    fun looseTextStaysDocumentsWhenEbooksShowAsGallery() {
+    fun looseTextStaysDocumentsInPdfAndTextbookAndJoinsAllInOmni() {
         val txt = item(LOCAL_FILE_TOKEN, "notes.txt", "/books/notes.txt")
-        assertTrue(filterHistoryFileItems(listOf(txt), HistorySection.Media, ebookAsGallery = true).isEmpty())
-        assertEquals(listOf(txt), filterHistoryFileItems(listOf(txt), HistorySection.Documents, ebookAsGallery = true))
+        assertTrue(filterHistoryFileItems(listOf(txt), HistorySection.Media, listingMode = HistoryListingMode.Pdf).isEmpty())
+        assertEquals(listOf(txt), filterHistoryFileItems(listOf(txt), HistorySection.Documents, listingMode = HistoryListingMode.Pdf))
+        assertTrue(filterHistoryFileItems(listOf(txt), HistorySection.Media, listingMode = HistoryListingMode.Textbook).isEmpty())
+        assertEquals(listOf(txt), filterHistoryFileItems(listOf(txt), HistorySection.Documents, listingMode = HistoryListingMode.Textbook))
+        assertEquals(listOf(txt), filterHistoryFileItems(listOf(txt), HistorySection.Media, listingMode = HistoryListingMode.Omni))
     }
 
     @Test
@@ -148,8 +166,10 @@ class HistoryFilterTest {
         val pdf = item(LOCAL_FILE_TOKEN, "Guide", "/docs/guide.PDF")
         assertTrue(LocalHistory.isHistoryDocument(pdf))
         assertTrue(LocalHistory.isHistoryPdfOrMobi(pdf))
-        assertEquals(listOf(pdf), filterHistoryFileItems(listOf(pdf), HistorySection.Media))
-        assertEquals(listOf(pdf), filterHistoryFileItems(listOf(pdf), HistorySection.Documents))
+        assertTrue(filterHistoryFileItems(listOf(pdf), HistorySection.Media, listingMode = HistoryListingMode.Pdf).isEmpty())
+        assertEquals(listOf(pdf), filterHistoryFileItems(listOf(pdf), HistorySection.Documents, listingMode = HistoryListingMode.Pdf))
+        assertEquals(listOf(pdf), filterHistoryFileItems(listOf(pdf), HistorySection.Media, listingMode = HistoryListingMode.Textbook))
+        assertTrue(filterHistoryFileItems(listOf(pdf), HistorySection.Documents, listingMode = HistoryListingMode.Textbook).isEmpty())
     }
 
     @Test
@@ -159,8 +179,11 @@ class HistoryFilterTest {
         val txt = item(LOCAL_FILE_TOKEN, "b.txt", "/b.txt")
         val zip = item(LOCAL_ARCHIVE_TOKEN, "c.cbz", "/c.cbz")
         val files = listOf(pdf, txt, zip)
-        assertEquals(listOf(pdf, zip), filterHistoryFileItems(files, HistorySection.Media))
-        assertEquals(listOf(pdf, txt), filterHistoryFileItems(files, HistorySection.Documents))
+        assertEquals(listOf(zip), filterHistoryFileItems(files, HistorySection.Media, listingMode = HistoryListingMode.Pdf))
+        assertEquals(listOf(pdf, txt), filterHistoryFileItems(files, HistorySection.Documents, listingMode = HistoryListingMode.Pdf))
+        assertEquals(listOf(pdf, zip), filterHistoryFileItems(files, HistorySection.Media, listingMode = HistoryListingMode.Textbook))
+        assertEquals(listOf(txt), filterHistoryFileItems(files, HistorySection.Documents, listingMode = HistoryListingMode.Textbook))
+        assertEquals(files, filterHistoryFileItems(files, HistorySection.Media, listingMode = HistoryListingMode.Omni))
         assertFalse(LocalHistory.matchesHistorySection(dir, documents = true))
         assertTrue(LocalHistory.matchesHistorySection(dir, documents = false))
     }
@@ -217,7 +240,7 @@ class HistoryFilterTest {
         val zip = item(LOCAL_ARCHIVE_TOKEN, "pack.cbz", "/comics/pack.cbz")
         val txt = item(LOCAL_FILE_TOKEN, "notes.txt", "/books/notes.txt")
         val rows = listOf(dir, zip, txt)
-        val key = HistoryListKey("", HistorySection.Media, ebookAsGallery = true)
+        val key = HistoryListKey("", HistorySection.Media, listingMode = HistoryListingMode.Textbook)
         HistoryListMemory.store(rows)
         val first = HistoryListMemory.prepare(rows, key)
         assertEquals(listOf(dir), first.directories)

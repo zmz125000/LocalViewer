@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 
 external fun releaseByteBuffer(buffer: ByteBuffer)
 external fun openArchive(fd: Int, size: Long, sortEntries: Boolean): Int
+external fun getArchiveEntryCount(): Int
 
 /**
  * Request cooperative abort of in-flight native archive work (stream pread / libarchive
@@ -71,6 +72,7 @@ external fun solidCurrentExtension(): String
 external fun solidCurrentName(): String
 external fun solidCurrentUncSize(): Long
 external fun solidExtractCurrentToFd(fd: Int): Boolean
+external fun solidExtractCurrentToBytes(): ByteArray?
 external fun solidSkipCurrent(): Boolean
 
 external fun extractToByteBuffer(index: Int): ByteBuffer?

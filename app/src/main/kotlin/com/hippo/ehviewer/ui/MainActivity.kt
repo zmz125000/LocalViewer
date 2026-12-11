@@ -16,9 +16,11 @@
 package com.hippo.ehviewer.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.assist.AssistContent
 import android.content.ContentResolver.SCHEME_CONTENT
 import android.content.ContentResolver.SCHEME_FILE
+import android.content.Context
 import android.content.Intent
 import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_NONE
@@ -185,6 +187,7 @@ import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.displayName
 import com.hippo.ehviewer.util.displayString
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.util.findActivityOrNull
 import com.hippo.ehviewer.util.getParcelableExtraCompat
 import com.hippo.ehviewer.util.getUrlFromClipboard
 import com.hippo.ehviewer.util.setReaderColorMode
@@ -196,6 +199,7 @@ import com.ramcosta.composedestinations.spec.Direction
 import com.ramcosta.composedestinations.utils.currentDestinationAsState
 import com.ramcosta.composedestinations.utils.rememberDestinationsNavigator
 import eu.kanade.tachiyomi.util.view.setSecureScreen
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -504,6 +508,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { !initialized }
         super.onCreate(savedInstanceState)
+        currentRef = WeakReference(this)
         // Manifest colorMode=wideColorGamut makes the surface capable of WCG; start in DEFAULT
         // so browse/settings do not pay whole-app WCG cost. Reader requests HDR/WCG on demand.
         setReaderColorMode(hdr = false, wideColor = false)
@@ -1098,6 +1103,20 @@ class MainActivity : AppCompatActivity() {
     override fun onProvideAssistContent(outContent: AssistContent?) {
         super.onProvideAssistContent(outContent)
         shareUrl?.let { outContent?.webUri = it.toUri() }
+    }
+
+    override fun onDestroy() {
+        if (currentRef?.get() === this) currentRef = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile
+        private var currentRef: WeakReference<MainActivity>? = null
+
+        internal fun readerLaunchActivity(context: Context): Activity? = context.findActivityOrNull()
+            ?.takeUnless { it.isFinishing || it.isDestroyed || it.isInPictureInPictureMode }
+            ?: currentRef?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
     }
 }
 

@@ -348,7 +348,7 @@ class ZipAsDirListingTest {
             "003.webp" to byteArrayOf(3),
         )
         assertTrue(ZipAsDirListing.isGalleryZip(comic))
-        assertTrue(ZipAsDirListing.zipRootListingFromCd(comic).classified)
+        assertTrue(ZipAsDirListing.zipRootListingFromCd(comic)!!.classified)
         val comicTree = ZipAsDirListing.virtualFolderTree(comic, "comic.cbz")
         assertTrue(
             comicTree.getValue("comic.cbz").any { it is BrowseEntryRemote.FolderGallery },
@@ -364,8 +364,8 @@ class ZipAsDirListingTest {
             "VaM/pack.bundle" to byteArrayOf(7),
         )
         assertFalse(ZipAsDirListing.isGalleryZip(mixed))
-        assertFalse(ZipAsDirListing.zipRootListingFromCd(mixed).classified)
-        assertTrue(ZipAsDirListing.zipRootListingFromCd(mixed).children.isEmpty())
+        assertFalse(ZipAsDirListing.zipRootListingFromCd(mixed)!!.classified)
+        assertTrue(ZipAsDirListing.zipRootListingFromCd(mixed)!!.children.isEmpty())
         val tree = ZipAsDirListing.virtualFolderTree(mixed, "VaM.zip")
         assertEquals(setOf("VaM.zip", "VaM.zip/VaM"), tree.keys)
         assertTrue(tree.getValue("VaM.zip").none { it is BrowseEntryRemote.FolderGallery })
@@ -861,6 +861,39 @@ class ZipAsDirListingTest {
             "other/z.jpg" to byteArrayOf(3),
         )
         assertEquals("Album/a.jpg", ZipAsDirListing.firstImageMember(cd, "Album"))
+    }
+
+    @Test
+    fun encryptedZipStaysArchiveGallery() {
+        val file = writeZip("001.jpg" to byteArrayOf(1), "002.jpg" to byteArrayOf(2))
+        val bytes = file.readBytes()
+        // Set general-purpose encryption bit (bit 0) on local & central directory headers.
+        for (i in 0 until bytes.size - 10) {
+            val isLocal = bytes[i] == 'P'.code.toByte() && bytes[i + 1] == 'K'.code.toByte() &&
+                bytes[i + 2] == 3.toByte() && bytes[i + 3] == 4.toByte()
+            val isCd = bytes[i] == 'P'.code.toByte() && bytes[i + 1] == 'K'.code.toByte() &&
+                bytes[i + 2] == 1.toByte() && bytes[i + 3] == 2.toByte()
+            if (isLocal) bytes[i + 6] = (bytes[i + 6].toInt() or 1).toByte()
+            if (isCd) bytes[i + 8] = (bytes[i + 8].toInt() or 1).toByte()
+        }
+        file.writeBytes(bytes)
+        val cd = requireNotNull(ZipCentralDirectory.open(FileArchiveByteSource(file)))
+        assertTrue(cd.hasEncryptedEntries)
+        assertEquals(null, ZipAsDirListing.zipRootListingFromCd(cd))
+        assertTrue(ZipAsDirListing.parentListingInteriors(cd, "secret.zip").isEmpty())
+
+        val archive = BrowseEntryRemote.ArchiveGallery(name = "secret.zip", fileName = "secret.zip")
+        assertEquals(listOf(archive), ZipAsDirListing.classifyZipFileAsFolderRows(cd, archive))
+
+        val children = listOf(RemoteChild(name = "secret.zip", isDirectory = false, size = file.length()))
+        val classified = ZipAsDirListing.classifyListingWithZipAsDirs(
+            currentDirName = "root",
+            children = children,
+            childPeeks = emptyMap(),
+            grandPeeks = emptyMap(),
+        ) { ZipAsDirListing.zipRootListingFromCd(cd) }
+        assertTrue(classified.none { it is BrowseEntryRemote.Directory })
+        assertTrue(classified.any { it is BrowseEntryRemote.ArchiveGallery && it.fileName == "secret.zip" })
     }
 
     private fun writeZip(vararg members: Pair<String, ByteArray>): File {
