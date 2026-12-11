@@ -1395,12 +1395,12 @@
     <string name="video_frame_grab_hidden_off">隱藏影片的影格擷取已關閉。</string>
     <string name="video_frame_grab_hidden_hint">長按影格擷取按鈕，即可儲存這部隱藏影片的目前影格。</string>
     <string name="alist">OpenList</string>
-    <string name="alist_server">內建 OpenList 服務</string>
+    <string name="alist_server">OpenList 服務</string>
     <string name="alist_add_storage">新增 OpenList 雲端硬碟</string>
     <string name="alist_edit_storage">編輯 OpenList 雲端硬碟</string>
     <string name="alist_driver">驅動</string>
     <string name="alist_select_driver">選擇雲端硬碟驅動</string>
-    <string name="alist_search_driver">搜尋驅動</string>
+    <string name="alist_no_matching_drivers">沒有符合的驅動</string>
     <string name="alist_mount_path">掛載路徑</string>
     <string name="alist_webdav_policy">WebDAV 策略</string>
     <string name="alist_cache_expiration">快取過期時間（分鐘）</string>

@@ -14,8 +14,6 @@ object AlistWebDavBridge {
 
     fun isAlistSource(source: WebDavSourceEntity): Boolean = source.alistStorageId != null
 
-    suspend fun hasManagedSources(): Boolean = WebDavRepository.allSources().any(::isAlistSource)
-
     suspend fun managedStorageId(source: WebDavSourceEntity): Long? {
         source.alistStorageId?.let { return it }
         if (!hasLegacyEndpoint(source)) return null

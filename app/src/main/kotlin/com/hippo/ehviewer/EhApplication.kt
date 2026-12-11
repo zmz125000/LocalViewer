@@ -111,9 +111,6 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
             runCatching { SmbGateway.prewarm() }
         }
         launchIO {
-            runCatching { com.hippo.ehviewer.alist.AlistRuntime.autoStartIfNeeded() }
-        }
-        launchIO {
             LogcatLogger.loggers += AndroidLogcatLogger(LogPriority.VERBOSE)
             Settings.saveCrashLog.valueFlow().collect {
                 if (it) {

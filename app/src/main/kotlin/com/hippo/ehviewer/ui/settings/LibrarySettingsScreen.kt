@@ -125,11 +125,6 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (AlistRuntime.hasExistingData() || alistState is AlistServerState.Running) {
-            AlistRuntime.refreshStorages()
-        }
-    }
     val context = LocalContext.current
     val cannotGetLocation = stringResource(id = R.string.settings_download_cant_get_download_location)
     val alreadyAdded = stringResource(id = R.string.library_root_already_added)
