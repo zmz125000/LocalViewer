@@ -176,7 +176,7 @@ object HdrConvertCache {
     fun pageCacheCandidates(primary: Path): List<Path> {
         val ext = FileUtils.getExtensionFromFilename(primary.name)?.lowercase().orEmpty()
         return when {
-            NetworkCacheCompression.isIneffectiveExtension(ext) -> buildList(4) {
+            NetworkCacheCompression.hasCompressedSiblings(ext) -> buildList(4) {
                 add(primary)
                 for (s in COMPRESSED_SIBLING_EXTS) {
                     if (s != ext) add(siblingOf(primary, s))
@@ -448,11 +448,9 @@ object HdrConvertCache {
         originalFileName: String,
     ): Path = withContext(Dispatchers.IO) {
         if (bytes.isEmpty()) error("empty download: $originalFileName")
-        NetworkCacheCompression.compressBytesIfNeeded(bytes, primaryPath, originalFileName)?.let {
-            return@withContext it
-        }
         if (keepOriginalOnNetwork(originalFileName)) {
             writeBytesAtomic(bytes, File(primaryPath.toString()))
+            NetworkCacheCompression.scheduleBackgroundCompress(primaryPath, originalFileName)
             return@withContext primaryPath
         }
         val route = classify(bytes, bytes.size, originalFileName)
@@ -460,6 +458,7 @@ object HdrConvertCache {
             (route is StillRoute.Lib && ByteBuffer.wrap(bytes).keepReaderContainer(route.codec))
         ) {
             writeBytesAtomic(bytes, File(primaryPath.toString()))
+            NetworkCacheCompression.scheduleBackgroundCompress(primaryPath, originalFileName)
             return@withContext primaryPath
         }
         val lib = route as StillRoute.Lib
@@ -489,12 +488,9 @@ object HdrConvertCache {
         primaryPath: Path,
         originalFileName: String,
     ): Path = withContext(Dispatchers.IO) {
-        NetworkCacheCompression.compressFileIfNeeded(tmp, primaryPath, originalFileName)?.let {
-            tmp.delete()
-            return@withContext it
-        }
         if (keepOriginalOnNetwork(originalFileName)) {
             commitTmp(tmp, File(primaryPath.toString()))
+            NetworkCacheCompression.scheduleBackgroundCompress(primaryPath, originalFileName)
             return@withContext primaryPath
         }
         val route = classify(tmp, fileNameHint = originalFileName)
@@ -502,6 +498,7 @@ object HdrConvertCache {
             (route is StillRoute.Lib && withStillInput(tmp.toOkioPath()) { it.keepReaderContainer(route.codec) } == true)
         ) {
             commitTmp(tmp, File(primaryPath.toString()))
+            NetworkCacheCompression.scheduleBackgroundCompress(primaryPath, originalFileName)
             return@withContext primaryPath
         }
         val lib = route as StillRoute.Lib

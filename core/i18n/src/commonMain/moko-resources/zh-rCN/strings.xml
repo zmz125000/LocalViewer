@@ -338,6 +338,8 @@
     <string name="settings_reader_allow_network_cache_archives_summary">关闭网络缓存时仍将 RAR/7z 固实压缩包解压页面保留在磁盘中。ZIP 仍不写入磁盘缓存。</string>
     <string name="settings_reader_network_cache_compression">网络缓存压缩</string>
     <string name="settings_reader_network_cache_compression_summary">缓存网络页面时压缩低效格式（PNG、JXR、BMP、JP2）。自动模式对 8 位 SDR 使用 WebP，对 HDR 或高色深（&gt;8 位）使用 JXL。</string>
+    <string name="settings_reader_network_cache_compress_lossy">压缩有损格式</string>
+    <string name="settings_reader_network_cache_compress_lossy_summary">重新压缩大于 512 KiB 的适用静态图片，跳过 WebP、HEIC 和 AVIF。</string>
     <string name="network_cache_compression_original">原图</string>
     <string name="network_cache_compression_auto">自动</string>
     <string name="network_cache_compression_webp">WebP</string>

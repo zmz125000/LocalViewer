@@ -610,6 +610,8 @@ object Settings : DataStorePreferences(null) {
      */
     val readerNetworkCacheCompression = intPref("reader_network_cache_compression", 1)
 
+    val readerNetworkCacheCompressLossy = boolPref("reader_network_cache_compress_lossy", false)
+
     /** Decoded images to keep ahead independently of [preloadImage]. */
     val readerDecodeAhead = intPref("pref_reader_decode_ahead", 3)
 
