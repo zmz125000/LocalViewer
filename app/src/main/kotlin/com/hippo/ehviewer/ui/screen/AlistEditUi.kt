@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.ui.screen
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,20 +42,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.alist.AlistDriverInfo
 import com.hippo.ehviewer.alist.AlistDriverItem
 import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.alist.AlistStorage
 import com.hippo.ehviewer.alist.CloudDriveAuthorization
+import com.hippo.ehviewer.alist.OPENLIST_TOKEN_PAGE
 import com.hippo.ehviewer.alist.automaticAuthorization
 import com.hippo.ehviewer.alist.setupFields
+import com.hippo.ehviewer.alist.supportsTokenPage
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -123,6 +129,8 @@ fun AlistStorageEditDialog(
     onDismiss: () -> Unit,
     onSaved: (storageId: Long) -> Unit,
 ) {
+    val context = LocalContext.current
+    val noBrowser = stringResource(R.string.alist_no_browser)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val drivers by AlistRuntime.drivers.collectAsState()
@@ -386,6 +394,22 @@ fun AlistStorageEditDialog(
                             value = additionValues[item.name] ?: item.default,
                             onValueChange = { additionValues[item.name] = it },
                         )
+                    }
+                }
+
+                if (driverInfo?.supportsTokenPage == true) {
+                    TextButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, OPENLIST_TOKEN_PAGE.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+                            try {
+                                context.startActivity(intent)
+                            } catch (_: ActivityNotFoundException) {
+                                scope.launch { snackbarHostState.showSnackbar(noBrowser) }
+                            }
+                        },
+                        enabled = !saving,
+                    ) {
+                        Text(stringResource(R.string.alist_get_token))
                     }
                 }
 

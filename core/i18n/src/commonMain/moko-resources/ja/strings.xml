@@ -1368,6 +1368,8 @@
     <string name="alist_select_driver">クラウドドライバーを選択</string>
     <string name="alist_no_matching_drivers">一致するドライバーがありません</string>
     <string name="alist_automatic_sign_in">自動ログイン</string>
+    <string name="alist_get_token">トークンを取得</string>
+    <string name="alist_no_browser">利用できるブラウザーがありません。</string>
     <string name="alist_qr_scan">別の端末のクラウドストレージアプリでこの QR コードを読み取ってください。</string>
     <string name="alist_qr_confirm">クラウドストレージアプリでログインを承認してください。</string>
     <string name="alist_qr_authorized">ログインしました。認証情報を適用するには保存してください。</string>
