@@ -34,6 +34,21 @@ class NetworkCacheCompressionTest {
     }
 
     @Test
+    fun optionalRecompressionRequiresMoreThan512KiBAndSkipsEfficientFormats() {
+        val threshold = 512L * 1024
+        for (ext in listOf("JPG", "jpeg", "jxl", "gif", "ico", "wbmp")) {
+            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold, compressLossy = true))
+            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = false))
+            assertTrue(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = true))
+            assertTrue(NetworkCacheCompression.hasCompressedSiblings(ext))
+        }
+        for (ext in listOf("webp", "awebp", "heic", "heif", "avif", "avifs", "apng", "ajxl", "svg", "dng")) {
+            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = true))
+        }
+        assertTrue(NetworkCacheCompression.shouldCompress("png", threshold - 1, compressLossy = false))
+    }
+
+    @Test
     fun resolveTargetAutoUsesWebpForSdrAndJxlForHdr() {
         assertNull(NetworkCacheCompression.resolveTarget(NetworkCacheCompression.Original, isHdr = false, jxlAvailable = true))
         assertNull(NetworkCacheCompression.resolveTarget(NetworkCacheCompression.Original, isHdr = true, jxlAvailable = true))
