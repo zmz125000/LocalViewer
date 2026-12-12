@@ -873,7 +873,7 @@
     <string name="settings_privacy_clear_folder_hide_from_history_summary">「履歴に表示しない」に設定したフォルダに一致する履歴を削除してから、そのフォルダ設定を消去します</string>
     <string name="folder_hide_from_history_cleared">フォルダの履歴非表示マークを消去しました</string>
     <string name="settings_privacy_clear_folder_browse_mode">フォルダ閲覧モードを消去</string>
-    <string name="settings_privacy_clear_folder_browse_mode_summary">フォルダにロックしたメディア／画像／動画／ドキュメント／フォルダモードを削除します</string>
+    <string name="settings_privacy_clear_folder_browse_mode_summary">フォルダごとのコンテンツフィルタ、グリッド・リスト表示、正方形グリッド、仮想ギャラリーのロックを解除します</string>
     <string name="folder_browse_mode_cleared">フォルダ閲覧モードを消去しました</string>
     <string name="settings_privacy_clear_folder_index_cache">フォルダーのインデックスキャッシュを消去</string>
     <string name="settings_privacy_clear_folder_index_cache_summary">ローカルおよびネットワークソースに保存したフォルダー一覧を削除します。次回開くときに再スキャンします。</string>
