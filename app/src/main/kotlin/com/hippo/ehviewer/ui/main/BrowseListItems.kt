@@ -729,12 +729,10 @@ private fun Modifier.folderSelectClicks(
 
 @Composable
 private fun BoxScope.FolderBadges(
-    gallery: Boolean,
-    video: Boolean,
+    showFileBadge: Boolean,
     favorite: Boolean = false,
 ) {
-    if (!gallery && !video && !favorite) return
-    val mediaIcon = Modifier.size(12.dp)
+    if (!showFileBadge && !favorite) return
     Row(
         modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -743,20 +741,12 @@ private fun BoxScope.FolderBadges(
         if (favorite) {
             Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
-        if (gallery) {
+        if (showFileBadge) {
             Icon(
-                Icons.Default.PhotoLibrary,
-                stringResource(R.string.browse_galleries),
-                mediaIcon,
-                tint = Color(0xFF78B4CF),
-            )
-        }
-        if (video) {
-            Icon(
-                Icons.Default.Movie,
-                stringResource(R.string.browse_videos),
-                mediaIcon,
-                tint = Color(0xFF4C596E),
+                Icons.AutoMirrored.Filled.InsertDriveFile,
+                contentDescription = stringResource(R.string.browse_files),
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
     }
@@ -779,8 +769,7 @@ fun BrowseDirectoryRow(
     overflow: BrowseOverflowActions? = null,
     /** Inline star after the name — same as Browse source list. */
     showFavoriteStar: Boolean = false,
-    showGalleryBadge: Boolean = false,
-    showVideoBadge: Boolean = false,
+    showFileBadge: Boolean = false,
 ) {
     val name = name.safFolderLabel()
     val leadMod = GalleryGridDefaults.listLeadModifier(isGallery = false)
@@ -832,7 +821,7 @@ fun BrowseDirectoryRow(
                         )
                     }
                 }
-                FolderBadges(showGalleryBadge, showVideoBadge)
+                FolderBadges(showFileBadge)
             }
         },
         trailingContent = overflow?.let { actions ->
@@ -1107,8 +1096,7 @@ fun BrowseDirectoryGridItem(
     thumbRetryKey: Any? = null,
     allowRemoteFetch: Boolean = true,
     overflow: BrowseOverflowActions? = null,
-    showGalleryBadge: Boolean = false,
-    showVideoBadge: Boolean = false,
+    showFileBadge: Boolean = false,
 ) {
     val name = name.safFolderLabel()
     val namePadH = GalleryGridDefaults.namePaddingH()
@@ -1226,7 +1214,7 @@ fun BrowseDirectoryGridItem(
                     }
                 }
             }
-            FolderBadges(showGalleryBadge, showVideoBadge, showFavoriteStar)
+            FolderBadges(showFileBadge, showFavoriteStar)
             if (!useCardStyle) FolderGridSelectionTick(tap?.selected == true)
         }
     }
