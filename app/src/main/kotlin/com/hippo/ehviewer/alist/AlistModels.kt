@@ -85,7 +85,25 @@ data class AlistDriverInfo(
     val common: List<AlistDriverItem> = emptyList(),
     val additional: List<AlistDriverItem> = emptyList(),
     val config: AlistDriverConfig = AlistDriverConfig(),
-)
+) {
+    internal val webDavPolicies: List<String>
+        get() = common.firstOrNull { it.name == "webdav_policy" }?.optionList()
+            .orEmpty().ifEmpty { listOf(AlistStorage.WEBDAV_POLICY_NATIVE_PROXY) }
+
+    internal val defaultWebDavPolicy: String
+        get() = if (config.name in directDownloadDrivers &&
+            common.any { it.name == "webdav_policy" && it.default == AlistStorage.WEBDAV_POLICY_302_REDIRECT } &&
+            AlistStorage.WEBDAV_POLICY_302_REDIRECT in webDavPolicies
+        ) {
+            AlistStorage.WEBDAV_POLICY_302_REDIRECT
+        } else {
+            AlistStorage.WEBDAV_POLICY_NATIVE_PROXY
+        }
+}
+
+// These drivers return self-contained download URLs. Other drivers may rely on provider headers
+// (115 Cloud), a range adapter, or limits enforced by the server's proxy (AliyundriveOpen).
+private val directDownloadDrivers = setOf("Doge", "Dropbox", "MoPan", "Onedrive", "S3", "YandexDisk")
 
 /**
  * The driver schema supplies defaults, required inputs, and AList's optional visibility hints.
