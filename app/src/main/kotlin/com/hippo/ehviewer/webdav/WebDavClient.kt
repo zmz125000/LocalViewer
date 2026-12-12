@@ -195,7 +195,7 @@ object WebDavClient {
     /** DELETE removes the collection on the server, with no client-side traversal. */
     suspend fun deleteEntry(source: WebDavSourceEntity, password: String, relative: String, directory: Boolean) = withIOContext {
         require(relative.trim('/').isNotEmpty()) { "Cannot delete a source root" }
-        val response = trashHttp().request(if (directory) dirUrl(source, relative) else absoluteUrl(source, relative)) {
+        val response = mutationHttp().request(if (directory) dirUrl(source, relative) else absoluteUrl(source, relative)) {
             method = HttpMethod.Delete
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
             basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
@@ -214,15 +214,15 @@ object WebDavClient {
     /** One exclusive server MOVE, shared by trash and restore. */
     suspend fun moveToTrash(source: WebDavSourceEntity, password: String, relative: String, directory: Boolean, date: String, checkpoint: suspend () -> Unit): String = withIOContext {
         com.hippo.ehviewer.library.requireOutsideTrash(decodeHref(absoluteUrl(source, relative).encodedPath))
-        moveWebDavToTrash(relative, directory, date, checkpoint) { moveEntryRequest(source, password, it) }
+        moveWebDavToTrash(relative, directory, date, checkpoint) { mutationRequest(source, password, it) }
     }
 
     suspend fun restoreFromTrash(source: WebDavSourceEntity, password: String, relative: String, directory: Boolean, checkpoint: suspend () -> Unit): String = withIOContext {
-        restoreWebDavFromTrash(relative, directory, checkpoint) { moveEntryRequest(source, password, it) }
+        restoreWebDavFromTrash(relative, directory, checkpoint) { mutationRequest(source, password, it) }
     }
 
-    private suspend fun moveEntryRequest(source: WebDavSourceEntity, password: String, operation: WebDavTrashRequest): WebDavTrashResponse {
-        val client = trashHttp()
+    private suspend fun mutationRequest(source: WebDavSourceEntity, password: String, operation: WebDavTrashRequest): WebDavTrashResponse {
+        val client = mutationHttp()
         val auth = basicAuthHeader(source, password)
         val root = rootUrl(source)
         val url = if (operation.directory) dirUrl(root, operation.path) else absoluteUrl(root, operation.path)
@@ -340,17 +340,13 @@ object WebDavClient {
             }
             checkpoint()
             if (replaceExisting && !Settings.enableFileDeletion.value) throw com.hippo.ehviewer.library.TransferReplacementDisabled()
-            val root = rootUrl(source)
-            val moved = http().request(absoluteUrl(root, temp)) {
-                method = HttpMethod("MOVE")
-                attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-                auth?.let { header(HttpHeaders.Authorization, it) }
-                header("Destination", absoluteUrl(root, relative).toString())
-                header("Overwrite", if (replaceExisting) "T" else "F")
+            val move = WebDavTrashRequest("MOVE", temp, destination = relative, overwrite = if (replaceExisting) "T" else "F")
+            val moved = mutationRequest(source, password, move)
+            when (moved.status) {
+                200, 201, 204 -> ownsTemp = false
+                412 -> throw com.hippo.ehviewer.library.TransferNameConflict(relative)
+                else -> throw WebDavTrashException(moved.failureStatus ?: moved.status, "MOVE")
             }
-            if (moved.status.value == 412) throw com.hippo.ehviewer.library.TransferNameConflict(relative)
-            check(moved.status.value in 200..299) { "WebDAV MOVE: ${moved.status}" }
-            ownsTemp = false
             mtimeMs <= 0 || fileMtimeOrNull(source, password, relative)?.let {
                 kotlin.math.abs(it - mtimeMs) < 2000
             } == true
@@ -487,17 +483,17 @@ object WebDavClient {
     @Volatile
     private var stickyClientHttp2: Boolean = false
 
-    private var trashClient: HttpClient? = null
-    private var trashClientConfig: Pair<Boolean, Boolean>? = null
+    private var mutationClient: HttpClient? = null
+    private var mutationClientConfig: Pair<Boolean, Boolean>? = null
 
     @Synchronized
-    private fun trashHttp(): HttpClient {
+    private fun mutationHttp(): HttpClient {
         val config = Settings.webDavInsecureTls.value to Settings.webDavHttp2.value
-        trashClient?.let { if (trashClientConfig == config) return it }
-        runCatching { trashClient?.close() }
+        mutationClient?.let { if (mutationClientConfig == config) return it }
+        runCatching { mutationClient?.close() }
         val built = if (config.second) buildOkHttpClient(config.first, replay = false) else buildCioClient(config.first, redirects = false)
-        trashClient = built
-        trashClientConfig = config
+        mutationClient = built
+        mutationClientConfig = config
         return built
     }
 
@@ -636,9 +632,9 @@ object WebDavClient {
         synchronized(this) {
             val old = client
             client = null
-            runCatching { trashClient?.close() }
-            trashClient = null
-            trashClientConfig = null
+            runCatching { mutationClient?.close() }
+            mutationClient = null
+            mutationClientConfig = null
             runCatching { old?.close() }
         }
     }
