@@ -74,7 +74,7 @@ it comes with a powerful comic reader with advanced image options like RAW, HDR,
 
 and a customized video player featuring fast video thumbnails and HDR tone mapping,   
 
-and cloud storage connectors (alist/OpenList) to mount your cloud drives in one place.   
+and cloud storage connectors ([alist](https://github.com/AlistGo/alist)/[OpenList](https://github.com/OpenListTeam/OpenList)) to mount your cloud drives in one place.   
 
 Built on top of EhViewer, with a clean [Material Design 3](https://m3.material.io/blog/announcing-material-you) interface for daily use.  
 
@@ -204,6 +204,8 @@ while ($true) {
 - [WWSBB1](https://github.com/WWSBB1/LocalViewer) bugfixes.
 - [SKIV](https://github.com/SpecialKO/SKIV) for HDR tone mapper.
 - [MPCVR](https://github.com/Aleksoid1978/VideoRenderer/) for HDR tone mapper.
+- [alist](https://github.com/AlistGo/alist) for cloud storage connectors.
+- [OpenList](https://github.com/OpenListTeam/OpenList) for cloud storage connectors.
 
 Here is the libraries
 
