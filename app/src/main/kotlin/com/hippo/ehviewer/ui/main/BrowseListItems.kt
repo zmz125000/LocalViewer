@@ -769,7 +769,6 @@ fun BrowseDirectoryRow(
     overflow: BrowseOverflowActions? = null,
     /** Inline star after the name — same as Browse source list. */
     showFavoriteStar: Boolean = false,
-    showFileBadge: Boolean = false,
 ) {
     val name = name.safFolderLabel()
     val leadMod = GalleryGridDefaults.listLeadModifier(isGallery = false)
@@ -788,40 +787,37 @@ fun BrowseDirectoryRow(
         // Same 56dp leading width as [BrowseFolderGalleryRow]. Thumbs off: folder icon only,
         // so [BrowseCoverThumb]'s fetch effect is not started.
         leadingContent = {
-            Box {
-                val displayCover = cover.folderThumbDisplayCover()
-                val videoSource = if (showFolderThumb) displayCover?.folderVideoThumbSource() else null
-                if (videoSource != null) {
-                    BrowseVideoThumbnail(
-                        source = videoSource,
-                        modifier = leadMod.clip(ShapeDefaults.Medium),
-                        iconSize = BrowseListLeadingIconSize,
-                        allowRemoteFetch = allowRemoteFetch,
-                        decodeSizePx = CoverThumb.listDecodePx(),
+            val displayCover = cover.folderThumbDisplayCover()
+            val videoSource = if (showFolderThumb) displayCover?.folderVideoThumbSource() else null
+            if (videoSource != null) {
+                BrowseVideoThumbnail(
+                    source = videoSource,
+                    modifier = leadMod.clip(ShapeDefaults.Medium),
+                    iconSize = BrowseListLeadingIconSize,
+                    allowRemoteFetch = allowRemoteFetch,
+                    decodeSizePx = CoverThumb.listDecodePx(),
+                )
+            } else if (showFolderThumb && displayCover != null) {
+                BrowseCoverThumb(
+                    cover = displayCover,
+                    modifier = leadMod.clip(ShapeDefaults.Medium),
+                    decodeSizePx = CoverThumb.listDecodePx(),
+                    retryKey = thumbRetryKey,
+                    allowRemoteFetch = allowRemoteFetch,
+                    placeholderIcon = Icons.Default.Folder,
+                )
+            } else {
+                Box(
+                    modifier = leadMod,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.Folder,
+                        contentDescription = null,
+                        modifier = Modifier.size(BrowseListLeadingIconSize),
+                        tint = MaterialTheme.colorScheme.primary,
                     )
-                } else if (showFolderThumb && displayCover != null) {
-                    BrowseCoverThumb(
-                        cover = displayCover,
-                        modifier = leadMod.clip(ShapeDefaults.Medium),
-                        decodeSizePx = CoverThumb.listDecodePx(),
-                        retryKey = thumbRetryKey,
-                        allowRemoteFetch = allowRemoteFetch,
-                        placeholderIcon = Icons.Default.Folder,
-                    )
-                } else {
-                    Box(
-                        modifier = leadMod,
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Folder,
-                            contentDescription = null,
-                            modifier = Modifier.size(BrowseListLeadingIconSize),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
                 }
-                FolderBadges(showFileBadge)
             }
         },
         trailingContent = overflow?.let { actions ->

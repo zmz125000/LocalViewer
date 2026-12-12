@@ -2892,8 +2892,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        showFileBadge = autoMode && !fromSearch && entry.presence != DirPresence.Pending &&
-                                            !entry.hasGallery && !entry.hasVideo,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
                                             openRemoteFolderInNewTab(entry.relativeName, switchTo = true)
