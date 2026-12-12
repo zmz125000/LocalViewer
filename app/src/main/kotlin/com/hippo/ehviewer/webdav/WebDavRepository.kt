@@ -17,6 +17,8 @@ object WebDavRepository {
 
     suspend fun load(id: Long): WebDavSourceEntity? = dao.load(id)
 
+    suspend fun hasStoredSource(id: Long): Boolean = dao.load(id) != null
+
     suspend fun allSources(): List<WebDavSourceEntity> = dao.list()
 
     suspend fun loadAlist(storageId: Long): WebDavSourceEntity? = dao.loadAlist(storageId)

@@ -2651,7 +2651,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val browseSortModePref by Settings.browseSortMode.collectAsState()
                         val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
                         val browseSortAscending by Settings.browseSortAscending.collectAsState()
-                        val sections = filteredEntries.toRemoteBrowseSections(effectiveContentMode)
+                        val autoMode = effectiveContentMode == BrowseContentMode.Auto
+                        val sections = remember(filteredEntries, effectiveContentMode) {
+                            filteredEntries.toRemoteBrowseSections(effectiveContentMode)
+                        }
                         // Folder listing follows the folder-view Name/Date/Size setting.
                         val dirsRaw = sections.directories
                             .filterIsInstance<BrowseEntryRemote.Directory>()
@@ -2794,19 +2797,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val recentExpandedNow = rememberUpdatedState(recentPreviewExpanded)
                         val setRecentExpandedNow = rememberUpdatedState(setRecentPreviewExpanded)
 
-                        // Keys must stay unique when dual-list + "this folder as gallery" share a name
-                        // (e.g. parent/ff has images and a child dir also named ff → g-self vs g-child-ff).
-                        fun galleryKey(it: BrowseEntryRemote): String = when (it) {
-                            is BrowseEntryRemote.FolderGallery ->
-                                if (it.relativeName.isEmpty()) {
-                                    "g-self"
-                                } else {
-                                    "g-child-${it.relativeName}"
-                                }
-                            is BrowseEntryRemote.ArchiveGallery ->
-                                "a-${it.parentRelativeName}/${it.fileName}"
-                            else -> "x-${it.name}"
-                        }
                         fun zipMemberCover(relativeName: String, coverFileName: String?): BrowseCover? {
                             if (!browseZipAsDir) return null
                             val parts = ZipAsDirListing.zipAsDirCoverParts(
@@ -2864,7 +2854,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             )
                             return BrowseCover.WebDavArchive(sourceId, remote)
                         }
-                        fun searchHitKey(entry: BrowseEntryRemote): String = when (entry) {
+                        fun browseEntryKey(entry: BrowseEntryRemote): String = when (entry) {
                             is BrowseEntryRemote.Directory -> "d-${entry.relativeName}"
                             is BrowseEntryRemote.FolderGallery -> "g-${entry.relativeName}"
                             is BrowseEntryRemote.ArchiveGallery ->
@@ -2878,6 +2868,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
+                                        showGalleryBadge = autoMode && entry.hasGallery,
+                                        showVideoBadge = autoMode && entry.hasVideo,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
                                             openRemoteFolderInNewTab(entry.relativeName, switchTo = true)
@@ -2899,6 +2891,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
                                         name = entry.name,
+                                        showGalleryBadge = autoMode && entry.hasGallery,
+                                        showVideoBadge = autoMode && entry.hasVideo,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
                                             openRemoteFolderInNewTab(entry.relativeName, switchTo = true)
@@ -3115,7 +3109,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                                 return
                             }
-                            items(searchHits, key = { "s-${searchHitKey(it)}" }) { entry ->
+                            items(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, true, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
@@ -3158,91 +3152,25 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             } else {
                                 recentEntries.take(previewLimit)
                             }
-                            items(shown, key = { "r-${searchHitKey(it)}" }) { entry ->
+                            items(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
 
-                        fun LazyGridScope.documentSection(grid: Boolean) {
-                            if (documents.isEmpty()) return
-                            item(key = "hdr-docs", span = { GridItemSpan(maxLineSpan) }) {
-                                BrowseSectionHeader(
-                                    stringResource(R.string.browse_documents),
-                                    section = BrowseFolderSection.Documents,
-                                    compactTop = grid && !Settings.gridCards.collectAsState().value &&
-                                        galleries.isNotEmpty() && BrowseFolderSection.Galleries !in collapsedSections,
-                                    onClick = { toggleSection(BrowseFolderSection.Documents) },
-                                )
-                            }
-                            if (BrowseFolderSection.Documents in collapsedSections) return
-                            items(
-                                documents,
-                                key = { entry ->
-                                    when (entry) {
-                                        is BrowseEntryRemote.ArchiveGallery ->
-                                            "a-${entry.parentRelativeName}/${entry.fileName}"
-                                        is BrowseEntryRemote.RegularFile -> "f-${entry.fileName}"
-                                        else -> "x-${entry.name}"
-                                    }
-                                },
-                            ) { entry ->
-                                val itemMod = Modifier.thenIf(animateItems) { animateItem() }
-                                when (entry) {
-                                    is BrowseEntryRemote.ArchiveGallery -> if (grid) {
-                                        BrowseArchiveGridItem(
-                                            modifier = itemMod,
-                                            name = entry.name,
-                                            cover = archiveCoverFor(entry),
-                                            thumbRetryKey = refreshToken,
-                                            allowRemoteFetch = allowRemoteThumbs,
-                                            onClick = { openArchive(entry) },
-                                            onLongClick = { openArchiveSecondary(entry) },
-                                            pageCount = entry.pageCount,
-                                            showPages = showGalleryPages,
-                                            overflow = archiveOverflow(entry),
-                                        )
-                                    } else {
-                                        BrowseArchiveGalleryRow(
-                                            modifier = itemMod,
-                                            name = entry.name,
-                                            cover = archiveCoverFor(entry),
-                                            thumbRetryKey = refreshToken,
-                                            allowRemoteFetch = allowRemoteThumbs,
-                                            onClick = { openArchive(entry) },
-                                            onLongClick = { openArchiveSecondary(entry) },
-                                            fileName = entry.fileName,
-                                            sizeBytes = entry.size,
-                                            lastModifiedMs = entry.lastModifiedMs,
-                                            pageCount = entry.pageCount,
-                                            showPages = showGalleryPages,
-                                            overflow = archiveOverflow(entry),
-                                        )
-                                    }
-                                    is BrowseEntryRemote.RegularFile -> if (grid) {
-                                        BrowseFileGridItem(
-                                            modifier = itemMod,
-                                            name = entry.name,
-                                            onClick = { openListedFile(entry.fileName) },
-                                            onLongClick = { openExternalFile(entry.fileName) },
-                                            overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
-                                        )
-                                    } else {
-                                        BrowseFileRow(
-                                            modifier = itemMod,
-                                            name = entry.name,
-                                            thumbRetryKey = refreshToken,
-                                            allowRemoteFetch = allowRemoteThumbs,
-                                            onClick = { openListedFile(entry.fileName) },
-                                            onLongClick = { openExternalFile(entry.fileName) },
-                                            fileName = entry.fileName,
-                                            sizeBytes = entry.size,
-                                            lastModifiedMs = entry.lastModifiedMs,
-                                            overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
-                                        )
-                                    }
-                                    else -> Unit
-                                }
-                            }
+                        fun LazyGridScope.contentSections(grid: Boolean) {
+                            browseFolderSections(
+                                grid = grid,
+                                auto = autoMode,
+                                directories = dirs,
+                                galleries = galleries,
+                                videos = videos,
+                                documents = documents,
+                                collapsed = collapsedSections,
+                                toggle = toggleSection,
+                                animateItems = animateItems,
+                                key = ::browseEntryKey,
+                                render = renderBrowseRow,
+                            )
                         }
                         if (browseRecentOpen && historyTimeByGid == null && !photoGrid) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -3347,128 +3275,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             ) {
                                 searchSection(grid = true)
                                 recentSection(grid = true)
-                                if (dirs.isNotEmpty()) {
-                                    item(
-                                        key = "hdr-dirs",
-                                        span = { GridItemSpan(maxLineSpan) },
-                                    ) {
-                                        BrowseSectionHeader(
-                                            stringResource(R.string.browse_directories),
-                                            section = BrowseFolderSection.Directories,
-                                            onClick = { toggleSection(BrowseFolderSection.Directories) },
-                                        )
-                                    }
-                                    if (BrowseFolderSection.Directories !in collapsedSections) {
-                                        items(dirs, key = { "d-${it.relativeName}" }) { dir ->
-                                            BrowseDirectoryGridItem(
-                                                modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                name = dir.name,
-                                                onClick = { enterDir(dir.relativeName) },
-                                                onLongClick = {
-                                                    openRemoteFolderInNewTab(dir.relativeName, switchTo = true)
-                                                },
-                                                showFavoriteStar = isDirFavorite(dir.relativeName),
-                                                cover = dirCoverFor(dir),
-                                                showFolderThumb = browseFolderThumbs,
-                                                thumbRetryKey = refreshToken,
-                                                allowRemoteFetch = allowRemoteThumbs,
-                                                overflow = dirOverflow(
-                                                    dir.relativeName,
-                                                    dir.coverFileName,
-                                                    dir.virtual,
-                                                    dir.size,
-                                                    dir.lastModifiedMs,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }
-                                if (galleries.isNotEmpty()) {
-                                    item(
-                                        key = "hdr-gal",
-                                        span = { GridItemSpan(maxLineSpan) },
-                                    ) {
-                                        BrowseSectionHeader(
-                                            stringResource(R.string.browse_galleries),
-                                            section = BrowseFolderSection.Galleries,
-                                            onClick = { toggleSection(BrowseFolderSection.Galleries) },
-                                        )
-                                    }
-                                    if (BrowseFolderSection.Galleries !in collapsedSections) {
-                                        items(galleries, key = { galleryKey(it) }) { entry ->
-                                            when (entry) {
-                                                is BrowseEntryRemote.FolderGallery ->
-                                                    BrowseFolderGalleryGridItem(
-                                                        modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                        name = entry.name,
-                                                        pageCount = entry.pageCount,
-                                                        pageCountCapped = entry.pageCountCapped,
-                                                        cover = coverFor(entry),
-                                                        progressGid = folderEntryProgressGid(entry),
-                                                        thumbRetryKey = refreshToken,
-                                                        allowRemoteFetch = allowRemoteThumbs,
-                                                        showPages = showGalleryPages,
-                                                        onClick = { openFolderGalleryPrimary(entry) },
-                                                        onLongClick = { openFolderGallerySecondary(entry) },
-                                                        overflow = folderGalleryOverflow(entry),
-                                                    )
-                                                is BrowseEntryRemote.ArchiveGallery ->
-                                                    BrowseArchiveGridItem(
-                                                        modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                        name = entry.name,
-                                                        cover = archiveCoverFor(entry),
-                                                        thumbRetryKey = refreshToken,
-                                                        allowRemoteFetch = allowRemoteThumbs,
-                                                        onClick = { openArchive(entry) },
-                                                        onLongClick = { openArchiveSecondary(entry) },
-                                                        pageCount = entry.pageCount,
-                                                        showPages = showGalleryPages,
-                                                        overflow = archiveOverflow(entry),
-                                                    )
-                                                else -> Unit
-                                            }
-                                        }
-                                    }
-                                }
-                                documentSection(grid = true)
-                                if (videos.isNotEmpty()) {
-                                    item(
-                                        key = "hdr-vid",
-                                        span = { GridItemSpan(maxLineSpan) },
-                                    ) {
-                                        BrowseSectionHeader(
-                                            stringResource(R.string.browse_videos),
-                                            section = BrowseFolderSection.Videos,
-                                            compactTop = !Settings.gridCards.collectAsState().value && (
-                                                (documents.isNotEmpty() && BrowseFolderSection.Documents !in collapsedSections) ||
-                                                    (galleries.isNotEmpty() && BrowseFolderSection.Galleries !in collapsedSections)
-                                                ),
-                                            onClick = { toggleSection(BrowseFolderSection.Videos) },
-                                        )
-                                    }
-                                    if (BrowseFolderSection.Videos !in collapsedSections) {
-                                        items(videos, key = { "v-${it.fileName}" }) { video ->
-                                            BrowseVideoGridItem(
-                                                modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                name = video.name,
-                                                thumbnailSource = VideoThumbnailSource.WebDav(
-                                                    sourceId = sourceId,
-                                                    remoteRelativeFile = joinRemoteArchivePath(relativeDir, "", video.fileName),
-                                                    knownSizeBytes = video.size,
-                                                ),
-                                                allowRemoteFetch = allowRemoteThumbs,
-                                                onClick = { openVideoPrimary(video.fileName) },
-                                                onLongClick = { openVideoSecondary(video.fileName) },
-                                                overflow = videoOverflow(
-                                                    video.fileName,
-                                                    video.virtual,
-                                                    video.size,
-                                                    video.lastModifiedMs,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }
+                                contentSections(grid = true)
                                 if (files.isNotEmpty()) {
                                     item(
                                         key = "hdr-files",
@@ -3524,136 +3331,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 ) {
                                     searchSection(grid = false)
                                     recentSection(grid = false)
-                                    if (dirs.isNotEmpty()) {
-                                        item(
-                                            key = "hdr-dirs",
-                                            span = { GridItemSpan(maxLineSpan) },
-                                        ) {
-                                            BrowseSectionHeader(
-                                                stringResource(R.string.browse_directories),
-                                                section = BrowseFolderSection.Directories,
-                                                onClick = { toggleSection(BrowseFolderSection.Directories) },
-                                            )
-                                        }
-                                        if (BrowseFolderSection.Directories !in collapsedSections) {
-                                            items(dirs, key = { "d-${it.relativeName}" }) { dir ->
-                                                BrowseDirectoryRow(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                    name = dir.name,
-                                                    onClick = { enterDir(dir.relativeName) },
-                                                    onLongClick = {
-                                                        openRemoteFolderInNewTab(dir.relativeName, switchTo = true)
-                                                    },
-                                                    cover = dirCoverFor(dir),
-                                                    showFolderThumb = browseFolderThumbs,
-                                                    thumbRetryKey = refreshToken,
-                                                    allowRemoteFetch = allowRemoteThumbs,
-                                                    lastModifiedMs = dir.lastModifiedMs,
-                                                    sizeBytes = dir.size,
-                                                    typeLabel = browseZipAsDirTypeLabel(dir.relativeName, dir.name) ?: "Dir",
-                                                    overflow = dirOverflow(
-                                                        dir.relativeName,
-                                                        dir.coverFileName,
-                                                        dir.virtual,
-                                                        dir.size,
-                                                        dir.lastModifiedMs,
-                                                    ),
-                                                    showFavoriteStar = isDirFavorite(dir.relativeName),
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (galleries.isNotEmpty()) {
-                                        item(
-                                            key = "hdr-gal",
-                                            span = { GridItemSpan(maxLineSpan) },
-                                        ) {
-                                            BrowseSectionHeader(
-                                                stringResource(R.string.browse_galleries),
-                                                section = BrowseFolderSection.Galleries,
-                                                onClick = { toggleSection(BrowseFolderSection.Galleries) },
-                                            )
-                                        }
-                                        if (BrowseFolderSection.Galleries !in collapsedSections) {
-                                            items(galleries, key = { galleryKey(it) }) { entry ->
-                                                when (entry) {
-                                                    is BrowseEntryRemote.FolderGallery ->
-                                                        BrowseFolderGalleryRow(
-                                                            modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                            name = entry.name,
-                                                            pageCount = entry.pageCount,
-                                                            pageCountCapped = entry.pageCountCapped,
-                                                            cover = coverFor(entry),
-                                                            progressGid = folderEntryProgressGid(entry),
-                                                            thumbRetryKey = refreshToken,
-                                                            allowRemoteFetch = allowRemoteThumbs,
-                                                            showPages = showGalleryPages,
-                                                            onClick = { openFolderGalleryPrimary(entry) },
-                                                            onLongClick = { openFolderGallerySecondary(entry) },
-                                                            lastModifiedMs = entry.lastModifiedMs,
-                                                            sizeBytes = entry.size,
-                                                            typeLabel = browseZipAsDirTypeLabel(entry.relativeName, entry.name) ?: "Folder",
-                                                            overflow = folderGalleryOverflow(entry),
-                                                        )
-                                                    is BrowseEntryRemote.ArchiveGallery ->
-                                                        BrowseArchiveGalleryRow(
-                                                            modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                            name = entry.name,
-                                                            cover = archiveCoverFor(entry),
-                                                            thumbRetryKey = refreshToken,
-                                                            allowRemoteFetch = allowRemoteThumbs,
-                                                            onClick = { openArchive(entry) },
-                                                            onLongClick = { openArchiveSecondary(entry) },
-                                                            fileName = entry.fileName,
-                                                            sizeBytes = entry.size,
-                                                            lastModifiedMs = entry.lastModifiedMs,
-                                                            pageCount = entry.pageCount,
-                                                            showPages = showGalleryPages,
-                                                            overflow = archiveOverflow(entry),
-                                                        )
-                                                    else -> Unit
-                                                }
-                                            }
-                                        }
-                                    }
-                                    documentSection(grid = false)
-                                    if (videos.isNotEmpty()) {
-                                        item(
-                                            key = "hdr-vid",
-                                            span = { GridItemSpan(maxLineSpan) },
-                                        ) {
-                                            BrowseSectionHeader(
-                                                stringResource(R.string.browse_videos),
-                                                section = BrowseFolderSection.Videos,
-                                                onClick = { toggleSection(BrowseFolderSection.Videos) },
-                                            )
-                                        }
-                                        if (BrowseFolderSection.Videos !in collapsedSections) {
-                                            items(videos, key = { "v-${it.fileName}" }) { video ->
-                                                BrowseVideoRow(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                    name = video.name,
-                                                    thumbnailSource = VideoThumbnailSource.WebDav(
-                                                        sourceId = sourceId,
-                                                        remoteRelativeFile = joinRemoteArchivePath(relativeDir, "", video.fileName),
-                                                        knownSizeBytes = video.size,
-                                                    ),
-                                                    allowRemoteFetch = allowRemoteThumbs,
-                                                    onClick = { openVideoPrimary(video.fileName) },
-                                                    onLongClick = { openVideoSecondary(video.fileName) },
-                                                    fileName = video.fileName,
-                                                    sizeBytes = video.size,
-                                                    lastModifiedMs = video.lastModifiedMs,
-                                                    overflow = videoOverflow(
-                                                        video.fileName,
-                                                        video.virtual,
-                                                        video.size,
-                                                        video.lastModifiedMs,
-                                                    ),
-                                                )
-                                            }
-                                        }
-                                    }
+                                    contentSections(grid = false)
                                     if (files.isNotEmpty()) {
                                         item(
                                             key = "hdr-files",

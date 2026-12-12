@@ -94,10 +94,10 @@ object Settings : DataStorePreferences(null) {
     val listMode = intPref("list_mode_2", 1)
 
     /**
-     * Folder browser content filter: 0=Galleries (default), 1=Media, 2=Video, 3=Folder, 4=Document.
+     * Folder browser content filter: 0=Galleries (default), 1=Media, 2=Video, 3=Folder, 4=Document, 5=Auto.
      * See [com.hippo.ehviewer.library.BrowseContentMode].
      */
-    val browseContentMode = intPref("browse_content_mode", 0)
+    val browseContentMode = intPref("browse_content_mode", 5)
 
     /**
      * Folder-view UI listing sort field: 0 = Name, 1 = Date, 2 = Size.

@@ -213,7 +213,9 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                 val source = withIOContext { WebDavRepository.load(target.sourceId) }
                 if (source == null) {
                     snackbar(string(R.string.history_unavailable))
-                    withIOContext { EhDB.deleteHistoryInfo(info) }
+                    withIOContext {
+                        if (!WebDavRepository.hasStoredSource(target.sourceId)) EhDB.deleteHistoryInfo(info)
+                    }
                     return@launch
                 }
                 withIOContext {
@@ -350,7 +352,9 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                 val source = withIOContext { WebDavRepository.load(target.sourceId) }
                 if (source == null) {
                     snackbar(string(R.string.history_unavailable))
-                    withIOContext { EhDB.deleteHistoryInfo(info) }
+                    withIOContext {
+                        if (!WebDavRepository.hasStoredSource(target.sourceId)) EhDB.deleteHistoryInfo(info)
+                    }
                     return@launch
                 }
                 val remote = target.remoteDir.trim('/')
@@ -437,7 +441,9 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                 val source = withIOContext { WebDavRepository.load(target.sourceId) }
                 if (source == null) {
                     snackbar(string(R.string.history_unavailable))
-                    withIOContext { EhDB.deleteHistoryInfo(info) }
+                    withIOContext {
+                        if (!WebDavRepository.hasStoredSource(target.sourceId)) EhDB.deleteHistoryInfo(info)
+                    }
                     return@launch
                 }
                 val remote = target.remotePath.trim('/')
@@ -685,7 +691,9 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
                 val source = withIOContext { WebDavRepository.load(target.sourceId) }
                 if (source == null) {
                     snackbar(string(R.string.history_unavailable))
-                    withIOContext { EhDB.deleteHistoryInfo(info) }
+                    withIOContext {
+                        if (!WebDavRepository.hasStoredSource(target.sourceId)) EhDB.deleteHistoryInfo(info)
+                    }
                     return@launch
                 }
                 val remote = target.remotePath.trim('/')
