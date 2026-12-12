@@ -908,7 +908,7 @@
     <string name="settings_privacy_clear_folder_hide_from_history_summary">Delete history recorded for folders marked hide from history, then remove those folder marks</string>
     <string name="folder_hide_from_history_cleared">Folder hide from history cleared</string>
     <string name="settings_privacy_clear_folder_browse_mode">Clear folder browse modes</string>
-    <string name="settings_privacy_clear_folder_browse_mode_summary">Remove locked Media / Photo / Video / Document / Folder modes saved on folders</string>
+    <string name="settings_privacy_clear_folder_browse_mode_summary">Clear folder locks for content filters, grid or list view, square grid, and virtual galleries</string>
     <string name="folder_browse_mode_cleared">Folder browse modes cleared</string>
     <string name="settings_privacy_clear_folder_index_cache">Clear folder index cache</string>
     <string name="settings_privacy_clear_folder_index_cache_summary">Remove saved folder listings for local and network sources. Folders will be scanned again when opened.</string>
