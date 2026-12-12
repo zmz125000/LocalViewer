@@ -743,8 +743,7 @@ private fun BoxScope.FolderBadges(
             Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
         if (gallery || video) {
-            val icon = Modifier.size(if (compact) 12.dp else 16.dp)
-            val tint = if (compact) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.primary
+            val icon = Modifier.size(12.dp)
             Row(
                 modifier = if (compact) {
                     Modifier.background(MaterialTheme.colorScheme.error, CircleShape).padding(horizontal = 3.dp, vertical = 2.dp)
@@ -753,8 +752,22 @@ private fun BoxScope.FolderBadges(
                 },
                 horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 3.dp),
             ) {
-                if (gallery) Icon(Icons.Default.PhotoLibrary, stringResource(R.string.browse_galleries), icon, tint)
-                if (video) Icon(Icons.Default.Movie, stringResource(R.string.browse_videos), icon, tint)
+                if (gallery) {
+                    Icon(
+                        Icons.Default.PhotoLibrary,
+                        stringResource(R.string.browse_galleries),
+                        icon,
+                        tint = if (compact) MaterialTheme.colorScheme.onError else Color(0xFF009688),
+                    )
+                }
+                if (video) {
+                    Icon(
+                        Icons.Default.Movie,
+                        stringResource(R.string.browse_videos),
+                        icon,
+                        tint = if (compact) MaterialTheme.colorScheme.onError else Color(0xFFE65C39),
+                    )
+                }
             }
         }
     }
