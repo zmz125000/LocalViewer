@@ -4,7 +4,7 @@ package com.hippo.ehviewer.library
  * Folder-view content filter preset. Scanner always returns the full tagged list;
  * the UI filters instantly (same idea as name search) without re-listing.
  *
- * Pref int: 0=Galleries (default), 1=Media, 2=Video, 3=Folder, 4=Document.
+ * Pref int: 0=Galleries (default), 1=Media, 2=Video, 3=Folder, 4=Document, 5=Auto.
  */
 enum class BrowseContentMode(val prefValue: Int) {
     /** Gallery-related navigation dirs + folder/archive galleries. */
@@ -31,6 +31,9 @@ enum class BrowseContentMode(val prefValue: Int) {
      * zip/cbz/rar do not.
      */
     Document(4),
+
+    /** Real directories and files, with images grouped into galleries. */
+    Auto(5),
     ;
 
     /**
@@ -88,7 +91,7 @@ fun DirPresence.visibleIn(
     BrowseContentMode.Document ->
         this == DirPresence.Pending || hasDocument
     // Folder = real FS: hide virtual promoted video dirs (PromotedShell parent stays).
-    BrowseContentMode.Folder -> this != DirPresence.PromotedVideoLeaf
+    BrowseContentMode.Folder, BrowseContentMode.Auto -> this != DirPresence.PromotedVideoLeaf
 }
 
 /**
@@ -175,6 +178,9 @@ private class VirtualPromotionSuppression(
     private val infoByParent: Map<String, VirtualParentInfo>,
     private val demotedParents: Set<String>,
 ) {
+    // Promotion moves tags from real directories onto virtual rows. Auto badges belong to the real directory.
+    fun promotedTags(relativeName: String): VirtualParentInfo? = infoByParent[relativeName]
+
     fun isVirtualHidden(parent: String?): Boolean = !showVirtualGalleries || (parent != null && parent in demotedParents)
 
     fun isDirectoryVisible(
@@ -225,11 +231,12 @@ private fun buildLocalVirtualSuppression(
     entries: List<BrowseEntry>,
     showVirtualGalleries: Boolean,
     maxVirtualGallerySubfolders: Int,
+    includeHidden: Boolean,
 ): VirtualPromotionSuppression {
     val limit = maxVirtualGallerySubfolders.coerceIn(1, SMB_PROMOTE_MAX_LEAVES)
     val infoByParent = HashMap<String, VirtualParentInfo>()
     for (entry in entries) {
-        if (!entry.virtual) continue
+        if (!entry.virtual || (!includeHidden && entry.isHidden)) continue
         val (parent, leaf) = localVirtualParentAndLeaf(entry) ?: continue
         val info = infoByParent.getOrPut(parent) { VirtualParentInfo() }
         if (leaf != null) info.subfolders += leaf
@@ -253,11 +260,12 @@ private fun buildRemoteVirtualSuppression(
     entries: List<BrowseEntryRemote>,
     showVirtualGalleries: Boolean,
     maxVirtualGallerySubfolders: Int,
+    includeHidden: Boolean,
 ): VirtualPromotionSuppression {
     val limit = maxVirtualGallerySubfolders.coerceIn(1, SMB_PROMOTE_MAX_LEAVES)
     val infoByParent = HashMap<String, VirtualParentInfo>()
     for (entry in entries) {
-        if (!entry.virtual) continue
+        if (!entry.virtual || (!includeHidden && entry.isHidden)) continue
         val (parent, leaf) = remoteVirtualParentAndLeaf(entry) ?: continue
         val info = infoByParent.getOrPut(parent) { VirtualParentInfo() }
         if (leaf != null) info.subfolders += leaf
@@ -289,8 +297,20 @@ fun List<BrowseEntry>.filterByContentMode(
      */
     allTypes: Boolean = false,
 ): List<BrowseEntry> {
-    val suppression = buildLocalVirtualSuppression(this, showVirtualGalleries, maxVirtualGallerySubfolders)
-    return map { it.asPhotoGalleryRow() }.filter { e ->
+    val suppression = buildLocalVirtualSuppression(
+        this,
+        showVirtualGalleries,
+        maxVirtualGallerySubfolders,
+        includeHidden = mode != BrowseContentMode.Auto || showHiddenFiles,
+    )
+    return map { entry ->
+        if (mode == BrowseContentMode.Auto && entry is BrowseEntry.Directory) {
+            val tags = suppression.promotedTags(entry.relativeName) ?: return@map entry
+            entry.copy(hasGallery = entry.hasGallery || tags.hasGallery, hasVideo = entry.hasVideo || tags.hasVideo)
+        } else {
+            entry.asPhotoGalleryRow()
+        }
+    }.filter { e ->
         if (!showHiddenFiles && e.isHidden) return@filter false
         if (e.virtual && suppression.isVirtualHidden(localVirtualParentAndLeaf(e)?.first)) {
             return@filter false
@@ -333,14 +353,14 @@ fun List<BrowseEntry>.filterByContentMode(
                 is BrowseEntry.RegularFile -> !isNonDocumentArchiveFileName(e.name)
                 is BrowseEntry.FolderGallery, is BrowseEntry.VideoFile -> false
             }
-            BrowseContentMode.Folder -> when (e) {
+            BrowseContentMode.Folder, BrowseContentMode.Auto -> when (e) {
                 is BrowseEntry.Directory ->
-                    hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence) ||
+                    (mode == BrowseContentMode.Auto && e.presence == DirPresence.PromotedVideoLeaf) ||
+                        hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence) ||
                         e.presence.visibleIn(mode, e.hasGallery, e.hasVideo, e.hasDocument)
                 is BrowseEntry.ArchiveGallery, is BrowseEntry.RegularFile -> true
-                // Real videos only — hide promoted rows (enter real dir instead).
-                is BrowseEntry.VideoFile -> !e.virtual
-                is BrowseEntry.FolderGallery -> false // synthetic / dual galleries
+                is BrowseEntry.VideoFile -> mode == BrowseContentMode.Auto || !e.virtual
+                is BrowseEntry.FolderGallery -> mode == BrowseContentMode.Auto
             }
         }
     }
@@ -400,8 +420,20 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
     allTypes: Boolean = false,
 ): List<BrowseEntryRemote> {
     val unreachable = cachedUnreachableDirectoryNames(this)
-    val suppression = buildRemoteVirtualSuppression(this, showVirtualGalleries, maxVirtualGallerySubfolders)
-    return map { it.asPhotoGalleryRow() }.filter { e ->
+    val suppression = buildRemoteVirtualSuppression(
+        this,
+        showVirtualGalleries,
+        maxVirtualGallerySubfolders,
+        includeHidden = mode != BrowseContentMode.Auto || showHiddenFiles,
+    )
+    return map { entry ->
+        if (mode == BrowseContentMode.Auto && entry is BrowseEntryRemote.Directory) {
+            val tags = suppression.promotedTags(entry.relativeName) ?: return@map entry
+            entry.copy(hasGallery = entry.hasGallery || tags.hasGallery, hasVideo = entry.hasVideo || tags.hasVideo)
+        } else {
+            entry.asPhotoGalleryRow()
+        }
+    }.filter { e ->
         if (e.isUnderUnreachableFolder(unreachable)) return@filter false
         if (!showHiddenFiles && e.isHidden) return@filter false
         if (e.virtual && suppression.isVirtualHidden(remoteVirtualParentAndLeaf(e)?.first)) {
@@ -450,15 +482,16 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
                 is BrowseEntryRemote.VideoFile,
                 -> false
             }
-            BrowseContentMode.Folder -> when (e) {
+            BrowseContentMode.Folder, BrowseContentMode.Auto -> when (e) {
                 is BrowseEntryRemote.Directory ->
-                    hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence) ||
+                    (mode == BrowseContentMode.Auto && e.presence == DirPresence.PromotedVideoLeaf) ||
+                        hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence) ||
                         e.presence.visibleIn(mode, e.hasGallery, e.hasVideo, e.hasDocument)
                 is BrowseEntryRemote.ArchiveGallery,
                 is BrowseEntryRemote.RegularFile,
                 -> true
-                is BrowseEntryRemote.VideoFile -> !e.virtual
-                is BrowseEntryRemote.FolderGallery -> false
+                is BrowseEntryRemote.VideoFile -> mode == BrowseContentMode.Auto || !e.virtual
+                is BrowseEntryRemote.FolderGallery -> mode == BrowseContentMode.Auto
             }
         }
     }
@@ -473,9 +506,23 @@ data class BrowseFolderSections<T>(
 )
 
 /**
+ * A hidden small gallery or a disabled promotion keeps the real folder accessible.
+ * Only hide the folder when every route identified by the scanner is visible.
+ */
+private fun fullyPromotedFolders(
+    requiredRows: Sequence<Pair<String, Int>>,
+    visibleRoutes: Sequence<String>,
+): Set<String> {
+    val visibleCounts = visibleRoutes.groupingBy { it.substringBefore('/') }.eachCount()
+    return requiredRows.filter { (path, count) -> count > 0 && visibleCounts[path] == count }
+        .map { (path, _) -> path }
+        .toSet()
+}
+
+/**
  * UI sections for a listing already filtered by [mode].
  * Archives and PDFs stay in galleries until the thumb prefetcher drops the photo
- * tag. Document mode is the only mode that sections a still-tagged PDF/EPUB as a
+ * tag. Document and Auto modes section a still-tagged PDF/EPUB as a
  * document; Photo/Media/Folder keep it with the other galleries.
  */
 fun List<BrowseEntry>.toBrowseSections(
@@ -488,24 +535,60 @@ fun List<BrowseEntry>.toBrowseSections(
     val files = ArrayList<BrowseEntry>()
     val seenGallery = HashSet<String>()
     val seenDocument = HashSet<String>()
+    // Keep loose files accessible if a small gallery was filtered out or the listing is incomplete.
+    val groupedImages = if (mode == BrowseContentMode.Auto) {
+        firstNotNullOfOrNull { entry ->
+            (entry as? BrowseEntry.FolderGallery)?.takeIf { it.relativeName.isEmpty() }?.imageFileNames
+        }?.toHashSet()
+    } else {
+        null
+    }
+    val promotedFolders = if (mode == BrowseContentMode.Auto) {
+        fullyPromotedFolders(
+            asSequence().filterIsInstance<BrowseEntry.Directory>().filterNot { it.virtual }
+                .map { it.relativeName to it.autoPromotionCount },
+            asSequence().mapNotNull {
+                when (it) {
+                    is BrowseEntry.Directory -> if (it.presence == DirPresence.PromotedVideoLeaf) it.relativeName else null
+                    is BrowseEntry.FolderGallery -> it.relativeName.takeIf(String::isNotEmpty)
+                    is BrowseEntry.VideoFile -> if (it.virtual) it.relativeName else null
+                    else -> null
+                }
+            },
+        )
+    } else {
+        emptySet()
+    }
     for (e in this) {
         when (e) {
-            is BrowseEntry.Directory -> directories += e
+            is BrowseEntry.Directory -> {
+                val show = when {
+                    mode != BrowseContentMode.Auto -> true
+                    e.presence == DirPresence.PromotedVideoLeaf -> e.relativeName.substringBefore('/') in promotedFolders
+                    else -> e.relativeName !in promotedFolders
+                }
+                if (show) directories += e
+            }
             is BrowseEntry.FolderGallery -> {
                 val id = "g-${e.path}|${e.relativeName}"
                 if (seenGallery.add(id)) galleries += e
             }
             is BrowseEntry.ArchiveGallery -> {
                 val id = "a-${e.path}"
-                if (mode == BrowseContentMode.Document && isBrowseDocumentFileName(e.name)) {
+                if ((mode == BrowseContentMode.Document || mode == BrowseContentMode.Auto) && isBrowseDocumentFileName(e.name)) {
                     if (seenDocument.add(id)) documents += e
                 } else if (seenGallery.add(id)) {
                     galleries += e
                 }
             }
-            is BrowseEntry.VideoFile -> videos += e
+            is BrowseEntry.VideoFile -> {
+                if (mode != BrowseContentMode.Auto || !e.virtual || e.relativeName.substringBefore('/') in promotedFolders) videos += e
+            }
             is BrowseEntry.RegularFile ->
-                if (isBrowseDocumentFileName(e.name)) documents += e else files += e
+                when {
+                    isBrowseDocumentFileName(e.name) -> documents += e
+                    groupedImages?.contains(e.name) != true -> files += e
+                }
         }
     }
     return BrowseFolderSections(directories, galleries, documents, videos, files)
@@ -522,24 +605,60 @@ fun List<BrowseEntryRemote>.toRemoteBrowseSections(
     val files = ArrayList<BrowseEntryRemote>()
     val seenGallery = HashSet<String>()
     val seenDocument = HashSet<String>()
+    // Keep loose files accessible if a small gallery was filtered out or the listing is incomplete.
+    val groupedImages = if (mode == BrowseContentMode.Auto) {
+        firstNotNullOfOrNull { entry ->
+            (entry as? BrowseEntryRemote.FolderGallery)?.takeIf { it.relativeName.isEmpty() }?.imageFileNames
+        }?.toHashSet()
+    } else {
+        null
+    }
+    val promotedFolders = if (mode == BrowseContentMode.Auto) {
+        fullyPromotedFolders(
+            asSequence().filterIsInstance<BrowseEntryRemote.Directory>().filterNot { it.virtual }
+                .map { it.relativeName to it.autoPromotionCount },
+            asSequence().mapNotNull {
+                when (it) {
+                    is BrowseEntryRemote.Directory -> if (it.presence == DirPresence.PromotedVideoLeaf) it.relativeName else null
+                    is BrowseEntryRemote.FolderGallery -> it.relativeName.takeIf(String::isNotEmpty)
+                    is BrowseEntryRemote.VideoFile -> if (it.virtual) it.fileName else null
+                    else -> null
+                }
+            },
+        )
+    } else {
+        emptySet()
+    }
     for (e in this) {
         when (e) {
-            is BrowseEntryRemote.Directory -> directories += e
+            is BrowseEntryRemote.Directory -> {
+                val show = when {
+                    mode != BrowseContentMode.Auto -> true
+                    e.presence == DirPresence.PromotedVideoLeaf -> e.relativeName.substringBefore('/') in promotedFolders
+                    else -> e.relativeName !in promotedFolders
+                }
+                if (show) directories += e
+            }
             is BrowseEntryRemote.FolderGallery -> {
                 val id = "g-${e.relativeName}"
                 if (seenGallery.add(id)) galleries += e
             }
             is BrowseEntryRemote.ArchiveGallery -> {
                 val id = "a-${e.parentRelativeName}/${e.fileName}"
-                if (mode == BrowseContentMode.Document && isBrowseDocumentFileName(e.name)) {
+                if ((mode == BrowseContentMode.Document || mode == BrowseContentMode.Auto) && isBrowseDocumentFileName(e.name)) {
                     if (seenDocument.add(id)) documents += e
                 } else if (seenGallery.add(id)) {
                     galleries += e
                 }
             }
-            is BrowseEntryRemote.VideoFile -> videos += e
+            is BrowseEntryRemote.VideoFile -> {
+                if (mode != BrowseContentMode.Auto || !e.virtual || e.fileName.substringBefore('/') in promotedFolders) videos += e
+            }
             is BrowseEntryRemote.RegularFile ->
-                if (isBrowseDocumentFileName(e.name)) documents += e else files += e
+                when {
+                    isBrowseDocumentFileName(e.name) -> documents += e
+                    groupedImages?.contains(e.name) != true -> files += e
+                }
         }
     }
     return BrowseFolderSections(directories, galleries, documents, videos, files)

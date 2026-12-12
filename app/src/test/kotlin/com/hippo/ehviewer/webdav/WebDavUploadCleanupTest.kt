@@ -107,12 +107,27 @@ class WebDavUploadCleanupTest {
     }
 
     @Test
+    fun permanentCleanupFailureStopsImmediately() = runBlocking {
+        assertFalse(cleanupWebDavUpload(false, { 403 }, pause = { fail("Unexpected retry") }))
+        assertFalse(cleanupWebDavUpload(true, { 207 }, pause = {}))
+    }
+
+    @Test
+    fun temporaryNameKeepsParentAndFileType() {
+        val temp = webDavUploadPath("Books/volume.1.cbz")
+        assertTrue(temp.startsWith("Books/.upload-"))
+        assertTrue(temp.endsWith(".cbz"))
+        assertFalse(webDavUploadPath("README").contains('/'))
+        assertFalse(temp == webDavUploadPath("Books/volume.1.cbz"))
+    }
+
+    @Test
     fun persistentFailuresAreBoundedAndReported() = runBlocking {
         var attempts = 0
         assertFalse(
             cleanupWebDavUpload(false, {
                 attempts++
-                403
+                503
             }, pause = {}),
         )
         assertEquals(7, attempts)

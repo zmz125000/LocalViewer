@@ -1245,6 +1245,7 @@ fun materializeLocalEntries(
                     hasGallery = entry.hasGallery,
                     hasDocument = entry.hasDocument,
                     presence = entry.presence,
+                    autoPromotionCount = entry.autoPromotionCount,
                     coverPath = cover,
                     lastModifiedMs = entry.lastModifiedMs,
                     size = entry.size,
