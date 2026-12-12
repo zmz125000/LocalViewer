@@ -363,56 +363,21 @@ fun BrowseViewModeMenu(
             onDismissRequest = { expanded = false },
         ) {
             if (!hideContentModes) {
-                ContentModeItem(
-                    label = stringResource(R.string.browse_mode_media),
-                    mark = markFor(BrowseContentMode.Media, contentMode, showContentModeLock),
-                    onClick = {
-                        BrowseModePersist.tap(folder, BrowseContentMode.Media, skipAncestorKeys)
-                    },
-                    onLongClick = {
-                        BrowseModePersist.longPress(folder, BrowseContentMode.Media, skipAncestorKeys)
-                    },
-                )
-                ContentModeItem(
-                    label = stringResource(R.string.browse_mode_galleries),
-                    mark = markFor(BrowseContentMode.Galleries, contentMode, showContentModeLock),
-                    onClick = {
-                        BrowseModePersist.tap(folder, BrowseContentMode.Galleries, skipAncestorKeys)
-                    },
-                    onLongClick = {
-                        BrowseModePersist.longPress(folder, BrowseContentMode.Galleries, skipAncestorKeys)
-                    },
-                )
-                ContentModeItem(
-                    label = stringResource(R.string.browse_mode_video),
-                    mark = markFor(BrowseContentMode.Video, contentMode, showContentModeLock),
-                    onClick = {
-                        BrowseModePersist.tap(folder, BrowseContentMode.Video, skipAncestorKeys)
-                    },
-                    onLongClick = {
-                        BrowseModePersist.longPress(folder, BrowseContentMode.Video, skipAncestorKeys)
-                    },
-                )
-                ContentModeItem(
-                    label = stringResource(R.string.browse_mode_document),
-                    mark = markFor(BrowseContentMode.Document, contentMode, showContentModeLock),
-                    onClick = {
-                        BrowseModePersist.tap(folder, BrowseContentMode.Document, skipAncestorKeys)
-                    },
-                    onLongClick = {
-                        BrowseModePersist.longPress(folder, BrowseContentMode.Document, skipAncestorKeys)
-                    },
-                )
-                ContentModeItem(
-                    label = stringResource(R.string.browse_mode_folder),
-                    mark = markFor(BrowseContentMode.Folder, contentMode, showContentModeLock),
-                    onClick = {
-                        BrowseModePersist.tap(folder, BrowseContentMode.Folder, skipAncestorKeys)
-                    },
-                    onLongClick = {
-                        BrowseModePersist.longPress(folder, BrowseContentMode.Folder, skipAncestorKeys)
-                    },
-                )
+                @Composable
+                fun ModeItem(mode: BrowseContentMode, label: Int) {
+                    ContentModeItem(
+                        label = stringResource(label),
+                        mark = markFor(mode, contentMode, showContentModeLock),
+                        onClick = { BrowseModePersist.tap(folder, mode, skipAncestorKeys) },
+                        onLongClick = { BrowseModePersist.longPress(folder, mode, skipAncestorKeys) },
+                    )
+                }
+                ModeItem(BrowseContentMode.Auto, R.string.browse_mode_auto)
+                ModeItem(BrowseContentMode.Media, R.string.browse_mode_media)
+                ModeItem(BrowseContentMode.Galleries, R.string.browse_mode_galleries)
+                ModeItem(BrowseContentMode.Video, R.string.browse_mode_video)
+                ModeItem(BrowseContentMode.Document, R.string.browse_mode_document)
+                ModeItem(BrowseContentMode.Folder, R.string.browse_mode_folder)
                 HorizontalDivider()
             }
             ContentModeItem(

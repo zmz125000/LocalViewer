@@ -83,6 +83,7 @@
     <string name="browse_video">视频</string>
     <string name="browse_file">文件</string>
     <string name="browse_mode_galleries">图库</string>
+    <string name="browse_mode_auto">自动</string>
     <string name="browse_mode_media">媒体</string>
     <string name="browse_mode_video">视频</string>
     <string name="browse_mode_document">文档</string>

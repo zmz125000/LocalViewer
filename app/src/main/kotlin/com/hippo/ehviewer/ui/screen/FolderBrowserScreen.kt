@@ -3145,7 +3145,10 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         val browseSortModePref by Settings.browseSortMode.collectAsState()
                         val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
                         val browseSortAscending by Settings.browseSortAscending.collectAsState()
-                        val sections = filteredEntries.toBrowseSections(effectiveContentMode)
+                        val autoMode = effectiveContentMode == BrowseContentMode.Auto
+                        val sections = remember(filteredEntries, effectiveContentMode) {
+                            filteredEntries.toBrowseSections(effectiveContentMode)
+                        }
                         // Folder listing follows the folder-view Name/Date/Size setting.
                         val dirsRaw = sections.directories
                             .filterIsInstance<BrowseEntry.Directory>()
@@ -3291,7 +3294,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         val setRecentCollapsedNow = rememberUpdatedState(setSectionCollapsed)
                         val recentExpandedNow = rememberUpdatedState(recentPreviewExpanded)
                         val setRecentExpandedNow = rememberUpdatedState(setRecentPreviewExpanded)
-                        fun searchHitKey(entry: BrowseEntry): String = when (entry) {
+                        fun browseEntryKey(entry: BrowseEntry): String = when (entry) {
                             is BrowseEntry.Directory -> "d-${entry.path}|${entry.relativeName}"
                             is BrowseEntry.FolderGallery -> "g-${entry.path}|${entry.relativeName}"
                             is BrowseEntry.ArchiveGallery -> "a-${entry.path}"
@@ -3304,6 +3307,8 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
+                                        showGalleryBadge = autoMode && entry.hasGallery,
+                                        showVideoBadge = autoMode && entry.hasVideo,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },
                                         onLongClick = { openLocalFolderInNewTab(entry.name, entry.path, entry.relativeName, switchTo = true) },
                                         showFavoriteStar = isDirFavorite(entry),
@@ -3315,6 +3320,8 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
                                         name = entry.name,
+                                        showGalleryBadge = autoMode && entry.hasGallery,
+                                        showVideoBadge = autoMode && entry.hasVideo,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },
                                         onLongClick = { openLocalFolderInNewTab(entry.name, entry.path, entry.relativeName, switchTo = true) },
                                         cover = entry.coverPath?.let { directoryBrowseCover(it) },
@@ -3415,7 +3422,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         ),
                                         onClick = { openVideoPrimary(entry.path) },
                                         onLongClick = { openVideoSecondary(entry.path) },
-                                        fileName = entry.name,
+                                        fileName = entry.path.name,
                                         sizeBytes = entry.size,
                                         lastModifiedMs = entry.lastModifiedMs,
                                         overflow = videoOverflow(
@@ -3510,7 +3517,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 }
                                 return
                             }
-                            items(searchHits, key = { "s-${searchHitKey(it)}" }) { entry ->
+                            items(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, true, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
@@ -3553,94 +3560,25 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             } else {
                                 recentEntries.take(previewLimit)
                             }
-                            items(shown, key = { "r-${searchHitKey(it)}" }) { entry ->
+                            items(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
 
-                        fun LazyGridScope.documentSection(grid: Boolean) {
-                            if (documents.isEmpty()) return
-                            item(key = "hdr-docs", span = { GridItemSpan(maxLineSpan) }) {
-                                BrowseSectionHeader(
-                                    stringResource(R.string.browse_documents),
-                                    section = BrowseFolderSection.Documents,
-                                    compactTop = grid && !Settings.gridCards.collectAsState().value &&
-                                        galleries.isNotEmpty() && BrowseFolderSection.Galleries !in collapsedSections,
-                                    onClick = { toggleSection(BrowseFolderSection.Documents) },
-                                )
-                            }
-                            if (BrowseFolderSection.Documents in collapsedSections) return
-                            items(
-                                documents,
-                                key = { entry ->
-                                    when (entry) {
-                                        is BrowseEntry.ArchiveGallery -> "a-${entry.path}"
-                                        is BrowseEntry.RegularFile -> "f-${entry.path}"
-                                        else -> "x-${entry.name}"
-                                    }
-                                },
-                            ) { entry ->
-                                val itemMod = Modifier.thenIf(animateItems) { animateItem() }
-                                when (entry) {
-                                    is BrowseEntry.ArchiveGallery -> if (grid) {
-                                        BrowseArchiveGridItem(
-                                            modifier = itemMod,
-                                            name = entry.name,
-                                            cover = BrowseCover.LocalArchive(entry.path),
-                                            onClick = { openArchive(entry) },
-                                            onLongClick = { openArchiveSecondary(entry) },
-                                            pageCount = entry.pageCount,
-                                            showPages = showGalleryPages,
-                                            overflow = archiveOverflow(entry),
-                                        )
-                                    } else {
-                                        BrowseArchiveGalleryRow(
-                                            modifier = itemMod,
-                                            name = entry.name,
-                                            cover = BrowseCover.LocalArchive(entry.path),
-                                            onClick = { openArchive(entry) },
-                                            onLongClick = { openArchiveSecondary(entry) },
-                                            fileName = entry.name,
-                                            sizeBytes = entry.size,
-                                            lastModifiedMs = entry.lastModifiedMs,
-                                            pageCount = entry.pageCount,
-                                            showPages = showGalleryPages,
-                                            overflow = archiveOverflow(entry),
-                                        )
-                                    }
-                                    is BrowseEntry.RegularFile -> if (grid) {
-                                        BrowseFileGridItem(
-                                            modifier = itemMod,
-                                            name = entry.name,
-                                            onClick = { openListedFile(entry.path) },
-                                            onLongClick = { openExternalFile(entry.path) },
-                                            overflow = fileOverflow(
-                                                entry.path,
-                                                entry.name,
-                                                sizeBytes = entry.size,
-                                                lastModifiedMs = entry.lastModifiedMs,
-                                            ),
-                                        )
-                                    } else {
-                                        BrowseFileRow(
-                                            modifier = itemMod,
-                                            name = entry.name,
-                                            onClick = { openListedFile(entry.path) },
-                                            onLongClick = { openExternalFile(entry.path) },
-                                            fileName = entry.name,
-                                            sizeBytes = entry.size,
-                                            lastModifiedMs = entry.lastModifiedMs,
-                                            overflow = fileOverflow(
-                                                entry.path,
-                                                entry.name,
-                                                sizeBytes = entry.size,
-                                                lastModifiedMs = entry.lastModifiedMs,
-                                            ),
-                                        )
-                                    }
-                                    else -> Unit
-                                }
-                            }
+                        fun LazyGridScope.contentSections(grid: Boolean) {
+                            browseFolderSections(
+                                grid = grid,
+                                auto = autoMode,
+                                directories = dirs,
+                                galleries = galleries,
+                                videos = videos,
+                                documents = documents,
+                                collapsed = collapsedSections,
+                                toggle = toggleSection,
+                                animateItems = animateItems,
+                                key = ::browseEntryKey,
+                                render = renderBrowseRow,
+                            )
                         }
                         if (browseRecentOpen && historyTimeByGid == null && !photoGrid) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -3771,119 +3709,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             ) {
                                 searchSection(grid = true)
                                 recentSection(grid = true)
-                                if (dirs.isNotEmpty()) {
-                                    item(
-                                        key = "hdr-dirs",
-                                        span = { GridItemSpan(maxLineSpan) },
-                                    ) {
-                                        BrowseSectionHeader(
-                                            stringResource(R.string.browse_directories),
-                                            section = BrowseFolderSection.Directories,
-                                            onClick = { toggleSection(BrowseFolderSection.Directories) },
-                                        )
-                                    }
-                                    if (BrowseFolderSection.Directories !in collapsedSections) {
-                                        items(dirs, key = { "d-${it.path}|${it.relativeName}" }) { dir ->
-                                            BrowseDirectoryGridItem(
-                                                modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                name = dir.name,
-                                                onClick = { enterDir(dir) },
-                                                onLongClick = { openLocalFolderInNewTab(dir.name, dir.path, dir.relativeName, switchTo = true) },
-                                                showFavoriteStar = isDirFavorite(dir),
-                                                cover = dir.coverPath?.let { directoryBrowseCover(it) },
-                                                showFolderThumb = browseFolderThumbs,
-                                                overflow = dirOverflow(dir),
-                                            )
-                                        }
-                                    }
-                                }
-                                if (galleries.isNotEmpty()) {
-                                    item(
-                                        key = "hdr-gal",
-                                        span = { GridItemSpan(maxLineSpan) },
-                                    ) {
-                                        BrowseSectionHeader(
-                                            stringResource(R.string.browse_galleries),
-                                            section = BrowseFolderSection.Galleries,
-                                            onClick = { toggleSection(BrowseFolderSection.Galleries) },
-                                        )
-                                    }
-                                    if (BrowseFolderSection.Galleries !in collapsedSections) {
-                                        items(
-                                            galleries,
-                                            key = { entry ->
-                                                when (entry) {
-                                                    is BrowseEntry.FolderGallery -> "g-${entry.path}|${entry.relativeName}"
-                                                    is BrowseEntry.ArchiveGallery -> "a-${entry.path}"
-                                                    else -> "x-${entry.name}"
-                                                }
-                                            },
-                                        ) { entry ->
-                                            when (entry) {
-                                                is BrowseEntry.FolderGallery -> BrowseFolderGalleryGridItem(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                    name = entry.name,
-                                                    pageCount = entry.pageCount,
-                                                    pageCountCapped = entry.pageCountCapped,
-                                                    cover = entry.coverPath?.let { BrowseCover.Local(it) },
-                                                    progressGid = folderEntryProgressGid(entry),
-                                                    showPages = showGalleryPages,
-                                                    onClick = { openFolderGalleryPrimary(entry) },
-                                                    onLongClick = { openFolderGallerySecondary(entry) },
-                                                    overflow = folderGalleryOverflow(entry),
-                                                )
-                                                is BrowseEntry.ArchiveGallery -> BrowseArchiveGridItem(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                    name = entry.name,
-                                                    cover = BrowseCover.LocalArchive(entry.path),
-                                                    onClick = { openArchive(entry) },
-                                                    onLongClick = { openArchiveSecondary(entry) },
-                                                    pageCount = entry.pageCount,
-                                                    showPages = showGalleryPages,
-                                                    overflow = archiveOverflow(entry),
-                                                )
-                                                else -> Unit
-                                            }
-                                        }
-                                    }
-                                }
-                                documentSection(grid = true)
-                                if (videos.isNotEmpty()) {
-                                    item(
-                                        key = "hdr-vid",
-                                        span = { GridItemSpan(maxLineSpan) },
-                                    ) {
-                                        BrowseSectionHeader(
-                                            stringResource(R.string.browse_videos),
-                                            section = BrowseFolderSection.Videos,
-                                            compactTop = !Settings.gridCards.collectAsState().value && (
-                                                (documents.isNotEmpty() && BrowseFolderSection.Documents !in collapsedSections) ||
-                                                    (galleries.isNotEmpty() && BrowseFolderSection.Galleries !in collapsedSections)
-                                                ),
-                                            onClick = { toggleSection(BrowseFolderSection.Videos) },
-                                        )
-                                    }
-                                    if (BrowseFolderSection.Videos !in collapsedSections) {
-                                        items(videos, key = { "v-${it.path}" }) { video ->
-                                            BrowseVideoGridItem(
-                                                modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                name = video.name,
-                                                thumbnailSource = VideoThumbnailSource.Local(
-                                                    path = video.path.toString(),
-                                                    knownSizeBytes = video.size,
-                                                ),
-                                                onClick = { openVideoPrimary(video.path) },
-                                                onLongClick = { openVideoSecondary(video.path) },
-                                                overflow = videoOverflow(
-                                                    video.path,
-                                                    virtual = video.virtual,
-                                                    sizeBytes = video.size,
-                                                    lastModifiedMs = video.lastModifiedMs,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }
+                                contentSections(grid = true)
                                 if (files.isNotEmpty()) {
                                     item(
                                         key = "hdr-files",
@@ -3946,127 +3772,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 ) {
                                     searchSection(grid = false)
                                     recentSection(grid = false)
-                                    if (dirs.isNotEmpty()) {
-                                        item(
-                                            key = "hdr-dirs",
-                                            span = { GridItemSpan(maxLineSpan) },
-                                        ) {
-                                            BrowseSectionHeader(
-                                                stringResource(R.string.browse_directories),
-                                                section = BrowseFolderSection.Directories,
-                                                onClick = { toggleSection(BrowseFolderSection.Directories) },
-                                            )
-                                        }
-                                        if (BrowseFolderSection.Directories !in collapsedSections) {
-                                            items(dirs, key = { "d-${it.path}|${it.relativeName}" }) { dir ->
-                                                BrowseDirectoryRow(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                    name = dir.name,
-                                                    onClick = { enterDir(dir) },
-                                                    onLongClick = { openLocalFolderInNewTab(dir.name, dir.path, dir.relativeName, switchTo = true) },
-                                                    cover = dir.coverPath?.let { directoryBrowseCover(it) },
-                                                    showFolderThumb = browseFolderThumbs,
-                                                    lastModifiedMs = dir.lastModifiedMs,
-                                                    sizeBytes = dir.size,
-                                                    typeLabel = browseZipAsDirTypeLabel(dir.relativeName, dir.name) ?: "Dir",
-                                                    overflow = dirOverflow(dir),
-                                                    showFavoriteStar = isDirFavorite(dir),
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (galleries.isNotEmpty()) {
-                                        item(
-                                            key = "hdr-gal",
-                                            span = { GridItemSpan(maxLineSpan) },
-                                        ) {
-                                            BrowseSectionHeader(
-                                                stringResource(R.string.browse_galleries),
-                                                section = BrowseFolderSection.Galleries,
-                                                onClick = { toggleSection(BrowseFolderSection.Galleries) },
-                                            )
-                                        }
-                                        if (BrowseFolderSection.Galleries !in collapsedSections) {
-                                            items(
-                                                galleries,
-                                                key = { entry ->
-                                                    when (entry) {
-                                                        is BrowseEntry.FolderGallery -> "g-${entry.path}|${entry.relativeName}"
-                                                        is BrowseEntry.ArchiveGallery -> "a-${entry.path}"
-                                                        else -> "x-${entry.name}"
-                                                    }
-                                                },
-                                            ) { entry ->
-                                                when (entry) {
-                                                    is BrowseEntry.FolderGallery -> BrowseFolderGalleryRow(
-                                                        modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                        name = entry.name,
-                                                        pageCount = entry.pageCount,
-                                                        pageCountCapped = entry.pageCountCapped,
-                                                        cover = entry.coverPath?.let { BrowseCover.Local(it) },
-                                                        progressGid = folderEntryProgressGid(entry),
-                                                        showPages = showGalleryPages,
-                                                        onClick = { openFolderGalleryPrimary(entry) },
-                                                        onLongClick = { openFolderGallerySecondary(entry) },
-                                                        lastModifiedMs = entry.lastModifiedMs,
-                                                        sizeBytes = entry.size,
-                                                        typeLabel = browseZipAsDirTypeLabel(entry.relativeName, entry.name) ?: "Folder",
-                                                        overflow = folderGalleryOverflow(entry),
-                                                    )
-                                                    is BrowseEntry.ArchiveGallery -> BrowseArchiveGalleryRow(
-                                                        modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                        name = entry.name,
-                                                        cover = BrowseCover.LocalArchive(entry.path),
-                                                        onClick = { openArchive(entry) },
-                                                        onLongClick = { openArchiveSecondary(entry) },
-                                                        fileName = entry.path.name,
-                                                        sizeBytes = entry.size,
-                                                        lastModifiedMs = entry.lastModifiedMs,
-                                                        pageCount = entry.pageCount,
-                                                        showPages = showGalleryPages,
-                                                        overflow = archiveOverflow(entry),
-                                                    )
-                                                    else -> Unit
-                                                }
-                                            }
-                                        }
-                                    }
-                                    documentSection(grid = false)
-                                    if (videos.isNotEmpty()) {
-                                        item(
-                                            key = "hdr-vid",
-                                            span = { GridItemSpan(maxLineSpan) },
-                                        ) {
-                                            BrowseSectionHeader(
-                                                stringResource(R.string.browse_videos),
-                                                section = BrowseFolderSection.Videos,
-                                                onClick = { toggleSection(BrowseFolderSection.Videos) },
-                                            )
-                                        }
-                                        if (BrowseFolderSection.Videos !in collapsedSections) {
-                                            items(videos, key = { "v-${it.path}" }) { video ->
-                                                BrowseVideoRow(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                                    name = video.name,
-                                                    thumbnailSource = VideoThumbnailSource.Local(
-                                                        path = video.path.toString(),
-                                                        knownSizeBytes = video.size,
-                                                    ),
-                                                    onClick = { openVideoPrimary(video.path) },
-                                                    onLongClick = { openVideoSecondary(video.path) },
-                                                    fileName = video.path.name,
-                                                    sizeBytes = video.size,
-                                                    lastModifiedMs = video.lastModifiedMs,
-                                                    overflow = videoOverflow(
-                                                        video.path,
-                                                        virtual = video.virtual,
-                                                        sizeBytes = video.size,
-                                                        lastModifiedMs = video.lastModifiedMs,
-                                                    ),
-                                                )
-                                            }
-                                        }
-                                    }
+                                    contentSections(grid = false)
                                     if (files.isNotEmpty()) {
                                         item(
                                             key = "hdr-files",
