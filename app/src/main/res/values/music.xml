@@ -16,4 +16,5 @@
     <string name="music_invalid_playlist">Could not read any playable tracks from this playlist</string>
     <string name="music_dock">Dock player below Explorer</string>
     <string name="music_undock">Pin player to the main screen</string>
+    <string name="music_dock_folders">Dock in Explorer while browsing folders</string>
 </resources>

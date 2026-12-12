@@ -79,6 +79,7 @@ private const val PATH_SEP = '\u0000'
 /** category for [LOCAL_FILE_TOKEN] / network file tokens: video vs other. */
 const val HISTORY_FILE_CATEGORY_VIDEO = 4
 const val HISTORY_FILE_CATEGORY_OTHER = 5
+const val HISTORY_FILE_CATEGORY_MUSIC = 6
 
 sealed interface LocalHistoryTarget {
     data class LibraryGallery(val galleryId: Long) : LocalHistoryTarget
@@ -102,6 +103,23 @@ sealed interface LocalHistoryTarget {
 }
 
 object LocalHistory {
+    fun musicAlbumInfo(target: LocalHistoryTarget, title: String, albumKey: String): BaseGalleryInfo {
+        val (token, location) = when (target) {
+            is LocalHistoryTarget.LocalFile -> LOCAL_FILE_TOKEN to target.path
+            is LocalHistoryTarget.SmbFile -> SMB_FILE_TOKEN to encodeSmbBrowse(target.sourceId, target.remotePath)
+            is LocalHistoryTarget.WebDavFile -> WEBDAV_FILE_TOKEN to encodeWebDavBrowse(target.sourceId, target.remotePath)
+            else -> error("Expected a music file")
+        }
+        val directory = location.substringBeforeLast('/', location.substringBefore(PATH_SEP, ""))
+        return BaseGalleryInfo(
+            gid = stableGalleryId(0L, "music:$token:$directory$PATH_SEP$albumKey"),
+            token = token,
+            title = title,
+            category = HISTORY_FILE_CATEGORY_MUSIC,
+            uploader = location,
+        )
+    }
+
     fun parse(info: GalleryInfo): LocalHistoryTarget = when (info.token) {
         LOCAL_GALLERY_TOKEN ->
             // Progress used to overwrite folder-gallery rows with token=local; recover path

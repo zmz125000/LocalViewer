@@ -153,7 +153,7 @@ internal fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
         base.copy(entry = entry.copy(ordinal = i))
     }
     require(tracks.isNotEmpty())
-    return MusicAlbum(tracks.first().entry?.album ?: name.substringBeforeLast('.'), tracks)
+    return MusicAlbum(tracks.first().entry?.album ?: name.substringBeforeLast('.'), tracks.map { it.copy(playlist = this) })
 }
 
 private fun MusicTrack.resolveSong(path: String): BrowseCover? {

@@ -462,7 +462,7 @@ fun ExplorerSidePanelHost(
                     )
                 }
                 if (docked && (panelOpen || offset < slidePx)) {
-                    MiniPlayer(player, Modifier.heightIn(max = heightCap * 0.65f))
+                    MiniPlayer(player, Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(max = heightCap * 0.65f), docked = true)
                 }
             }
         }
@@ -598,13 +598,12 @@ private fun ExplorerPanel(
             }
             if (!choosingUpload) {
                 val music = LocalMusicPlayer.current
-                if (music.queue.isNotEmpty()) {
+                if (music.queue.isNotEmpty() && !music.outsideFolder) {
                     Icon(
                         Icons.Default.MusicNote,
                         contentDescription = stringResource(if (music.docked) com.hippo.ehviewer.R.string.music_undock else com.hippo.ehviewer.R.string.music_dock),
                         modifier = Modifier.padding(8.dp).size(headerIconSize).clickable {
-                            music.docked = !music.docked
-                            music.hiddenByScroll = false
+                            music.toggleDock()
                         },
                         tint = if (music.docked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )

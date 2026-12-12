@@ -69,12 +69,21 @@ import okio.Path.Companion.toPath
  * Open one history row the same way History does.
  * [filterQuery] records a device search when the list was filtered.
  */
-context(_: DestinationsNavigator, _: CoroutineScope, _: SnackbarHostState, _: MainActivity)
+context(_: DestinationsNavigator, _: CoroutineScope, _: SnackbarHostState, activity: MainActivity)
 fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String = "") {
     if (filterQuery.isNotEmpty()) {
         launch { withIOContext { recordDeviceSearchHistory(filterQuery) } }
     }
     launch {
+        if (info.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) {
+            val tracks = withIOContext { runCatching { com.hippo.ehviewer.ui.music.MusicHistory.reopen(info) }.getOrNull() }
+            if (tracks.isNullOrEmpty()) {
+                snackbar(string(R.string.history_unavailable))
+            } else {
+                activity.musicPlayer.play(tracks, 0, resumeAlbum = true)
+            }
+            return@launch
+        }
         // A folder or library playlist describes the previous browse view. History
         // opens resolve the actual parent in the reader, independently of opening.
         ReaderGalleryPlaylist.clear()

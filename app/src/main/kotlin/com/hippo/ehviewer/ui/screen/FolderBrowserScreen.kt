@@ -3055,11 +3055,13 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             // Settings → Hide Back-to FAB: hide and map top-bar back to the same jump.
             // Visibility follows enterAlways top-bar scroll (same collapsedFraction).
             if (LocalShowNavShortcutFab.current && !hideBackToFab) {
+                val bottom = maxOf(LocalSnackBarFabPadding.current.value, LocalMusicPlayer.current.pinnedHeight)
+                val clearance = with(androidx.compose.ui.platform.LocalDensity.current) { (bottom + 16.dp).roundToPx() }
                 AnimatedVisibility(
-                    modifier = Modifier.padding(bottom = maxOf(LocalSnackBarFabPadding.current.value, LocalMusicPlayer.current.pinnedHeight)),
+                    modifier = Modifier.padding(bottom = bottom),
                     visible = showScrollFab,
-                    enter = fadeIn() + scaleIn(),
-                    exit = fadeOut() + scaleOut(),
+                    enter = androidx.compose.animation.slideInVertically { it + clearance },
+                    exit = androidx.compose.animation.slideOutVertically { it + clearance },
                 ) {
                     when {
                         fromHistory -> ExtendedFloatingActionButton(

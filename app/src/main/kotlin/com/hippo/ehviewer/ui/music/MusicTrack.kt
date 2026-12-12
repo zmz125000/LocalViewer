@@ -19,7 +19,7 @@ import com.hippo.ehviewer.webdav.WebDavRepository
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 
-internal data class MusicTrack(val name: String, val source: BrowseCover, val size: Long, val modified: Long, val cover: BrowseCover? = null, val entry: PlaylistEntry? = null, val streamUrl: String? = null) {
+internal data class MusicTrack(val name: String, val source: BrowseCover, val size: Long, val modified: Long, val cover: BrowseCover? = null, val entry: PlaylistEntry? = null, val streamUrl: String? = null, val playlist: MusicTrack? = null) {
     val dsf get() = name.endsWith(".dsf", true)
 
     fun open(): ArchiveByteSource = when (source) {

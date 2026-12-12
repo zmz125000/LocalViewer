@@ -57,7 +57,7 @@ private val cache = object : LruCache<MusicTrack, MusicTags>(16 * 1024 * 1024) {
 }
 private val probes = Dispatchers.IO.limitedParallelism(2)
 
-private suspend fun MusicTrack.readTags(): MusicTags = cache.get(this) ?: withContext(probes) {
+internal suspend fun MusicTrack.readTags(): MusicTags = cache.get(this) ?: withContext(probes) {
     val result = runCatching { tags() }.getOrNull()
     currentCoroutineContext().ensureActive()
     if (result != null) cache.put(this@readTags, result)
@@ -69,7 +69,7 @@ internal fun rememberTags(track: MusicTrack, enabled: Boolean = true): MusicTags
     val tags by androidx.compose.runtime.key(track, enabled) {
         produceState(MusicTags()) {
             val tags = if (enabled && track.streamUrl == null && !isPlaylist(track.name)) {
-                track.copy(entry = null).readTags()
+                track.copy(entry = null, playlist = null).readTags()
             } else {
                 MusicTags()
             }
@@ -101,6 +101,13 @@ internal fun MusicArt(art: Bitmap?, modifier: Modifier, cover: BrowseCover?) {
     }
 }
 
+internal fun <T> musicCover(files: Map<String, T>): T? {
+    val byName = files.mapKeys { it.key.lowercase() }
+    return listOf("cover", "folder", "front", "album", "albumart", "artwork").firstNotNullOfOrNull { base ->
+        listOf("jpg", "jpeg", "png", "webp").firstNotNullOfOrNull { ext -> byName["$base.$ext"] }
+    }
+}
+
 internal class MusicFolder<T>(
     val tracks: Map<T, MusicTrack>,
     val albums: List<List<T>>,
@@ -123,10 +130,7 @@ internal fun <T> rememberMusicFolder(
     modified: (T) -> Long,
 ): MusicFolder<T> {
     val tracks = remember(files, source, covers) {
-        val byName = covers.associateBy { name(it).lowercase() }
-        val cover = listOf("cover", "folder", "front", "album", "albumart", "artwork").firstNotNullOfOrNull { base ->
-            listOf("jpg", "jpeg", "png", "webp").firstNotNullOfOrNull { ext -> byName["$base.$ext"] }
-        }?.let(source)
+        val cover = musicCover(covers.associateBy(name))?.let(source)
         files.filter { isMusic(name(it)) || isPlaylist(name(it)) }.mapNotNull {
             val location = source(it)
             if (location is BrowseCover.Local || location is BrowseCover.Smb || location is BrowseCover.WebDav) {
@@ -215,7 +219,7 @@ internal fun MusicCell(
             } else if (showGrid) {
                 openPlaylist?.invoke(album)
             } else {
-                player.play(album.tracks, 0)
+                player.play(album.tracks, 0, resumeAlbum = true)
             }
         }
     }
@@ -224,7 +228,7 @@ internal fun MusicCell(
         if (playlist) {
             load(false)
         } else {
-            player.play(queue, queue.indexOf(track).coerceAtLeast(0))
+            player.play(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
         }
     }
     val longClick: () -> Unit = {

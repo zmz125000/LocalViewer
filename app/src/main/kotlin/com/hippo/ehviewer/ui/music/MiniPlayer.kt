@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -24,7 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -37,8 +39,10 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,15 +54,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.Player
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
@@ -73,7 +85,7 @@ internal fun BindMusicScroll(visible: Boolean) {
 }
 
 @Composable
-internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
+internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false) {
     val queue = player.queue
     val track = queue.getOrNull(player.index) ?: return
     val expanded = player.expanded
@@ -103,15 +115,42 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
         }
     }
     val density = LocalDensity.current
+    var drag by remember { mutableStateOf(0f) }
+    val placement = if (docked) {
+        modifier
+    } else {
+        modifier
+            .onSizeChanged { player.height = with(density) { it.height.toDp() } }
+            .padding(8.dp).widthIn(max = 348.dp)
+    }
     ElevatedCard(
-        modifier.onSizeChanged { if (!player.docked) player.height = with(density) { it.height.toDp() } }.padding(8.dp).widthIn(max = 348.dp),
+        placement.offset { IntOffset(drag.roundToInt(), 0) }
+            .semantics {
+                dismiss {
+                    player.close()
+                    true
+                }
+            }
+            .pointerInput(player) {
+                detectHorizontalDragGestures(
+                    onDragCancel = { drag = 0f },
+                    onDragEnd = {
+                        if (kotlin.math.abs(drag) > size.width * 0.3f) player.close()
+                        drag = 0f
+                    },
+                ) { change, delta ->
+                    change.consume()
+                    drag += delta
+                }
+            },
+        shape = if (docked) ShapeDefaults.ExtraLarge else MaterialTheme.shapes.medium,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).clickable { player.expanded = !expanded },
+                    Modifier.weight(1f).clickable(interactionSource = null, indication = null) { player.expanded = !expanded },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MusicArt(tags.art, Modifier.size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
@@ -140,15 +179,28 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
                 }) {
                     Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(R.string.music_toggle))
                 }
-                IconButton(onClick = player::close) { Icon(Icons.Default.Close, stringResource(R.string.music_close)) }
             }
             AnimatedVisibility(visible = expanded, modifier = Modifier.weight(1f, fill = false)) {
                 Column {
+                    val active = MaterialTheme.colorScheme.primary
+                    val inactive = MaterialTheme.colorScheme.surfaceVariant
+                    val value = seek ?: position.toFloat().coerceIn(0f, duration.toFloat())
                     Slider(
-                        modifier = Modifier.height(30.dp),
-                        thumb = { Box(Modifier.size(12.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
-                        track = { SliderDefaults.Track(it, modifier = Modifier.height(4.dp), thumbTrackGapSize = 0.dp, drawStopIndicator = null) },
-                        value = seek ?: position.toFloat().coerceIn(0f, duration.toFloat()),
+                        modifier = Modifier.fillMaxWidth().height(30.dp),
+                        thumb = { Box(Modifier.size(12.dp)) },
+                        track = {
+                            Box(
+                                Modifier.fillMaxWidth().height(12.dp).drawBehind {
+                                    val fraction = (value / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                                    val center = Offset(size.width * (if (rtl) 1f - fraction else fraction), size.height / 2)
+                                    drawLine(inactive, Offset(0f, center.y), Offset(size.width, center.y), 4.dp.toPx(), StrokeCap.Round)
+                                    drawLine(active, Offset(if (rtl) size.width else 0f, center.y), center, 4.dp.toPx(), StrokeCap.Round)
+                                    drawCircle(active, 6.dp.toPx(), center)
+                                },
+                            )
+                        },
+                        value = value,
                         valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
                         enabled = duration > 0,
                         onValueChange = { seek = it },
@@ -157,7 +209,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
                             seek = null
                         },
                     )
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
@@ -200,13 +252,22 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
                 IconButton(onClick = { options = true }) {
                     Icon(Icons.Default.Tune, stringResource(R.string.music_output))
                     DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.music_dock_folders)) },
+                            trailingIcon = { Switch(checked = player.dockInFolders, onCheckedChange = null) },
+                            onClick = {
+                                options = false
+                                player.toggleDock()
+                            },
+                        )
                         MusicOutput.entries.forEach { value ->
                             DropdownMenuItem(
                                 text = { Text(stringResource(value.label)) },
-                                enabled = value != player.output && (value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34),
+                                trailingIcon = { if (value == player.output) Icon(Icons.Default.Check, null) },
+                                enabled = value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34,
                                 onClick = {
                                     options = false
-                                    player.changeOutput(value)
+                                    if (value != player.output) player.changeOutput(value)
                                 },
                             )
                         }

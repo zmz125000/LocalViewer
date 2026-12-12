@@ -86,6 +86,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.currentCompositeKeyHashCode
@@ -486,7 +487,7 @@ private fun MainNavDestinationIcon(
 }
 
 class MainActivity : AppCompatActivity() {
-    private val musicPlayer by viewModels<MusicPlayer>()
+    internal val musicPlayer by viewModels<MusicPlayer>()
 
     private var shareUrl: String? = null
 
@@ -952,6 +953,7 @@ class MainActivity : AppCompatActivity() {
                                         ?.let { WebDavBrowserScreenDestination.argsFrom(it).sourceId }
                                 else -> null
                             }
+                            SideEffect { musicPlayer.outsideFolder = !isFolderNavDestination(currentDestination) }
                             CompositionLocalProvider(LocalMusicPlayer provides musicPlayer) {
                                 ExplorerSidePanelHost(
                                     gesturesEnabled = explorerGesture.isNotEmpty(),
