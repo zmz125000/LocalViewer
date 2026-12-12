@@ -280,7 +280,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val listMode by Settings.listMode.collectAsState()
 
     /** Photo-grid overlay; session-backed so reader navigation restores it. */
     var photoGridOverlay by remember(explorerWindowId, sourceId) {
@@ -527,6 +526,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     }
     val filteredEntries = filteredResult.entries
     val effectiveContentMode = filteredResult.effectiveMode
+    val listMode = rememberEffectiveBrowseLayout(folder = folderId.takeUnless { virtual.isVirtual }, skipAncestorKeys = smbModeSkipAncestors)
     val useGrid = browseUseGrid(listMode, effectiveContentMode, virtual, squareGridLockedOff)
     val scrollLayoutKey = browseScrollLayoutKey(listMode, effectiveContentMode, virtual, squareGridLockedOff)
 

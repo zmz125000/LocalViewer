@@ -7,6 +7,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -731,24 +732,32 @@ private fun BoxScope.FolderBadges(
     gallery: Boolean,
     video: Boolean,
     favorite: Boolean = false,
-    compact: Boolean = false,
 ) {
     if (!gallery && !video && !favorite) return
+    val mediaIcon = Modifier.size(12.dp)
     Row(
-        modifier = Modifier.align(Alignment.TopEnd).padding(if (compact) 1.dp else 4.dp),
+        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (favorite) {
             Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
-        if (gallery || video) {
-            val icon = Modifier.size(if (compact) 12.dp else 16.dp)
-            Row(
-                Modifier.background(MaterialTheme.colorScheme.error, CircleShape).padding(horizontal = 3.dp, vertical = 2.dp),
-            ) {
-                if (gallery) Icon(Icons.Default.PhotoLibrary, stringResource(R.string.browse_galleries), icon, MaterialTheme.colorScheme.onError)
-                if (video) Icon(Icons.Default.Movie, stringResource(R.string.browse_videos), icon, MaterialTheme.colorScheme.onError)
-            }
+        if (gallery) {
+            Icon(
+                Icons.Default.PhotoLibrary,
+                stringResource(R.string.browse_galleries),
+                mediaIcon,
+                tint = Color(0xFF78B4CF),
+            )
+        }
+        if (video) {
+            Icon(
+                Icons.Default.Movie,
+                stringResource(R.string.browse_videos),
+                mediaIcon,
+                tint = Color(0xFF4C596E),
+            )
         }
     }
 }
@@ -823,7 +832,7 @@ fun BrowseDirectoryRow(
                         )
                     }
                 }
-                FolderBadges(showGalleryBadge, showVideoBadge, compact = true)
+                FolderBadges(showGalleryBadge, showVideoBadge)
             }
         },
         trailingContent = overflow?.let { actions ->
