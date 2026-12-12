@@ -3307,8 +3307,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        showFileBadge = autoMode && !fromSearch && entry.presence != DirPresence.Pending &&
-                                            !entry.hasGallery && !entry.hasVideo,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },
                                         onLongClick = { openLocalFolderInNewTab(entry.name, entry.path, entry.relativeName, switchTo = true) },
                                         showFavoriteStar = isDirFavorite(entry),
@@ -3320,8 +3318,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        showFileBadge = autoMode && !fromSearch && entry.presence != DirPresence.Pending &&
-                                            !entry.hasGallery && !entry.hasVideo,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },
                                         onLongClick = { openLocalFolderInNewTab(entry.name, entry.path, entry.relativeName, switchTo = true) },
                                         cover = entry.coverPath?.let { directoryBrowseCover(it) },

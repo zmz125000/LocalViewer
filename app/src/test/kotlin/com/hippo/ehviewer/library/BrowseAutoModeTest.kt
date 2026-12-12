@@ -115,4 +115,41 @@ class BrowseAutoModeTest {
         val smallHidden = listing.filterByContentModeWithFolderFallback(auto, showHidden = false, showSmallGalleries = false)
         assertEquals(listOf("page.jpg", "extra.png"), smallHidden.entries.toBrowseSections(auto).files.map { it.name })
     }
+
+    @Test
+    fun osMetadataJunkFilesDoNotKeepPromotedGalleryDirVisible() {
+        val listing = classifyRemoteListingWithPeeks(
+            "Root",
+            listOf(RemoteChild("Album", true), RemoteChild("HiddenAlbum", true), RemoteChild("WithNotes", true)),
+            mapOf(
+                "Album" to listOf(
+                    RemoteChild("001.jpg", false),
+                    RemoteChild("002.jpg", false),
+                    RemoteChild("Thumbs.db", false),
+                    RemoteChild("desktop.ini", false),
+                    RemoteChild(".DS_Store", false),
+                    RemoteChild("._001.jpg", false),
+                    RemoteChild(".directory", false),
+                    RemoteChild("Picasa.ini", false),
+                    RemoteChild("__MACOSX", true),
+                ),
+                "HiddenAlbum" to listOf(
+                    RemoteChild("001.jpg", false),
+                    RemoteChild(".nomedia", false),
+                ),
+                "WithNotes" to listOf(
+                    RemoteChild("001.jpg", false),
+                    RemoteChild("notes.txt", false),
+                ),
+            ),
+            emptyMap(),
+        )
+        val sections = listing.filterRemoteByContentMode(auto, showHiddenFiles = false).toRemoteBrowseSections(auto)
+        assertEquals(listOf("WithNotes"), sections.directories.map { it.name })
+        assertEquals(setOf("Album", "WithNotes"), sections.galleries.map { it.name }.toSet())
+
+        val withHidden = listing.filterRemoteByContentMode(auto, showHiddenFiles = true).toRemoteBrowseSections(auto)
+        assertEquals(listOf("WithNotes"), withHidden.directories.map { it.name })
+        assertEquals(setOf("Album", "HiddenAlbum", "WithNotes"), withHidden.galleries.map { it.name }.toSet())
+    }
 }
