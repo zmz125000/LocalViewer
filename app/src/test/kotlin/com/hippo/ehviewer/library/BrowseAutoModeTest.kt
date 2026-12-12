@@ -40,6 +40,19 @@ class BrowseAutoModeTest {
     }
 
     @Test
+    fun mixedFolderKeepsBothBadgeTagsWithPromotedVideo() {
+        val listing = classifyRemoteListingWithPeeks(
+            "Root",
+            listOf(RemoteChild("Mixed", true)),
+            mapOf("Mixed" to listOf(RemoteChild("page.png", false), RemoteChild("clip.mp4", false))),
+        )
+        val directories = listing.filterRemoteByContentMode(auto).filterIsInstance<BrowseEntryRemote.Directory>()
+        val mixed = directories.single()
+        assertEquals(true, mixed.hasGallery)
+        assertEquals(true, mixed.hasVideo)
+    }
+
+    @Test
     fun localFilesOnlyDisappearWhenIncludedInVisibleGallery() {
         val root = "/root".toPath()
         val listing = listOf(

@@ -7,6 +7,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -743,11 +744,17 @@ private fun BoxScope.FolderBadges(
         }
         if (gallery || video) {
             val icon = Modifier.size(if (compact) 12.dp else 16.dp)
+            val tint = if (compact) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.primary
             Row(
-                Modifier.background(MaterialTheme.colorScheme.error, CircleShape).padding(horizontal = 3.dp, vertical = 2.dp),
+                modifier = if (compact) {
+                    Modifier.background(MaterialTheme.colorScheme.error, CircleShape).padding(horizontal = 3.dp, vertical = 2.dp)
+                } else {
+                    Modifier.padding(start = if (favorite) 3.dp else 0.dp)
+                },
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 3.dp),
             ) {
-                if (gallery) Icon(Icons.Default.PhotoLibrary, stringResource(R.string.browse_galleries), icon, MaterialTheme.colorScheme.onError)
-                if (video) Icon(Icons.Default.Movie, stringResource(R.string.browse_videos), icon, MaterialTheme.colorScheme.onError)
+                if (gallery) Icon(Icons.Default.PhotoLibrary, stringResource(R.string.browse_galleries), icon, tint)
+                if (video) Icon(Icons.Default.Movie, stringResource(R.string.browse_videos), icon, tint)
             }
         }
     }
