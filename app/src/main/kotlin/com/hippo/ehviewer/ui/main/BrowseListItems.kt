@@ -1018,6 +1018,8 @@ fun BrowseFileRow(
     sizeBytes: Long = 0L,
     lastModifiedMs: Long = 0L,
     overflow: BrowseOverflowActions? = null,
+    musicDetails: String? = null,
+    artwork: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val longClick = onLongClick ?: onClick
     val usePhotoThumb = showPhotoThumb && cover != null
@@ -1027,7 +1029,7 @@ fun BrowseFileRow(
         headlineContent = { Text(name) },
         supportingContent = {
             Text(
-                browseListSupportingLine(
+                musicDetails ?: browseListSupportingLine(
                     typeLabel = browseFileExtensionLabel(fileName),
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
@@ -1035,15 +1037,19 @@ fun BrowseFileRow(
             )
         },
         leadingContent = {
-            BrowseCoverThumb(
-                cover = cover.takeIf { usePhotoThumb },
-                modifier = leadMod.clip(ShapeDefaults.Medium),
-                decodeSizePx = CoverThumb.listDecodePx(),
-                retryKey = thumbRetryKey,
-                allowRemoteFetch = allowRemoteFetch,
-                photoGridThumb = usePhotoThumb,
-                placeholderIcon = browseFileIcon(fileName),
-            )
+            if (artwork != null) {
+                artwork(leadMod.clip(ShapeDefaults.Medium))
+            } else {
+                BrowseCoverThumb(
+                    cover = cover.takeIf { usePhotoThumb },
+                    modifier = leadMod.clip(ShapeDefaults.Medium),
+                    decodeSizePx = CoverThumb.listDecodePx(),
+                    retryKey = thumbRetryKey,
+                    allowRemoteFetch = allowRemoteFetch,
+                    photoGridThumb = usePhotoThumb,
+                    placeholderIcon = browseFileIcon(fileName),
+                )
+            }
         },
         trailingContent = overflow?.let { actions ->
             {
@@ -1465,6 +1471,7 @@ fun BrowseFileGridItem(
     onLongClick: (() -> Unit)? = null,
     overflow: BrowseOverflowActions? = null,
     highlighted: Boolean = false,
+    artwork: (@Composable () -> Unit)? = null,
 ) {
     BrowseGridCell(
         name = name,
@@ -1473,7 +1480,7 @@ fun BrowseFileGridItem(
         modifier = modifier,
         overflow = overflow,
         highlighted = highlighted,
-        thumb = {
+        thumb = artwork ?: {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,

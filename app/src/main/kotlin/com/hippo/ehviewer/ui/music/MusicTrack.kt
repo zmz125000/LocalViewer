@@ -1,0 +1,121 @@
+package com.hippo.ehviewer.ui.music
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
+import androidx.media3.common.MediaMetadata
+import androidx.media3.extractor.metadata.id3.Id3Decoder
+import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.library.SidecarAudioTracks
+import com.hippo.ehviewer.library.openLocalArchiveByteSource
+import com.hippo.ehviewer.smb.SmbArchiveByteSource
+import com.hippo.ehviewer.smb.SmbPasswordStore
+import com.hippo.ehviewer.smb.SmbRepository
+import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
+import com.hippo.ehviewer.webdav.WebDavPasswordStore
+import com.hippo.ehviewer.webdav.WebDavRepository
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+
+internal data class MusicTrack(val name: String, val source: BrowseCover, val size: Long, val modified: Long) {
+    val dsf get() = name.endsWith(".dsf", true)
+
+    fun open(): ArchiveByteSource = when (source) {
+        is BrowseCover.Local -> openLocalArchiveByteSource(source.path) ?: throw IOException(name)
+        is BrowseCover.Smb -> SmbArchiveByteSource(
+            runBlocking { SmbRepository.load(source.sourceId) } ?: throw IOException(name),
+            SmbPasswordStore.get(source.sourceId),
+            source.remoteRelativeFile,
+            pipeline = false,
+        )
+        is BrowseCover.WebDav -> WebDavArchiveByteSource(
+            runBlocking { WebDavRepository.load(source.sourceId) } ?: throw IOException(name),
+            WebDavPasswordStore.get(source.sourceId),
+            source.remoteRelativeFile,
+            pipeline = false,
+        )
+        else -> throw IOException(name)
+    }
+
+    fun playbackSource(): ArchiveByteSource {
+        val raw = open()
+        if (!dsf) return raw
+        try {
+            return DsfPcmSource(raw)
+        } catch (e: Exception) {
+            raw.close()
+            throw e
+        }
+    }
+
+    fun tags(): MusicTags = playbackSource().use { file ->
+        if (file is DsfPcmSource) {
+            val bytes = file.id3() ?: return@use MusicTags(rate = 88200)
+            val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200)
+            val metadata = MediaMetadata.Builder()
+            for (i in 0 until frames.length()) frames[i].populateMediaMetadata(metadata)
+            val tags = metadata.build()
+            return@use MusicTags(
+                title = tags.title?.toString(),
+                artist = tags.artist?.toString(),
+                album = tags.albumTitle?.toString(),
+                albumArtist = tags.albumArtist?.toString(),
+                number = tags.trackNumber,
+                disc = tags.discNumber,
+                year = tags.recordingYear?.toString(),
+                rate = 88200,
+                art = tags.artworkData?.let(::decodeCover),
+            )
+        }
+        val data = object : MediaDataSource() {
+            override fun getSize() = file.size
+            override fun close() = Unit
+            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                if (position >= file.size) return -1
+                return file.readAt(position, buffer, offset, size)
+            }
+        }
+        MediaMetadataRetriever().use { reader ->
+            reader.setDataSource(data)
+            fun field(key: Int) = reader.extractMetadata(key)?.trim()?.takeIf(String::isNotEmpty)
+            MusicTags(
+                title = field(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                artist = field(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                album = field(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                albumArtist = field(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                number = field(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')?.toIntOrNull(),
+                disc = field(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')?.toIntOrNull(),
+                year = field(MediaMetadataRetriever.METADATA_KEY_YEAR),
+                rate = field(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull(),
+                art = reader.embeddedPicture?.let(::decodeCover),
+            )
+        }
+    }
+}
+
+internal fun isMusic(name: String) = SidecarAudioTracks.isAudioFileName(name) || name.endsWith(".dsf", true)
+
+internal data class MusicTags(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val albumArtist: String? = null,
+    val number: Int? = null,
+    val disc: Int? = null,
+    val year: String? = null,
+    val rate: Int? = null,
+    val art: Bitmap? = null,
+)
+
+internal fun decodeCover(bytes: ByteArray): Bitmap? {
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = 1
+        inJustDecodeBounds = true
+    }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    options.inJustDecodeBounds = false
+    while (maxOf(options.outHeight, options.outWidth) / options.inSampleSize > 512) options.inSampleSize *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+}

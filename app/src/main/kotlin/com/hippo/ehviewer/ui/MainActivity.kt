@@ -28,6 +28,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionLayout
@@ -43,6 +44,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -162,6 +164,9 @@ import com.hippo.ehviewer.ui.main.UsbDriveHost
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.isUploadShare
 import com.hippo.ehviewer.ui.main.sharedUploadFiles
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
+import com.hippo.ehviewer.ui.music.MiniPlayer
+import com.hippo.ehviewer.ui.music.MusicPlayer
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
 import com.hippo.ehviewer.ui.screen.ExplorerPanelActions
@@ -481,6 +486,7 @@ private fun MainNavDestinationIcon(
 }
 
 class MainActivity : AppCompatActivity() {
+    private val musicPlayer by viewModels<MusicPlayer>()
 
     private var shareUrl: String? = null
 
@@ -955,16 +961,19 @@ class MainActivity : AppCompatActivity() {
                                 activeFromLibrary = fromLibraryArg,
                                 navTab = selectedTab?.let(::navTabOf),
                             ) {
-                                SharedTransitionLayout {
-                                    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
-                                        val start = LibraryScreenDestination
-                                        DestinationsNavHost(
-                                            navGraph = NavGraphs.root,
-                                            start = start,
-                                            defaultTransitions = rememberEhNavAnim(),
-                                            navController = navController,
-                                        )
+                                Box(Modifier.fillMaxSize()) {
+                                    SharedTransitionLayout {
+                                        CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalMusicPlayer provides musicPlayer) {
+                                            val start = LibraryScreenDestination
+                                            DestinationsNavHost(
+                                                navGraph = NavGraphs.root,
+                                                start = start,
+                                                defaultTransitions = rememberEhNavAnim(),
+                                                navController = navController,
+                                            )
+                                        }
                                     }
+                                    MiniPlayer(musicPlayer, Modifier.align(Alignment.BottomEnd))
                                 }
                             }
                         }

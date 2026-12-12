@@ -190,6 +190,9 @@ import com.hippo.ehviewer.ui.main.rememberPhotoGridProgressIndex
 import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
 import com.hippo.ehviewer.ui.main.selectable
 import com.hippo.ehviewer.ui.main.toPick
+import com.hippo.ehviewer.ui.music.MusicCell
+import com.hippo.ehviewer.ui.music.musicAlbums
+import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.navToLocalFolderReader
 import com.hippo.ehviewer.ui.navToLocalZipFolderReader
 import com.hippo.ehviewer.ui.navToReader
@@ -3301,6 +3304,16 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             is BrowseEntry.VideoFile -> "v-${entry.path}"
                             is BrowseEntry.RegularFile -> "f-${entry.path}"
                         }
+                        val music = rememberMusicFolder(
+                            files = if (stack.lastOrNull()?.isZipBrowse == true) emptyList() else files,
+                            group = autoMode && !folderSelect.selecting,
+                            enabled = true,
+                            name = { it.name },
+                            source = { BrowseCover.Local(it.path) },
+                            size = { it.size },
+                            modified = { it.lastModifiedMs },
+                        )
+                        val visibleFiles = if (music.albums.isEmpty()) files else files.filterNot { it in music.tracks }
                         val renderBrowseRow: @Composable (BrowseEntry, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, itemMod ->
                             when (entry) {
                                 is BrowseEntry.Directory -> if (grid) {
@@ -3431,7 +3444,18 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 }
                                 is BrowseEntry.RegularFile -> {
                                     val isImage = isImageFileName(entry.name.substringAfterLast('/'))
-                                    if (grid) {
+                                    val song = music.tracks[entry]
+                                    if (song != null) {
+                                        MusicCell(
+                                            song,
+                                            music.queue,
+                                            grid,
+                                            itemMod,
+                                            enabled = music.enabled,
+                                            overflow = fileOverflow(entry.path, entry.name, entry.size, entry.lastModifiedMs),
+                                            external = { openExternalFile(entry.path) },
+                                        )
+                                    } else if (grid) {
                                         if (isImage) {
                                             BrowsePhotoGridImageItem(
                                                 modifier = itemMod,
@@ -3575,6 +3599,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 key = ::browseEntryKey,
                                 render = renderBrowseRow,
                             )
+                            musicAlbums(music, grid)
                         }
                         if (browseRecentOpen && historyTimeByGid == null && !photoGrid) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -3706,7 +3731,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 searchSection(grid = true)
                                 recentSection(grid = true)
                                 contentSections(grid = true)
-                                if (files.isNotEmpty()) {
+                                if (visibleFiles.isNotEmpty()) {
                                     item(
                                         key = "hdr-files",
                                         span = { GridItemSpan(maxLineSpan) },
@@ -3723,7 +3748,11 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         )
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
-                                        items(files, key = { "f-${it.path}" }) { file ->
+                                        items(visibleFiles, key = { "f-${it.path}" }) { file ->
+                                            if (file in music.tracks) {
+                                                renderBrowseRow(file, true, false, Modifier)
+                                                return@items
+                                            }
                                             val isImage = isImageFileName(file.name)
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3769,7 +3798,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     searchSection(grid = false)
                                     recentSection(grid = false)
                                     contentSections(grid = false)
-                                    if (files.isNotEmpty()) {
+                                    if (visibleFiles.isNotEmpty()) {
                                         item(
                                             key = "hdr-files",
                                             span = { GridItemSpan(maxLineSpan) },
@@ -3781,7 +3810,11 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             )
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
-                                            items(files, key = { "f-${it.path}" }) { file ->
+                                            items(visibleFiles, key = { "f-${it.path}" }) { file ->
+                                                if (file in music.tracks) {
+                                                    renderBrowseRow(file, false, false, Modifier)
+                                                    return@items
+                                                }
                                                 val isImage = isImageFileName(file.name)
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() },

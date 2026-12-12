@@ -1,0 +1,16 @@
+<resources>
+    <string name="music_title">Music</string>
+    <string name="music_system">System audio</string>
+    <string name="music_float">High resolution · Float PCM</string>
+    <string name="music_usb">USB DAC · Prefer float PCM</string>
+    <string name="music_direct">USB direct · Bit-perfect PCM 16</string>
+    <string name="music_no_usb">Connect a USB DAC or choose system audio</string>
+    <string name="music_no_direct">No matching bit-perfect USB mixer</string>
+    <string name="music_tracks">%1$d tracks</string>
+    <string name="music_previous">Previous track</string>
+    <string name="music_next">Next track</string>
+    <string name="music_toggle">Play or pause</string>
+    <string name="music_close">Close player</string>
+    <string name="music_queue">Track queue</string>
+    <string name="music_output">Audio output</string>
+</resources>
