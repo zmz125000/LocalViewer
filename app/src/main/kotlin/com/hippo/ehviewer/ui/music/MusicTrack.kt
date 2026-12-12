@@ -19,7 +19,7 @@ import com.hippo.ehviewer.webdav.WebDavRepository
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 
-internal data class MusicTrack(val name: String, val source: BrowseCover, val size: Long, val modified: Long) {
+internal data class MusicTrack(val name: String, val source: BrowseCover, val size: Long, val modified: Long, val cover: BrowseCover? = null) {
     val dsf get() = name.endsWith(".dsf", true)
 
     fun open(): ArchiveByteSource = when (source) {
@@ -69,6 +69,11 @@ internal data class MusicTrack(val name: String, val source: BrowseCover, val si
                 art = tags.artworkData?.let(::decodeCover),
             )
         }
+        val comments = if (name.endsWith(".flac", true)) {
+            runCatching { file.flacComments() }.getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
         val data = object : MediaDataSource() {
             override fun getSize() = file.size
             override fun close() = Unit
@@ -81,10 +86,10 @@ internal data class MusicTrack(val name: String, val source: BrowseCover, val si
             reader.setDataSource(data)
             fun field(key: Int) = reader.extractMetadata(key)?.trim()?.takeIf(String::isNotEmpty)
             MusicTags(
-                title = field(MediaMetadataRetriever.METADATA_KEY_TITLE),
-                artist = field(MediaMetadataRetriever.METADATA_KEY_ARTIST),
-                album = field(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-                albumArtist = field(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                title = comments["TITLE"] ?: field(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                artist = comments["ARTIST"] ?: field(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                album = comments["ALBUM"] ?: field(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                albumArtist = comments["ALBUMARTIST"] ?: field(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
                 number = field(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')?.toIntOrNull(),
                 disc = field(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')?.toIntOrNull(),
                 year = field(MediaMetadataRetriever.METADATA_KEY_YEAR),

@@ -186,6 +186,9 @@ import com.hippo.ehviewer.ui.main.rememberPhotoGridProgressIndex
 import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
 import com.hippo.ehviewer.ui.main.selectable
 import com.hippo.ehviewer.ui.main.toPick
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
+import com.hippo.ehviewer.ui.music.MusicAlbum
+import com.hippo.ehviewer.ui.music.MusicAlbumGrid
 import com.hippo.ehviewer.ui.music.MusicCell
 import com.hippo.ehviewer.ui.music.musicAlbums
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
@@ -492,6 +495,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         )
     }
     val filteredEntries = filteredResult.entries
+    var musicAlbum by remember(folderId, virtual, contentMode) { mutableStateOf<MusicAlbum?>(null) }
     val effectiveContentMode = filteredResult.effectiveMode
     val listMode = rememberEffectiveBrowseLayout(folder = folderId.takeUnless { virtual.isVirtual })
     val useGrid = browseUseGrid(listMode, effectiveContentMode, virtual, squareGridLockedOff)
@@ -1124,6 +1128,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
     val hideBackToFab by Settings.hideBackToFab.collectAsState()
     fun onTopBarBack() {
+        if (musicAlbum != null) {
+            musicAlbum = null
+            return
+        }
         if (folderSelect.selecting) {
             folderSelect.exitSelectMode()
             return
@@ -2537,7 +2545,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         if (search.active) {
                             BrowseTopBarSearchField(state = search, hint = searchHint)
                         } else {
-                            BrowseTopBarFolderTitle(title, onClick = scrollToTop::scroll)
+                            BrowseTopBarFolderTitle(musicAlbum?.title ?: title, onClick = scrollToTop::scroll)
                         }
                     },
                     windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
@@ -2585,7 +2593,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             // Visibility follows enterAlways top-bar scroll (same collapsedFraction).
             if (LocalShowNavShortcutFab.current && !hideBackToFab) {
                 AnimatedVisibility(
-                    modifier = Modifier.padding(bottom = LocalSnackBarFabPadding.current.value),
+                    modifier = Modifier.padding(bottom = maxOf(LocalSnackBarFabPadding.current.value, LocalMusicPlayer.current.height)),
                     visible = showScrollFab,
                     enter = fadeIn() + scaleIn(),
                     exit = fadeOut() + scaleOut(),
@@ -2773,13 +2781,28 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 ).toPick()
                             }
                         }
+                        val music = rememberMusicFolder(
+                            files = files,
+                            group = autoMode && !folderSelect.selecting,
+                            covers = filteredEntries.filterIsInstance<BrowseEntryRemote.RegularFile>(),
+                            enabled = allowRemoteThumbs,
+                            name = { it.name },
+                            source = { imageCoverFor(it) },
+                            size = { it.size },
+                            modified = { it.lastModifiedMs },
+                        )
+                        val album = musicAlbum
+                        BackHandler(enabled = album != null) { musicAlbum = null }
+                        val visibleFiles = files.filterNot { it in music.tracks }
+                        val musicFiles = music.tracks.keys.toList()
                         SideEffect {
                             folderSelect.sectionKeys = mapOf(
                                 BrowseFolderSection.Directories to dirs.map { webDavKey("d:${it.relativeName}") },
                                 BrowseFolderSection.Galleries to galleries.map { remoteSelectId(it) },
                                 BrowseFolderSection.Documents to documents.map { remoteSelectId(it) },
                                 BrowseFolderSection.Videos to videos.map { webDavKey("v:${it.fileName}") },
-                                BrowseFolderSection.Files to files.map { webDavKey("f:${it.fileName}") },
+                                BrowseFolderSection.Music to musicFiles.map { webDavKey("f:${it.fileName}") },
+                                BrowseFolderSection.Files to visibleFiles.map { webDavKey("f:${it.fileName}") },
                                 BrowseFolderSection.Recent to recentEntries.map { remoteSelectId(it) },
                                 BrowseFolderSection.Search to searchHits.map { remoteSelectId(it) },
                             )
@@ -2788,7 +2811,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 BrowseFolderSection.Galleries to { picksFor(galleries) },
                                 BrowseFolderSection.Documents to { picksFor(documents) },
                                 BrowseFolderSection.Videos to { picksFor(videos) },
-                                BrowseFolderSection.Files to { picksFor(files) },
+                                BrowseFolderSection.Music to { picksFor(musicFiles) },
+                                BrowseFolderSection.Files to { picksFor(visibleFiles) },
                                 BrowseFolderSection.Search to { picksFor(searchHits) },
                             )
                         }
@@ -2865,16 +2889,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             is BrowseEntryRemote.VideoFile -> "v-${entry.fileName}"
                             is BrowseEntryRemote.RegularFile -> "f-${entry.fileName}"
                         }
-                        val music = rememberMusicFolder(
-                            files = files,
-                            group = autoMode && !folderSelect.selecting,
-                            enabled = allowRemoteThumbs,
-                            name = { it.name },
-                            source = { imageCoverFor(it) },
-                            size = { it.size },
-                            modified = { it.lastModifiedMs },
-                        )
-                        val visibleFiles = if (music.albums.isEmpty()) files else files.filterNot { it in music.tracks }
                         val renderBrowseRow: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, itemMod ->
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> if (grid) {
@@ -3178,7 +3192,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
 
                         fun LazyGridScope.contentSections(grid: Boolean) {
-                            browseFolderSections(
+                            val followsGrid = browseFolderSections(
                                 grid = grid,
                                 auto = autoMode,
                                 directories = dirs,
@@ -3191,7 +3205,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 key = ::browseEntryKey,
                                 render = renderBrowseRow,
                             )
-                            musicAlbums(music, grid)
+                            musicAlbums(
+                                music,
+                                grid,
+                                followsGrid,
+                                collapsedSections,
+                                toggleSection,
+                                { musicAlbum = it },
+                                renderBrowseRow,
+                            )
                         }
                         if (browseRecentOpen && historyTimeByGid == null && !photoGrid) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -3280,6 +3302,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     )
                                 }
                             }
+                        } else if (album != null) {
+                            val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                            scrollToTop.Attach(gridState)
+                            MusicAlbumGrid(
+                                album,
+                                gridState,
+                                Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                onBack = { musicAlbum = null },
+                            )
                         } else if (useGrid) {
                             val gridState = rememberSmbBrowseGridState(sourceId, "dav|$dirKey", scrollLayoutKey)
                             scrollToTop.Attach(gridState)
@@ -3306,7 +3337,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             stringResource(R.string.browse_files),
                                             section = BrowseFolderSection.Files,
                                             compactTop = !Settings.gridCards.collectAsState().value && (
-                                                (videos.isNotEmpty() && BrowseFolderSection.Videos !in collapsedSections) ||
+                                                (music.albums.isNotEmpty() && BrowseFolderSection.Music !in collapsedSections) ||
+                                                    (videos.isNotEmpty() && BrowseFolderSection.Videos !in collapsedSections) ||
                                                     (documents.isNotEmpty() && BrowseFolderSection.Documents !in collapsedSections) ||
                                                     (galleries.isNotEmpty() && BrowseFolderSection.Galleries !in collapsedSections)
                                                 ),
@@ -3315,10 +3347,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
                                         items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
-                                            if (file in music.tracks) {
-                                                renderBrowseRow(file, true, false, Modifier)
-                                                return@items
-                                            }
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3370,10 +3398,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
                                             items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
-                                                if (file in music.tracks) {
-                                                    renderBrowseRow(file, false, false, Modifier)
-                                                    return@items
-                                                }
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() },

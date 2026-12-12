@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
@@ -30,12 +31,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.ui.main.BrowseCoverThumb
 import com.hippo.ehviewer.ui.main.BrowseFileGridItem
 import com.hippo.ehviewer.ui.main.BrowseFileRow
+import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
+import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -64,9 +71,11 @@ internal fun rememberTags(track: MusicTrack, enabled: Boolean = true): MusicTags
 }
 
 @Composable
-internal fun MusicArt(art: Bitmap?, modifier: Modifier) {
+internal fun MusicArt(art: Bitmap?, modifier: Modifier, cover: BrowseCover?) {
     if (art != null) {
         Image(art.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)
+    } else if (cover != null) {
+        BrowseCoverThumb(cover, modifier)
     } else {
         Box(modifier, contentAlignment = Alignment.Center) {
             Icon(Icons.Default.MusicNote, null, Modifier.size(32.dp))
@@ -78,51 +87,79 @@ internal class MusicFolder<T>(
     val tracks: Map<T, MusicTrack>,
     val albums: List<List<T>>,
     val enabled: Boolean,
+    val grouped: Boolean,
 ) {
-    val queue = tracks.values.toList()
+    val queue = albums.singleOrNull()?.map { tracks.getValue(it) } ?: tracks.values.toList()
 }
 
 @Composable
 internal fun <T> rememberMusicFolder(
     files: List<T>,
     group: Boolean,
+    covers: List<T>,
     enabled: Boolean,
     name: (T) -> String,
     source: (T) -> BrowseCover,
     size: (T) -> Long,
     modified: (T) -> Long,
 ): MusicFolder<T> {
-    val tracks = remember(files, source) {
+    val tracks = remember(files, source, covers) {
+        val byName = covers.associateBy { name(it).lowercase() }
+        val cover = listOf("cover", "folder", "front", "album", "albumart", "artwork").firstNotNullOfOrNull { base ->
+            listOf("jpg", "jpeg", "png", "webp").firstNotNullOfOrNull { ext -> byName["$base.$ext"] }
+        }?.let(source)
         files.filter { isMusic(name(it)) }.mapNotNull {
-            val cover = source(it)
-            if (cover is BrowseCover.Local || cover is BrowseCover.Smb || cover is BrowseCover.WebDav) {
-                it to MusicTrack(name(it), cover, size(it), modified(it))
+            val location = source(it)
+            if (location is BrowseCover.Local || location is BrowseCover.Smb || location is BrowseCover.WebDav) {
+                it to MusicTrack(name(it), location, size(it), modified(it), cover)
             } else {
                 null
             }
         }.toMap()
     }
     return androidx.compose.runtime.key(tracks, files, group, enabled) {
-        val albums by produceState<List<List<T>>>(emptyList()) {
-            if (group && enabled && tracks.isNotEmpty()) {
+        val initial = remember { tracks.keys.map { listOf(it) } }
+        val result by produceState<List<List<T>>?>(null) {
+            if (group && enabled && tracks.size > 1) {
                 val tags = tracks.mapValues { it.value.readTags().copy(art = null) }
                 value = tracks.keys.groupBy { tags[it]?.album to tags[it]?.albumArtist }.values.map { album ->
                     album.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
                 }
             }
         }
-        remember(albums) { MusicFolder(tracks, albums, enabled) }
+        remember(result) { MusicFolder(tracks, result ?: initial, enabled, (result?.size ?: 0) > 1) }
     }
 }
 
-internal fun <T> LazyGridScope.musicAlbums(folder: MusicFolder<T>, grid: Boolean) {
+internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>)
+
+internal fun <T> LazyGridScope.musicAlbums(
+    folder: MusicFolder<T>,
+    grid: Boolean,
+    compact: Boolean,
+    collapsed: Set<BrowseFolderSection>,
+    toggle: (BrowseFolderSection) -> Unit,
+    open: (MusicAlbum) -> Unit,
+    render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
+) {
     if (folder.albums.isEmpty()) return
+    val section = BrowseFolderSection.Music
     item(key = "music-header", span = { GridItemSpan(maxLineSpan) }) {
-        BrowseSectionHeader(stringResource(R.string.music_title))
+        BrowseSectionHeader(
+            stringResource(R.string.music_title),
+            section = section,
+            compactTop = compact && !Settings.gridCards.collectAsState().value,
+            onClick = { toggle(section) },
+        )
     }
-    items(folder.albums) { entries ->
-        val tracks = entries.map { folder.tracks.getValue(it) }
-        MusicCell(tracks.first(), tracks, grid, album = true)
+    if (section in collapsed) return
+    if (!folder.grouped) {
+        items(folder.albums.flatten()) { render(it, grid, false, Modifier) }
+    } else {
+        items(folder.albums) { entries ->
+            val tracks = entries.map { folder.tracks.getValue(it) }
+            MusicCell(tracks.first(), tracks, grid, open = open)
+        }
     }
 }
 
@@ -132,34 +169,36 @@ internal fun MusicCell(
     queue: List<MusicTrack>,
     grid: Boolean,
     modifier: Modifier = Modifier,
-    album: Boolean = false,
+    open: ((MusicAlbum) -> Unit)? = null,
     enabled: Boolean = true,
     overflow: BrowseOverflowActions? = null,
     external: (() -> Unit)? = null,
-    dismiss: (() -> Unit)? = null,
 ) {
     val player = LocalMusicPlayer.current
     val tags = rememberTags(track, enabled)
-    var showGrid by remember(queue) { mutableStateOf(false) }
-    val title = if (album && queue.size > 1) tags.album ?: stringResource(R.string.music_title) else tags.title ?: track.name
-    val details = if (album && queue.size > 1) {
+
+    val title = if (open != null) tags.album ?: stringResource(R.string.music_title) else tags.title ?: track.name
+    val details = if (open != null) {
         listOfNotNull(tags.albumArtist ?: tags.artist, stringResource(R.string.music_tracks, queue.size))
     } else {
-        listOfNotNull(tags.artist, tags.album, track.name.substringAfterLast('.').uppercase())
+        listOfNotNull(tags.artist, tags.album)
     }.joinToString(" · ")
     val play: () -> Unit = {
         player.play(queue, queue.indexOf(track).coerceAtLeast(0))
-        dismiss?.invoke()
     }
-    val longClick = external ?: { showGrid = true }
+    val longClick = external ?: {
+        open?.invoke(MusicAlbum(title, queue))
+        Unit
+    }
     if (grid) {
         BrowseFileGridItem(
-            name = "$title\n$details",
+            name = title,
+            musicDetails = details,
             modifier = modifier,
             onClick = play,
             onLongClick = longClick,
             overflow = overflow,
-            artwork = { MusicArt(tags.art, Modifier.fillMaxSize()) },
+            artwork = { MusicArt(tags.art, Modifier.fillMaxSize(), track.cover.takeIf { enabled }) },
         )
     } else {
         BrowseFileRow(
@@ -172,18 +211,24 @@ internal fun MusicCell(
             sizeBytes = track.size,
             lastModifiedMs = track.modified,
             musicDetails = details,
-            artwork = { MusicArt(tags.art, it) },
+            artwork = { MusicArt(tags.art, it, track.cover.takeIf { enabled }) },
         )
     }
-    if (showGrid) {
-        Dialog(onDismissRequest = { showGrid = false }) {
-            Surface(shape = androidx.compose.material3.MaterialTheme.shapes.large) {
-                LazyVerticalGrid(GridCells.Adaptive(124.dp), Modifier.fillMaxWidth().heightIn(max = 500.dp)) {
-                    items(queue) { song ->
-                        MusicCell(song, queue, true, external = { showGrid = false }, dismiss = { showGrid = false })
-                    }
-                }
-            }
+}
+
+@Composable
+internal fun MusicAlbumGrid(album: MusicAlbum, state: LazyGridState, modifier: Modifier, onBack: () -> Unit) {
+    val spacing = GalleryGridDefaults.spacedBy()
+    FastScrollLazyVerticalGrid(
+        columns = GalleryGridDefaults.columns(),
+        state = state,
+        modifier = modifier,
+        contentPadding = GalleryGridDefaults.contentPadding(),
+        horizontalArrangement = spacing,
+        verticalArrangement = spacing,
+    ) {
+        items(album.tracks) { song ->
+            MusicCell(song, album.tracks, true, external = onBack)
         }
     }
 }

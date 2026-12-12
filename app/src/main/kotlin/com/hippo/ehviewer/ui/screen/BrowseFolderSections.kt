@@ -25,7 +25,7 @@ internal fun <T> LazyGridScope.browseFolderSections(
     animateItems: Boolean,
     key: (T) -> String,
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
-) {
+): Boolean {
     var followsGrid = false
     fun section(id: BrowseFolderSection, header: String, title: Int, rows: List<T>) {
         if (rows.isEmpty()) return
@@ -50,4 +50,5 @@ internal fun <T> LazyGridScope.browseFolderSections(
     section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
     section(BrowseFolderSection.Documents, "hdr-docs", R.string.browse_documents, documents)
     if (!auto) section(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos, videos)
+    return followsGrid
 }

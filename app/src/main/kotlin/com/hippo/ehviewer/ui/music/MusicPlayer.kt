@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -35,6 +36,7 @@ internal enum class MusicOutput(val label: Int) {
 
 @UnstableApi
 internal class MusicPlayer(application: Application) : AndroidViewModel(application) {
+    var height by mutableStateOf(0.dp)
     private val manager = application.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     private val preferences = application.getSharedPreferences("music", 0)
@@ -170,6 +172,7 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
 
     fun close() {
         release()
+        height = 0.dp
         queue = emptyList()
     }
 

@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.music
 
 import android.os.Build
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
@@ -39,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,14 +79,19 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
             delay(300)
         }
     }
-    ElevatedCard(modifier.padding(8.dp).widthIn(max = 348.dp)) {
+    val density = LocalDensity.current
+    ElevatedCard(
+        modifier.onSizeChanged { player.height = with(density) { it.height.toDp() } }.padding(8.dp).widthIn(max = 348.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.weight(1f).clickable { expanded = !expanded },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MusicArt(tags.art, Modifier.size(44.dp).clip(MaterialTheme.shapes.small))
+                    MusicArt(tags.art, Modifier.size(44.dp).clip(MaterialTheme.shapes.small), track.cover)
                     Column(Modifier.padding(start = 8.dp)) {
                         Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -107,33 +116,35 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
                 }
                 IconButton(onClick = player::close) { Icon(Icons.Default.Close, stringResource(R.string.music_close)) }
             }
-            if (expanded) {
-                Text(listOfNotNull(tags.year, format).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                Slider(
-                    value = seek ?: position.toFloat().coerceIn(0f, duration.toFloat()),
-                    valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                    enabled = duration > 0,
-                    onValueChange = { seek = it },
-                    onValueChangeFinished = {
-                        seek?.let { engine?.seekTo(it.toLong()) }
-                        seek = null
-                    },
-                )
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000))
-                    Text(DateUtils.formatElapsedTime(duration / 1000))
-                }
-                LazyColumn(Modifier.heightIn(max = 154.dp)) {
-                    itemsIndexed(queue) { i, song ->
-                        val info = rememberTags(song)
-                        Text(
-                            listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
-                            Modifier.fillMaxWidth().clickable { player.select(i) }.padding(vertical = 10.dp),
-                            color = if (player.index == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            AnimatedVisibility(visible = expanded) {
+                Column {
+                    Text(listOfNotNull(tags.year, format).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                    Slider(
+                        value = seek ?: position.toFloat().coerceIn(0f, duration.toFloat()),
+                        valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                        enabled = duration > 0,
+                        onValueChange = { seek = it },
+                        onValueChangeFinished = {
+                            seek?.let { engine?.seekTo(it.toLong()) }
+                            seek = null
+                        },
+                    )
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000))
+                        Text(DateUtils.formatElapsedTime(duration / 1000))
+                    }
+                    LazyColumn(Modifier.heightIn(max = 154.dp)) {
+                        itemsIndexed(queue) { i, song ->
+                            val info = rememberTags(song)
+                            Text(
+                                listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
+                                Modifier.fillMaxWidth().clickable { player.select(i) }.padding(vertical = 10.dp),
+                                color = if (player.index == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
