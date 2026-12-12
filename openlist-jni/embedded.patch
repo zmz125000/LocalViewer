@@ -163,3 +163,8 @@
 +			return http.StatusPreconditionFailed, nil
 +		}
  		if fi.IsDir() {
+--- a/internal/model/storage.go
++++ b/internal/model/storage.go
+@@ -16 +16 @@
+-	Addition            string    `json:"addition" gorm:"type:text"` // Additional information, defined in the corresponding driver
++	Addition            string    `json:"addition" gorm:"type:text;serializer:lvstorage"` // Additional information, defined in the corresponding driver

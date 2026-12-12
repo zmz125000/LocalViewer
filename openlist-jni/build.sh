@@ -24,6 +24,7 @@ git -C "$OPENLIST_SRC" archive "$OPENLIST_REV" | tar -C "$WORK_DIR" -xf -
 patch --batch --forward -d "$WORK_DIR" -p1 < "$ROOT_DIR/openlist-jni/embedded.patch"
 mkdir -p "$WORK_DIR/android_jni"
 cp "$ROOT_DIR/openlist-jni/openlist_jni.go" "$WORK_DIR/android_jni/"
+cp "$ROOT_DIR/openlist-jni/storage_cipher.go" "$WORK_DIR/android_jni/"
 cp "$ROOT_DIR/openlist-jni/jni_bridge.c" "$WORK_DIR/android_jni/"
 
 mkdir -p "$(dirname "$OUT_SO")"

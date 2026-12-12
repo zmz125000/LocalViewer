@@ -536,17 +536,6 @@ private fun AlistDriverField(
                 onSelect = onValueChange,
             )
         }
-        "text" -> {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
-                label = { Text(labelText) },
-                supportingText = item.help.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-                minLines = 2,
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
         "number", "float" -> {
             OutlinedTextField(
                 value = value,
@@ -561,8 +550,11 @@ private fun AlistDriverField(
             )
         }
         else -> {
-            val isSecret = item.name.contains("password", ignoreCase = true) ||
-                item.name.contains("secret", ignoreCase = true)
+            val multiline = item.type.equals("text", ignoreCase = true)
+            val isSecret = item.type.equals("password", ignoreCase = true) ||
+                listOf("password", "secret", "token", "cookie", "authorization", "passphrase", "key", "credential").any {
+                    item.name.contains(it, ignoreCase = true)
+                }
             var showSecret by remember(item.name) { mutableStateOf(false) }
             OutlinedTextField(
                 value = value,
@@ -586,7 +578,10 @@ private fun AlistDriverField(
                 } else {
                     null
                 },
-                singleLine = true,
+                keyboardOptions = if (isSecret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
+                singleLine = !multiline,
+                minLines = if (multiline) 2 else 1,
+                maxLines = if (multiline) 5 else 1,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

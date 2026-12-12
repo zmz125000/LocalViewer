@@ -54,6 +54,17 @@ internal class KeystoreSecretStore(
         }
     }
 
+    /** Persist the wrapping result before any data can be encrypted with this key. */
+    @Synchronized
+    fun getOrCreateKey(sourceId: Long): String = keystoreIo {
+        val name = keyPrefix + sourceId
+        prefs.getString(name, null)?.let { return@keystoreIo decrypt(it) }
+        val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val key = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        check(prefs.edit().putString(name, encrypt(key)).commit()) { "Cannot persist storage key" }
+        key
+    }
+
     fun set(sourceId: Long, password: String) = keystoreIo {
         if (password.isEmpty()) {
             prefs.edit().remove(keyPrefix + sourceId).apply()

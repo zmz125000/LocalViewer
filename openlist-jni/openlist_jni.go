@@ -50,13 +50,13 @@ var (
 )
 
 //export alistStart
-func alistStart(cDataDir *C.char, cHost *C.char, cPort C.int, cAdminPassword *C.char) *C.char {
+func alistStart(cDataDir *C.char, cHost *C.char, cPort C.int, cAdminPassword, cStorageKey *C.char) *C.char {
 	dataDir := C.GoString(cDataDir)
 	host := C.GoString(cHost)
 	port := int(cPort)
 	adminPassword := C.GoString(cAdminPassword)
 
-	if err := startServer(dataDir, host, port, adminPassword); err != nil {
+	if err := startServer(dataDir, host, port, adminPassword, C.GoString(cStorageKey)); err != nil {
 		return C.CString(err.Error())
 	}
 	return C.CString("")
@@ -96,7 +96,7 @@ func alistGetVersion() *C.char {
 	return C.CString(v)
 }
 
-func startServer(dataDir, host string, port int, adminPassword string) (err error) {
+func startServer(dataDir, host string, port int, adminPassword, storageKey string) (err error) {
 	defer func() {
 		if failure := recover(); failure != nil {
 			err = fmt.Errorf("start OpenList: %v", failure)
@@ -116,7 +116,7 @@ func startServer(dataDir, host string, port int, adminPassword string) (err erro
 	}
 
 	if !initialized {
-		if err := initialize(dataDir, adminPassword); err != nil {
+		if err := initialize(dataDir, adminPassword, storageKey); err != nil {
 			return err
 		}
 		router = embeddedRouter()
@@ -163,7 +163,7 @@ func startServer(dataDir, host string, port int, adminPassword string) (err erro
 
 // Convert the upstream CLI's fatal startup failures into a JNI error. Both
 // loggers are restored before we start any server or storage goroutines.
-func initialize(dataDir, adminPassword string) (err error) {
+func initialize(dataDir, adminPassword, storageKey string) (err error) {
 	loggers := []*logrus.Logger{logrus.StandardLogger(), utils.Log}
 	for _, logger := range loggers {
 		exit := logger.ExitFunc
@@ -183,7 +183,14 @@ func initialize(dataDir, adminPassword string) (err error) {
 		return fmt.Errorf("import AList database: %w", err)
 	}
 	bootstrap.Log()
+	settingsCipher, err := registerStorageCipher(storageKey)
+	if err != nil {
+		return err
+	}
 	bootstrap.InitDB()
+	if err := settingsCipher.migrate(); err != nil {
+		return err
+	}
 	data.InitData()
 	bootstrap.InitStreamLimit()
 	bootstrap.InitUpgradePatch()

@@ -20,7 +20,7 @@ object AlistJni {
     }
 
     @JvmStatic
-    external fun start(dataDir: String, host: String, port: Int, adminPassword: String): String
+    external fun start(dataDir: String, host: String, port: Int, adminPassword: String, storageKey: String): String
 
     @JvmStatic
     external fun stop(): String

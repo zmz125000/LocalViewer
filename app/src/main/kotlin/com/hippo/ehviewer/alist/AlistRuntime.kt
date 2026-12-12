@@ -55,7 +55,7 @@ object AlistRuntime {
         try {
             AlistApiClient.invalidateToken()
             val password = AlistPasswordStore.getOrCreateAdminPassword()
-            val error = AlistJni.start(dataDir.absolutePath, LOOPBACK_HOST, 0, password)
+            val error = AlistJni.start(dataDir.absolutePath, LOOPBACK_HOST, 0, password, AlistPasswordStore.storageKey())
             if (error.isNotEmpty()) throw IOException(error)
             val port = AlistJni.getPort().takeIf { it > 0 } ?: throw IOException("OpenList started without a valid port")
             awaitReady(port)
