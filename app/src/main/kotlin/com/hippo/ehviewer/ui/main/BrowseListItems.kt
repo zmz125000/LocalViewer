@@ -728,28 +728,14 @@ private fun Modifier.folderSelectClicks(
 }
 
 @Composable
-private fun BoxScope.FolderBadges(
-    showFileBadge: Boolean,
-    favorite: Boolean = false,
-) {
-    if (!showFileBadge && !favorite) return
-    Row(
-        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (favorite) {
-            Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        if (showFileBadge) {
-            Icon(
-                Icons.AutoMirrored.Filled.InsertDriveFile,
-                contentDescription = stringResource(R.string.browse_files),
-                modifier = Modifier.size(12.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
+private fun BoxScope.FolderFavoriteBadge(favorite: Boolean) {
+    if (!favorite) return
+    Icon(
+        Icons.Default.Star,
+        contentDescription = null,
+        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp),
+        tint = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable
@@ -769,7 +755,6 @@ fun BrowseDirectoryRow(
     overflow: BrowseOverflowActions? = null,
     /** Inline star after the name — same as Browse source list. */
     showFavoriteStar: Boolean = false,
-    showFileBadge: Boolean = false,
 ) {
     val name = name.safFolderLabel()
     val leadMod = GalleryGridDefaults.listLeadModifier(isGallery = false)
@@ -788,40 +773,37 @@ fun BrowseDirectoryRow(
         // Same 56dp leading width as [BrowseFolderGalleryRow]. Thumbs off: folder icon only,
         // so [BrowseCoverThumb]'s fetch effect is not started.
         leadingContent = {
-            Box {
-                val displayCover = cover.folderThumbDisplayCover()
-                val videoSource = if (showFolderThumb) displayCover?.folderVideoThumbSource() else null
-                if (videoSource != null) {
-                    BrowseVideoThumbnail(
-                        source = videoSource,
-                        modifier = leadMod.clip(ShapeDefaults.Medium),
-                        iconSize = BrowseListLeadingIconSize,
-                        allowRemoteFetch = allowRemoteFetch,
-                        decodeSizePx = CoverThumb.listDecodePx(),
+            val displayCover = cover.folderThumbDisplayCover()
+            val videoSource = if (showFolderThumb) displayCover?.folderVideoThumbSource() else null
+            if (videoSource != null) {
+                BrowseVideoThumbnail(
+                    source = videoSource,
+                    modifier = leadMod.clip(ShapeDefaults.Medium),
+                    iconSize = BrowseListLeadingIconSize,
+                    allowRemoteFetch = allowRemoteFetch,
+                    decodeSizePx = CoverThumb.listDecodePx(),
+                )
+            } else if (showFolderThumb && displayCover != null) {
+                BrowseCoverThumb(
+                    cover = displayCover,
+                    modifier = leadMod.clip(ShapeDefaults.Medium),
+                    decodeSizePx = CoverThumb.listDecodePx(),
+                    retryKey = thumbRetryKey,
+                    allowRemoteFetch = allowRemoteFetch,
+                    placeholderIcon = Icons.Default.Folder,
+                )
+            } else {
+                Box(
+                    modifier = leadMod,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.Folder,
+                        contentDescription = null,
+                        modifier = Modifier.size(BrowseListLeadingIconSize),
+                        tint = MaterialTheme.colorScheme.primary,
                     )
-                } else if (showFolderThumb && displayCover != null) {
-                    BrowseCoverThumb(
-                        cover = displayCover,
-                        modifier = leadMod.clip(ShapeDefaults.Medium),
-                        decodeSizePx = CoverThumb.listDecodePx(),
-                        retryKey = thumbRetryKey,
-                        allowRemoteFetch = allowRemoteFetch,
-                        placeholderIcon = Icons.Default.Folder,
-                    )
-                } else {
-                    Box(
-                        modifier = leadMod,
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Folder,
-                            contentDescription = null,
-                            modifier = Modifier.size(BrowseListLeadingIconSize),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
                 }
-                FolderBadges(showFileBadge)
             }
         },
         trailingContent = overflow?.let { actions ->
@@ -1096,7 +1078,6 @@ fun BrowseDirectoryGridItem(
     thumbRetryKey: Any? = null,
     allowRemoteFetch: Boolean = true,
     overflow: BrowseOverflowActions? = null,
-    showFileBadge: Boolean = false,
 ) {
     val name = name.safFolderLabel()
     val namePadH = GalleryGridDefaults.namePaddingH()
@@ -1214,7 +1195,7 @@ fun BrowseDirectoryGridItem(
                     }
                 }
             }
-            FolderBadges(showFileBadge, showFavoriteStar)
+            FolderFavoriteBadge(showFavoriteStar)
             if (!useCardStyle) FolderGridSelectionTick(tap?.selected == true)
         }
     }

@@ -263,6 +263,56 @@ fun isProtectedSystemName(name: String): Boolean {
 
 fun List<RemoteChild>.withoutProtectedSystemNames(): List<RemoteChild> = filterNot { isProtectedSystemName(it.name) }
 
+/**
+ * OS / filesystem / NAS metadata and thumbnail-cache files/folders that should not
+ * force a gallery or single-video folder to stay navigable alongside its promoted row.
+ */
+fun isOsMetadataJunkName(name: String): Boolean {
+    if (name.startsWith("._")) return true
+    if (name == "Icon\r") return true
+    val upper = name.uppercase(Locale.ROOT)
+    if (upper.startsWith(".TRASH-")) return true
+    if (upper.endsWith(":ZONE.IDENTIFIER")) return true
+    return when (upper) {
+        // Windows Explorer / Media Center / folder metadata
+        "THUMBS.DB",
+        "EHTHUMBS.DB",
+        "EHTHUMBS_VISTA.DB",
+        "DESKTOP.INI",
+        // macOS Finder / Spotlight / Time Machine / archive junk
+        ".DS_STORE",
+        ".LOCALIZED",
+        ".APPLEDOUBLE",
+        ".APPLEDB",
+        ".APPLEDESKTOP",
+        ".SPOTLIGHT-V100",
+        ".TRASHES",
+        ".FSEVENTSD",
+        ".TEMPORARYITEMS",
+        ".DOCUMENTREVISIONS-V100",
+        ".COM.APPLE.TIMEMACHINE.DONOTPRESENT",
+        ".APDISK",
+        "__MACOSX",
+        // Linux / KDE / GNOME / FreeDesktop
+        ".DIRECTORY",
+        ".HIDDEN",
+        ".TRASH",
+        ".THUMBNAILS",
+        // Android
+        ".NOMEDIA",
+        // Photo manager / sync metadata caches
+        ".PICASA.INI",
+        "PICASA.INI",
+        "ZBTHUMBNAIL.INFO",
+        ".BRIDGESORT",
+        ".BRIDGELABELSANDRATINGS",
+        ".SYNC.FFS_DB",
+        ".SYNOLOGYWORKINGDIRECTORY",
+        -> true
+        else -> false
+    }
+}
+
 /** Size + mtime for a non-directory child basename in a peek/list (0/0 if missing). */
 internal fun List<RemoteChild>.remoteFileAttrs(fileName: String): Pair<Long, Long> {
     val child = firstOrNull { !it.isDirectory && it.name == fileName } ?: return 0L to 0L
@@ -1198,6 +1248,7 @@ fun promotedSubGalleryName(subName: String) = "@$subName"
  */
 fun isPromotableLeafDirName(name: String): Boolean = !name.startsWith('.') &&
     !isProtectedSystemName(name) &&
+    !isOsMetadataJunkName(name) &&
     !isSampleDirName(name)
 
 /**
@@ -1918,13 +1969,15 @@ private fun markFullyPromotedFolders(
 
         val fullyCovered = children.all { child ->
             when {
-                isProtectedSystemName(child.name) -> true
+                isProtectedSystemName(child.name) || isOsMetadataJunkName(child.name) -> true
                 !child.isDirectory -> coveredFile(path, child.name)
                 else -> {
                     val childPath = "$path/${child.name}"
                     childPath in promotedDirectories || grandPeeks[childPath]?.let { leafChildren ->
                         leafChildren.isNotEmpty() && leafChildren.all {
-                            isProtectedSystemName(it.name) || (!it.isDirectory && coveredFile(childPath, it.name))
+                            isProtectedSystemName(it.name) ||
+                                isOsMetadataJunkName(it.name) ||
+                                (!it.isDirectory && coveredFile(childPath, it.name))
                         }
                     } == true
                 }
@@ -2113,7 +2166,7 @@ private fun classifyRemoteChild(
     var sawDocument = false
 
     for (e in peek) {
-        if (e.name.startsWith('.') || isProtectedSystemName(e.name)) continue
+        if (e.name.startsWith('.') || isProtectedSystemName(e.name) || isOsMetadataJunkName(e.name)) continue
         if (e.isDirectory) {
             // Ignore sample/ so `movie.mp4` + `sample/` still classifies as VideoOnly.
             if (isPromotableLeafDirName(e.name)) sawSubdir = true
