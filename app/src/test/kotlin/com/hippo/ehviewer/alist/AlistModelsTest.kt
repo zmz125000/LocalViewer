@@ -10,6 +10,21 @@ import org.junit.Test
 
 class AlistModelsTest {
     @Test
+    fun defaultWebDavPolicyRequiresADirectDownloadDriverAndServerSupport() {
+        val redirect = AlistStorage.WEBDAV_POLICY_302_REDIRECT
+        val native = AlistStorage.WEBDAV_POLICY_NATIVE_PROXY
+        val policy = AlistDriverItem(name = "webdav_policy", options = "$redirect,$native", default = redirect)
+        val direct = AlistDriverInfo(common = listOf(policy), config = AlistDriverConfig(name = "MoPan"))
+
+        assertEquals(redirect, direct.defaultWebDavPolicy)
+        assertEquals(native, direct.copy(config = AlistDriverConfig(name = "115 Cloud")).defaultWebDavPolicy)
+        assertEquals(native, direct.copy(config = AlistDriverConfig(name = "AliyundriveOpen")).defaultWebDavPolicy)
+        assertEquals(native, direct.copy(common = listOf(policy.copy(default = native))).defaultWebDavPolicy)
+        assertEquals(native, direct.copy(common = listOf(policy.copy(options = native))).defaultWebDavPolicy)
+        assertEquals(native, direct.copy(common = emptyList()).defaultWebDavPolicy)
+    }
+
+    @Test
     fun showWhenVisibilityRules() {
         val always = AlistDriverItem(name = "root_folder_id", showWhen = "")
         assertTrue(always.isVisibleFor(emptyMap()))

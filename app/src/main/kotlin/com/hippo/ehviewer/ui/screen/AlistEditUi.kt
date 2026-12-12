@@ -156,11 +156,6 @@ fun AlistStorageEditDialog(
     var mountPath by remember(state.storage.id) { mutableStateOf(state.storage.mountPath) }
     var customMountPath by remember(state.storage.id) { mutableStateOf(state.storage.mountPath.isNotBlank()) }
     var remark by remember(state.storage.id) { mutableStateOf(state.storage.remark) }
-    var webdavPolicy by remember(state.storage.id) {
-        mutableStateOf(
-            state.storage.webdavPolicy.ifBlank { AlistStorage.WEBDAV_POLICY_NATIVE_PROXY },
-        )
-    }
     var cacheExpiration by remember(state.storage.id) {
         mutableStateOf(state.storage.cacheExpiration.takeIf { it > 0 }?.toString() ?: "30")
     }
@@ -216,6 +211,13 @@ fun AlistStorageEditDialog(
     }
 
     val driverInfo = drivers[selectedDriver]
+    var selectedWebDavPolicy by remember(state.storage.id, selectedDriver) {
+        mutableStateOf(
+            state.storage.webdavPolicy.takeIf { !state.isNew && selectedDriver == state.storage.driver }
+                ?.ifBlank { AlistStorage.WEBDAV_POLICY_NATIVE_PROXY },
+        )
+    }
+    val webdavPolicy = selectedWebDavPolicy ?: driverInfo?.defaultWebDavPolicy ?: AlistStorage.WEBDAV_POLICY_NATIVE_PROXY
     val values = additionValues.toMap()
     val authorization = driverInfo?.automaticAuthorization(values)
     var automaticSignIn by remember(selectedDriver) { mutableStateOf(false) }
@@ -459,12 +461,8 @@ fun AlistStorageEditDialog(
                     AlistSelectField(
                         label = stringResource(R.string.alist_webdav_policy),
                         value = webdavPolicy,
-                        options = listOf(
-                            AlistStorage.WEBDAV_POLICY_NATIVE_PROXY,
-                            AlistStorage.WEBDAV_POLICY_302_REDIRECT,
-                            AlistStorage.WEBDAV_POLICY_USE_PROXY_URL,
-                        ),
-                        onSelect = { webdavPolicy = it },
+                        options = driverInfo?.webDavPolicies ?: listOf(AlistStorage.WEBDAV_POLICY_NATIVE_PROXY),
+                        onSelect = { selectedWebDavPolicy = it },
                     )
 
                     OutlinedTextField(

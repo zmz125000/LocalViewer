@@ -162,15 +162,22 @@ object WebDavClient {
     }
 
     suspend fun transferExists(source: WebDavSourceEntity, password: String, relative: String): Boolean = withIOContext {
-        val response = http().request(absoluteUrl(source, relative)) {
-            method = HttpMethod.Head
-            attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-            basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
+        val url = absoluteUrl(source, relative)
+        val auth = basicAuthHeader(source, password)
+        val method = if (AlistWebDavBridge.isAlistSource(source)) PropFind else HttpMethod.Head
+        val response = if (method == PropFind) {
+            requestDepthZero(source, url, auth)
+        } else {
+            http().request(url) {
+                this.method = method
+                attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
+                auth?.let { header(HttpHeaders.Authorization, it) }
+            }
         }
         when (response.status.value) {
             404 -> false
             in 200..299 -> true
-            else -> error("WebDAV HEAD: ${response.status}")
+            else -> error("WebDAV ${method.value}: ${response.status}")
         }
     }
 
@@ -1113,7 +1120,7 @@ object WebDavClient {
     ): Long? = fileStatOrNull(source, password, relativeFilePath, sticky)?.mtimeMs
 
     /**
-     * Remote size and last-write in one HEAD, then PROPFIND Depth 0 to fill gaps.
+     * Remote size and last-write via PROPFIND Depth 0, with a HEAD fast path for regular servers.
      *
      * Browse HTTP client (not the sticky FUSE client unless [sticky]). Zip-as-dir
      * members stat the zip file itself — no CD listing. Transport blips return null.
@@ -1134,40 +1141,31 @@ object WebDavClient {
                     val auth = basicAuthHeader(source, password)
                     var size: Long? = null
                     var mtime: Long? = null
-                    runCatching {
-                        val response = http(sticky).request(url) {
-                            method = HttpMethod.Head
-                            timeout {
-                                connectTimeoutMillis = LIST_CONNECT_MS
-                                requestTimeoutMillis = LIST_REQUEST_MS
-                                socketTimeoutMillis = LIST_SOCKET_MS
+                    // Cloud download redirects may be signed for GET only. Get metadata from DAV.
+                    if (!AlistWebDavBridge.isAlistSource(source)) {
+                        runCatching {
+                            val response = http(sticky).request(url) {
+                                method = HttpMethod.Head
+                                timeout {
+                                    connectTimeoutMillis = LIST_CONNECT_MS
+                                    requestTimeoutMillis = LIST_REQUEST_MS
+                                    socketTimeoutMillis = LIST_SOCKET_MS
+                                }
+                                attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
+                                auth?.let { header(HttpHeaders.Authorization, it) }
                             }
-                            attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-                            auth?.let { header(HttpHeaders.Authorization, it) }
-                        }
-                        if (response.status.value in 200..299) {
-                            size = (
-                                response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-                                    ?: response.headers["Content-Length"]?.toLongOrNull()
-                                )?.takeIf { it >= 0L }
-                            mtime = headerLastModifiedMs(response.headers)
+                            if (response.status.value in 200..299) {
+                                size = (
+                                    response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+                                        ?: response.headers["Content-Length"]?.toLongOrNull()
+                                    )?.takeIf { it >= 0L }
+                                mtime = headerLastModifiedMs(response.headers)
+                            }
                         }
                     }
                     if (size != null && mtime != null) return@withTransportRetry RemoteFileStat(size, mtime)
 
-                    val response = http(sticky).request(url) {
-                        method = PropFind
-                        timeout {
-                            connectTimeoutMillis = LIST_CONNECT_MS
-                            requestTimeoutMillis = LIST_REQUEST_MS
-                            socketTimeoutMillis = LIST_SOCKET_MS
-                        }
-                        header("Depth", "0")
-                        attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-                        auth?.let { header(HttpHeaders.Authorization, it) }
-                        contentType(ContentType.Application.Xml)
-                        setBody(PropfindBody)
-                    }
+                    val response = requestDepthZero(source, url, auth, sticky)
                     val code = response.status
                     if (code != HttpStatusCode.fromValue(207) && code.value !in 200..299) {
                         return@withTransportRetry RemoteFileStat(size, mtime).takeIf {
@@ -1195,19 +1193,7 @@ object WebDavClient {
     ): Boolean = withIOContext {
         try {
             listSlots.withPermit {
-                val response = http(false).request(absoluteUrl(source, relativePath)) {
-                    method = PropFind
-                    timeout {
-                        connectTimeoutMillis = LIST_CONNECT_MS
-                        requestTimeoutMillis = LIST_REQUEST_MS
-                        socketTimeoutMillis = LIST_SOCKET_MS
-                    }
-                    header("Depth", "0")
-                    attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-                    basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
-                    contentType(ContentType.Application.Xml)
-                    setBody(PropfindBody)
-                }
+                val response = requestDepthZero(source, absoluteUrl(source, relativePath), basicAuthHeader(source, password))
                 response.status.value == 404 || response.status.value == 410
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1215,6 +1201,20 @@ object WebDavClient {
         } catch (_: Exception) {
             false
         }
+    }
+
+    private suspend fun requestDepthZero(source: WebDavSourceEntity, url: Url, auth: String?, sticky: Boolean = false) = http(sticky).request(url) {
+        method = PropFind
+        timeout {
+            connectTimeoutMillis = LIST_CONNECT_MS
+            requestTimeoutMillis = LIST_REQUEST_MS
+            socketTimeoutMillis = LIST_SOCKET_MS
+        }
+        header("Depth", "0")
+        attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
+        auth?.let { header(HttpHeaders.Authorization, it) }
+        contentType(ContentType.Application.Xml)
+        setBody(PropfindBody)
     }
 
     private fun headerLastModifiedMs(headers: io.ktor.http.Headers): Long? {
