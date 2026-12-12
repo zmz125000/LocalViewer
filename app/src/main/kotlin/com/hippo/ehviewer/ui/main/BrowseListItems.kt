@@ -732,43 +732,32 @@ private fun BoxScope.FolderBadges(
     gallery: Boolean,
     video: Boolean,
     favorite: Boolean = false,
-    compact: Boolean = false,
 ) {
     if (!gallery && !video && !favorite) return
+    val mediaIcon = Modifier.size(12.dp)
     Row(
-        modifier = Modifier.align(Alignment.TopEnd).padding(if (compact) 1.dp else 4.dp),
+        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (favorite) {
             Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
-        if (gallery || video) {
-            val icon = Modifier.size(12.dp)
-            Row(
-                modifier = if (compact) {
-                    Modifier.background(MaterialTheme.colorScheme.error, CircleShape).padding(horizontal = 3.dp, vertical = 2.dp)
-                } else {
-                    Modifier.padding(start = if (favorite) 3.dp else 0.dp)
-                },
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 3.dp),
-            ) {
-                if (gallery) {
-                    Icon(
-                        Icons.Default.PhotoLibrary,
-                        stringResource(R.string.browse_galleries),
-                        icon,
-                        tint = if (compact) MaterialTheme.colorScheme.onError else Color(0xFF009688),
-                    )
-                }
-                if (video) {
-                    Icon(
-                        Icons.Default.Movie,
-                        stringResource(R.string.browse_videos),
-                        icon,
-                        tint = if (compact) MaterialTheme.colorScheme.onError else Color(0xFFE65C39),
-                    )
-                }
-            }
+        if (gallery) {
+            Icon(
+                Icons.Default.PhotoLibrary,
+                stringResource(R.string.browse_galleries),
+                mediaIcon,
+                tint = Color(0xFF78B4CF),
+            )
+        }
+        if (video) {
+            Icon(
+                Icons.Default.Movie,
+                stringResource(R.string.browse_videos),
+                mediaIcon,
+                tint = Color(0xFF4C596E),
+            )
         }
     }
 }
@@ -843,7 +832,7 @@ fun BrowseDirectoryRow(
                         )
                     }
                 }
-                FolderBadges(showGalleryBadge, showVideoBadge, compact = true)
+                FolderBadges(showGalleryBadge, showVideoBadge)
             }
         },
         trailingContent = overflow?.let { actions ->
