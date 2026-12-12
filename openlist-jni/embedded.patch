@@ -126,3 +126,27 @@
  		Total:   total,
  	})
  }
+--- a/server/webdav/file.go
++++ b/server/webdav/file.go
+@@ -275,15 +275,12 @@
+ }
+ 
+ func runDeadPropsFileMutation(ctx context.Context, update func(*gorm.DB) error, apply func() (*fileMutation, error)) error {
+-	var mutation *fileMutation
+-	err := withDeadPropsTransaction(ctx, func(tx *gorm.DB) error {
+-		if err := update(tx); err != nil {
+-			return err
+-		}
+-		var err error
+-		mutation, err = apply()
+-		return err
+-	})
++	// Driver operations can write to SQLite through the transfer coordinator.
++	// Only hold the dead-property transaction while updating its own rows.
++	mutation, err := apply()
++	if err == nil {
++		err = withDeadPropsTransaction(ctx, update)
++	}
+ 	if err != nil {
+ 		if mutation != nil && mutation.rollback != nil {
+ 			if rollbackErr := mutation.rollback(); rollbackErr != nil {
