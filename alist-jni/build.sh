@@ -21,6 +21,7 @@ tar -C "$ALIST_SRC" --exclude=.git -cf - . | tar -C "$WORK_DIR" -xf -
 patch --batch --forward -d "$WORK_DIR" -p1 < "$ROOT_DIR/alist-jni/embedded.patch"
 mkdir -p "$WORK_DIR/android_jni"
 cp "$ROOT_DIR/alist-jni/alist_jni.go" "$WORK_DIR/android_jni/"
+cp "$ROOT_DIR/alist-jni/storage_cipher.go" "$WORK_DIR/android_jni/"
 cp "$ROOT_DIR/alist-jni/jni_bridge.c" "$WORK_DIR/android_jni/"
 
 ALIST_VERSION="$(git -C "$ALIST_SRC" describe --tags --always --match 'v[0-9]*' 2>/dev/null || echo "3.x-embedded")"

@@ -1,7 +1,7 @@
 #include <jni.h>
 #include <stdlib.h>
 
-extern char* alistStart(char* dataDir, char* host, int port, char* adminPassword);
+extern char* alistStart(char* dataDir, char* host, int port, char* adminPassword, char* storageKey);
 extern char* alistStop(void);
 extern int alistIsRunning(void);
 extern int alistGetPort(void);
@@ -23,14 +23,17 @@ Java_com_hippo_ehviewer_alist_AlistJni_start(
     jstring jDataDir,
     jstring jHost,
     jint jPort,
-    jstring jAdminPassword
+    jstring jAdminPassword,
+    jstring jStorageKey
 ) {
     (void)thiz;
     const char* dataDir = jDataDir ? (*env)->GetStringUTFChars(env, jDataDir, NULL) : "";
     const char* host = jHost ? (*env)->GetStringUTFChars(env, jHost, NULL) : "127.0.0.1";
     const char* adminPassword = jAdminPassword ? (*env)->GetStringUTFChars(env, jAdminPassword, NULL) : "";
 
-    char* err = alistStart((char*)dataDir, (char*)host, (int)jPort, (char*)adminPassword);
+    const char* storageKey = (*env)->GetStringUTFChars(env, jStorageKey, NULL);
+    char* err = alistStart((char*)dataDir, (char*)host, (int)jPort, (char*)adminPassword, (char*)storageKey);
+    (*env)->ReleaseStringUTFChars(env, jStorageKey, storageKey);
 
     if (jDataDir) (*env)->ReleaseStringUTFChars(env, jDataDir, dataDir);
     if (jHost) (*env)->ReleaseStringUTFChars(env, jHost, host);

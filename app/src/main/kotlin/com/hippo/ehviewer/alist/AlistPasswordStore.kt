@@ -9,10 +9,13 @@ import java.security.SecureRandom
  */
 object AlistPasswordStore {
     private const val ADMIN_PASSWORD_KEY = 1L
+    private const val STORAGE_KEY = 2L
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
     private val store = KeystoreSecretStore("alist_secrets_ks", "localviewer_alist_aes")
     private val random = SecureRandom()
     private var cachedPassword: String? = null
+
+    fun storageKey(): String = store.getOrCreateKey(STORAGE_KEY)
 
     @Synchronized
     fun existingAdminPassword(): String? = cachedPassword ?: store.get(ADMIN_PASSWORD_KEY).takeIf { it.isNotEmpty() }
