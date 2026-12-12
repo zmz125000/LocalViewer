@@ -56,6 +56,27 @@ class SettingsResetTest {
     }
 
     @Test
+    fun clearingLayoutsRemovesSavedLocksAndInheritedOverrides() = runBlocking {
+        val settings = TestSettings(MemoryStore())
+        val layouts = FolderModePersist(settings.browseLayouts, { it }, { it }, { error("Unexpected default change") })
+        val parent = BrowseFolderId.smb(1, "share")
+        val child = BrowseFolderId.smb(1, "share/child")
+        layouts.longPress(parent, 0)
+        val saved = withTimeout(5_000) { settings.browseLayouts.valueFlow().first { it.isNotEmpty() } }
+        layouts.tap(child, 1)
+        assertEquals(1, layouts.effective(child))
+
+        layouts.clear()
+        withTimeout(5_000) { settings.browseLayouts.valueFlow().first { it.isEmpty() } }
+        assertEquals(null, layouts.resolve(parent))
+        assertEquals(null, layouts.resolve(child))
+
+        settings.browseLayouts.value = saved
+        withTimeout(5_000) { settings.browseLayouts.valueFlow().first { it == saved } }
+        assertEquals(0, layouts.effective(child))
+    }
+
+    @Test
     fun resetRestoresDeclaredDefaultsAndRemovesObsoleteKeys() = runBlocking {
         val store = MemoryStore()
         val settings = TestSettings(store)

@@ -2765,6 +2765,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
                         val browseSortAscending by Settings.browseSortAscending.collectAsState()
                         val autoMode = effectiveContentMode == BrowseContentMode.Auto
+                        val showFileBadges = autoMode && virtual != BrowseVirtualKind.RpcShareRoot
                         val sections = remember(filteredEntries, effectiveContentMode) {
                             filteredEntries.toRemoteBrowseSections(effectiveContentMode)
                         }
@@ -2982,7 +2983,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        showFileBadge = autoMode && !fromSearch && entry.presence != DirPresence.Pending &&
+                                        showFileBadge = showFileBadges && !fromSearch && entry.presence != DirPresence.Pending &&
                                             !entry.hasGallery && !entry.hasVideo,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
@@ -3005,7 +3006,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        showFileBadge = autoMode && !fromSearch && entry.presence != DirPresence.Pending &&
+                                        showFileBadge = showFileBadges && !fromSearch && entry.presence != DirPresence.Pending &&
                                             !entry.hasGallery && !entry.hasVideo,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
