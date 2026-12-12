@@ -101,6 +101,7 @@
     <string name="browse_video">Video</string>
     <string name="browse_file">File</string>
     <string name="browse_mode_galleries">Photo</string>
+    <string name="browse_mode_auto">Auto</string>
     <string name="browse_mode_media">Media</string>
     <string name="browse_mode_video">Video</string>
     <string name="browse_mode_document">Document</string>
