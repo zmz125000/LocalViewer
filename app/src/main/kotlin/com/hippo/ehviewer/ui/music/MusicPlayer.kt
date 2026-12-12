@@ -21,6 +21,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ClippingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
@@ -120,9 +121,20 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
                 failure = error.errorCodeName
             }
         })
-        val source = ProgressiveMediaSource.Factory(StreamDocDataSource.Factory("music", track::playbackSource))
-            .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
-        player.setMediaSource(source, position)
+        if (track.streamUrl != null) {
+            player.setMediaItem(MediaItem.fromUri(track.streamUrl), position)
+        } else {
+            val source = ProgressiveMediaSource.Factory(StreamDocDataSource.Factory("music", track::playbackSource))
+                .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
+            val entry = track.entry
+            if (entry != null && (entry.startUs > 0 || entry.endUs != null)) {
+                val clip = ClippingMediaSource.Builder(source).setStartPositionUs(entry.startUs)
+                entry.endUs?.let { clip.setEndPositionUs(it) }
+                player.setMediaSource(clip.build(), position)
+            } else {
+                player.setMediaSource(source, position)
+            }
+        }
         if (output == MusicOutput.UsbDirect && usb != null) {
             configuring = true
             player.addListener(object : Player.Listener {

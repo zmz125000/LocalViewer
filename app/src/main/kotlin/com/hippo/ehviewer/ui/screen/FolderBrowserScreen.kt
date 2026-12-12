@@ -3466,6 +3466,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             grid,
                                             itemMod,
                                             enabled = music.enabled,
+                                            openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.path, entry.name, entry.size, entry.lastModifiedMs),
                                             external = { openExternalFile(entry.path) },
                                         )
@@ -3771,7 +3772,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             stringResource(R.string.browse_files),
                                             section = BrowseFolderSection.Files,
                                             compactTop = !Settings.gridCards.collectAsState().value && (
-                                                (music.albums.isNotEmpty() && BrowseFolderSection.Music !in collapsedSections) ||
+                                                (music.tracks.isNotEmpty() && BrowseFolderSection.Music !in collapsedSections) ||
                                                     (videos.isNotEmpty() && BrowseFolderSection.Videos !in collapsedSections) ||
                                                     (documents.isNotEmpty() && BrowseFolderSection.Documents !in collapsedSections) ||
                                                     (galleries.isNotEmpty() && BrowseFolderSection.Galleries !in collapsedSections)

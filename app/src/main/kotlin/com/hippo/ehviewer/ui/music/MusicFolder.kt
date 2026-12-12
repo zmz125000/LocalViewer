@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.music
 
 import android.graphics.Bitmap
 import android.util.LruCache
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,11 +24,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -46,6 +49,7 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val cache = object : LruCache<MusicTrack, MusicTags>(16 * 1024 * 1024) {
@@ -64,7 +68,21 @@ private suspend fun MusicTrack.readTags(): MusicTags = cache.get(this) ?: withCo
 internal fun rememberTags(track: MusicTrack, enabled: Boolean = true): MusicTags {
     val tags by androidx.compose.runtime.key(track, enabled) {
         produceState(MusicTags()) {
-            value = if (enabled) track.readTags() else MusicTags()
+            val tags = if (enabled && track.streamUrl == null && !isPlaylist(track.name)) {
+                track.copy(entry = null).readTags()
+            } else {
+                MusicTags()
+            }
+            val entry = track.entry
+            value = if (entry == null) {
+                tags
+            } else {
+                tags.copy(
+                    title = entry.title ?: tags.title,
+                    artist = entry.artist ?: tags.artist,
+                    album = entry.album ?: tags.album,
+                )
+            }
         }
     }
     return tags
@@ -89,7 +107,8 @@ internal class MusicFolder<T>(
     val enabled: Boolean,
     val grouped: Boolean,
 ) {
-    val queue = albums.singleOrNull()?.map { tracks.getValue(it) } ?: tracks.values.toList()
+    val playlists = tracks.keys.filter { isPlaylist(tracks.getValue(it).name) }
+    val queue = (albums.singleOrNull() ?: albums.flatten()).map { tracks.getValue(it) }
 }
 
 @Composable
@@ -108,7 +127,7 @@ internal fun <T> rememberMusicFolder(
         val cover = listOf("cover", "folder", "front", "album", "albumart", "artwork").firstNotNullOfOrNull { base ->
             listOf("jpg", "jpeg", "png", "webp").firstNotNullOfOrNull { ext -> byName["$base.$ext"] }
         }?.let(source)
-        files.filter { isMusic(name(it)) }.mapNotNull {
+        files.filter { isMusic(name(it)) || isPlaylist(name(it)) }.mapNotNull {
             val location = source(it)
             if (location is BrowseCover.Local || location is BrowseCover.Smb || location is BrowseCover.WebDav) {
                 it to MusicTrack(name(it), location, size(it), modified(it), cover)
@@ -118,11 +137,12 @@ internal fun <T> rememberMusicFolder(
         }.toMap()
     }
     return androidx.compose.runtime.key(tracks, files, group, enabled) {
-        val initial = remember { tracks.keys.map { listOf(it) } }
+        val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
+        val initial = remember { songs.keys.map { listOf(it) } }
         val result by produceState<List<List<T>>?>(null) {
-            if (group && enabled && tracks.size > 1) {
-                val tags = tracks.mapValues { it.value.readTags().copy(art = null) }
-                value = tracks.keys.groupBy { tags[it]?.album to tags[it]?.albumArtist }.values.map { album ->
+            if (group && enabled && songs.size > 1) {
+                val tags = songs.mapValues { it.value.readTags().copy(art = null) }
+                value = songs.keys.groupBy { tags[it]?.album to tags[it]?.albumArtist }.values.map { album ->
                     album.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
                 }
             }
@@ -142,7 +162,7 @@ internal fun <T> LazyGridScope.musicAlbums(
     open: (MusicAlbum) -> Unit,
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
 ) {
-    if (folder.albums.isEmpty()) return
+    if (folder.tracks.isEmpty()) return
     val section = BrowseFolderSection.Music
     item(key = "music-header", span = { GridItemSpan(maxLineSpan) }) {
         BrowseSectionHeader(
@@ -153,6 +173,7 @@ internal fun <T> LazyGridScope.musicAlbums(
         )
     }
     if (section in collapsed) return
+    items(folder.playlists) { render(it, grid, false, Modifier) }
     if (!folder.grouped) {
         items(folder.albums.flatten()) { render(it, grid, false, Modifier) }
     } else {
@@ -173,6 +194,7 @@ internal fun MusicCell(
     enabled: Boolean = true,
     overflow: BrowseOverflowActions? = null,
     external: (() -> Unit)? = null,
+    openPlaylist: ((MusicAlbum) -> Unit)? = null,
 ) {
     val player = LocalMusicPlayer.current
     val tags = rememberTags(track, enabled)
@@ -183,12 +205,34 @@ internal fun MusicCell(
     } else {
         listOfNotNull(tags.artist, tags.album)
     }.joinToString(" · ")
-    val play: () -> Unit = {
-        player.play(queue, queue.indexOf(track).coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    fun load(showGrid: Boolean) {
+        scope.launch {
+            val album = withContext(Dispatchers.IO) { runCatching { track.loadPlaylist(queue) }.getOrNull() }
+            if (album == null) {
+                Toast.makeText(context, R.string.music_invalid_playlist, Toast.LENGTH_SHORT).show()
+            } else if (showGrid) {
+                openPlaylist?.invoke(album)
+            } else {
+                player.play(album.tracks, 0)
+            }
+        }
     }
-    val longClick = external ?: {
-        open?.invoke(MusicAlbum(title, queue))
-        Unit
+    val playlist = track.entry == null && isPlaylist(track.name)
+    val play: () -> Unit = {
+        if (playlist) {
+            load(false)
+        } else {
+            player.play(queue, queue.indexOf(track).coerceAtLeast(0))
+        }
+    }
+    val longClick: () -> Unit = {
+        when {
+            playlist -> load(true)
+            external != null -> external()
+            else -> open?.invoke(MusicAlbum(title, queue))
+        }
     }
     if (grid) {
         BrowseFileGridItem(

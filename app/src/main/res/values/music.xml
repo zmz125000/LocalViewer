@@ -13,4 +13,5 @@
     <string name="music_close">Close player</string>
     <string name="music_queue">Track queue</string>
     <string name="music_output">Audio output</string>
+    <string name="music_invalid_playlist">Could not read any playable tracks from this playlist</string>
 </resources>
