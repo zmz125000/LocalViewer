@@ -182,7 +182,7 @@ object WebDavClient {
     }
 
     suspend fun transferMkdir(source: WebDavSourceEntity, password: String, relative: String) = withIOContext {
-        val response = http().request(dirUrl(source, relative)) {
+        val response = mutationHttp().request(dirUrl(source, relative)) {
             method = HttpMethod("MKCOL")
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
             basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
@@ -190,11 +190,13 @@ object WebDavClient {
         if (response.status.value == 405) {
             val parent = relative.substringBeforeLast('/', "")
             val name = relative.substringAfterLast('/')
-            if (listChildren(source, password, parent).none { it.name == name && it.isDirectory }) {
+            val existing = listChildren(source, password, parent).firstOrNull { it.name == name }
+                ?: throw WebDavTrashException(405, "MKCOL")
+            if (!existing.isDirectory) {
                 throw com.hippo.ehviewer.library.TransferNameConflict(relative)
             }
         }
-        check(response.status.value in 200..299 || response.status.value == 405) {
+        check(response.status.value in listOf(200, 201, 204, 405)) {
             "WebDAV MKCOL: ${response.status}"
         }
     }
@@ -298,14 +300,15 @@ object WebDavClient {
         progress: (Long) -> Unit,
         replaceExisting: Boolean = false,
     ): Boolean = withIOContext {
-        val parent = relative.substringBeforeLast('/', "")
-        val temp = (if (parent.isEmpty()) "" else "$parent/") + ".upload-${java.util.UUID.randomUUID()}"
+        val temp = webDavUploadPath(relative)
         val auth = basicAuthHeader(source, password)
         // A cancelled/failed PUT may already have created a partial file on the server.
+        val tempUrl = absoluteUrl(source, temp)
+        checkpoint()
         var ownsTemp = true
         var putCompleted = false
         try {
-            val response = http().request(absoluteUrl(source, temp)) {
+            val response = mutationHttp().request(tempUrl) {
                 method = HttpMethod.Put
                 timeout {
                     requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
@@ -320,23 +323,34 @@ object WebDavClient {
                     override val contentType = ContentType.Application.OctetStream
                     override suspend fun writeTo(channel: io.ktor.utils.io.ByteWriteChannel) {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            var sent = 0L
                             com.hippo.ehviewer.library.copyTransferBlocks(input, checkpoint, progress) { buffer, count ->
+                                sent += count
+                                if (size >= 0 && sent > size) throw java.io.IOException("Upload source grew during transfer")
                                 channel.writeFully(buffer, 0, count)
                             }
+                            if (size >= 0 && sent != size) throw java.io.EOFException("Upload source ended early")
                         }
                     }
                 })
             }
             if (response.status.value == 412) ownsTemp = false // Never delete an existing file on a name conflict.
-            check(response.status.value in 200..299) { "WebDAV PUT: ${response.status}" }
+            check(response.status.value in listOf(200, 201, 204)) { "WebDAV PUT: ${response.status}" }
             putCompleted = true
+            checkpoint()
+            if (size >= 0) {
+                val storedSize = fileStatOrNull(source, password, temp)?.size
+                if (storedSize != null && storedSize != size) {
+                    throw java.io.IOException("WebDAV upload size mismatch: expected $size bytes, got $storedSize")
+                }
+            }
             if (mtimeMs > 0) {
                 val date = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(
                     java.time.Instant.ofEpochMilli(mtimeMs).atZone(java.time.ZoneOffset.UTC),
                 )
                 // Some servers accept getlastmodified; others use X-OC-Mtime on PUT.
                 runCatching {
-                    http().request(absoluteUrl(source, temp)) {
+                    mutationHttp().request(tempUrl) {
                         method = HttpMethod("PROPPATCH")
                         attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                         auth?.let { header(HttpHeaders.Authorization, it) }
@@ -364,7 +378,7 @@ object WebDavClient {
                         cleanupWebDavUpload(
                             putCompleted = putCompleted,
                             delete = {
-                                http().request(absoluteUrl(source, temp)) {
+                                mutationHttp().request(tempUrl) {
                                     method = HttpMethod.Delete
                                     timeout {
                                         connectTimeoutMillis = 3000

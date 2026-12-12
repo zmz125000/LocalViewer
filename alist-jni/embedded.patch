@@ -138,3 +138,48 @@
  	}(storages)
 +	return nil
  }
+--- a/server/webdav/file.go
++++ b/server/webdav/file.go
+@@ -13,2 +13,3 @@
+ 	"github.com/alist-org/alist/v3/internal/conf"
++	"github.com/alist-org/alist/v3/internal/errs"
+ 	"github.com/alist-org/alist/v3/internal/fs"
+@@ -44,2 +45,14 @@
+ 	}
++	// The handler holds both DAV locks until the driver finishes.
++	target, lookupErr := fs.Get(ctx, dst, &fs.GetArgs{NoLog: true})
++	if lookupErr == nil {
++		if !overwrite {
++			return http.StatusPreconditionFailed, nil
++		}
++		if target.IsDir() {
++			return http.StatusConflict, nil
++		}
++	} else if !errs.IsObjectNotFound(lookupErr) {
++		return http.StatusInternalServerError, lookupErr
++	}
+ 	if srcDir == dstDir {
+@@ -58,3 +71,5 @@
+ 	}
+-	// TODO if there are no files copy, should return 204
++	if lookupErr == nil {
++		return http.StatusNoContent, nil
++	}
+ 	return http.StatusCreated, nil
+--- a/server/webdav/webdav.go
++++ b/server/webdav/webdav.go
+@@ -315,4 +315,2 @@
+ 	defer release()
+-	// TODO(rost): Support the If-Match, If-None-Match headers? See bradfitz'
+-	// comments in http.checkEtag.
+ 	ctx := r.Context()
+@@ -322,2 +320,9 @@
+ 		return http.StatusForbidden, err
++	}
++	if r.Header.Get("If-None-Match") == "*" {
++		if _, err := fs.Get(ctx, reqPath, &fs.GetArgs{NoLog: true}); err == nil {
++			return http.StatusPreconditionFailed, nil
++		} else if !errs.IsObjectNotFound(err) {
++			return http.StatusInternalServerError, err
++		}
+ 	}
