@@ -150,3 +150,16 @@
  	if err != nil {
  		if mutation != nil && mutation.rollback != nil {
  			if rollbackErr := mutation.rollback(); rollbackErr != nil {
+--- a/server/webdav/webdav.go
++++ b/server/webdav/webdav.go
+@@ -444,4 +444,2 @@
+ 	}
+-	// TODO(rost): Support the If-Match, If-None-Match headers? See bradfitz'
+-	// comments in http.checkEtag.
+ 	ctx := r.Context()
+@@ -508,2 +506,5 @@
+ 	if exists {
++		if r.Header.Get("If-None-Match") == "*" {
++			return http.StatusPreconditionFailed, nil
++		}
+ 		if fi.IsDir() {
