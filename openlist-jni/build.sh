@@ -15,7 +15,7 @@ fi
 GO_BIN="$(command -v "$GO_BIN")"
 
 # Pin the upstream tree so the build and patch are reproducible from any checkout.
-OPENLIST_REV="7c26f1012c2951441233dce4ef309753fc76165d"
+OPENLIST_REV="4b07ca92f8f7676b41003af92fc01817ad82ddb4"
 OPENLIST_VERSION="v4.2.10"
 WORK_DIR="$(mktemp -d /tmp/openlist-jni-build.XXXXXX)"
 trap 'rm -rf "$WORK_DIR"' EXIT

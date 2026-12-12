@@ -10,6 +10,7 @@ import com.ehviewer.core.files.openFileDescriptor
 import com.ehviewer.core.files.toOkioPath
 import com.ehviewer.core.files.toUri
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
@@ -246,6 +247,22 @@ object TransferFiles {
         val timestamp = if (preserveDate) file.mtime else 0L
         onServerCopy(false)
         val target = parent.child(name)
+        // Only use COPY with the bundled server, whose destination and overwrite behavior we know.
+        if (file.source.kind == ExplorerWindows.Kind.WebDav && target.kind == file.source.kind &&
+            file.source.sourceId == target.sourceId && !replaceExisting
+        ) {
+            val source = dav(target.sourceId)
+            if (AlistWebDavBridge.isAlistSource(source)) {
+                control.checkpoint()
+                onServerCopy(true)
+                val preserved = WebDavClient.copyWithinMount(source, file.source.path, target.path, timestamp)
+                if (preserved != null) {
+                    progress(file.size.coerceAtLeast(0))
+                    return preserved
+                }
+                onServerCopy(false)
+            }
+        }
         if (target.kind == ExplorerWindows.Kind.Smb && file.source.kind == target.kind) {
             val source = smb(file.source.sourceId)
             val destination = smb(target.sourceId)

@@ -221,6 +221,21 @@ object WebDavClient {
         restoreWebDavFromTrash(relative, directory, checkpoint) { mutationRequest(source, password, it) }
     }
 
+    /** Null means the mount declined COPY before making any changes. */
+    internal suspend fun copyWithinMount(source: WebDavSourceEntity, from: String, to: String, mtimeMs: Long): Boolean? = withIOContext {
+        require(AlistWebDavBridge.isAlistSource(source))
+        require(from != to)
+        val status = mutationRequest(source, "", WebDavTrashRequest("COPY", from, destination = to, overwrite = "F"))
+        when (status.status) {
+            200, 201, 204 -> mtimeMs <= 0 || fileMtimeOrNull(source, "", to)?.let {
+                kotlin.math.abs(it - mtimeMs) < 2000
+            } == true
+            403, 405, 501 -> null
+            412 -> throw com.hippo.ehviewer.library.TransferNameConflict(to)
+            else -> throw WebDavTrashException(status.failureStatus ?: status.status, "COPY")
+        }
+    }
+
     private suspend fun mutationRequest(source: WebDavSourceEntity, password: String, operation: WebDavTrashRequest): WebDavTrashResponse {
         val client = mutationHttp()
         val auth = basicAuthHeader(source, password)
