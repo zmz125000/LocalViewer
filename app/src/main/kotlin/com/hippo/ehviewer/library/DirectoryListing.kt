@@ -102,6 +102,8 @@ sealed interface BrowseEntry {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        /** Number of parent rows needed to expose all contents of this folder in Auto mode. */
+        val autoPromotionCount: Int = 0,
     ) : BrowseEntry
 
     data class FolderGallery(
@@ -331,6 +333,8 @@ sealed interface BrowseEntryRemote {
          * stay until the user enters; enter then re-reads EOCD and clears the mark.
          */
         val zipStale: Boolean = false,
+        /** Number of parent rows needed to expose all contents of this folder in Auto mode. */
+        val autoPromotionCount: Int = 0,
     ) : BrowseEntryRemote
 
     data class FolderGallery(
@@ -1857,6 +1861,7 @@ fun classifyRemoteListingWithPeeks(
             if (dirs[i].size != sz) dirs[i] = dirs[i].copy(size = sz)
         }
     }
+    markFullyPromotedFolders(dirs, leafGalleries, videos, childPeeks, grandPeeks)
     dirs.sortWith { a, b -> naturalCompare(a.name, b.name) }
     leafGalleries.sortWith { a, b -> naturalCompare(a.name, b.name) }
     archives.sortWith { a, b -> naturalCompare(a.name, b.name) }
@@ -1885,6 +1890,48 @@ fun classifyRemoteListingWithPeeks(
     result += videos
     result += regularFiles
     return result
+}
+
+/**
+ * A gallery covers its listed pages, a promoted video covers one file, and a promoted
+ * directory remains enterable. Keep the real folder if any scanned child has no such route.
+ */
+private fun markFullyPromotedFolders(
+    directories: MutableList<BrowseEntryRemote.Directory>,
+    galleries: List<BrowseEntryRemote.FolderGallery>,
+    videos: List<BrowseEntryRemote.VideoFile>,
+    childPeeks: Map<String, List<RemoteChild>>,
+    grandPeeks: Map<String, List<RemoteChild>>,
+) {
+    val promotedDirectories = directories.filter { it.presence == DirPresence.PromotedVideoLeaf }.mapTo(HashSet()) { it.relativeName }
+    val promotedVideos = videos.filter { it.virtual }.mapTo(HashSet()) { it.fileName }
+    val galleryPages = galleries.groupBy({ it.relativeName }, { it.imageFileNames })
+        .mapValues { (_, pages) -> pages.flatten().toHashSet() }
+    val rowCounts = (promotedDirectories.toList() + promotedVideos + galleryPages.keys).groupingBy { it.substringBefore('/') }.eachCount()
+    for (i in directories.indices) {
+        val directory = directories[i]
+        if (directory.virtual) continue
+        val path = directory.relativeName
+        val requiredRows = rowCounts[path] ?: continue
+        val children = childPeeks[path] ?: continue
+        fun coveredFile(parent: String, name: String): Boolean = name in galleryPages[parent].orEmpty() || "$parent/$name" in promotedVideos
+
+        val fullyCovered = children.all { child ->
+            when {
+                isProtectedSystemName(child.name) -> true
+                !child.isDirectory -> coveredFile(path, child.name)
+                else -> {
+                    val childPath = "$path/${child.name}"
+                    childPath in promotedDirectories || grandPeeks[childPath]?.let { leafChildren ->
+                        leafChildren.isNotEmpty() && leafChildren.all {
+                            isProtectedSystemName(it.name) || (!it.isDirectory && coveredFile(childPath, it.name))
+                        }
+                    } == true
+                }
+            }
+        }
+        if (fullyCovered) directories[i] = directory.copy(autoPromotionCount = requiredRows)
+    }
 }
 
 /** Build a FolderGallery from images found in a one-level peek, or null if none. */

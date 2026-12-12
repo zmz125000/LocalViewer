@@ -1103,6 +1103,7 @@ object ZipAsDirListing {
                         hasGallery = entry.hasGallery,
                         hasDocument = entry.hasDocument,
                         presence = entry.presence,
+                        autoPromotionCount = entry.autoPromotionCount,
                         coverPath = entry.coverFileName?.let { cover ->
                             ZipPaths.encodePath(zipAbsolutePath, joinPrefix(childInner, cover))
                         },

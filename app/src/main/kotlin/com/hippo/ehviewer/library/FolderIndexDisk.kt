@@ -360,6 +360,7 @@ private data class FolderIndexEntryFile(
     val size: Long = 0L,
     val unreachable: Boolean = false,
     val zipStale: Boolean = false,
+    val autoPromotionCount: Int = 0,
     val pageCount: Int = 0,
     val pageCountCapped: Boolean = false,
     val imageFileNames: List<String> = emptyList(),
@@ -382,6 +383,7 @@ private data class FolderIndexEntryFile(
             virtual = virtual,
             unreachable = unreachable,
             zipStale = zipStale,
+            autoPromotionCount = autoPromotionCount,
         )
         KIND_FOLDER_GALLERY -> BrowseEntryRemote.FolderGallery(
             name = name,
@@ -447,6 +449,7 @@ private data class FolderIndexEntryFile(
                 size = entry.size,
                 unreachable = entry.unreachable,
                 zipStale = entry.zipStale,
+                autoPromotionCount = entry.autoPromotionCount,
             )
             is BrowseEntryRemote.FolderGallery -> FolderIndexEntryFile(
                 kind = KIND_FOLDER_GALLERY,

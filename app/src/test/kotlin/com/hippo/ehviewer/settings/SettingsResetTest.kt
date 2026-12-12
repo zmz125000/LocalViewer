@@ -5,9 +5,12 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.ehviewer.core.preferences.DataStorePreferences
+import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.FolderModePersist
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +26,33 @@ class SettingsResetTest {
         val enabled = boolPref("enabled", true)
         val seconds = intPref("seconds", 5)
         val location = stringOrNullPref("location")
+        val browseLayouts = stringSetPref("browse_layouts")
+    }
+
+    @Test
+    fun folderLayoutLockSurvivesReopeningAndCanBeOverriddenOrRemoved() = runBlocking {
+        val settings = TestSettings(MemoryStore())
+        var defaultLayout = 1
+        fun layoutStore() = FolderModePersist(settings.browseLayouts, { it }, { it }, { defaultLayout = it })
+        val parent = BrowseFolderId.webDav(1, "parent")
+        val child = BrowseFolderId.webDav(1, "parent/child")
+        val layouts = layoutStore()
+
+        layouts.longPress(parent, 0)
+        withTimeout(5_000) { settings.browseLayouts.valueFlow().first { it.isNotEmpty() } }
+        assertTrue(layouts.resolve(parent)?.showLock == true)
+        assertEquals(0, layouts.effective(child))
+        layouts.tap(child, 1)
+        assertEquals(1, layouts.effective(child))
+        assertEquals(0, layoutStore().effective(child))
+        assertEquals(1, defaultLayout)
+
+        val reopened = layoutStore()
+        reopened.longPress(parent, 0)
+        withTimeout(5_000) { settings.browseLayouts.valueFlow().first { it.isEmpty() } }
+        assertEquals(null, reopened.effective(child))
+        reopened.tap(parent, 0)
+        assertEquals(0, defaultLayout)
     }
 
     @Test

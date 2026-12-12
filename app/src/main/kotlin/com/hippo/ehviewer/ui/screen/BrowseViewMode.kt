@@ -39,6 +39,8 @@ import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.BrowseLayoutPersist
+import com.hippo.ehviewer.library.BrowseModeMatch
 import com.hippo.ehviewer.library.BrowseModePersist
 import com.hippo.ehviewer.library.BrowseSquareGridPersist
 import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
@@ -196,6 +198,21 @@ fun rememberEffectiveBrowseContentMode(
 }
 
 @Composable
+private fun rememberBrowseLayoutMatch(folder: BrowseFolderId?, skipAncestorKeys: Set<String>): BrowseModeMatch<Int>? {
+    val revision by BrowseLayoutPersist.revision.collectAsState()
+    val saved by Settings.persistBrowseLayouts.collectAsState()
+    return remember(folder, skipAncestorKeys, revision, saved) {
+        folder?.let { BrowseLayoutPersist.resolve(it, skipAncestorKeys) }
+    }
+}
+
+@Composable
+internal fun rememberEffectiveBrowseLayout(folder: BrowseFolderId?, skipAncestorKeys: Set<String> = emptySet()): Int {
+    val defaultLayout by Settings.listMode.collectAsState()
+    return rememberBrowseLayoutMatch(folder, skipAncestorKeys)?.effective ?: defaultLayout
+}
+
+@Composable
 fun rememberEffectiveVirtualGalleries(
     folder: BrowseFolderId?,
     skipAncestorKeys: Set<String> = emptySet(),
@@ -238,10 +255,10 @@ fun rememberSquareGridLockedOff(
  * Name/Date UI sort (separate from Library), and display toggles.
  *
  * - **Tap** the icon → open this menu.
- * - **Long-press** the icon → toggle list ↔ grid ([Settings.listMode]).
+ * - **Long-press** the icon → toggle list ↔ grid.
  *
  * [folder] is the current directory identity. Null (root picker / Library / History)
- * disables per-folder persist for content modes (global pref still applies).
+ * disables per-folder persistence for content filters and layouts.
  * [hideContentModes] hides Media/Galleries/Video/Document/Folder for [BrowseVirtualKind] layers
  * (RPC share list, photo grid, mixed zip folder) — virtual listings, not regular folder-view mode.
  */
@@ -272,7 +289,9 @@ fun BrowseViewModeMenu(
     onEphemeralLayout: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val listMode by Settings.listMode.collectAsState()
+    val globalLayout by Settings.listMode.collectAsState()
+    val layoutMatch = rememberBrowseLayoutMatch(folder, skipAncestorKeys)
+    val listMode = layoutMatch?.effective ?: globalLayout
     val persistRev by BrowseModePersist.revision.collectAsState()
     val persistModes by Settings.persistBrowseModes.collectAsState()
     var contentModePref by Settings.browseContentMode.asMutableState()
@@ -347,7 +366,7 @@ fun BrowseViewModeMenu(
                         }
                         if (contentMode.forceList) return@combinedClickable
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        Settings.listMode.value = if (listMode == 0) 1 else 0
+                        BrowseLayoutPersist.tap(folder, if (listMode == 0) 1 else 0, skipAncestorKeys)
                     },
                 ),
             contentAlignment = Alignment.Center,
@@ -380,30 +399,31 @@ fun BrowseViewModeMenu(
                 ModeItem(BrowseContentMode.Folder, R.string.browse_mode_folder)
                 HorizontalDivider()
             }
-            ContentModeItem(
-                label = stringResource(R.string.browse_layout_list),
-                mark = if (!useGrid) ModeMark.Tick else ModeMark.None,
-                onClick = {
-                    if (onEphemeralLayout != null) {
-                        onEphemeralLayout(true)
-                    } else {
-                        Settings.listMode.value = 0
-                    }
-                    expanded = false
-                },
-            )
-            ContentModeItem(
-                label = stringResource(R.string.browse_layout_grid),
-                mark = if (useGrid) ModeMark.Tick else ModeMark.None,
-                onClick = {
-                    if (onEphemeralLayout != null) {
-                        onEphemeralLayout(false)
-                    } else {
-                        Settings.listMode.value = 1
-                    }
-                    expanded = false
-                },
-            )
+            @Composable
+            fun LayoutItem(layout: Int, label: Int) {
+                val grid = layout == 1
+                ContentModeItem(
+                    label = stringResource(label),
+                    mark = when {
+                        layoutMatch?.showLock == true && layoutMatch.saved == layout -> ModeMark.Lock
+                        useGrid == grid -> ModeMark.Tick
+                        else -> ModeMark.None
+                    },
+                    onClick = {
+                        if (onEphemeralLayout != null) {
+                            onEphemeralLayout(!grid)
+                        } else {
+                            BrowseLayoutPersist.tap(folder, layout, skipAncestorKeys)
+                        }
+                        expanded = false
+                    },
+                    onLongClick = folder?.takeIf { onEphemeralLayout == null }?.let { id ->
+                        { BrowseLayoutPersist.longPress(id, layout, skipAncestorKeys) }
+                    },
+                )
+            }
+            LayoutItem(0, R.string.browse_layout_list)
+            LayoutItem(1, R.string.browse_layout_grid)
             if (virtualGalleriesFolder != null) {
                 ContentModeItem(
                     label = stringResource(R.string.browse_book_cover),

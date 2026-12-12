@@ -275,7 +275,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val listMode by Settings.listMode.collectAsState()
     var photoGridOverlay by remember(explorerWindowId, sourceId) {
         mutableStateOf(BrowseSession.webDavPhotoGrid(sourceId))
     }
@@ -491,6 +490,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
     val filteredEntries = filteredResult.entries
     val effectiveContentMode = filteredResult.effectiveMode
+    val listMode = rememberEffectiveBrowseLayout(folder = folderId.takeUnless { virtual.isVirtual })
     val useGrid = browseUseGrid(listMode, effectiveContentMode, virtual, squareGridLockedOff)
     val scrollLayoutKey = browseScrollLayoutKey(listMode, effectiveContentMode, virtual, squareGridLockedOff)
 
