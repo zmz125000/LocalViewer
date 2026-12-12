@@ -196,7 +196,7 @@ class FolderIndexDiskTest {
         file.parentFile?.mkdirs()
         file.writeText(
             """
-            {"version":6,"dir":"legacy","entries":[
+            {"version":${FolderIndexDisk.LAYOUT_VERSION},"dir":"legacy","entries":[
               {"kind":"folder_gallery","name":"Gal","relativeName":"","pageCount":2,
                "coverFileName":"a.jpg","imageFileNames":["a.jpg","b.jpg"]},
               {"kind":"file","name":"a.jpg","fileName":"a.jpg","size":11},
