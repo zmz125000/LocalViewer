@@ -5,6 +5,7 @@ import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.library.BrowseEntry
+import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
@@ -28,10 +29,17 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
         is BrowseCover.WebDav -> LocalHistoryTarget.WebDavFile(location.sourceId, location.remoteRelativeFile)
         else -> error("Unsupported music source")
     }
+    val tags = if (streamUrl == null) copy(entry = null, playlist = null).readTags() else MusicTags()
+    val artwork = tags.art ?: when (val image = cover) {
+        is BrowseCover.Local -> image.path.toString()
+        is BrowseCover.Smb -> HistoryThumbKey.smb(image.sourceId, image.remoteRelativeFile)
+        is BrowseCover.WebDav -> HistoryThumbKey.webdav(image.sourceId, image.remoteRelativeFile)
+        else -> null
+    }
     if (playlist != null) {
         return LocalHistory.musicAlbumInfo(target, entry?.album ?: playlist.name.substringBeforeLast('.'), "playlist:${playlist.name}")
+            .apply { thumbKey = artwork }
     }
-    val tags = readTags()
     val parent = when (target) {
         is LocalHistoryTarget.LocalFile -> target.path
         is LocalHistoryTarget.SmbFile -> target.remotePath
@@ -40,6 +48,7 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
     }.substringBeforeLast('/', "").substringAfterLast('/')
     val title = tags.album ?: parent.ifBlank { name }
     return LocalHistory.musicAlbumInfo(target, title, "album:${tags.album.orEmpty()}\u0000${tags.albumArtist.orEmpty()}")
+        .apply { thumbKey = artwork }
 }
 
 internal val MusicTrack.progressKey get() = entry?.let { "index:${it.ordinal}" } ?: name
@@ -59,13 +68,30 @@ internal object MusicHistory {
         }
     }
 
-    suspend fun reopen(info: GalleryInfo): List<MusicTrack> {
-        val origin = when (val target = LocalHistory.parse(info)) {
-            is LocalHistoryTarget.LocalFile -> BrowseCover.Local(target.path.toPath())
-            is LocalHistoryTarget.SmbFile -> BrowseCover.Smb(target.sourceId, target.remotePath)
-            is LocalHistoryTarget.WebDavFile -> BrowseCover.WebDav(target.sourceId, target.remotePath)
-            else -> error("Unknown music source")
+    private fun source(info: GalleryInfo): BrowseCover = when (val target = LocalHistory.parse(info)) {
+        is LocalHistoryTarget.LocalFile -> BrowseCover.Local(target.path.toPath())
+        is LocalHistoryTarget.SmbFile -> BrowseCover.Smb(target.sourceId, target.remotePath)
+        is LocalHistoryTarget.WebDavFile -> BrowseCover.WebDav(target.sourceId, target.remotePath)
+        else -> error("Unknown music source")
+    }
+
+    // History can recover missing local art without listing or downloading a remote album.
+    suspend fun recoverCover(info: GalleryInfo): String? {
+        val origin = source(info)
+        val name = LocalHistory.fileNameOfHistory(info)
+        if (!isPlaylist(name)) {
+            cachedMusicArt(origin)?.let { return it }
+            if (origin !is BrowseCover.Local) return null
+            MusicTrack(name, origin, 0, 0).readTags().art?.let { return it }
         }
+        if (origin !is BrowseCover.Local) return null
+        val parent = origin.path.parent ?: return null
+        val files = LocalFolderListing.listDirectorySync(parent).filterIsInstance<BrowseEntry.RegularFile>()
+        return musicCover(files.associateBy { it.name })?.path?.toString()
+    }
+
+    suspend fun reopen(info: GalleryInfo): List<MusicTrack> {
+        val origin = source(info)
         val name = LocalHistory.fileNameOfHistory(info)
         val file = MusicTrack(name, origin, 0, 0)
         val files = when (origin) {
@@ -93,7 +119,7 @@ internal object MusicHistory {
         val songs = files.filterKeys(::isMusic).map { (title, location) -> MusicTrack(title, location, 0, 0, cover) }
         if (isPlaylist(name)) return file.copy(cover = cover).loadPlaylist(songs).tracks
         val matches = songs.filter { it.albumInfo().gid == info.gid }
-        val tags = matches.associateWith { it.readTags().copy(art = null) }
+        val tags = matches.associateWith { it.readTags() }
         return matches.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
     }
 }

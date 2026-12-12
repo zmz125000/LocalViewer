@@ -1,12 +1,11 @@
 package com.hippo.ehviewer.ui.music
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import androidx.media3.common.MediaMetadata
 import androidx.media3.extractor.metadata.id3.Id3Decoder
 import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.library.ArchiveCoverCache
 import com.hippo.ehviewer.library.SidecarAudioTracks
 import com.hippo.ehviewer.library.openLocalArchiveByteSource
 import com.hippo.ehviewer.smb.SmbArchiveByteSource
@@ -17,6 +16,7 @@ import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 
 internal data class MusicTrack(val name: String, val source: BrowseCover, val size: Long, val modified: Long, val cover: BrowseCover? = null, val entry: PlaylistEntry? = null, val streamUrl: String? = null, val playlist: MusicTrack? = null) {
@@ -50,7 +50,7 @@ internal data class MusicTrack(val name: String, val source: BrowseCover, val si
         }
     }
 
-    fun tags(): MusicTags = playbackSource().use { file ->
+    suspend fun tags(): MusicTags = playbackSource().use { file ->
         if (file is DsfPcmSource) {
             val bytes = file.id3() ?: return@use MusicTags(rate = 88200)
             val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200)
@@ -66,7 +66,7 @@ internal data class MusicTrack(val name: String, val source: BrowseCover, val si
                 disc = tags.discNumber,
                 year = tags.recordingYear?.toString(),
                 rate = 88200,
-                art = tags.artworkData?.let(::decodeCover),
+                art = tags.artworkData?.let { cacheArt(it) },
             )
         }
         val comments = if (name.endsWith(".flac", true)) {
@@ -94,7 +94,7 @@ internal data class MusicTrack(val name: String, val source: BrowseCover, val si
                 disc = field(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')?.toIntOrNull(),
                 year = field(MediaMetadataRetriever.METADATA_KEY_YEAR),
                 rate = field(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull(),
-                art = reader.embeddedPicture?.let(::decodeCover),
+                art = reader.embeddedPicture?.let { cacheArt(it) },
             )
         }
     }
@@ -111,16 +111,12 @@ internal data class MusicTags(
     val disc: Int? = null,
     val year: String? = null,
     val rate: Int? = null,
-    val art: Bitmap? = null,
+    val art: String? = null,
 )
 
-internal fun decodeCover(bytes: ByteArray): Bitmap? {
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = 1
-        inJustDecodeBounds = true
-    }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    options.inJustDecodeBounds = false
-    while (maxOf(options.outHeight, options.outWidth) / options.inSampleSize > 512) options.inSampleSize *= 2
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+// Identical embedded pictures across an album share a single managed thumbnail.
+private suspend fun cacheArt(bytes: ByteArray): String? {
+    val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+    val extension = if (bytes.firstOrNull() == 0x89.toByte()) "png" else "jpg"
+    return ArchiveCoverCache.writeCoverFromPageBytes("music-art:$hash", bytes, extension)?.toString()
 }

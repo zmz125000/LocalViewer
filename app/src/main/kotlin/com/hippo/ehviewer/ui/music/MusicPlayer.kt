@@ -46,6 +46,7 @@ internal enum class MusicOutput(val label: Int) {
 
 @UnstableApi
 internal class MusicPlayer(application: Application) : AndroidViewModel(application) {
+    var bounds = androidx.compose.ui.geometry.Rect.Zero
     var outsideFolder by mutableStateOf(false)
     val docked get() = outsideFolder || dockInFolders
     var hiddenByScroll by mutableStateOf(false)

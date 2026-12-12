@@ -1,6 +1,5 @@
 package com.hippo.ehviewer.ui.music
 
-import android.graphics.Bitmap
 import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -45,19 +44,25 @@ import com.hippo.ehviewer.ui.main.BrowseFileRow
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
+import com.hippo.ehviewer.ui.main.CoverImage
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val cache = object : LruCache<MusicTrack, MusicTags>(16 * 1024 * 1024) {
-    override fun sizeOf(key: MusicTrack, value: MusicTags) = 1024 + (value.art?.allocationByteCount ?: 0)
-}
+private val cache = LruCache<MusicTrack, MusicTags>(2048)
+internal fun cachedMusicArt(source: BrowseCover): String? = cache.snapshot().entries
+    .lastOrNull { it.key.source == source }?.value?.art?.takeIf { File(it).isFile }
+
 private val probes = Dispatchers.IO.limitedParallelism(2)
 
-internal suspend fun MusicTrack.readTags(): MusicTags = cache.get(this) ?: withContext(probes) {
+internal suspend fun MusicTrack.readTags(): MusicTags = withContext(probes) {
+    cache.get(this@readTags)?.let { cached ->
+        if (cached.art == null || File(cached.art).isFile) return@withContext cached
+    }
     val result = runCatching { tags() }.getOrNull()
     currentCoroutineContext().ensureActive()
     if (result != null) cache.put(this@readTags, result)
@@ -89,9 +94,9 @@ internal fun rememberTags(track: MusicTrack, enabled: Boolean = true): MusicTags
 }
 
 @Composable
-internal fun MusicArt(art: Bitmap?, modifier: Modifier, cover: BrowseCover?) {
+internal fun MusicArt(art: String?, modifier: Modifier, cover: BrowseCover?) {
     if (art != null) {
-        Image(art.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)
+        CoverImage(art, 512, Icons.Default.MusicNote, modifier)
     } else if (cover != null) {
         BrowseCoverThumb(cover, modifier)
     } else {
@@ -145,7 +150,7 @@ internal fun <T> rememberMusicFolder(
         val initial = remember { songs.keys.map { listOf(it) } }
         val result by produceState<List<List<T>>?>(null) {
             if (group && enabled && songs.size > 1) {
-                val tags = songs.mapValues { it.value.readTags().copy(art = null) }
+                val tags = songs.mapValues { it.value.readTags() }
                 value = songs.keys.groupBy { tags[it]?.album to tags[it]?.albumArtist }.values.map { album ->
                     album.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
                 }

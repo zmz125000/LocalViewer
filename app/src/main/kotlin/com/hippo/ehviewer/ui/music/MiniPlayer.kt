@@ -3,7 +3,9 @@ package com.hippo.ehviewer.ui.music
 import android.os.Build
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -50,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,7 +61,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.dismiss
@@ -72,6 +78,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun BindMusicScroll(visible: Boolean) {
@@ -116,6 +123,27 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     }
     val density = LocalDensity.current
     var drag by remember { mutableStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val exitDistance = with(density) { (LocalConfiguration.current.screenWidthDp.dp + 24.dp).toPx() }
+    var settling by remember { mutableStateOf(false) }
+    fun settle(dismiss: Boolean) {
+        if (settling) return
+        settling = true
+        val target = when {
+            !dismiss -> 0f
+            drag < 0 -> -exitDistance
+            else -> exitDistance
+        }
+        scope.launch {
+            try {
+                animate(drag, target, animationSpec = tween(200)) { value, _ -> drag = value }
+                if (dismiss) player.close()
+            } finally {
+                settling = false
+                drag = 0f
+            }
+        }
+    }
     val placement = if (docked) {
         modifier
     } else {
@@ -125,29 +153,27 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     }
     ElevatedCard(
         placement.offset { IntOffset(drag.roundToInt(), 0) }
+            .onGloballyPositioned { player.bounds = it.boundsInRoot() }
             .semantics {
                 dismiss {
                     player.close()
                     true
                 }
             }
-            .pointerInput(player) {
+            .pointerInput(player, exitDistance) {
                 detectHorizontalDragGestures(
-                    onDragCancel = { drag = 0f },
-                    onDragEnd = {
-                        if (kotlin.math.abs(drag) > size.width * 0.3f) player.close()
-                        drag = 0f
-                    },
+                    onDragCancel = { settle(false) },
+                    onDragEnd = { settle(kotlin.math.abs(drag) > size.width * 0.3f) },
                 ) { change, delta ->
                     change.consume()
-                    drag += delta
+                    if (!settling) drag += delta
                 }
             },
-        shape = if (docked) ShapeDefaults.ExtraLarge else MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.weight(1f).clickable(interactionSource = null, indication = null) { player.expanded = !expanded },
@@ -214,10 +240,12 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
-                        val state = rememberLazyListState(initialFirstVisibleItemIndex = player.index)
-                        val padding = ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp)
-                        LaunchedEffect(player.index, queue) { state.animateScrollToItem(player.index) }
-                        LazyColumn(state = state, contentPadding = PaddingValues(vertical = padding)) {
+                        val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
+                        val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 1).coerceAtLeast(0))
+                        LaunchedEffect(player.index, queue, centerOffset) {
+                            state.animateScrollToItem(player.index, -centerOffset)
+                        }
+                        LazyColumn(state = state) {
                             itemsIndexed(queue) { i, song ->
                                 val info = rememberTags(song)
                                 val current = player.index == i

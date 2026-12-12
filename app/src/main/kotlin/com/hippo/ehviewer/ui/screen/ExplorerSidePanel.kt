@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -91,10 +92,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -352,7 +356,23 @@ fun ExplorerSidePanelHost(
     val screenW = configuration.screenWidthDp.dp
     val screenH = configuration.screenHeightDp.dp
     val foldOpen = foldableUnfolded()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val player = LocalMusicPlayer.current
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
+            .pointerInput(player) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!player.expanded || down.position + origin in player.bounds) return@awaitEachGesture
+                    do {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                            ?: return@awaitEachGesture
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+                    } while (change.pressed)
+                    player.expanded = false
+                }
+            },
+    ) {
         val endPad = if (phonePortrait) 0.dp else 40.dp
         val topBarClearance = if (tablet || phonePortrait) TopAppBarDefaults.TopAppBarExpandedHeight else 0.dp
         val widthCap = (maxWidth - if (phonePortrait) 0.dp else endPad).coerceAtLeast(0.dp)
@@ -413,8 +433,13 @@ fun ExplorerSidePanelHost(
             }
             val rawOffset = panelState.currentOffset
             val offset = if (rawOffset.isNaN()) slidePx else rawOffset
-            val player = LocalMusicPlayer.current
             val docked = player.docked && player.queue.isNotEmpty()
+            val radiusFraction by animateFloatAsState(if (docked) 1f else 0f)
+            val panelCorner = ShapeDefaults.ExtraLarge.topStart
+            val playerCorner = MaterialTheme.shapes.medium.topStart
+            val shape = RoundedCornerShape(object : androidx.compose.foundation.shape.CornerSize {
+                override fun toPx(shapeSize: androidx.compose.ui.geometry.Size, density: androidx.compose.ui.unit.Density): Float = androidx.compose.ui.util.lerp(panelCorner.toPx(shapeSize, density), playerCorner.toPx(shapeSize, density), radiusFraction)
+            })
             Column(
                 modifier = Modifier
                     .align(if (phonePortrait) Alignment.TopCenter else Alignment.TopEnd)
@@ -444,7 +469,7 @@ fun ExplorerSidePanelHost(
             ) {
                 Surface(
                     modifier = Modifier.weight(1f, fill = false).heightIn(max = if (phoneLandscape && !foldOpen) heightCap else windowHeight),
-                    shape = ShapeDefaults.ExtraLarge,
+                    shape = shape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shadowElevation = 3.dp,
                     tonalElevation = 0.dp,
@@ -462,7 +487,7 @@ fun ExplorerSidePanelHost(
                     )
                 }
                 if (docked && (panelOpen || offset < slidePx)) {
-                    MiniPlayer(player, Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(max = heightCap * 0.65f), docked = true)
+                    MiniPlayer(player, Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(max = heightCap * 0.65f), docked = true)
                 }
             }
         }
@@ -602,9 +627,10 @@ private fun ExplorerPanel(
                     Icon(
                         Icons.Default.MusicNote,
                         contentDescription = stringResource(if (music.docked) com.hippo.ehviewer.R.string.music_undock else com.hippo.ehviewer.R.string.music_dock),
-                        modifier = Modifier.padding(8.dp).size(headerIconSize).clickable {
-                            music.toggleDock()
-                        },
+                        modifier = Modifier.padding(8.dp).size(headerIconSize).clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                        ) { music.toggleDock() },
                         tint = if (music.docked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
