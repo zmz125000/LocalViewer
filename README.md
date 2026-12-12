@@ -74,6 +74,8 @@ it comes with a powerful comic reader with advanced image options like RAW, HDR,
 
 and a customized video player featuring fast video thumbnails and HDR tone mapping,   
 
+and cloud storage connectors (alist/OpenList) to mount your cloud drives in one place.   
+
 Built on top of EhViewer, with a clean [Material Design 3](https://m3.material.io/blog/announcing-material-you) interface for daily use.  
 
 Based on [EhViewer](https://github.com/FooIbar/EhViewer)   
@@ -151,6 +153,8 @@ RAW image samples from [rawsamples.ch](https://www.rawsamples.ch/index.php/en/ca
 | Default     | 14 (arm64-v8a, x86-64)  | HDR, GPU Shaders, RAW          |
 | EasyTier    | 12 (arm64-v8a)          | Basic, EasyTier                |
 | EasyTier    | 14 (arm64-v8a)          | HDR, GPU Shaders, RAW, EasyTier|
+| Alist       | 14 (arm64-v8a)          | EasyTier flavor, Alist         |
+| OpenList    | 14 (arm64-v8a)          | EasyTier flavor, OpenList      |
 
 <a href="https://github.com/zmz125000/LocalViewer/releases">
 <img alt="Get it on GitHub" src="https://github.com/zmz125000/LocalViewer-art/blob/master/get-it-on-github.svg" width="200px"/>
