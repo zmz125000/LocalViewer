@@ -420,7 +420,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     var loading by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val listMode by Settings.listMode.collectAsState()
+    val listMode = rememberEffectiveBrowseLayout(folder = folderId.takeUnless { virtual.isVirtual })
     val useGrid = browseUseGrid(listMode, effectiveContentMode, virtual, squareGridLockedOff)
     val showGalleryPages by Settings.showGalleryPages.collectAsState()
     val browseFolderThumbs by Settings.browseFolderThumbs.collectAsState()

@@ -501,6 +501,9 @@ object Settings : DataStorePreferences(null) {
      */
     val persistBrowseModes = stringSetPref("persist_browse_modes", emptySet())
 
+    /** Per-folder List (0) and Grid (1) locks, inherited by descendants. */
+    val persistBrowseLayouts = stringSetPref("persist_browse_layouts", emptySet())
+
     /** Per-folder virtual-gallery on/off locks, inherited by descendants. */
     val persistVirtualGalleries = stringSetPref("persist_virtual_galleries", emptySet())
 
