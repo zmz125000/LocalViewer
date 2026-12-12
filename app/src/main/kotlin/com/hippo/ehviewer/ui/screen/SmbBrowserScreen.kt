@@ -85,6 +85,7 @@ import com.hippo.ehviewer.library.BrowseFilteredEntries
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.BrowseVirtualKind
+import com.hippo.ehviewer.library.DirPresence
 import com.hippo.ehviewer.library.EmptyArchiveRegistry
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.FolderBackHistory
@@ -2981,8 +2982,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        showGalleryBadge = autoMode && entry.hasGallery,
-                                        showVideoBadge = autoMode && entry.hasVideo,
+                                        showFileBadge = autoMode && !fromSearch && entry.presence != DirPresence.Pending &&
+                                            !entry.hasGallery && !entry.hasVideo,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
                                             openRemoteFolderInNewTab(entry.relativeName, switchTo = true)
@@ -3004,8 +3005,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        showGalleryBadge = autoMode && entry.hasGallery,
-                                        showVideoBadge = autoMode && entry.hasVideo,
+                                        showFileBadge = autoMode && !fromSearch && entry.presence != DirPresence.Pending &&
+                                            !entry.hasGallery && !entry.hasVideo,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
                                             openRemoteFolderInNewTab(entry.relativeName, switchTo = true)
