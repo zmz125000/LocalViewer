@@ -3,17 +3,25 @@ package com.hippo.ehviewer.ui.music
 import android.os.Build
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
@@ -30,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,15 +55,29 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.Player
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import kotlinx.coroutines.delay
+
+@Composable
+internal fun BindMusicScroll(visible: Boolean) {
+    val player = LocalMusicPlayer.current
+    val layout = GalleryGridDefaults.listLayout()
+    val hide = !visible && (layout.columns == 1 || !layout.capReaderSheet)
+    LifecycleResumeEffect(hide) {
+        player.hiddenByScroll = hide
+        onPauseOrDispose { player.hiddenByScroll = false }
+    }
+}
 
 @Composable
 internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
     val queue = player.queue
     val track = queue.getOrNull(player.index) ?: return
-    var expanded by remember { mutableStateOf(false) }
+    val expanded = player.expanded
+    val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
     var options by remember { mutableStateOf(false) }
     val engine = player.engine
     val tags = key(track) { rememberTags(track) }
@@ -63,7 +86,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
     var playing by remember(engine) { mutableStateOf(false) }
     var seek by remember(engine) { mutableStateOf<Float?>(null) }
     var format by remember(engine) { mutableStateOf("") }
-    LaunchedEffect(engine) {
+    LaunchedEffect(engine, tags.rate) {
         if (engine == null) return@LaunchedEffect
         while (true) {
             position = engine.currentPosition
@@ -81,25 +104,28 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
     }
     val density = LocalDensity.current
     ElevatedCard(
-        modifier.onSizeChanged { player.height = with(density) { it.height.toDp() } }.padding(8.dp).widthIn(max = 348.dp),
+        modifier.onSizeChanged { if (!player.docked) player.height = with(density) { it.height.toDp() } }.padding(8.dp).widthIn(max = 348.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).clickable { expanded = !expanded },
+                    Modifier.weight(1f).clickable { player.expanded = !expanded },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MusicArt(tags.art, Modifier.size(44.dp).clip(MaterialTheme.shapes.small), track.cover)
+                    MusicArt(tags.art, Modifier.size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
                     Column(Modifier.padding(start = 8.dp)) {
                         Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            player.failure ?: listOfNotNull(tags.artist, tags.album).joinToString(" · ").ifBlank { format },
+                            player.failure ?: listOfNotNull(tags.artist, tags.album).joinToString(" · ").ifBlank { track.name },
                             maxLines = if (player.failure == null) 1 else 3,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        AnimatedVisibility(visible = expanded) {
+                            Text(listOfNotNull(format, tags.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
                 IconButton(enabled = !player.configuring, onClick = {
@@ -116,10 +142,12 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
                 }
                 IconButton(onClick = player::close) { Icon(Icons.Default.Close, stringResource(R.string.music_close)) }
             }
-            AnimatedVisibility(visible = expanded) {
+            AnimatedVisibility(visible = expanded, modifier = Modifier.weight(1f, fill = false)) {
                 Column {
-                    Text(listOfNotNull(tags.year, format).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                     Slider(
+                        modifier = Modifier.height(30.dp),
+                        thumb = { Box(Modifier.size(12.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
+                        track = { SliderDefaults.Track(it, modifier = Modifier.height(4.dp), thumbTrackGapSize = 0.dp, drawStopIndicator = null) },
                         value = seek ?: position.toFloat().coerceIn(0f, duration.toFloat()),
                         valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
                         enabled = duration > 0,
@@ -130,26 +158,38 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier) {
                         },
                     )
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000))
-                        Text(DateUtils.formatElapsedTime(duration / 1000))
+                        Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
+                        Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
-                    LazyColumn(Modifier.heightIn(max = 154.dp)) {
-                        itemsIndexed(queue) { i, song ->
-                            val info = rememberTags(song)
-                            Text(
-                                listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
-                                Modifier.fillMaxWidth().clickable { player.select(i) }.padding(vertical = 10.dp),
-                                color = if (player.index == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
+                        val state = rememberLazyListState(initialFirstVisibleItemIndex = player.index)
+                        val padding = ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp)
+                        LaunchedEffect(player.index, queue) { state.animateScrollToItem(player.index) }
+                        LazyColumn(state = state, contentPadding = PaddingValues(vertical = padding)) {
+                            itemsIndexed(queue) { i, song ->
+                                val info = rememberTags(song)
+                                val current = player.index == i
+                                Row(
+                                    Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
+                                        .background(if (current) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                        .clickable { player.select(i) }.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "${i + 1}.  " + listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
+                                        color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                IconButton(onClick = { expanded = !expanded }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.music_queue)) }
+                IconButton(onClick = { player.expanded = !expanded }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.music_queue)) }
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
                     Icon(Icons.Default.SkipPrevious, stringResource(R.string.music_previous))
                 }

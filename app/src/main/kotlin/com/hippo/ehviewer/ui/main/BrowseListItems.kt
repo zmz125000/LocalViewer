@@ -2519,9 +2519,8 @@ private fun GridCaption(name: String, details: String?, lines: Int, align: TextA
         Text(name, modifier, style = MaterialTheme.typography.labelMedium, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
     } else {
         Column(modifier) {
-            for (line in listOf(name, details)) {
-                Text(line, Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align)
-            }
+            Text(name, Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align)
+            Text(details, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align, overflow = TextOverflow.Ellipsis)
         }
     }
 }

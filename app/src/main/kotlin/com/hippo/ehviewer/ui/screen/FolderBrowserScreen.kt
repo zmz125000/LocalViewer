@@ -190,6 +190,7 @@ import com.hippo.ehviewer.ui.main.rememberPhotoGridProgressIndex
 import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
 import com.hippo.ehviewer.ui.main.selectable
 import com.hippo.ehviewer.ui.main.toPick
+import com.hippo.ehviewer.ui.music.BindMusicScroll
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumGrid
@@ -290,6 +291,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     val showScrollFab by remember {
         derivedStateOf { scrollBehavior.state.collapsedFraction < 0.5f }
     }
+    BindMusicScroll(showScrollFab)
     // Restore before filteredEntries / list so Search-section items exist when scroll applies.
     BindBrowseFolderSearch(
         folderKey = searchFolderKey.ifEmpty { null },
@@ -3054,7 +3056,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             // Visibility follows enterAlways top-bar scroll (same collapsedFraction).
             if (LocalShowNavShortcutFab.current && !hideBackToFab) {
                 AnimatedVisibility(
-                    modifier = Modifier.padding(bottom = maxOf(LocalSnackBarFabPadding.current.value, LocalMusicPlayer.current.height)),
+                    modifier = Modifier.padding(bottom = maxOf(LocalSnackBarFabPadding.current.value, LocalMusicPlayer.current.pinnedHeight)),
                     visible = showScrollFab,
                     enter = fadeIn() + scaleIn(),
                     exit = fadeOut() + scaleOut(),

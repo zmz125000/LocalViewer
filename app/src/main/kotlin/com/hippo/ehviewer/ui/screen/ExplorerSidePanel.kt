@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -140,6 +141,8 @@ import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.rememberUploadLocalDestinationPicker
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
+import com.hippo.ehviewer.ui.music.MiniPlayer
 import com.hippo.ehviewer.ui.navToLocalFolderReader
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.openLocalBrowseDir
@@ -410,7 +413,9 @@ fun ExplorerSidePanelHost(
             }
             val rawOffset = panelState.currentOffset
             val offset = if (rawOffset.isNaN()) slidePx else rawOffset
-            Surface(
+            val player = LocalMusicPlayer.current
+            val docked = player.docked && player.queue.isNotEmpty()
+            Column(
                 modifier = Modifier
                     .align(if (phonePortrait) Alignment.TopCenter else Alignment.TopEnd)
                     .windowInsetsPadding(
@@ -431,26 +436,34 @@ fun ExplorerSidePanelHost(
                         if (phoneLandscape && !foldOpen) {
                             Modifier.requiredWidth(windowWidth).fillMaxHeight()
                         } else {
-                            Modifier.width(windowWidth).height(windowHeight)
+                            Modifier.width(windowWidth).heightIn(max = if (docked) heightCap else windowHeight)
                         },
                     )
                     .offset { IntOffset(offset.roundToInt(), 0) },
-                shape = ShapeDefaults.ExtraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shadowElevation = 3.dp,
-                tonalElevation = 0.dp,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ExplorerPanel(
-                    navigator = navigator,
-                    currentDestination = currentDestination,
-                    browserSourceId = browserSourceId,
-                    activeFromHistory = activeFromHistory,
-                    activeFromLibrary = activeFromLibrary,
-                    navTab = navTab,
-                    tablet = tablet,
-                    panelOpen = panelOpen,
-                    onNavigated = { closePanel() },
-                )
+                Surface(
+                    modifier = Modifier.weight(1f, fill = false).heightIn(max = if (phoneLandscape && !foldOpen) heightCap else windowHeight),
+                    shape = ShapeDefaults.ExtraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 3.dp,
+                    tonalElevation = 0.dp,
+                ) {
+                    ExplorerPanel(
+                        navigator = navigator,
+                        currentDestination = currentDestination,
+                        browserSourceId = browserSourceId,
+                        activeFromHistory = activeFromHistory,
+                        activeFromLibrary = activeFromLibrary,
+                        navTab = navTab,
+                        tablet = tablet,
+                        panelOpen = panelOpen,
+                        onNavigated = { closePanel() },
+                    )
+                }
+                if (docked && (panelOpen || offset < slidePx)) {
+                    MiniPlayer(player, Modifier.heightIn(max = heightCap * 0.65f))
+                }
             }
         }
     }
@@ -584,6 +597,18 @@ private fun ExplorerPanel(
                 )
             }
             if (!choosingUpload) {
+                val music = LocalMusicPlayer.current
+                if (music.queue.isNotEmpty()) {
+                    Icon(
+                        Icons.Default.MusicNote,
+                        contentDescription = stringResource(if (music.docked) com.hippo.ehviewer.R.string.music_undock else com.hippo.ehviewer.R.string.music_dock),
+                        modifier = Modifier.padding(8.dp).size(headerIconSize).clickable {
+                            music.docked = !music.docked
+                            music.hiddenByScroll = false
+                        },
+                        tint = if (music.docked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Icon(
                     Icons.Default.Palette,
                     contentDescription = stringResource(R.string.theme_selector),

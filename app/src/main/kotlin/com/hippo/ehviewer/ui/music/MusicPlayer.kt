@@ -37,7 +37,11 @@ internal enum class MusicOutput(val label: Int) {
 
 @UnstableApi
 internal class MusicPlayer(application: Application) : AndroidViewModel(application) {
+    var docked by mutableStateOf(false)
+    var hiddenByScroll by mutableStateOf(false)
+    var expanded by mutableStateOf(false)
     var height by mutableStateOf(0.dp)
+    val pinnedHeight get() = if (docked) 0.dp else height
     private val manager = application.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     private val preferences = application.getSharedPreferences("music", 0)
@@ -57,6 +61,7 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         private set
 
     fun play(tracks: List<MusicTrack>, start: Int) {
+        hiddenByScroll = false
         queue = tracks
         select(start)
     }
@@ -184,6 +189,8 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
 
     fun close() {
         release()
+        expanded = false
+        docked = false
         height = 0.dp
         queue = emptyList()
     }

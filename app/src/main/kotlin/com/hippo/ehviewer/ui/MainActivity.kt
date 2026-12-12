@@ -952,28 +952,37 @@ class MainActivity : AppCompatActivity() {
                                         ?.let { WebDavBrowserScreenDestination.argsFrom(it).sourceId }
                                 else -> null
                             }
-                            ExplorerSidePanelHost(
-                                gesturesEnabled = explorerGesture.isNotEmpty(),
-                                navigator = navigator,
-                                currentDestination = currentDestination,
-                                browserSourceId = browserSourceId,
-                                activeFromHistory = fromHistoryArg,
-                                activeFromLibrary = fromLibraryArg,
-                                navTab = selectedTab?.let(::navTabOf),
-                            ) {
-                                Box(Modifier.fillMaxSize()) {
-                                    SharedTransitionLayout {
-                                        CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalMusicPlayer provides musicPlayer) {
-                                            val start = LibraryScreenDestination
-                                            DestinationsNavHost(
-                                                navGraph = NavGraphs.root,
-                                                start = start,
-                                                defaultTransitions = rememberEhNavAnim(),
-                                                navController = navController,
-                                            )
+                            CompositionLocalProvider(LocalMusicPlayer provides musicPlayer) {
+                                ExplorerSidePanelHost(
+                                    gesturesEnabled = explorerGesture.isNotEmpty(),
+                                    navigator = navigator,
+                                    currentDestination = currentDestination,
+                                    browserSourceId = browserSourceId,
+                                    activeFromHistory = fromHistoryArg,
+                                    activeFromLibrary = fromLibraryArg,
+                                    navTab = selectedTab?.let(::navTabOf),
+                                ) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        SharedTransitionLayout {
+                                            CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                                                val start = LibraryScreenDestination
+                                                DestinationsNavHost(
+                                                    navGraph = NavGraphs.root,
+                                                    start = start,
+                                                    defaultTransitions = rememberEhNavAnim(),
+                                                    navController = navController,
+                                                )
+                                            }
+                                        }
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = !musicPlayer.docked && !musicPlayer.hiddenByScroll,
+                                            modifier = Modifier.align(Alignment.BottomEnd),
+                                            enter = androidx.compose.animation.slideInVertically { it },
+                                            exit = androidx.compose.animation.slideOutVertically { it },
+                                        ) {
+                                            MiniPlayer(musicPlayer, Modifier)
                                         }
                                     }
-                                    MiniPlayer(musicPlayer, Modifier.align(Alignment.BottomEnd))
                                 }
                             }
                         }

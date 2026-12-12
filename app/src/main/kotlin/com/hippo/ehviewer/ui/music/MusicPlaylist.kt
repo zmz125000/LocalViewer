@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.music
 
 import android.util.Xml
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.document.TextCharset
 import com.hippo.ehviewer.ui.main.BrowseCover
 import java.net.URI
@@ -126,9 +127,9 @@ internal fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
         }
         data
     }
-    val (charset, skip) = TextCharset.detect(bytes)
     val extension = name.substringAfterLast('.').lowercase()
-    val entries = parsePlaylist(extension, String(bytes, skip, bytes.size - skip, charset))
+    val pref = if (extension == "cue") Settings.ebookCharset.value else TextCharset.PREF_AUTO
+    val entries = parsePlaylist(extension, TextCharset.decode(bytes, forced = TextCharset.forcedCharset(pref), pref = pref))
     val byName = siblings.associateBy { it.name.lowercase() }
     val tracks = entries.mapIndexedNotNull { i, entry ->
         val ref = entry.path.replace('\\', '/')
