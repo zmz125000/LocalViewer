@@ -625,7 +625,9 @@ internal class MusicPlayer(
         }
     }
 
-    private fun startPlayer(next: Int, position: Long, play: Boolean) {
+    private var usbStartup: Job? = null
+
+    private fun startPlayer(next: Int, position: Long, play: Boolean, retryUsb: Boolean = true) {
         val track = queue.getOrNull(next) ?: return
         if (play) ensureService()
         release()
@@ -636,11 +638,11 @@ internal class MusicPlayer(
         usbDirectRequested = activeOutput == MusicOutput.UsbDirect
         if (usbDirectRequested && usb != null) {
             lateinit var processor: UsbDirectProcessor
-            processor = UsbDirectProcessor(manager, usb, attributes) { message ->
+            processor = UsbDirectProcessor(manager, usb, attributes) { message, detail ->
                 scope.launch {
                     if (directProcessor !== processor || activeOutput != MusicOutput.UsbDirect) return@launch
                     activeOutput = MusicOutput.System
-                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, context.getString(message, detail), android.widget.Toast.LENGTH_LONG).show()
                 }
             }
             directProcessor = processor
@@ -665,10 +667,19 @@ internal class MusicPlayer(
         if (outputs.preferred.usesUsb) watchUsb(player, usb)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        var audioStarted = false
         // isPlaying can turn true before a playlist entry produces any audio.
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
-                if (engine === player && player.playerError == null && progressJob == null) recordPlayback(player, queue[index])
+                if (engine !== player) return
+                audioStarted = true
+                usbStartup?.cancel()
+                if (usbDirectRequested) android.util.Log.i("UsbDirect", "Audio clock advancing at ${player.currentPosition} ms")
+                if (player.playerError == null && progressJob == null) recordPlayback(player, queue[index])
+            }
+
+            override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+                if (engine === player && usbDirectRequested) android.util.Log.w("UsbDirect", "Audio sink error", audioSinkError)
             }
         })
         player.addListener(object : Player.Listener {
@@ -701,8 +712,30 @@ internal class MusicPlayer(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (engine !== player) return
+                usbStartup?.cancel()
+                if (isPlaying && !audioStarted && activeOutput == MusicOutput.UsbDirect) {
+                    val start = player.currentPosition
+                    usbStartup = scope.launch {
+                        delay(3000)
+                        if (engine !== player || audioStarted || !player.isPlaying || pausing ||
+                            activeOutput != MusicOutput.UsbDirect || player.currentPosition != start
+                        ) {
+                            return@launch
+                        }
+                        android.util.Log.w("UsbDirect", "Audio clock stalled at $start ms, buffered=${player.totalBufferedDuration} ms, retry=$retryUsb")
+                        // Recreate the AudioTrack once. Preserve the exact position and direct mode.
+                        if (retryUsb) startPlayer(index, start, play = true, retryUsb = false)
+                    }
+                }
                 if (isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)
                 if (!isPlaying) saveProgress()
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (engine !== player || !usbDirectRequested || audioStarted) return
+                if (events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) {
+                    android.util.Log.i("UsbDirect", "Startup state=${player.playbackState} play=${player.playWhenReady} suppression=${player.playbackSuppressionReason} buffered=${player.totalBufferedDuration} ms")
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -727,6 +760,8 @@ internal class MusicPlayer(
     }
 
     private fun release() {
+        usbStartup?.cancel()
+        usbStartup = null
         continuation?.cancel()
         continuation = null
         saveProgress()

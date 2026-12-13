@@ -33,7 +33,9 @@
     <string name="music_direct">USB 直通 · 比特完美 PCM</string>
     <string name="music_no_usb">已保存 USB 偏好设置，连接 DAC 后将自动应用。</string>
     <string name="music_no_direct_device">Android 未为此 USB 设备提供比特完美模式，已改用 USB 混音输出。</string>
-    <string name="music_no_direct">此曲目无法使用比特完美播放，已改用 USB 混音输出。</string>
+    <string name="music_no_direct">没有符合 %1$s 的比特完美模式。已改用 USB 混音输出。</string>
+    <string name="music_direct_rejected">Android 拒绝了 %1$s 的比特完美模式。已改用 USB 混音输出。</string>
+    <string name="music_direct_error">USB 直通设置失败（%1$s）。已改用 USB 混音输出。</string>
     <string name="music_tracks">%1$d 首曲目</string>
     <string name="music_previous">上一首</string>
     <string name="music_next">下一首</string>

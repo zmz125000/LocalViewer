@@ -21,9 +21,11 @@ internal class UsbDirectProcessor(
     private val manager: AudioManager,
     private val device: AudioDeviceInfo,
     private val attributes: AudioAttributes,
-    private val onFallback: (Int) -> Unit,
+    private val onFallback: (Int, String) -> Unit,
 ) : BaseAudioProcessor() {
     private var clearPreference: (() -> Unit)? = null
+    private var configuredInput: AudioProcessor.AudioFormat? = null
+    private var configuredOutput = AudioProcessor.AudioFormat.NOT_SET
     private var closed = false
 
     fun factory(context: Context) = object : DefaultRenderersFactory(context) {
@@ -45,24 +47,33 @@ internal class UsbDirectProcessor(
     private fun clear() {
         runCatching { clearPreference?.invoke() }
         clearPreference = null
+        configuredInput = null
     }
 
     @Synchronized
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (closed) return AudioProcessor.AudioFormat.NOT_SET
+        // Reconfiguring the same sink must not tear down an active USB route.
+        if (inputAudioFormat == configuredInput) return configuredOutput
         clear()
         val encoding = if (Build.VERSION.SDK_INT >= 34) {
             runCatching { negotiate(inputAudioFormat) }.getOrElse {
                 Log.w("UsbDirect", "Mixer negotiation failed", it)
-                onFallback(R.string.music_no_direct)
+                onFallback(R.string.music_direct_error, it.javaClass.simpleName)
                 null
             }
         } else {
-            onFallback(R.string.music_no_direct_device)
+            onFallback(R.string.music_no_direct_device, "")
             null
         }
-        if (encoding == null || encoding == C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
-        return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount, encoding)
+        if (encoding == null) return AudioProcessor.AudioFormat.NOT_SET
+        configuredInput = inputAudioFormat
+        configuredOutput = if (encoding == C.ENCODING_PCM_16BIT) {
+            AudioProcessor.AudioFormat.NOT_SET
+        } else {
+            AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount, encoding)
+        }
+        return configuredOutput
     }
 
     @androidx.annotation.RequiresApi(34)
@@ -70,26 +81,56 @@ internal class UsbDirectProcessor(
         val platform = attributes.platformAudioAttributes
         val mixers = manager.getSupportedMixerAttributes(device)
         val direct = mixers.filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
-        val encodings = listOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT)
-        for (encoding in encodings) {
-            for (mixer in direct) {
-                val format = mixer.format
-                if (format.sampleRate != input.sampleRate || format.channelCount != input.channelCount || format.encoding != encoding) continue
-                if (!manager.setPreferredMixerAttributes(platform, device, mixer)) continue
-                clearPreference = { manager.clearPreferredMixerAttributes(platform, device) }
-                Log.i("UsbDirect", "Selected $mixer for $input")
-                return encoding
+        val encodings = listOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
+        val requested = "${input.sampleRate} Hz · ${input.channelCount} ch"
+        val candidates = direct.filter {
+            val format = it.format
+            format.sampleRate == input.sampleRate && format.channelCount == input.channelCount && format.encoding in encodings
+        }.sortedWith(
+            // Media3 opens stereo AudioTrack with a positional mask. Some DACs
+            // also advertise the same rate and encoding with an index mask.
+            compareBy({ it.format.channelMask == 0 }, { encodings.indexOf(it.format.encoding) }),
+        )
+        val tag = "${device.productName} #${device.id}"
+        var failure: Exception? = null
+        for (mixer in candidates) {
+            // A rejected profile must not prevent trying a wider matching format.
+            val accepted = try {
+                manager.setPreferredMixerAttributes(platform, device, mixer)
+            } catch (e: RuntimeException) {
+                failure = e
+                Log.w("UsbDirect", "$tag failed to set $mixer", e)
+                continue
             }
+            if (!accepted) {
+                Log.w("UsbDirect", "$tag rejected $mixer")
+                continue
+            }
+            clearPreference = { manager.clearPreferredMixerAttributes(platform, device) }
+            Log.i("UsbDirect", "$tag selected $mixer for $input")
+            return mixer.format.encoding
         }
-        Log.w("UsbDirect", "No accepted mixer for $input on ${device.productName}. Android reported $mixers")
-        onFallback(if (direct.isEmpty()) R.string.music_no_direct_device else R.string.music_no_direct)
+        val profiles = direct.groupBy { it.format.channelCount to it.format.encoding }.map { (key, modes) ->
+            "${key.first}ch encoding=${key.second} Hz=${modes.map { it.format.sampleRate }.distinct().sorted()}"
+        }
+        Log.w("UsbDirect", "$tag input=$input matching=${candidates.size} direct=$profiles total=${mixers.size}")
+        when {
+            direct.isEmpty() -> onFallback(R.string.music_no_direct_device, "")
+            candidates.isEmpty() -> onFallback(R.string.music_no_direct, requested)
+            failure != null -> onFallback(R.string.music_direct_error, failure.javaClass.simpleName)
+            else -> onFallback(R.string.music_direct_rejected, requested)
+        }
         return null
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val bytes = if (outputAudioFormat.encoding == C.ENCODING_PCM_24BIT) 3 else 4
         val output = replaceOutputBuffer(inputBuffer.remaining() / 2 * bytes)
-        widenPcm16(inputBuffer, output, bytes)
+        if (outputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            pcm16ToFloat(inputBuffer, output)
+        } else {
+            widenPcm16(inputBuffer, output, bytes)
+        }
         output.flip()
     }
 }
@@ -102,4 +143,9 @@ internal fun widenPcm16(input: ByteBuffer, output: ByteBuffer, bytes: Int) {
         output.put(input.get())
         output.put(input.get())
     }
+}
+
+// Every signed PCM16 sample divided by a power of two is exactly representable in float.
+internal fun pcm16ToFloat(input: ByteBuffer, output: ByteBuffer) {
+    while (input.hasRemaining()) output.putFloat(input.short / 32768f)
 }

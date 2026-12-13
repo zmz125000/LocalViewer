@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -348,7 +347,6 @@ internal fun MusicCell(
                             Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = null,
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
-                            tint = MaterialTheme.colorScheme.onError,
                         )
                     }
                 }
