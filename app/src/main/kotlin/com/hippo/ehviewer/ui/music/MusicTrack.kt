@@ -62,7 +62,8 @@ internal data class MusicTrack(
                 "dsf" -> DsfPcmSource(raw, dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels)
                 "dff" -> DsfPcmSource(raw, dop, raw.dffLayout(), pcmRates, nativeDsd, pcmChannels)
                 "iso" -> DsfPcmSource(raw, dop, raw.sacdLayout(), pcmRates, nativeDsd, pcmChannels)
-                "ape", "wv", "tak" -> LosslessSource(raw)
+                "wv" -> LosslessSource(raw.wavPackPayload())
+                "ape", "tak" -> LosslessSource(raw)
                 "aif", "aiff", "aifc", "au", "snd", "w64" -> PcmWaveSource(raw)
                 else -> raw
             }
@@ -84,7 +85,8 @@ internal data class MusicTrack(
                 else -> null
             } ?: run {
                 check(FfmpegLibrary.isAvailable())
-                requireNotNull(AudioTagProbe(file).read(extension))
+                val payload = if (extension == "wv") file.wavPackPayload() else file
+                requireNotNull(AudioTagProbe(payload).read(extension))
             }
             result.first.copy(art = result.second?.let { cacheArt(it) })
         }

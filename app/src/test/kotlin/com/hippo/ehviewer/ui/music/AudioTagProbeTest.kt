@@ -12,6 +12,34 @@ import org.junit.Test
 
 class AudioTagProbeTest {
     @Test
+    fun selfExtractingWavPackOffsetsIncludeTrailingTags() {
+        val data = ByteArray(33792 + 48)
+        "MZwvpk".encodeToByteArray().copyInto(data)
+        "wvpk".encodeToByteArray().copyInto(data, 33792)
+        val header = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        header.putInt(33792 + 4, 32)
+        header.putShort(33792 + 8, 0x406)
+        header.putInt(33792 + 20, 44100)
+        "APETAGEX".encodeToByteArray().copyInto(data, data.size - 8)
+        val source = object : ArchiveByteSource {
+            override val size = data.size.toLong()
+            override fun close() = Unit
+            override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
+                val n = minOf(len, 4096, data.size - offset.toInt())
+                data.copyInto(buf, off, offset.toInt(), offset.toInt() + n)
+                return n
+            }
+        }
+        val audio = source.wavPackPayload()
+        assertEquals(48L, audio.size)
+        assertEquals("APETAGEX", audio.dsdBytes(40, 8).decodeToString())
+        assertEquals("wvpk", audio.dsdBytes(0, 4).decodeToString())
+        assertTrue(audio === audio.wavPackPayload())
+        data[33792] = 0
+        assertTrue(source === source.wavPackPayload())
+    }
+
+    @Test
     fun amrFrameSamplingIsBounded() {
         val source = object : ArchiveByteSource {
             override val size = 6L + 32 * 4000
