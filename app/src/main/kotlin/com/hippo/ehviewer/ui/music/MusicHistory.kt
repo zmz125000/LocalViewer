@@ -41,6 +41,10 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
         is BrowseCover.WebDav -> HistoryThumbKey.webdav(image.sourceId, image.remoteRelativeFile)
         else -> null
     }
+    if (playlist == null && !tags.cue.isNullOrEmpty()) {
+        return LocalHistory.musicAlbumInfo(target, tags.album ?: tags.cue.first().album ?: name, "embedded:$name")
+            .apply { thumbKey = artwork }
+    }
     if (playlist != null) {
         return LocalHistory.musicAlbumInfo(target, playlist.name, "playlist:${playlist.name}")
             .apply { thumbKey = artwork }
@@ -145,6 +149,9 @@ internal object MusicHistory {
             MusicTrack(title, location, row?.size ?: 0, row?.lastModifiedMs ?: 0, cover, folderKey = folderKey.takeIf { row != null })
         }
         if (isPlaylist(name)) return file.copy(cover = cover).loadPlaylist(songs).tracks
+        songs.firstOrNull { it.name == name && it.name.endsWith(".flac", true) }?.let { track ->
+            track.embeddedAlbum(track.readTags())?.let { return it.tracks }
+        }
         val matches = songs.filter { it.albumInfo().gid == info.gid }
         val tags = matches.associateWith { it.readTags() }
         return matches.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))

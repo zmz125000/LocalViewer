@@ -54,8 +54,10 @@ internal class MusicPlayer(private val context: Application) {
     var forceDock: Boolean
         get() = mainScreen
         set(value) {
+            val previous = docked
             if (mainScreen != value) undockedHere = false
             mainScreen = value
+            if (previous != docked) expanded = false
         }
     private var undockedHere by mutableStateOf(false)
     val docked get() = preferDock || (autoDock && forceDock && !undockedHere)
@@ -137,6 +139,7 @@ internal class MusicPlayer(private val context: Application) {
         private set
 
     fun toggleDock() {
+        expanded = false
         preferDock = !docked
         undockedHere = !preferDock && forceDock
         preferences.edit().putBoolean("dock", preferDock).apply()
@@ -144,9 +147,11 @@ internal class MusicPlayer(private val context: Application) {
     }
 
     fun toggleAutoDock() {
+        val previous = docked
         autoDock = !autoDock
         undockedHere = false
         if (autoDock) preferDock = false
+        if (previous != docked) expanded = false
         preferences.edit().putBoolean("autoDock", autoDock).putBoolean("dock", preferDock).apply()
     }
 
@@ -385,6 +390,10 @@ internal class MusicPlayer(private val context: Application) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (engine === player) remoteSource?.holder?.touch()
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (engine !== player) return
                 if (isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)

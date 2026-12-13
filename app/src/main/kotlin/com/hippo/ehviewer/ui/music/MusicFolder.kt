@@ -77,7 +77,7 @@ internal suspend fun MusicTrack.readTags(): MusicTags = withContext(probes) {
 private suspend fun MusicTrack.readCachedTags(): MusicTags {
     val cached = cache.get(this) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
         ?.takeIf { it.size == size && it.modified == modified }?.tags
-    if (cached != null && (cached.art == null || File(cached.art).isFile)) {
+    if (cached != null && (cached.cue != null || !name.endsWith(".flac", true)) && (cached.art == null || File(cached.art).isFile)) {
         cache.put(this, cached)
         return cached
     }
@@ -180,7 +180,10 @@ internal fun <T> rememberMusicFolder(
         val result by produceState<List<List<T>>?>(null) {
             if (group && enabled && songs.size > 1) {
                 val tags = songs.mapValues { it.value.readTags() }
-                value = songs.keys.groupBy { tags[it]?.album to tags[it]?.albumArtist }.values.map { album ->
+                value = songs.keys.groupBy {
+                    val tag = tags.getValue(it)
+                    Triple(tag.album, tag.albumArtist, it.takeUnless { tag.cue.isNullOrEmpty() })
+                }.values.map { album ->
                     album.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
                 }
             }
@@ -236,9 +239,10 @@ internal fun MusicCell(
     val player = LocalMusicPlayer.current
     val tags = rememberTags(track, enabled)
 
-    val title = if (open != null) tags.album ?: stringResource(R.string.music_title) else tags.title ?: track.name
-    val details = if (open != null) {
-        listOfNotNull(tags.albumArtist ?: tags.artist, stringResource(R.string.music_tracks, queue.size))
+    val embedded = remember(track, tags) { track.embeddedAlbum(tags) }
+    val title = embedded?.title ?: if (open != null) tags.album ?: stringResource(R.string.music_title) else tags.title ?: track.name
+    val details = if (open != null || embedded != null) {
+        listOfNotNull(tags.albumArtist ?: tags.artist, stringResource(R.string.music_tracks, embedded?.tracks?.size ?: queue.size))
     } else {
         listOfNotNull(tags.artist, tags.album)
     }.joinToString(" · ")
@@ -261,11 +265,24 @@ internal fun MusicCell(
         if (playlist) {
             load(false)
         } else {
-            player.play(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
+            scope.launch {
+                // A tap can precede the first metadata probe, especially over SMB.
+                val album = embedded ?: if (track.entry == null && track.name.endsWith(".flac", true)) {
+                    track.embeddedAlbum(track.readTags())
+                } else {
+                    null
+                }
+                if (album != null) {
+                    player.play(album.tracks, 0, resumeAlbum = true)
+                } else {
+                    player.play(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
+                }
+            }
         }
     }
     val longClick: () -> Unit = {
         when {
+            embedded != null -> (openPlaylist ?: open)?.invoke(embedded)
             playlist -> load(true)
             external != null -> external()
             else -> open?.invoke(MusicAlbum(title, queue))
@@ -282,7 +299,7 @@ internal fun MusicCell(
             artwork = {
                 Box(Modifier.fillMaxSize()) {
                     MusicArt(tags.art, Modifier.fillMaxSize(), track.cover.takeIf { enabled })
-                    if (playlist) {
+                    if (playlist || embedded != null) {
                         Icon(
                             Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = null,

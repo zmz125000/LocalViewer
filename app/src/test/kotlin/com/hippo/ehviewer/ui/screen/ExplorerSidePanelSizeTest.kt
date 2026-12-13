@@ -8,7 +8,7 @@ class ExplorerSidePanelSizeTest {
     @Test
     fun dockedPhonePortraitReservesRoomForPlayer() {
         val (_, height) = explorerSidePanelSize(360.dp, 800.dp, false, true, false, 1, 360.dp, 700.dp, playerDocked = true)
-        assertEquals(320.dp, height)
+        assertEquals(384.dp, height)
     }
 
     @Test

@@ -65,6 +65,7 @@ import com.hippo.ehviewer.image.hdr.StillExportTarget
 import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
+import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.Media3AudioBoostProcessor
@@ -1162,6 +1163,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                     lastVideoSize = videoSize
                     applySystemOrientationForVideo(videoSize)
                     updatePipParams()
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (player === exo && network) CurrentNetworkVideoPlay.touch()
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {

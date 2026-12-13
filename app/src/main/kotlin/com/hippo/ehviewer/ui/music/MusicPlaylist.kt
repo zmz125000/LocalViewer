@@ -12,6 +12,7 @@ private val playlistExtensions = setOf("cue", "m3u", "m3u8", "pls", "xspf", "wpl
 
 internal fun isPlaylist(name: String) = name.substringAfterLast('.').lowercase() in playlistExtensions
 
+@kotlinx.serialization.Serializable
 internal data class PlaylistEntry(
     val path: String,
     val title: String? = null,
@@ -22,9 +23,9 @@ internal data class PlaylistEntry(
     val ordinal: Int = 0,
 )
 
-private fun cueTracks(text: String): List<PlaylistEntry> {
+internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEntry> {
     val tracks = mutableListOf<PlaylistEntry>()
-    var file = ""
+    var file = if (embedded) "embedded" else ""
     var album: String? = null
     var performer: String? = null
     var title: String? = null
@@ -39,7 +40,8 @@ private fun cueTracks(text: String): List<PlaylistEntry> {
         val value = raw.removeSurrounding("\"")
         when (key.uppercase()) {
             "FILE" -> {
-                file = raw.substringBeforeLast(' ').trim().removeSurrounding("\"")
+                if (embedded && tracks.isNotEmpty()) return emptyList()
+                if (!embedded) file = raw.substringBeforeLast(' ').trim().removeSurrounding("\"")
                 fileStart = tracks.size
                 audio = false
             }
@@ -169,4 +171,12 @@ private fun MusicTrack.resolveSong(path: String): BrowseCover? {
         is BrowseCover.WebDav -> source.copy(remoteRelativeFile = remote(source.remoteRelativeFile) ?: return null)
         else -> null
     }
+}
+
+internal fun MusicTrack.embeddedAlbum(tags: MusicTags): MusicAlbum? {
+    if (entry != null || tags.cue.isNullOrEmpty()) return null
+    val tracks = tags.cue.mapIndexed { index, part ->
+        copy(entry = part.copy(path = name, ordinal = index))
+    }
+    return MusicAlbum(tags.album ?: tags.cue.first().album ?: name, tracks)
 }

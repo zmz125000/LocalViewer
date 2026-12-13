@@ -87,11 +87,12 @@ internal data class MusicTrack(
                 art = tags.artworkData?.let { cacheArt(it) },
             )
         }
-        val comments = if (name.endsWith(".flac", true)) {
-            runCatching { file.flacComments() }.getOrDefault(emptyMap())
+        val flac = if (name.endsWith(".flac", true)) {
+            runCatching { file.flacMetadata() }.getOrDefault(FlacMetadata())
         } else {
-            emptyMap()
+            null
         }
+        val comments = flac?.comments.orEmpty()
         val data = object : MediaDataSource() {
             override fun getSize() = file.size
             override fun close() = Unit
@@ -112,6 +113,7 @@ internal data class MusicTrack(
                 disc = field(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')?.toIntOrNull(),
                 year = field(MediaMetadataRetriever.METADATA_KEY_YEAR),
                 rate = field(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull(),
+                cue = flac?.cue,
                 art = reader.embeddedPicture?.let { cacheArt(it) },
             )
         }
@@ -131,6 +133,7 @@ internal data class MusicTags(
     val year: String? = null,
     val rate: Int? = null,
     val art: String? = null,
+    val cue: List<PlaylistEntry>? = null,
 )
 
 // Identical embedded pictures across an album share a single managed thumbnail.

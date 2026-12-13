@@ -270,6 +270,7 @@ private class KeepOpenSmbFileSource(
                                                         op.result.complete(-1)
                                                         return
                                                     }
+                                                    if (stickySession) SmbGateway.noteStickyRead(file.diskShare)
                                                     op.result.complete(
                                                         readFullyWithRetry(
                                                             file,

@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.music
 
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.ReadAheadArchiveByteSource
+import com.hippo.ehviewer.library.VideoBackendHolder
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -12,7 +13,8 @@ class MusicPlaybackSourceTest {
     private var closes = 0
     private var reads = 0
     private var failed = false
-    private val source = MusicPlaybackSource {
+    private var clock = 0L
+    private val source = MusicPlaybackSource(VideoBackendHolder(nowMs = { clock })) {
         opens++
         val file = object : ArchiveByteSource {
             override val size = 32L * 1024 * 1024
@@ -50,6 +52,25 @@ class MusicPlaybackSourceTest {
         source.close()
         assertEquals(1, closes)
         assertThrows(IOException::class.java) { source.acquire() }
+    }
+
+    @Test
+    fun pausedLoaderReopensAfterIdleWithoutAnotherAcquire() {
+        source.acquire().use { file ->
+            clock = 40_000L
+            source.holder.touch()
+            clock += 59_999L
+            source.holder.checkIdle()
+            assertEquals(0, closes)
+            clock++
+            source.holder.checkIdle()
+            assertEquals(1, closes)
+            val bytes = ByteArray(16)
+            assertEquals(16, file.readAt(54321, bytes, 0, 16))
+            assertEquals(54321.toByte(), bytes.first())
+            assertEquals(2, opens)
+        }
+        source.close()
     }
 
     @Test

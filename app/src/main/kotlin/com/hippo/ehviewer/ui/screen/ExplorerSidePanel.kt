@@ -229,7 +229,7 @@ internal fun explorerSidePanelSize(
         phonePortrait -> screenHeight * 3f / 5f
         else -> heightCap
     }.coerceIn(0.dp, heightCap)
-    return width to if (playerDocked && phonePortrait && !foldOpen) height * 2f / 3f else height
+    return width to if (playerDocked && phonePortrait && !foldOpen) height * 4f / 5f else height
 }
 
 /**
