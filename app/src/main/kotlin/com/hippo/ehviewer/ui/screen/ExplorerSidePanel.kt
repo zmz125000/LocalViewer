@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -477,7 +478,7 @@ fun ExplorerSidePanelHost(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Surface(
-                    modifier = Modifier.weight(1f, fill = false).heightIn(max = if (phoneLandscape && !foldOpen) heightCap else windowHeight),
+                    modifier = Modifier.weight(1f, fill = false).animateContentSize().heightIn(max = if (phoneLandscape && !foldOpen) heightCap else windowHeight),
                     shape = shape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shadowElevation = 3.dp,

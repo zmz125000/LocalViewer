@@ -31,6 +31,7 @@ import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.preferences.Snapshot
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.ui.PlaybackFocus
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -327,6 +328,7 @@ internal class MusicPlayer(
     }
 
     fun pause() {
+        PlaybackFocus.cancel(engine)
         interruption.reset()
         engine?.let { fadePlayback(it, false) }
     }
@@ -653,7 +655,13 @@ internal class MusicPlayer(
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (engine === player) remoteSources.values.forEach { it.holder.touch() }
+                if (engine !== player) return
+                remoteSources.values.forEach { it.holder.touch() }
+                if (!pausing) {
+                    PlaybackFocus.changed(context, player, playWhenReady, reason) {
+                        if (engine === player && !pausing) resume()
+                    }
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -732,6 +740,7 @@ internal class MusicPlayer(
         fade?.cancel()
         fade = null
         pausing = false
+        PlaybackFocus.cancel(engine)
         engine?.release()
         remoteSources.values.forEach { it.close() }
         remoteSources.clear()
