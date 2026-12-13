@@ -18,6 +18,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ClippingMediaSource
@@ -177,20 +178,52 @@ internal class MusicPlayer(private val context: Application) {
     private fun updateInterruption() {
         val player = engine ?: return
         val action = interruption.update(
-            wantsPlayback = player.playWhenReady && player.playbackState != Player.STATE_ENDED,
+            wantsPlayback = !pausing && player.playWhenReady && player.playbackState != Player.STATE_ENDED,
             videoBlocks = pauseForVideo && videos.isNotEmpty(),
             backgroundBlocks = inBackground && !background,
         )
         when (action) {
-            MusicInterruption.Action.Pause -> player.pause()
-            MusicInterruption.Action.Resume -> if (failure == null) player.play()
+            MusicInterruption.Action.Pause -> fadePlayback(player, false)
+            MusicInterruption.Action.Resume -> if (failure == null) fadePlayback(player, true)
             MusicInterruption.Action.None -> Unit
+        }
+    }
+
+    private var fade: Job? = null
+    var pausing by mutableStateOf(false)
+        private set
+
+    private fun fadePlayback(player: ExoPlayer, play: Boolean) {
+        fade?.cancel()
+        pausing = !play
+        if (output == MusicOutput.UsbDirect || (!play && !player.isPlaying)) {
+            pausing = false
+            player.playWhenReady = play
+            return
+        }
+        if (play && !player.playWhenReady) {
+            // Start the ramp only when audio actually starts after buffering.
+            player.volume = 0f
+            player.play()
+            return
+        }
+        val start = player.volume
+        val target = if (play) 1f else 0f
+        fade = scope.launch {
+            repeat(8) {
+                delay(15)
+                player.volume = start + (target - start) * (it + 1) / 8f
+            }
+            if (!play) {
+                player.pause()
+                pausing = false
+            }
         }
     }
 
     fun pause() {
         interruption.reset()
-        engine?.pause()
+        engine?.let { fadePlayback(it, false) }
     }
 
     fun clearHistory() {
@@ -216,6 +249,7 @@ internal class MusicPlayer(private val context: Application) {
     var failure by mutableStateOf<String?>(null)
         private set
 
+    private var remoteSource: MusicPlaybackSource? = null
     private var opening: Job? = null
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
@@ -271,7 +305,7 @@ internal class MusicPlayer(private val context: Application) {
 
     fun changeOutput(value: MusicOutput) {
         val position = engine?.currentPosition ?: 0L
-        val play = failure != null || configuring || engine?.playWhenReady != false
+        val play = failure != null || configuring || (!pausing && engine?.playWhenReady != false)
         output = value
         preferences.edit().putString("output", value.name).apply()
         select(index, position, play)
@@ -293,7 +327,7 @@ internal class MusicPlayer(private val context: Application) {
         } else {
             ensureService()
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-            player.play()
+            fadePlayback(player, true)
         }
     }
 
@@ -324,6 +358,12 @@ internal class MusicPlayer(private val context: Application) {
             .setEnableAudioFloatOutput(output == MusicOutput.FloatPcm || output == MusicOutput.Usb)
         val local = track.streamUrl == null && track.source is com.hippo.ehviewer.ui.main.BrowseCover.Local
         val player = ExoPlayer.Builder(context, factory)
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(15_000, 45_000, 350, 1_500)
+                    .setBackBuffer(15_000, true)
+                    .build(),
+            )
             .setWakeMode(if (local) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
             .build()
         engine = player
@@ -347,6 +387,7 @@ internal class MusicPlayer(private val context: Application) {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (engine !== player) return
+                if (isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)
                 if (isPlaying && progressJob == null) recordPlayback(player, track)
                 if (!isPlaying) saveProgress()
             }
@@ -354,7 +395,7 @@ internal class MusicPlayer(private val context: Application) {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED && index < queue.lastIndex) {
                     android.os.Handler(player.applicationLooper).post {
-                        if (engine === player && player.playWhenReady && player.playbackState == Player.STATE_ENDED) select(index + 1)
+                        if (engine === player && !pausing && player.playWhenReady && player.playbackState == Player.STATE_ENDED) select(index + 1)
                     }
                 }
             }
@@ -367,7 +408,9 @@ internal class MusicPlayer(private val context: Application) {
         if (track.streamUrl != null) {
             player.setMediaItem(MediaItem.fromUri(track.streamUrl), position)
         } else {
-            val source = ProgressiveMediaSource.Factory(StreamDocDataSource.Factory("music", { track.playbackSource() }))
+            val remote = if (local) null else MusicPlaybackSource { track.playbackSource() }
+            remoteSource = remote
+            val source = ProgressiveMediaSource.Factory(StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource() })
                 .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
             val entry = track.entry
             if (entry != null && (entry.startUs > 0 || entry.endUs != null)) {
@@ -426,7 +469,12 @@ internal class MusicPlayer(private val context: Application) {
         usbCallback = null
         configuring = false
         interruption.reset()
+        fade?.cancel()
+        fade = null
+        pausing = false
         engine?.release()
+        remoteSource?.close()
+        remoteSource = null
         engine = null
         runCatching { clearMixer?.invoke() }
         clearMixer = null

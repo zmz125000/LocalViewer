@@ -3662,7 +3662,17 @@ object SmbGateway {
                 }
             }
         }
-        return withSmbTrafficTag { openFileOnShare(share, path, block) }
+        try {
+            return withSmbTrafficTag { openFileOnShare(share, path, block) }
+        } catch (e: Throwable) {
+            // A newly installed session can die on its first file too. Never evict
+            // the replacement session or siblings on a normal seek/file close.
+            if (e !is CancellationException && !isFileHandleAbortError(e) && isTransportError(e)) {
+                synchronized(reusableStickyLock) { reusableStickies.firstOrNull { it.share === share } }
+                    ?.let { retireReusable(it, "first-file-fail") }
+            }
+            throw e
+        }
     }
 
     private fun <T> withSmbTrafficTag(block: () -> T): T {

@@ -211,6 +211,7 @@ internal fun explorerSidePanelSize(
     listColumns: Int,
     widthCap: Dp,
     heightCap: Dp,
+    playerDocked: Boolean = false,
 ): Pair<Dp, Dp> {
     val width = when {
         foldOpen -> screenWidth * 3f / 5f
@@ -228,7 +229,7 @@ internal fun explorerSidePanelSize(
         phonePortrait -> screenHeight * 3f / 5f
         else -> heightCap
     }.coerceIn(0.dp, heightCap)
-    return width to height
+    return width to if (playerDocked && phonePortrait && !foldOpen) height * 2f / 3f else height
 }
 
 /**
@@ -387,6 +388,7 @@ fun ExplorerSidePanelHost(
             listColumns = layout.columns,
             widthCap = widthCap,
             heightCap = heightCap,
+            playerDocked = player.docked && player.visible,
         )
         val endInsetPx = WindowInsets.safeDrawing.getRight(density, LocalLayoutDirection.current)
         val slidePx = with(density) {

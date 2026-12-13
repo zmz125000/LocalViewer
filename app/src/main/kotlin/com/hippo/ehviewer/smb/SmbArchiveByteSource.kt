@@ -214,7 +214,7 @@ private class KeepOpenSmbFileSource(
     private val ops = Channel<Op>(capacity = 64)
 
     /** Seek / player / header reads. Sticky mode starts these without waiting for [ops]. */
-    private val urgent = Channel<Op>(capacity = 64)
+    private val urgent = Channel<Op>(capacity = 64, onUndeliveredElement = { it.result.complete(-1) })
 
     /** Opens/reopens the remote handle only when size/read demand exists. */
     private val demand = Channel<Unit>(capacity = Channel.CONFLATED)
@@ -287,7 +287,7 @@ private class KeepOpenSmbFileSource(
                                                     } else {
                                                         op.result.completeExceptionally(e)
                                                     }
-                                                    if (isSmbExpectedCloseError(e) || closed.get()) throw e
+                                                    if (isSmbExpectedCloseError(e) || closed.get() || (stickySession && isSmbTransientConnectFailure(e))) throw e
                                                 }
                                             }
                                             suspend fun runBatch(first: Op) {
@@ -352,7 +352,7 @@ private class KeepOpenSmbFileSource(
                                                         } finally {
                                                             activeReads.decrementAndGet()
                                                         }
-                                                    }
+                                                    }.invokeOnCompletion { op.result.complete(-1) }
                                                 }
                                             } else {
                                                 // Do not iterate until ops.close(): that held the host-pool
@@ -433,7 +433,7 @@ private class KeepOpenSmbFileSource(
                                     // The active request already received its failure. Do not spin
                                     // reconnecting with no consumer; wait for fresh read demand.
                                     // Re-arm if reads are already queued (demand may be empty).
-                                    if (!ops.isEmpty) demand.trySend(Unit)
+                                    if (!ops.isEmpty || !urgent.isEmpty) demand.trySend(Unit)
                                     break
                                 }
                                 openAttempts++
@@ -469,6 +469,7 @@ private class KeepOpenSmbFileSource(
                     op.result.complete(-1)
                 }
             } finally {
+                urgent.cancel()
                 cancelClose.dispose()
             }
         }
@@ -560,7 +561,7 @@ private class KeepOpenSmbFileSource(
         // Pool ownership ends now; smbj/file teardown below is intentionally asynchronous.
         httpStickyLease?.let { SmbGateway.cancelHttpStickyLease(it) }
         ops.close()
-        urgent.close()
+        urgent.cancel()
         demand.close()
         failClosedSizeReady()
         activeFile.getAndSet(null)?.let { file ->
@@ -648,11 +649,7 @@ private class KeepOpenSmbFileSource(
         ): Int {
             if (shouldAbort()) return -1
             if (len <= READ_CHUNK) {
-                return try {
-                    file.read(buf, fileOffset, off, len)
-                } catch (e: Throwable) {
-                    if (isSmbExpectedCloseError(e)) -1 else throw e
-                }
+                return file.read(buf, fileOffset, off, len)
             }
             var filled = 0
             while (filled < len) {

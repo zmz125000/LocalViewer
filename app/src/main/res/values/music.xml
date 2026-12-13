@@ -3,7 +3,7 @@
     <string name="music_system">System audio</string>
     <string name="music_float">High resolution · Float PCM</string>
     <string name="music_usb">USB DAC · Prefer float PCM</string>
-    <string name="music_direct">USB Direct Bit-perfect PCM</string>
+    <string name="music_direct">USB Direct · Bit-perfect PCM</string>
     <string name="music_no_usb">Connect a USB DAC or choose system audio</string>
     <string name="music_no_direct">No matching bit-perfect USB mixer</string>
     <string name="music_tracks">%1$d tracks</string>

@@ -110,7 +110,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val tags = key(track) { if (track == null) MusicTags() else rememberTags(track) }
     var position by remember(engine) { mutableStateOf(0L) }
     var duration by remember(engine) { mutableStateOf(0L) }
-    fun wantsPlayback() = engine?.playWhenReady == true && engine.playbackState != Player.STATE_ENDED && engine.playerError == null
+    fun wantsPlayback() = !player.pausing && engine?.playWhenReady == true && engine.playbackState != Player.STATE_ENDED && engine.playerError == null
     var playing by remember(engine) { mutableStateOf(wantsPlayback()) }
     DisposableEffect(engine) {
         val listener = object : Player.Listener {

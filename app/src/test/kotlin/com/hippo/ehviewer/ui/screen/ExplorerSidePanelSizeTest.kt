@@ -6,6 +6,12 @@ import org.junit.Test
 
 class ExplorerSidePanelSizeTest {
     @Test
+    fun dockedPhonePortraitReservesRoomForPlayer() {
+        val (_, height) = explorerSidePanelSize(360.dp, 800.dp, false, true, false, 1, 360.dp, 700.dp, playerDocked = true)
+        assertEquals(320.dp, height)
+    }
+
+    @Test
     fun openFoldIsThreeFifthsOfTheScreen() {
         val (width, height) = explorerSidePanelSize(
             screenWidth = 900.dp,

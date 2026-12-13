@@ -40,6 +40,9 @@ internal data class MusicTrack(
             source.remoteRelativeFile,
             pipeline = false,
             stickySession = sticky,
+            knownSize = if (sticky && size > 0) size else -1L,
+            preferSequential = sticky,
+            sequentialWindow = if (sticky) 128 * 1024 else com.hippo.ehviewer.library.ReadAheadArchiveByteSource.SEQUENTIAL_WINDOW,
         )
         is BrowseCover.WebDav -> WebDavArchiveByteSource(
             runBlocking { WebDavRepository.load(source.sourceId) } ?: throw IOException(name),
@@ -47,6 +50,9 @@ internal data class MusicTrack(
             source.remoteRelativeFile,
             pipeline = false,
             stickySession = sticky,
+            knownSize = if (sticky && size > 0) size else -1L,
+            preferSequential = sticky,
+            sequentialWindow = if (sticky) 128 * 1024 else com.hippo.ehviewer.library.ReadAheadArchiveByteSource.SEQUENTIAL_WINDOW,
         )
         else -> throw IOException(name)
     }
