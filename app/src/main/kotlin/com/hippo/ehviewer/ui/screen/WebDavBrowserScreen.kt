@@ -3067,7 +3067,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             folderTracks = music.queue,
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
-                                            external = { openExternalFile(entry.fileName) },
                                         )
                                     } else if (grid) {
                                         if (isImage) {
@@ -3297,7 +3296,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.fileName, it.size, it.lastModifiedMs) } },
-                                onBack = { musicAlbum = null },
                             )
                         } else if (useGrid) {
                             val gridState = rememberSmbBrowseGridState(sourceId, "dav|$dirKey", scrollLayoutKey)
