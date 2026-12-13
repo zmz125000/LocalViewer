@@ -438,6 +438,9 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
+            option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
+            option(R.string.music_play_history, player.playHistory, action = player::togglePlayHistory)
+            option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             option(R.string.music_background, player.background, action = player::toggleBackground)
             option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
