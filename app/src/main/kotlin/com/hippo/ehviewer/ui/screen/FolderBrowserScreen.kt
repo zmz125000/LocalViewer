@@ -3729,6 +3729,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                fileOverflow = { fileOverflow((it.source as BrowseCover.Local).path, it.name, it.size, it.modified) },
                                 onBack = { musicAlbum = null },
                             )
                         } else if (useGrid) {

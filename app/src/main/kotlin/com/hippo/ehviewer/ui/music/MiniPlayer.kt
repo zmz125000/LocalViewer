@@ -398,6 +398,7 @@ private fun AlbumButton(player: MusicPlayer) {
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
     var options by remember { mutableStateOf(false) }
+    var choosingMode by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     fun toggleDocking(change: () -> Unit) {
@@ -420,7 +421,10 @@ private fun PlayerSettings(player: MusicPlayer) {
             },
         )
     }
-    IconButton(onClick = { options = true }) {
+    IconButton(onClick = {
+        choosingMode = false
+        options = true
+    }) {
         Icon(Icons.Default.Tune, stringResource(R.string.music_settings))
         DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
             @Composable
@@ -435,12 +439,27 @@ private fun PlayerSettings(player: MusicPlayer) {
                     },
                 )
             }
+            if (choosingMode) {
+                MusicOpenMode.entries.forEach { mode ->
+                    option(mode.label, player.openMode == mode) { player.changeOpenMode(mode) }
+                }
+                return@DropdownMenu
+            }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
             option(R.string.music_play_history, player.playHistory, action = player::togglePlayHistory)
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text(stringResource(R.string.music_open_mode))
+                        Text(stringResource(player.openMode.label), style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                onClick = { choosingMode = true },
+            )
             option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             option(R.string.music_background, player.background, action = player::toggleBackground)

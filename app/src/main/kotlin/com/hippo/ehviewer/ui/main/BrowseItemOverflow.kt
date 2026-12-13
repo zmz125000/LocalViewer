@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
+import com.hippo.ehviewer.R as AppR
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.image.hdr.StillExportTarget
@@ -84,6 +85,9 @@ data class BrowseOverflowActions(
     val onRead: (() -> Unit)? = null,
     val onPhotoGrid: (() -> Unit)? = null,
     val galleryImageNames: List<String>? = null,
+    val onAddAlbum: (() -> Unit)? = null,
+    val onAddTrack: (() -> Unit)? = null,
+    val musicOnly: Boolean = false,
     val onPlay: (() -> Unit)? = null,
     val onExternalPlayer: (() -> Unit)? = null,
     val onCopyUrl: (() -> Unit)? = null,
@@ -299,6 +303,24 @@ fun BrowseItemOverflowButton(
                     )
                 }
                 return@DropdownMenu
+            }
+            if (actions.onAddAlbum != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.browse_play)) },
+                    onClick = { run(actions.onPlay) },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(AppR.string.music_add_playlist)) },
+                    onClick = { run(actions.onAddAlbum) },
+                )
+                if (actions.onAddTrack != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(AppR.string.music_add_track)) },
+                        onClick = { run(actions.onAddTrack) },
+                    )
+                }
+                if (actions.musicOnly) return@DropdownMenu
+                HorizontalDivider()
             }
             if (actions.selectKey != null) {
                 DropdownMenuItem(

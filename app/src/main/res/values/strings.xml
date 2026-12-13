@@ -49,6 +49,11 @@
     <string name="music_pause_video">Pause music during videos</string>
     <string name="music_resume_progress">Resume from saved progress</string>
     <string name="music_play_history">Play history after playlist</string>
+    <string name="music_open_mode">When opening a music file</string>
+    <string name="music_play_album">Play album</string>
+    <string name="music_add_album">Add album to playlist</string>
+    <string name="music_add_track">Add track to playlist</string>
+    <string name="music_add_playlist">Add to playlist</string>
     <string name="music_play_folder">Add all files in folder</string>
     <string name="music_seamless">Seamless playback</string>
     <string name="music_background">Play in background</string>

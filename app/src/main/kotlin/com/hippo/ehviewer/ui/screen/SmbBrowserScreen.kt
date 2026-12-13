@@ -3409,6 +3409,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                fileOverflow = { fileOverflow(it.name, it.size, it.modified) },
                                 onBack = { musicAlbum = null },
                             )
                         } else if (useGrid) {

@@ -259,22 +259,27 @@ internal fun MusicCell(
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    fun load(showList: Boolean) {
+    fun load(mode: MusicOpenMode?) {
         scope.launch {
             val album = withContext(Dispatchers.IO) { runCatching { track.loadPlaylist(queue) }.getOrNull() }
             if (album == null) {
                 Toast.makeText(context, R.string.music_invalid_playlist, Toast.LENGTH_SHORT).show()
-            } else if (showList) {
+            } else if (mode == null) {
                 openPlaylist?.invoke(album)
-            } else {
+            } else if (mode == MusicOpenMode.PlayAlbum) {
                 player.play(album.tracks, 0, resumeAlbum = true)
+            } else {
+                player.appendTracks(album.tracks)
             }
         }
     }
     val playlist = track.entry == null && isPlaylist(track.name)
-    val play: () -> Unit = {
-        if (playlist) {
-            load(false)
+    val singleTrack = open == null && !playlist && embedded == null
+    fun openMusic(mode: MusicOpenMode) {
+        if (mode == MusicOpenMode.AddTrack && singleTrack) {
+            player.appendTrack(track)
+        } else if (playlist) {
+            load(mode)
         } else {
             scope.launch {
                 // A tap can precede the first metadata probe, especially over SMB.
@@ -283,7 +288,14 @@ internal fun MusicCell(
                 } else {
                     null
                 }
-                if (album != null) {
+                if (mode != MusicOpenMode.PlayAlbum) {
+                    val tracks = when {
+                        album != null -> album.tracks
+                        scanOnPlay -> withContext(Dispatchers.IO) { adjacentAlbum(queue, track) }
+                        else -> queue
+                    }
+                    player.appendTracks(tracks)
+                } else if (album != null) {
                     player.play(album.tracks, 0, resumeAlbum = true)
                 } else if (player.playFolder && open == null && track.entry == null) {
                     player.playFolderTracks(folderTracks, track)
@@ -295,10 +307,16 @@ internal fun MusicCell(
             }
         }
     }
+    val play = { openMusic(player.openMode) }
+    val actions = (overflow ?: BrowseOverflowActions(onUnsupported = {}, musicOnly = true)).copy(
+        onPlay = { openMusic(MusicOpenMode.PlayAlbum) },
+        onAddAlbum = { openMusic(MusicOpenMode.AddAlbum) },
+        onAddTrack = if (singleTrack) ({ openMusic(MusicOpenMode.AddTrack) }) else null,
+    )
     val longClick: () -> Unit = {
         when {
             embedded != null -> (openPlaylist ?: open)?.invoke(embedded)
-            playlist -> load(true)
+            playlist -> load(null)
             external != null -> external()
             else -> open?.invoke(MusicAlbum(title, queue, folderTracks))
         }
@@ -310,7 +328,7 @@ internal fun MusicCell(
             modifier = modifier,
             onClick = play,
             onLongClick = longClick,
-            overflow = overflow,
+            overflow = actions,
             artwork = {
                 Box(Modifier.fillMaxSize()) {
                     MusicArt(tags.art, Modifier.fillMaxSize(), track.cover.takeIf { enabled })
@@ -331,7 +349,7 @@ internal fun MusicCell(
             modifier = modifier,
             onClick = play,
             onLongClick = longClick,
-            overflow = overflow,
+            overflow = actions,
             fileName = track.name,
             showFileName = track.entry == null || (track.playlist != null && !track.playlist.name.endsWith(".cue", true)),
             durationMs = tags.durationMs,
@@ -345,7 +363,7 @@ internal fun MusicCell(
 }
 
 @Composable
-internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, onBack: () -> Unit) {
+internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, fileOverflow: (MusicTrack) -> BrowseOverflowActions, onBack: () -> Unit) {
     FastScrollLazyVerticalGrid(
         columns = GalleryGridDefaults.listColumns(),
         state = state,
@@ -353,7 +371,14 @@ internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: M
         contentPadding = GalleryGridDefaults.listVerticalContentPadding(),
     ) {
         items(album.tracks) { song ->
-            MusicCell(song, album.tracks, false, external = onBack, folderTracks = album.folderTracks)
+            MusicCell(
+                song,
+                album.tracks,
+                false,
+                overflow = if (song.entry == null) fileOverflow(song) else null,
+                external = onBack,
+                folderTracks = album.folderTracks,
+            )
         }
     }
 }

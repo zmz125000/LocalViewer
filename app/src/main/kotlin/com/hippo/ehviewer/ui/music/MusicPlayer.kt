@@ -44,6 +44,12 @@ import kotlinx.coroutines.withContext
 internal val LocalOpenMusicFolder = androidx.compose.runtime.compositionLocalOf<((com.hippo.ehviewer.library.LocalHistoryTarget) -> Unit)?> { null }
 internal val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> { error("Missing music player") }
 
+internal enum class MusicOpenMode(val label: Int) {
+    PlayAlbum(R.string.music_play_album),
+    AddAlbum(R.string.music_add_album),
+    AddTrack(R.string.music_add_track),
+}
+
 internal enum class MusicOutput(val label: Int) {
     System(R.string.music_system),
     FloatPcm(R.string.music_float),
@@ -136,12 +142,7 @@ internal class MusicPlayer(
                 }
                 when {
                     tracks.isNullOrEmpty() -> albumUnavailable = true
-                    append && queue.isNotEmpty() -> {
-                        opening?.join()
-                        queue = queue + tracks
-                        engine?.let(::updateNextTrack)
-                        showAlbums = false
-                    }
+                    append && queue.isNotEmpty() -> appendTracks(tracks)
                     else -> {
                         albumJob = null
                         val keepHistory = album == null && showAlbums
@@ -200,6 +201,14 @@ internal class MusicPlayer(
             continuation?.cancel()
             remainingHistory = null
         }
+    }
+
+    var openMode by mutableStateOf(MusicOpenMode.entries.firstOrNull { it.name == initial[Settings.musicOpenMode] } ?: MusicOpenMode.PlayAlbum)
+        private set
+
+    fun changeOpenMode(mode: MusicOpenMode) {
+        openMode = mode
+        Settings.musicOpenMode.value = mode.name
     }
 
     var playFolder by mutableStateOf(initial[Settings.musicPlayFolder])
@@ -364,6 +373,26 @@ internal class MusicPlayer(
     private var opening: Job? = null
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
+
+    fun appendTrack(track: MusicTrack) {
+        scope.launch { appendTracks(listOf(track)) }
+    }
+
+    suspend fun appendTracks(tracks: List<MusicTrack>) {
+        if (tracks.isEmpty()) return
+        if (queue.isEmpty()) {
+            play(tracks, 0, autoplay = false)
+            return
+        }
+        // Initial album discovery can still replace the provisional single-track queue.
+        val pending = opening
+        pending?.join()
+        if (pending !== opening || queue.isEmpty()) return
+        queue = queue + tracks
+        engine?.let(::updateNextTrack)
+        showAlbums = false
+        hiddenByScroll = false
+    }
 
     fun playFolderTracks(files: List<MusicTrack>, selected: MusicTrack) {
         // MusicFolder.queue already excludes standalone playlists and CUE sheets.

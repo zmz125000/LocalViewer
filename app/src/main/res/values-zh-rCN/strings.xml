@@ -48,6 +48,11 @@
     <string name="music_pause_video">播放视频时暂停音乐</string>
     <string name="music_resume_progress">从上次播放位置继续</string>
     <string name="music_play_history">播放列表结束后播放历史记录</string>
+    <string name="music_open_mode">打开音乐文件时</string>
+    <string name="music_play_album">播放专辑</string>
+    <string name="music_add_album">将专辑添加到播放列表</string>
+    <string name="music_add_track">将曲目添加到播放列表</string>
+    <string name="music_add_playlist">添加到播放列表</string>
     <string name="music_play_folder">添加文件夹内所有文件</string>
     <string name="music_seamless">无缝播放</string>
     <string name="music_background">后台播放</string>
