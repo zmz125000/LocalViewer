@@ -3564,7 +3564,53 @@ object SmbGateway {
         val connection: Connection,
         val session: Session,
         val share: DiskShare,
+        val usage: StickyUsage = StickyUsage(),
     )
+
+    // Shared by epoch copies. An idle player must never tear down a sibling file.
+    private class StickyUsage {
+        var files = 0
+        var lastRead = 0L
+        var retirement: Job? = null
+    }
+
+    internal fun noteStickyRead(share: DiskShare) {
+        synchronized(reusableStickyLock) {
+            reusableStickies.firstOrNull { it.share === share }?.usage?.lastRead = System.currentTimeMillis()
+        }
+    }
+
+    private fun <T> withStickyFile(share: DiskShare, path: String, block: (com.hierynomus.smbj.share.File, Long) -> T): T {
+        val usage = synchronized(reusableStickyLock) {
+            val live = reusableStickies.firstOrNull { it.share === share } ?: throw IOException("SMB share closed")
+            live.usage.apply {
+                retirement?.cancel()
+                retirement = null
+                files++
+                lastRead = System.currentTimeMillis()
+            }
+        }
+        try {
+            return withSmbTrafficTag { openFileOnShare(share, path, block) }
+        } finally {
+            synchronized(reusableStickyLock) {
+                usage.files--
+                if (usage.files == 0) {
+                    val idle = System.currentTimeMillis() - usage.lastRead
+                    usage.retirement = gatewayScope.launch {
+                        delay((com.hippo.ehviewer.library.VideoBackendHolder.IDLE_MS - idle).coerceAtLeast(0L))
+                        val old = synchronized(reusableStickyLock) {
+                            if (usage.files != 0 || usage.retirement !== coroutineContext[Job]) return@launch
+                            val live = reusableStickies.firstOrNull { it.usage === usage } ?: return@launch
+                            reusableStickies.remove(live)
+                            live
+                        }
+                        retireReusable(old, "idle")
+                    }
+                }
+            }
+        }
+    }
 
     private const val STICKY_SHARE_SLOTS = 2
     private val reusableStickyLock = Any()
@@ -3626,7 +3672,7 @@ object SmbGateway {
                 logcat {
                     "SmbGateway: sticky reuse ${reused.key} file=${PrivacyLog.file(path)}"
                 }
-                return withSmbTrafficTag { openFileOnShare(reused.share, path, block) }
+                return withStickyFile(reused.share, path, block)
             } catch (e: Throwable) {
                 // Closing this file (player done, warm-cache trim) must not drop the
                 // TCP. Other HTTP requests still have files open on it.
@@ -3662,7 +3708,17 @@ object SmbGateway {
                 }
             }
         }
-        return withSmbTrafficTag { openFileOnShare(share, path, block) }
+        try {
+            return withStickyFile(share, path, block)
+        } catch (e: Throwable) {
+            // A newly installed session can die on its first file too. Never evict
+            // the replacement session or siblings on a normal seek/file close.
+            if (e !is CancellationException && !isFileHandleAbortError(e) && isTransportError(e)) {
+                synchronized(reusableStickyLock) { reusableStickies.firstOrNull { it.share === share } }
+                    ?.let { retireReusable(it, "first-file-fail") }
+            }
+            throw e
+        }
     }
 
     private fun <T> withSmbTrafficTag(block: () -> T): T {

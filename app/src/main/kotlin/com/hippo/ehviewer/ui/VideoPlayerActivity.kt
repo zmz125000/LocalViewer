@@ -65,6 +65,7 @@ import com.hippo.ehviewer.image.hdr.StillExportTarget
 import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
+import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.Media3AudioBoostProcessor
@@ -185,6 +186,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (application as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this, true)
         subtitleHistory = Settings.media3SubtitleHistory.value
         requestedHdrMode = Settings.media3HdrToneMapping.value
         loopMode = VideoLoopMode.entries.getOrNull(Settings.media3VideoLoopMode.value) ?: VideoLoopMode.NEXT
@@ -357,6 +359,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         InternalVideoPlaylistRegistry.remove(playlistSessionId)
         playlistSessionId = null
         playerView = null
+        (application as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this, false)
         super.onDestroy()
     }
 
@@ -1162,6 +1165,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                     updatePipParams()
                 }
 
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (player === exo && network) CurrentNetworkVideoPlay.touch()
+                }
+
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (player !== exo) return
                     updatePipParams()
@@ -1468,9 +1475,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         val icon = Icon.createWithResource(
             this,
             if (playing) {
-                androidx.media3.ui.R.drawable.exo_icon_pause
+                R.drawable.ic_video_pause
             } else {
-                androidx.media3.ui.R.drawable.exo_icon_play
+                R.drawable.ic_video_play
             },
         )
         val pending = PendingIntent.getBroadcast(

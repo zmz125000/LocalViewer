@@ -88,6 +88,21 @@ import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.library.safFolderLabel
 import okio.Path.Companion.toPath
 
+@Composable
+private fun rememberHistoryCoverKey(info: GalleryInfo): String? {
+    val stored = remember(info.gid, info.thumbKey, info.token, info.uploader) { historyCoverKey(info) }
+    if (info.category != com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) return stored
+    return androidx.compose.runtime.key(info.gid, stored, info.uploader) {
+        androidx.compose.runtime.produceState(stored) {
+            value = withIOContext {
+                HistoryThumbKey.resolveReadablePath(stored) ?: runCatching {
+                    com.hippo.ehviewer.ui.music.MusicHistory.recoverCover(info)
+                }.getOrNull() ?: stored
+            }
+        }.value
+    }
+}
+
 /** Prefer stored [GalleryInfo.thumbKey]; for network archives / videos derive the logical cover key. */
 private fun historyCoverKey(info: GalleryInfo): String? {
     info.thumbKey?.takeIf { it.isNotBlank() }?.let { return HistoryThumbKey.coerceVideoCoverKey(it) }
@@ -493,9 +508,7 @@ fun HistoryListItem(
     val listDecodePx = CoverThumb.listDecodePx()
     val browseFolderThumbs by Settings.browseFolderThumbs.collectAsState()
     val videoFolderCover by Settings.videoFolderCover.collectAsState()
-    val coverKey = remember(info.gid, info.thumbKey, info.token, info.uploader) {
-        historyCoverKey(info)
-    }
+    val coverKey = rememberHistoryCoverKey(info)
     // Browse dir may store a video cover key; pref off skips paint / resolve effect.
     val displayCoverKey = remember(coverKey, videoFolderCover, info.token) {
         directoryFolderDisplayCoverKey(info, coverKey, videoFolderCover)
@@ -621,9 +634,7 @@ fun HistoryGridItem(
     val nameHeight = captionBelowNameHeight()
     val breakableTitle = remember(info.title) { breakableHistoryTitle(info.title.orEmpty()) }
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
-    val coverKey = remember(info.gid, info.thumbKey, info.token, info.uploader) {
-        historyCoverKey(info)
-    }
+    val coverKey = rememberHistoryCoverKey(info)
     CaptionBelowGridFrame(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -748,9 +759,7 @@ fun HistorySquareGridItem(
     }
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
-    val coverKey = remember(info.gid, info.thumbKey, info.token, info.uploader) {
-        historyCoverKey(info)
-    }
+    val coverKey = rememberHistoryCoverKey(info)
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     ElevatedCard(
         onClick = onClick,
@@ -821,9 +830,7 @@ fun HistoryDirectoryGridItem(
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val browseFolderThumbs by Settings.browseFolderThumbs.collectAsState()
     val videoFolderCover by Settings.videoFolderCover.collectAsState()
-    val coverKey = remember(info.gid, info.thumbKey, info.token, info.uploader) {
-        historyCoverKey(info)
-    }
+    val coverKey = rememberHistoryCoverKey(info)
     val displayCoverKey = remember(coverKey, videoFolderCover, info.token) {
         directoryFolderDisplayCoverKey(info, coverKey, videoFolderCover)
     }
@@ -1110,9 +1117,7 @@ private fun HistoryGridItemCard(
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
-    val coverKey = remember(info.gid, info.thumbKey, info.token, info.uploader) {
-        historyCoverKey(info)
-    }
+    val coverKey = rememberHistoryCoverKey(info)
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,

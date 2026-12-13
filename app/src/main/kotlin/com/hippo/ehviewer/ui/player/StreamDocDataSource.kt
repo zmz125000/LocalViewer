@@ -46,20 +46,22 @@ class StreamDocDataSource(
     private val playhead = AtomicLong(Long.MIN_VALUE)
     private var playheadToken: String? = null
 
+    private fun networkSource(token: String): ArchiveByteSource {
+        val entry = StreamDocumentRegistry.get(token)
+            ?: throw IOException("stream token expired or unknown")
+        val openLane = entry.openSource
+            ?: throw IOException("stream token is not a network source")
+        CurrentNetworkVideoPlay.ensureRegistered()
+        return CurrentNetworkVideoPlay.acquire(token) {
+            VideoDirectLinkByteSource.open(openLane = openLane, knownSize = entry.sizeBytes)
+        }
+    }
+
     override fun open(dataSpec: DataSpec): Long {
         if (opened || retainedToken != null) close()
         val token = fixedToken ?: tokenFrom(dataSpec.uri)
         val video = try {
-            openIndependentSource?.invoke() ?: run {
-                val entry = StreamDocumentRegistry.get(token)
-                    ?: throw IOException("stream token expired or unknown")
-                val openLane = entry.openSource
-                    ?: throw IOException("stream token is not a network source")
-                CurrentNetworkVideoPlay.ensureRegistered()
-                CurrentNetworkVideoPlay.acquire(token) {
-                    VideoDirectLinkByteSource.open(openLane = openLane, knownSize = entry.sizeBytes)
-                }
-            }
+            openIndependentSource?.invoke() ?: networkSource(token)
         } catch (e: Throwable) {
             throw IOException("open network video failed: ${e.message}", e)
         }
@@ -120,10 +122,17 @@ class StreamDocDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
-        val src = source ?: return C.RESULT_END_OF_INPUT
+        var src = source ?: return C.RESULT_END_OF_INPUT
         val toRead = minOf(length.toLong(), bytesRemaining).toInt()
-        if (!independent) CurrentNetworkVideoPlay.touch()
         val n = try {
+            // Media3 can resume a buffered stream without another DataSource.open.
+            retainedToken?.let { token ->
+                CurrentNetworkVideoPlay.touch()
+                if (CurrentNetworkVideoPlay.cachedSource(token) !== src) {
+                    src = networkSource(token)
+                    source = src
+                }
+            }
             src.readAt(readPosition, buffer, offset, toRead)
         } catch (e: Throwable) {
             throw IOException("readAt failed at $readPosition: ${e.message}", e)

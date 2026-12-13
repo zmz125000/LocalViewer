@@ -97,6 +97,22 @@ import kotlinx.coroutines.withContext
 import moe.tarsin.snackbar
 import moe.tarsin.string
 
+internal fun visibleHistoryRows() = combine(
+    RemovableHistory.visibleRowsFlow(),
+    Settings.historyHideFolders.valueFlow(),
+    Settings.hiddenFileHistoryMode.valueFlow(),
+    EhDB.hiddenHistoryGidsFlow,
+    Settings.browseManualHiddenItems.valueFlow(),
+) { rows, stored, hiddenMode, hiddenGids, manualHidden ->
+    val filterHidden = hiddenMode != Settings.HIDDEN_FILE_HISTORY_SHOW
+    val afterHiddenFlag = if (filterHidden && hiddenGids.isNotEmpty()) {
+        rows.filterNot { it.gid in hiddenGids }
+    } else {
+        rows
+    }
+    HistoryHidePersist.withoutHiddenFolders(afterHiddenFlag, stored, if (filterHidden) manualHidden else emptySet())
+}
+
 @Destination<RootGraph>
 @Composable
 fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Screen(navigator) {
@@ -120,27 +136,11 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val visibleHistory by rememberInVM {
         mutableStateOf(emptyList<GalleryEntity>()).also { state ->
             viewModelScope.launch {
-                combine(
-                    RemovableHistory.visibleRowsFlow(),
-                    Settings.historyHideFolders.valueFlow(),
-                    Settings.hiddenFileHistoryMode.valueFlow(),
-                    EhDB.hiddenHistoryGidsFlow,
-                    Settings.browseManualHiddenItems.valueFlow(),
-                ) { rows, stored, hiddenMode, hiddenGids, manualHidden ->
-                    val filterHidden = hiddenMode != Settings.HIDDEN_FILE_HISTORY_SHOW
-                    val afterHiddenFlag = if (filterHidden && hiddenGids.isNotEmpty()) {
-                        rows.filterNot { it.gid in hiddenGids }
-                    } else {
-                        rows
-                    }
-                    Triple(afterHiddenFlag, stored, if (filterHidden) manualHidden else emptySet())
+                visibleHistoryRows().collect { shown ->
+                    HistoryListMemory.store(shown)
+                    state.value = shown
+                    historyLoaded = true
                 }
-                    .collect { (rows, stored, manualHidden) ->
-                        val shown = HistoryHidePersist.withoutHiddenFolders(rows, stored, manualHidden)
-                        HistoryListMemory.store(shown)
-                        state.value = shown
-                        historyLoaded = true
-                    }
             }
         }
     }

@@ -62,6 +62,12 @@ object RemovableHistory {
             val indexer = HistoryStorageIndexer()
             emitAll(
                 EhDB.historyListFlow.flatMapLatest { rows ->
+                    rows.forEach { row ->
+                        if (row.category == HISTORY_FILE_CATEGORY_MUSIC) {
+                            val name = LocalHistory.fileNameOfHistory(row)
+                            row.title = com.hippo.ehviewer.ui.music.musicHistoryTitle(name, row.title)
+                        }
+                    }
                     val ids = rows.asSequence()
                         .filter { it.token == LOCAL_GALLERY_TOKEN }
                         .map { it.gid }

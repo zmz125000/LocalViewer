@@ -32,6 +32,16 @@ import kotlinx.serialization.json.jsonPrimitive
 internal class FolderIndexDisk(val sourceDir: File) {
     data class Meta(val version: Int, val configKey: String)
 
+    // Keep tag updates independent of the (potentially much larger) directory listing.
+    private fun musicFile(dir: String) = File(listingFile(sourceDir, dir).path + ".music")
+
+    fun readMusic(dir: String): MutableMap<String, IndexedMusic> = decodeFile<MutableMap<String, IndexedMusic>>(musicFile(dir)) ?: mutableMapOf()
+
+    fun writeMusic(dir: String, tags: Map<String, IndexedMusic>) {
+        val file = musicFile(dir)
+        if (tags.isEmpty()) file.delete() else encodeFile(file, tags)
+    }
+
     fun readMeta(): Meta? {
         val file = metaFile(sourceDir)
         val parsed = decodeFile<FolderIndexMetaFile>(file) ?: return null
@@ -57,7 +67,12 @@ internal class FolderIndexDisk(val sourceDir: File) {
             dir = key,
             entries = compactListingEntries(entries).map(FolderIndexEntryFile::fromRemote),
         )
-        return encodeFile(file, dto)
+        if (!encodeFile(file, dto)) return false
+        if (musicFile(key).isFile) {
+            val tags = readMusic(key)
+            if (tags.retainCurrentMusic(entries)) writeMusic(key, tags)
+        }
+        return true
     }
 
     /**
@@ -68,6 +83,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         val prefix = normalizeDir(relativeDir)
         if (prefix.isEmpty()) return
         listingFile(sourceDir, prefix).delete()
+        musicFile(prefix).delete()
         val subtree = listingSubtree(sourceDir, prefix)
         if (subtree.isDirectory) subtree.deleteRecursively()
     }
@@ -495,4 +511,15 @@ private data class FolderIndexEntryFile(
             )
         }
     }
+}
+
+@Serializable
+internal data class IndexedMusic(val size: Long, val modified: Long, val tags: com.hippo.ehviewer.ui.music.MusicTags)
+
+internal fun MutableMap<String, IndexedMusic>.retainCurrentMusic(entries: List<BrowseEntryRemote>): Boolean {
+    val valid = entries.asSequence().filterIsInstance<BrowseEntryRemote.RegularFile>().mapNotNull { file ->
+        val saved = get(file.name) ?: return@mapNotNull null
+        file.name.takeIf { saved.size == file.size && saved.modified == file.lastModifiedMs }
+    }.toSet()
+    return keys.retainAll(valid)
 }
