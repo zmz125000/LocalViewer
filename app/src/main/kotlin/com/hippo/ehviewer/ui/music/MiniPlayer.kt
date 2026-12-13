@@ -64,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -105,7 +106,8 @@ internal fun phonePlayerMargin(): androidx.compose.ui.unit.Dp {
 }
 
 @Composable
-internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false) {
+internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false, readerBackground: Color? = null) {
+    val inReader = readerBackground != null
     val openFolder = LocalOpenMusicFolder.current
     val queue = player.queue
     if (!player.visible) return
@@ -173,7 +175,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             }
         }
     }
-    val placement = if (docked) {
+    val placement = if (docked || inReader) {
         modifier
     } else {
         val margin = phonePlayerMargin()
@@ -188,7 +190,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     }
     ElevatedCard(
         placement.absoluteOffset { IntOffset(drag.roundToInt(), 0) }
-            .onGloballyPositioned { if (player.docked == docked) player.bounds = it.boundsInRoot() }
+            .onGloballyPositioned { if (inReader || player.docked == docked) player.bounds = it.boundsInRoot() }
             .semantics {
                 dismiss {
                     player.close()
@@ -201,12 +203,12 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     onDragEnd = { settle(kotlin.math.abs(drag) > size.width * 0.3f) },
                 ) { change, delta ->
                     change.consume()
-                    if (!settling) drag += delta
+                    if (!settling) drag = if (inReader) (drag + delta).coerceAtMost(0f) else drag + delta
                 }
             },
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = readerBackground ?: MaterialTheme.colorScheme.surfaceContainerHigh),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (inReader) 0.dp else 3.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
             if (track == null) {
@@ -230,7 +232,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         interactionSource = null,
                         indication = null,
                         onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
-                        onLongClick = { openFolder(track.folderTarget()) },
+                        onLongClick = openFolder?.let { open -> { open(track.folderTarget()) } },
                         onClick = {
                             player.showAlbums = false
                             player.expanded = !expanded
@@ -346,7 +348,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                                         val current = player.index == i
                                         Row(
                                             Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
-                                                .background(if (current) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                                .background(if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                                                 .clickable { player.select(i) }.padding(horizontal = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
@@ -437,6 +439,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
+            option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
             option(R.string.music_play_history, player.playHistory, action = player::togglePlayHistory)
