@@ -177,11 +177,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         modifier
     } else {
         val margin = phonePlayerMargin()
-        val measured = modifier.onSizeChanged { player.height = with(density) { it.height.toDp() } }
+        val inset = if (wide) 20.dp else 8.dp
+        // FAB clearance includes the bottom inset but excludes space above the card.
+        val measured = modifier.padding(top = inset).onSizeChanged { player.height = with(density) { it.height.toDp() } }
         if (margin > 0.dp) {
-            measured.fillMaxWidth().padding(start = margin, end = margin, top = 8.dp, bottom = 24.dp)
+            measured.fillMaxWidth().padding(start = margin, end = margin, bottom = 24.dp)
         } else {
-            measured.padding(if (wide) 20.dp else 8.dp).widthIn(max = 348.dp)
+            measured.padding(start = inset, end = inset, bottom = inset).widthIn(max = 348.dp)
         }
     }
     ElevatedCard(
