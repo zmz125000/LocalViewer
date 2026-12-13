@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import com.hippo.ehviewer.ui.player.StereoMix
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -58,6 +59,8 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
     private var playing = false
     private var advanced = false
     private var baseUs = C.TIME_UNSET
+    private var mixer: StereoMix? = null
+    private var mixed: ByteBuffer? = null
     private var written = 0L
     private var discontinuity = false
 
@@ -78,13 +81,14 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
 
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         val next = audioSinkConfig.format
-        if (!supportsFormat(next) || next.channelCount != 2 || next.sampleRate !in 8000..768000 ||
+        if (!supportsFormat(next) || next.channelCount !in 1..8 || ((dop || nativeDsd) && next.channelCount != 2) || next.sampleRate !in 8000..768000 ||
             (nativeDsd && (width(next.pcmEncoding) != 4 || next.sampleRate !in listOf(88200, 176400, 352800, 705600))) ||
             (dop && (width(next.pcmEncoding) != 2 || next.sampleRate !in listOf(176400, 352800, 705600)))
         ) {
             throw AudioSink.ConfigurationException("Unsupported USB stereo format", next)
         }
-        if (::format.isInitialized && (next.sampleRate != format.sampleRate || next.pcmEncoding != format.pcmEncoding)) flush()
+        if (::format.isInitialized && (next.channelCount != format.channelCount || next.sampleRate != format.sampleRate || next.pcmEncoding != format.pcmEncoding)) flush()
+        mixer = if (next.channelCount == 2) null else StereoMix(next.channelCount, width(next.pcmEncoding))
         format = next
     }
 
@@ -194,10 +198,18 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
             baseUs = presentationTimeUs - written * 1000000L / format.sampleRate
             discontinuity = false
         }
-        val count = UsbIso.write(handle, buffer, buffer.position(), buffer.remaining())
+        val bytes = width(format.pcmEncoding)
+        if (buffer.remaining() % (bytes * format.channelCount) != 0) throw AudioSink.WriteException(-22, format, false)
+        val output = mixed ?: mixer?.convert(buffer)?.also { mixed = it } ?: buffer
+        val count = UsbIso.write(handle, output, output.position(), output.remaining())
         if (count < 0) throw AudioSink.WriteException(count, format, false)
-        buffer.position(buffer.position() + count)
-        written += count / (width(format.pcmEncoding) * 2)
+        val frames = count / (bytes * 2)
+        if (output !== buffer) {
+            output.position(output.position() + count)
+            if (!output.hasRemaining()) mixed = null
+        }
+        buffer.position(buffer.position() + frames * bytes * format.channelCount)
+        written += frames
         return !buffer.hasRemaining()
     }
 
@@ -256,6 +268,7 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
         connection = null
         advanced = false
         baseUs = C.TIME_UNSET
+        mixed = null
         written = 0
     }
 

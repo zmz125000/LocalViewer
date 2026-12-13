@@ -76,4 +76,7 @@
     <string name="music_append_album">アルバムを再生キューに追加</string>
     <string name="music_remove_history">履歴から削除</string>
     <string name="music_track_number">トラック %1$d</string>
+    <string name="video_dialogue_stereo">ステレオ · 会話強調</string>
+    <string name="video_night_stereo">ステレオ · 夜間</string>
+    <string name="video_mono">モノラル</string>
 </resources>

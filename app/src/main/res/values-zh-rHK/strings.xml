@@ -50,4 +50,7 @@
     <string name="music_append_album">將專輯加入播放佇列</string>
     <string name="music_remove_history">從歷史記錄中移除</string>
     <string name="music_track_number">曲目 %1$d</string>
+    <string name="video_dialogue_stereo">立體聲 · 對白增強</string>
+    <string name="video_night_stereo">立體聲 · 夜間</string>
+    <string name="video_mono">單聲道</string>
 </resources>

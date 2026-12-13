@@ -93,7 +93,8 @@ internal class Media3AudioRenderersFactory(
             .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
 
         val outputChannels = when (mode) {
-            Settings.MEDIA3_AUDIO_STEREO -> 2
+            Settings.MEDIA3_AUDIO_MONO -> 1
+            Settings.MEDIA3_AUDIO_STEREO, Settings.MEDIA3_AUDIO_DIALOGUE, Settings.MEDIA3_AUDIO_NIGHT -> 2
             Settings.MEDIA3_AUDIO_DEVICE -> AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null, emptyList())
                 .maxChannelCount.coerceIn(2, 8)
             else -> 0
@@ -103,7 +104,13 @@ internal class Media3AudioRenderersFactory(
             val mixer = Media3ChannelMixingAudioProcessor()
             for (inputChannels in 1..16) {
                 val matrix = when {
+                    mode == Settings.MEDIA3_AUDIO_DIALOGUE && inputChannels in 2..8 ->
+                        ChannelMixingMatrix(inputChannels, 2, stereoWeights(inputChannels, dialogue = true))
                     inputChannels <= outputChannels -> ChannelMixingMatrix.createForConstantGain(inputChannels, inputChannels)
+                    outputChannels == 1 && inputChannels <= 8 -> {
+                        val stereo = stereoWeights(inputChannels)
+                        ChannelMixingMatrix(inputChannels, 1, FloatArray(inputChannels) { (stereo[it * 2] + stereo[it * 2 + 1]) / 2 })
+                    }
                     inputChannels in 3..5 && outputChannels == 2 ->
                         ChannelMixingMatrix.createForConstantPower(inputChannels, 2)
                     inputChannels == 6 && outputChannels == 2 -> surroundToStereo(6)
@@ -114,6 +121,7 @@ internal class Media3AudioRenderersFactory(
             }
             processors += mixer
         }
+        if (mode == Settings.MEDIA3_AUDIO_NIGHT) processors += NightAudioProcessor()
         if (audioBoost != null) processors += audioBoost
         return builder.setAudioProcessors(processors.toTypedArray()).build()
     }
