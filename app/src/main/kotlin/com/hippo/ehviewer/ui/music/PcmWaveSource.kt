@@ -116,16 +116,7 @@ internal class PcmWaveSource(private val raw: ArchiveByteSource) : ArchiveByteSo
         require(format == 1 || (format == 3 && bits == 32) || (format in 6..7 && bits == 8))
         val frame = channels * width
         require(length in frame.toLong()..raw.size - offset && length % width == 0L)
-        val wide = length > 0xffffffffL - 36
-        ByteBuffer.allocate(if (wide) 80 else 44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put(if (wide) "RF64".toByteArray() else "RIFF".toByteArray())
-            putInt(if (wide) -1 else (length + 36).toInt())
-            put("WAVE".toByteArray())
-            if (wide) put("ds64".toByteArray()).putInt(28).putLong(length + 72).putLong(length).putLong(length / frame).putInt(0)
-            put("fmt ".toByteArray()).putInt(16).putShort(format.toShort()).putShort(channels.toShort())
-            putInt(rate).putInt(rate * frame).putShort(frame.toShort()).putShort(bits.toShort())
-            put("data".toByteArray()).putInt(if (wide) -1 else length.toInt())
-        }.array()
+        waveHeader(length, channels, rate, bits, format)
     }
     override val size = header.size + audio.length
 
@@ -150,4 +141,18 @@ internal class PcmWaveSource(private val raw: ArchiveByteSource) : ArchiveByteSo
     }
 
     override fun close() = raw.close()
+}
+
+internal fun waveHeader(length: Long, channels: Int, rate: Int, bits: Int, format: Int = 1): ByteArray {
+    val frame = channels * (bits / 8)
+    val wide = length > 0xffffffffL - 36
+    return ByteBuffer.allocate(if (wide) 80 else 44).order(ByteOrder.LITTLE_ENDIAN).apply {
+        put(if (wide) "RF64".toByteArray() else "RIFF".toByteArray())
+        putInt(if (wide) -1 else (length + 36).toInt())
+        put("WAVE".toByteArray())
+        if (wide) put("ds64".toByteArray()).putInt(28).putLong(length + 72).putLong(length).putLong(length / frame).putInt(0)
+        put("fmt ".toByteArray()).putInt(16).putShort(format.toShort()).putShort(channels.toShort())
+        putInt(rate).putInt(rate * frame).putShort(frame.toShort()).putShort(bits.toShort())
+        put("data".toByteArray()).putInt(if (wide) -1 else length.toInt())
+    }.array()
 }

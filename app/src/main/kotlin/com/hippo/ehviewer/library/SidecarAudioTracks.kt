@@ -7,7 +7,7 @@ object SidecarAudioTracks {
     private val EXTENSIONS = setOf(
         "mka", "ac3", "eac3", "ec3", "dts", "dtshd",
         "aac", "m4a", "m4b", "mp1", "mp2", "mp3", "flac", "opus", "ogg", "oga", "wav",
-        "wma", "aif", "aiff", "aifc", "ape", "au", "snd", "w64", "rf64", "weba", "amr",
+        "wma", "aif", "aiff", "aifc", "ape", "wv", "tak", "au", "snd", "w64", "rf64", "weba", "amr",
     )
 
     fun isAudioFileName(name: String): Boolean {

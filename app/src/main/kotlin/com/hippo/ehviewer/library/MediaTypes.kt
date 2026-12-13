@@ -460,6 +460,8 @@ private fun extraMimeForExtension(ext: String): String? = when (ext) {
     "wma" -> "audio/x-ms-wma"
     "aiff", "aif", "aifc" -> "audio/aiff"
     "ape" -> "audio/x-ape"
+    "wv" -> "audio/x-wavpack"
+    "tak" -> "audio/x-tak"
     "mka" -> "audio/x-matroska"
     "mid", "midi" -> "audio/midi"
     "amr" -> "audio/amr"

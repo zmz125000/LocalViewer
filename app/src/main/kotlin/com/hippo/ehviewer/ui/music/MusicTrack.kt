@@ -61,6 +61,7 @@ internal data class MusicTrack(
         try {
             return when (name.substringAfterLast('.').lowercase()) {
                 "dsf" -> DsfPcmSource(raw)
+                "ape", "wv", "tak" -> LosslessSource(raw)
                 "aif", "aiff", "aifc", "au", "snd", "w64" -> PcmWaveSource(raw)
                 else -> raw
             }
@@ -71,6 +72,19 @@ internal data class MusicTrack(
     }
 
     suspend fun tags(): MusicTags = playbackSource(sticky = false).use { file ->
+        if (file is LosslessSource) {
+            return@use MusicTags(
+                title = file.tag("title"),
+                artist = file.tag("artist"),
+                album = file.tag("album"),
+                albumArtist = file.tag("album artist") ?: file.tag("albumartist"),
+                number = file.tag("track")?.substringBefore('/')?.toIntOrNull(),
+                disc = file.tag("disc")?.substringBefore('/')?.toIntOrNull(),
+                year = file.tag("year") ?: file.tag("date"),
+                rate = file.rate,
+                art = file.cover()?.let { cacheArt(it) },
+            )
+        }
         if (file is DsfPcmSource) {
             val bytes = file.id3() ?: return@use MusicTags(rate = 88200)
             val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200)

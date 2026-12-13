@@ -37,7 +37,10 @@ COMMON_OPTIONS="
     --disable-programs
     --disable-everything
     --disable-avdevice
-    --disable-avformat
+    --enable-avformat
+    --disable-network
+    --enable-demuxer=wv,ape,tak
+    --enable-parser=tak
     --disable-swscale
     --disable-postproc
     --disable-avfilter
