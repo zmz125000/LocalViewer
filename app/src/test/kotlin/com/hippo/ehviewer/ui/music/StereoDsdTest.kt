@@ -26,6 +26,54 @@ class StereoDsdTest {
         }
     }
 
+    // FFmpeg FATE dst/dst-64fs44-2ch.dff and a host build of dst.cpp.
+    @Test
+    fun compressedDstFramesAndSeek() {
+        val library = System.getenv("LV_DST_LIBRARY")
+        assumeTrue(library != null)
+        System.load(requireNotNull(library))
+        sample("dst-64fs44-2ch.dff").use { input ->
+            val layout = input.dffLayout()
+            assertEquals(94080L, layout.length)
+            val decoded = layout.read(input, 0, layout.length.toInt())
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(decoded)
+            assertEquals("ee40773c17776868b67c4690e9d7a0ea8b253bd11c44f876eaed85db6d231f0c", hash.toHexString())
+            assertArrayEquals(decoded.copyOfRange(9200, 12000), layout.read(input, 9200, 2800))
+
+            // Repacketize the reference frames as DST sectors to exercise disc seeking.
+            val sectors = java.io.ByteArrayOutputStream()
+            var offset = 148L
+            repeat(10) { frame ->
+                val length = ByteBuffer.wrap(input.dsdBytes(offset + 4, 8)).long.toInt()
+                val bytes = input.dsdBytes(offset + 12, length)
+                offset += 12 + length + (length and 1)
+                var pos = 0
+                while (pos < bytes.size) {
+                    val n = minOf(2000, bytes.size - pos)
+                    val sector = ByteBuffer.allocate(2048)
+                    sector.put(if (pos == 0) 0x25 else 0x21)
+                    sector.putShort(((if (pos == 0) 0x9000 else 0x1000) or n).toShort())
+                    if (pos == 0) sector.putInt(frame shl 8)
+                    sector.put(bytes, pos, n)
+                    sectors.write(sector.array())
+                    pos += n
+                }
+            }
+            val disc = object : ArchiveByteSource {
+                val data = sectors.toByteArray()
+                override val size = data.size.toLong()
+                override fun close() = Unit
+                override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
+                    data.copyInto(buf, off, offset.toInt(), offset.toInt() + len)
+                    return len
+                }
+            }
+            val frames = disc.discFrames(0, disc.size, 2, true)
+            assertArrayEquals(decoded, frames.read(0, decoded.size))
+            assertArrayEquals(decoded.copyOfRange(9200, 12000), frames.read(9200, 2800))
+        }
+    }
+
     @Test
     fun everyDsdByte() {
         for ((name, hash) in listOf(
@@ -71,6 +119,10 @@ class StereoDsdTest {
     fun sacdAlbumAndTrackSeeks() {
         sample("陳慧嫻 - Get Up & Dance.iso").use { input ->
             val layout = input.sacdLayout()
+            val framed = input.discFrames(layout.start, layout.start + layout.length / 2016 * 2048, 2, false)
+            for (offset in listOf(0L, 9390L, 847200L, 84600L, 432L)) {
+                assertArrayEquals(layout.read(input, offset, 12000), framed.read(offset, 12000))
+            }
             val album = requireNotNull(layout.album)
             assertEquals("Get Up & Dance", album.album)
             val tracks = requireNotNull(album.cue)

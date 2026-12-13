@@ -24,7 +24,7 @@ internal class UnsupportedUsbRate(val rate: Int) : IllegalStateException("No com
 @Keep
 internal object UsbIso {
     external fun speed(fd: Int): Int
-    external fun start(fd: Int, rate: Int, width: Int, slot: Int, ep: Int, capacity: Int, pps: Int, fb: Int, fbSize: Int, dop: Boolean): Long
+    external fun start(fd: Int, rate: Int, width: Int, slot: Int, ep: Int, capacity: Int, pps: Int, fb: Int, fbSize: Int, dop: Boolean, nativeDsd: Boolean): Long
     external fun write(handle: Long, buffer: ByteBuffer, offset: Int, size: Int): Int
     external fun position(handle: Long): Long
     external fun play(handle: Long, playing: Boolean)
@@ -40,13 +40,13 @@ internal fun UsbManager.audioDevice(): UsbDevice? = deviceList.values.firstOrNul
 }
 
 @UnstableApi
-internal class UsbHostFactory(context: Context, private val device: UsbDevice, private val dop: Boolean) : DefaultRenderersFactory(context) {
-    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink = UsbHostSink(context, device, dop)
+internal class UsbHostFactory(context: Context, private val device: UsbDevice, private val dop: Boolean, private val nativeDsd: Boolean) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink = UsbHostSink(context, device, dop, nativeDsd)
 }
 
 // The delegate supplies Media3's configuration plumbing only. No audio buffers go to AudioTrack.
 @UnstableApi
-private class UsbHostSink(context: Context, private val device: UsbDevice, private val dop: Boolean) :
+private class UsbHostSink(context: Context, private val device: UsbDevice, private val dop: Boolean, private val nativeDsd: Boolean) :
     ForwardingAudioSink(DefaultAudioSink.Builder(context).build()) {
     private val manager = context.getSystemService(UsbManager::class.java)
     private var connection: UsbDeviceConnection? = null
@@ -79,6 +79,7 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         val next = audioSinkConfig.format
         if (!supportsFormat(next) || next.channelCount != 2 || next.sampleRate !in 8000..768000 ||
+            (nativeDsd && (width(next.pcmEncoding) != 4 || next.sampleRate !in listOf(88200, 176400, 352800, 705600))) ||
             (dop && (width(next.pcmEncoding) != 2 || next.sampleRate !in listOf(176400, 352800, 705600)))
         ) {
             throw AudioSink.ConfigurationException("Unsupported USB stereo format", next)
@@ -142,7 +143,12 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
         }
         val bytes = width(format.pcmEncoding)
         val profiles = usbAudioProfiles(usb.rawDescriptors).filter {
-            it.bits >= (if (dop) 24 else bytes * 8)
+            // Limit native playback to U32_BE RAW_DATA families identified by Linux snd-usb-audio.
+            if (nativeDsd) {
+                it.rawDsd && it.slot == 4 && it.bits == 32 && device.vendorId in listOf(0x152a, 0x20b1, 0x292b, 0x2972)
+            } else {
+                !it.rawDsd && it.bits >= (if (dop) 24 else bytes * 8)
+            }
         }.sortedBy { it.slot }
         fun iface(id: Int, alt: Int) = (0 until device.interfaceCount).map(device::getInterface)
             .first { it.id == id && it.alternateSetting == alt }
@@ -163,9 +169,9 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
                 if (usb.controlTransfer(0xa1, 6, profile.cluster, profile.control, cluster, 7, 300) != 7 || cluster[6].toInt() != 2) continue
             }
             if (!usb.setInterface(iface(profile.stream, 0)) || !usb.setRate(profile) || !usb.setInterface(alt)) continue
-            handle = UsbIso.start(fd, format.sampleRate, bytes, profile.slot, profile.endpoint, profile.capacity, pps, profile.feedback, profile.feedbackSize, dop)
+            handle = UsbIso.start(fd, format.sampleRate, bytes, profile.slot, profile.endpoint, profile.capacity, pps, profile.feedback, profile.feedbackSize, dop, nativeDsd)
             if (handle != 0L) {
-                Log.i("UsbHost", "Streaming ${format.sampleRate} Hz, DoP=$dop, $profile")
+                Log.i("UsbHost", "Streaming ${format.sampleRate} Hz, DoP=$dop, native=$nativeDsd, $profile")
                 UsbIso.play(handle, playing)
                 return
             }

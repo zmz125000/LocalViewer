@@ -65,11 +65,13 @@ internal enum class MusicOutput(val label: Int) {
     UsbDirect(R.string.music_direct),
     UsbHostPcm(R.string.music_usb_host_pcm),
     UsbHost(R.string.music_usb_host),
+    UsbNative(R.string.music_usb_native),
     ;
 
-    val usesHost get() = this == UsbHost || this == UsbHostPcm
+    val usesHost get() = this == UsbHost || this == UsbHostPcm || this == UsbNative
     val usesUsb get() = this == Usb || this == UsbDirect || usesHost
 
+    fun usesNative(track: MusicTrack) = this == UsbNative && track.isDsd
     fun usesDop(track: MusicTrack) = this == UsbHost && track.isDsd
 }
 
@@ -499,6 +501,7 @@ internal class MusicPlayer(
     private var usbReceiver: BroadcastReceiver? = null
 
     private var skipHostWarning = initial[Settings.musicSkipHostWarning]
+    private var skipNativeWarning = initial[Settings.musicSkipNativeWarning]
     private var skipDopWarning = initial[Settings.musicSkipDopWarning]
     private var confirmedHost: Pair<Int, MusicOutput>? = null
     var hostWarning by mutableStateOf<MusicOutput?>(null)
@@ -513,7 +516,10 @@ internal class MusicPlayer(
             return
         }
         if (skip) {
-            if (output == MusicOutput.UsbHost) {
+            if (output == MusicOutput.UsbNative) {
+                skipNativeWarning = true
+                Settings.musicSkipNativeWarning.value = true
+            } else if (output == MusicOutput.UsbHost) {
                 skipDopWarning = true
                 Settings.musicSkipDopWarning.value = true
             } else {
@@ -549,7 +555,11 @@ internal class MusicPlayer(
     private var hostReceiver: BroadcastReceiver? = null
 
     private fun prepareHost(player: ExoPlayer, device: UsbDevice) {
-        val skip = if (activeOutput == MusicOutput.UsbHost) skipDopWarning else skipHostWarning
+        val skip = when (activeOutput) {
+            MusicOutput.UsbNative -> skipNativeWarning
+            MusicOutput.UsbHost -> skipDopWarning
+            else -> skipHostWarning
+        }
         if (!skip && confirmedHost != (device.deviceId to activeOutput)) {
             hostWarning = activeOutput
             return
@@ -704,8 +714,14 @@ internal class MusicPlayer(
     private fun fileSource(at: Int, hostRateLimit: Int = 352800): MediaSource {
         val track = queue[at]
         val dop = activeOutput.usesDop(track)
+        val nativeDsd = activeOutput.usesNative(track)
+        val pcmChannels = when {
+            !track.isDsd || activeOutput.usesHost -> emptyList()
+            activeOutput.usesUsb -> usbDevice()?.channelCounts?.toList().orEmpty()
+            else -> listOf(1, 2, 3, 4, 5, 6)
+        }
         val pcmRates = when {
-            !track.isDsd || dop -> emptyList()
+            !track.isDsd || dop || nativeDsd -> emptyList()
             activeOutput == MusicOutput.UsbHostPcm -> DsfPcmSource.DSD_PCM_RATES.filter { it <= hostRateLimit }
             activeOutput.usesUsb -> {
                 val supported = usbDevice()?.sampleRates
@@ -716,14 +732,14 @@ internal class MusicPlayer(
         val remote = if (track.source is com.hippo.ehviewer.ui.main.BrowseCover.Local) {
             null
         } else {
-            MusicPlaybackSource { track.playbackSource(dop = dop, pcmRates = pcmRates) }.also { remoteSources[at] = it }
+            MusicPlaybackSource { track.playbackSource(dop = dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels) }.also { remoteSources[at] = it }
         }
         val defaults = DefaultExtractorsFactory()
         val extractors = when (track.name.substringAfterLast('.').lowercase()) {
             "dts", "dtshd" -> ExtractorsFactory { arrayOf(RawDtsExtractor(), *defaults.createExtractors()) }
             else -> defaults
         }
-        val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource(dop = dop, pcmRates = pcmRates) }
+        val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource(dop = dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels) }
         val source = ProgressiveMediaSource.Factory(data, extractors)
             .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
         val entry = track.entry ?: return source
@@ -775,7 +791,7 @@ internal class MusicPlayer(
         }
         val factory = (
             if (host != null) {
-                UsbHostFactory(context, host, activeOutput.usesDop(track))
+                UsbHostFactory(context, host, activeOutput.usesDop(track), activeOutput.usesNative(track))
             } else {
                 directProcessor?.factory(context) ?: DefaultRenderersFactory(context)
             }

@@ -56,13 +56,13 @@ internal data class MusicTrack(
         else -> throw IOException(name)
     }
 
-    fun playbackSource(sticky: Boolean = true, dop: Boolean = false, pcmRates: List<Int> = emptyList()): ArchiveByteSource {
+    fun playbackSource(sticky: Boolean = true, dop: Boolean = false, pcmRates: List<Int> = emptyList(), nativeDsd: Boolean = false, pcmChannels: List<Int> = emptyList()): ArchiveByteSource {
         val raw = open(sticky)
         try {
             return when (name.substringAfterLast('.').lowercase()) {
-                "dsf" -> DsfPcmSource(raw, dop, pcmRates = pcmRates)
-                "dff" -> DsfPcmSource(raw, dop, raw.dffLayout(), pcmRates)
-                "iso" -> DsfPcmSource(raw, dop, raw.sacdLayout(), pcmRates)
+                "dsf" -> DsfPcmSource(raw, dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels)
+                "dff" -> DsfPcmSource(raw, dop, raw.dffLayout(), pcmRates, nativeDsd, pcmChannels)
+                "iso" -> DsfPcmSource(raw, dop, raw.sacdLayout(), pcmRates, nativeDsd, pcmChannels)
                 "ape", "wv", "tak" -> LosslessSource(raw)
                 "aif", "aiff", "aifc", "au", "snd", "w64" -> PcmWaveSource(raw)
                 else -> raw
@@ -94,7 +94,7 @@ internal data class MusicTrack(
             )
         }
         if (file is DsfPcmSource) {
-            val duration = (file.size - 44) * 1000 / (88200 * 4)
+            val duration = file.durationMs
             val bytes = file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
             val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200, durationMs = duration)
             val metadata = MediaMetadata.Builder()

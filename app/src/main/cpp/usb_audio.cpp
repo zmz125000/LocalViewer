@@ -37,7 +37,7 @@ struct Transfer {
 
 struct Stream {
     int fd, rate, width, slot, capacity, packetsPerSecond;
-    bool dop;
+    bool dop, nativeDsd;
     std::vector<uint8_t> ring;
     std::mutex lock;
     std::condition_variable wake;
@@ -51,9 +51,9 @@ struct Stream {
     uint64_t phase = 0, step = 0;
     uint8_t marker = 5;
 
-    Stream(int fd, int rate, int width, int slot, int capacity, int pps, bool dop)
+    Stream(int fd, int rate, int width, int slot, int capacity, int pps, bool dop, bool nativeDsd = false)
         : fd(fd), rate(rate), width(width), slot(slot), capacity(capacity),
-          packetsPerSecond(pps), dop(dop), ring(rate / 4 * width * 2) {
+          packetsPerSecond(pps), dop(dop), nativeDsd(nativeDsd), ring(rate / 4 * width * 2) {
         step = (uint64_t(rate) << 32) / pps;
     }
 
@@ -87,7 +87,7 @@ struct Stream {
                 for (int c = 0; c < 2; ++c) {
                     for (int b = 0; b < slot - width - int(dop); ++b) *out++ = 0;
                     for (int b = 0; b < width; ++b) {
-                        *out++ = data ? ring[read++] : (dop ? 0x69 : 0);
+                        *out++ = data ? ring[read++] : (dop || nativeDsd ? 0x69 : 0);
                     }
                     if (dop) *out++ = marker;
                 }
@@ -200,11 +200,12 @@ USB_METHOD(jint, speed)(JNIEnv*, jobject, jint fd) {
     return ioctl(fd, USBDEVFS_GET_SPEED);
 }
 USB_METHOD(jlong, start)(JNIEnv*, jobject, jint fd, jint rate, jint width, jint slot, jint ep,
-                         jint capacity, jint pps, jint fb, jint fbSize, jboolean dop) {
+                         jint capacity, jint pps, jint fb, jint fbSize, jboolean dop, jboolean nativeDsd) {
+    if (nativeDsd && (dop || width != 4 || slot != 4)) return 0;
     if (rate < 8000 || rate > 768000 || width < 2 || slot > 4 || width + int(dop) > slot ||
         pps < 125 || pps > 8000 || capacity > 1024 || capacity < ((rate + pps - 1) / pps) * slot * 2 ||
         (fb && fbSize != 3 && fbSize != 4)) return 0;
-    auto* s = new Stream(fd, rate, width, slot, capacity, pps, dop);
+    auto* s = new Stream(fd, rate, width, slot, capacity, pps, dop, nativeDsd);
     for (int i = 0; i < 8; ++i) s->transfers[i].init(ep, std::max(1, pps / 500), capacity);
     if (fb) {
         auto& t = s->transfers[8];

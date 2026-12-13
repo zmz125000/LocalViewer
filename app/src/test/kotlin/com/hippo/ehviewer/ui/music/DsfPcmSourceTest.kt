@@ -8,12 +8,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DsfPcmSourceTest {
-    private fun source(rate: Int, dop: Boolean = false, rates: List<Int> = emptyList()): DsfPcmSource {
-        val bytes = ByteArray(92 + 4 * 4096 + 10)
+    private fun source(rate: Int, dop: Boolean = false, rates: List<Int> = emptyList(), native: Boolean = false, channels: Int = 2, supported: List<Int> = emptyList()): DsfPcmSource {
+        val bytes = ByteArray(92 + 2 * channels * 4096 + 10)
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("DSD ".toByteArray())
             putLong(20, bytes.size - 10L)
-            putInt(52, 2)
+            putInt(52, channels)
             putInt(56, rate)
             putInt(60, 1)
             putLong(64, 65536)
@@ -23,7 +23,7 @@ class DsfPcmSourceTest {
         }
         bytes.fill(-1, 92, 92 + 4096)
         bytes.fill(-1, 92 + 3 * 4096, 92 + 4 * 4096)
-        if (dop) {
+        if (dop || native) {
             bytes[92] = 1
             bytes[93] = 2
             bytes[92 + 4096] = 4
@@ -41,12 +41,44 @@ class DsfPcmSourceTest {
             },
             dop,
             pcmRates = rates,
+            nativeDsd = native,
+            pcmChannels = supported,
         )
     }
 
     @Test
+    fun nativeWordsPreserveTimeAndChannelOrder() {
+        for (rate in dsdRates) {
+            val file = source(rate, native = true)
+            val header = ByteBuffer.wrap(file.dsdBytes(0, 44)).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(rate / 32, header.getInt(24))
+            assertEquals(32, header.getShort(34).toInt())
+            assertArrayEquals(byteArrayOf(-128, 64, -1, -1, 32, 16, 0, 0), file.dsdBytes(44, 8))
+        }
+    }
+
+    @Test
+    fun surroundDownmixAndDirectRejection() {
+        for (channels in 3..6) {
+            val surround = source(2822400, channels = channels, supported = listOf(channels))
+            val wav = ByteBuffer.wrap(surround.dsdBytes(0, 44)).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(channels, wav.getShort(22).toInt())
+            assertEquals(16, wav.getShort(34).toInt())
+            assertEquals(2048 * channels * 2, wav.getInt(40))
+            val samples = ByteBuffer.wrap(surround.dsdBytes(44 + 10L * channels * 2, channels * 2)).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(32767, samples.getShort(0).toInt())
+            assertEquals(-32767, samples.getShort(2).toInt())
+            val pcm = source(2822400, channels = channels)
+            val frame = ByteBuffer.wrap(pcm.dsdBytes(128, 4)).order(ByteOrder.LITTLE_ENDIAN)
+            check(frame.getShort(0) > frame.getShort(2))
+            check(runCatching { source(2822400, dop = true, channels = channels) }.isFailure)
+            check(runCatching { source(2822400, native = true, channels = channels) }.isFailure)
+        }
+    }
+
+    @Test
     fun dopPayloadPreservesDsdBitsAndChannelOrderAcrossSeeks() {
-        for (rate in listOf(2822400, 5644800, 11289600)) {
+        for (rate in dsdRates) {
             val file = source(rate, dop = true)
             val header = ByteArray(44)
             assertEquals(44, file.readAt(0, header, 0, 44))
@@ -61,7 +93,7 @@ class DsfPcmSourceTest {
 
     @Test
     fun usbPcmRatesPreserveDurationAndRespectDacLimit() {
-        for (rate in listOf(2822400, 5644800, 11289600)) {
+        for (rate in dsdRates) {
             for (limit in DsfPcmSource.DSD_PCM_RATES) {
                 val file = source(rate, rates = DsfPcmSource.DSD_PCM_RATES.filter { it <= limit })
                 val wav = ByteBuffer.wrap(file.dsdBytes(0, 44)).order(ByteOrder.LITTLE_ENDIAN)
@@ -75,7 +107,7 @@ class DsfPcmSourceTest {
 
     @Test
     fun stereoAndSeekAcrossDsfBlocks() {
-        for (rate in listOf(2822400, 5644800, 11289600)) {
+        for (rate in dsdRates) {
             val file = source(rate)
             val pcm = ByteArray(file.size.toInt())
             var offset = 0
