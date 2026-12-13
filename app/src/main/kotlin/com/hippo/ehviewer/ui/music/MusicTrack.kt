@@ -166,10 +166,18 @@ internal fun MusicTags.albumTitle(fallback: String, cue: PlaylistEntry? = null):
     return "$albumName · $performer"
 }
 
+// Resolve generated CUE labels at display time, including older cached English fallbacks.
+internal fun MusicTrack.untitledCueNumber(): Int? {
+    val part = entry ?: return null
+    if (playlist != null && !playlist.name.endsWith(".cue", true)) return null
+    val number = part.trackNumber ?: (part.ordinal + 1)
+    return number.takeIf { part.title.isNullOrBlank() || part.title == "Track $number" }
+}
+
 internal fun MusicTags.caption(fileName: String): String {
     val label = title ?: fileName
     val track = number?.takeIf { it > 0 } ?: return label
-    if (label == "Track $track" || label.takeWhile(Char::isDigit).toIntOrNull() == track) return label
+    if (label.takeWhile(Char::isDigit).toIntOrNull() == track) return label
     return "$track. $label"
 }
 
