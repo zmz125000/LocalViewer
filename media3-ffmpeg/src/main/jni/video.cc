@@ -1,3 +1,7 @@
+#include "thumbnail.h"
+#include <algorithm>
+#include <cmath>
+#include <vector>
 #include <jni.h>
 #include <memory>
 #ifdef __ANDROID__
@@ -21,10 +25,10 @@ struct Video {
     avcodec_free_context(&codec);
   }
 
-  bool draw(uint8_t *pixels, int stride) {
+  bool draw(uint8_t *pixels, int stride, int outW, int outH, AVPixelFormat output) {
     int w = frame->width, h = frame->height;
     scale = sws_getCachedContext(scale, w, h, static_cast<AVPixelFormat>(frame->format),
-                                 w, h, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+                                 outW, outH, output, SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (!scale) return false;
     const int *matrix = sws_getCoefficients(frame->colorspace == AVCOL_SPC_BT709 ||
         (frame->colorspace == AVCOL_SPC_UNSPECIFIED && h >= 720) ? SWS_CS_ITU709 : SWS_CS_DEFAULT);
@@ -32,7 +36,7 @@ struct Video {
                              matrix, 1, 0, 65536, 65536);
     uint8_t *dest[4] = {pixels};
     int lines[4] = {stride};
-    return sws_scale(scale, frame->data, frame->linesize, 0, h, dest, lines) == h;
+    return sws_scale(scale, frame->data, frame->linesize, 0, h, dest, lines) == outH;
   }
 };
 }
@@ -107,7 +111,7 @@ VIDEO(jboolean, render)(JNIEnv *env, jclass, jlong handle, jobject surface) {
       !ANativeWindow_setBuffersGeometry(window, w, h, WINDOW_FORMAT_RGBA_8888)) {
     if (!ANativeWindow_lock(window, &buffer, nullptr)) {
       ok = buffer.width == w && buffer.height == h && buffer.format == WINDOW_FORMAT_RGBA_8888 &&
-           v.draw(static_cast<uint8_t *>(buffer.bits), buffer.stride * 4);
+           v.draw(static_cast<uint8_t *>(buffer.bits), buffer.stride * 4, w, h, AV_PIX_FMT_RGBA);
       ok = !ANativeWindow_unlockAndPost(window) && ok;
     }
   }
@@ -125,4 +129,93 @@ VIDEO(void, reset)(JNIEnv *, jclass, jlong handle) {
 
 VIDEO(void, close)(JNIEnv *, jclass, jlong handle) {
   delete reinterpret_cast<Video *>(handle);
+}
+
+namespace {
+// Decode one sync picture with no frame-thread delay. Scale before crossing JNI.
+jintArray thumbnail(JNIEnv *env, Video &v, int edge, float aspect) {
+  int status = avcodec_receive_frame(v.codec, v.frame);
+  if (status == AVERROR(EAGAIN)) {
+    avcodec_send_packet(v.codec, nullptr);
+    status = avcodec_receive_frame(v.codec, v.frame);
+  }
+  if (status < 0 || edge < 1 || edge > 2048) return nullptr;
+  if (aspect == 1.f && v.frame->sample_aspect_ratio.den > 0)
+    aspect = av_q2d(v.frame->sample_aspect_ratio);
+  if (!(aspect > 0 && aspect <= 32)) aspect = 1;
+  double width = v.frame->width * aspect, height = v.frame->height;
+  double scale = std::min(1., edge / std::max(width, height));
+  int w = std::max(1, static_cast<int>(std::round(width * scale)));
+  int h = std::max(1, static_cast<int>(std::round(height * scale)));
+  int stride = (w + 15) & ~15;
+  std::vector<jint> pixels(stride * h + 16);
+  if (!v.draw(reinterpret_cast<uint8_t *>(pixels.data()), stride * 4, w, h, AV_PIX_FMT_BGRA))
+    return nullptr;
+  // Little-endian BGRA words are Android ARGB colors. Prefix dimensions and stride.
+  jint header[] = {w, h, stride};
+  auto result = env->NewIntArray(3 + stride * h);
+  if (result) {
+    env->SetIntArrayRegion(result, 0, 3, header);
+    env->SetIntArrayRegion(result, 3, stride * h, pixels.data());
+  }
+  return result;
+}
+
+bool prepare(Video &v, const AVCodec *decoder) {
+  if (!decoder || decoder->type != AVMEDIA_TYPE_VIDEO || !v.packet || !v.frame) return false;
+  v.codec = avcodec_alloc_context3(decoder);
+  if (!v.codec) return false;
+  v.codec->thread_count = 1;
+  v.codec->max_pixels = 4096 * 2304;
+  return true;
+}
+}
+
+jintArray decodeThumbnail(JNIEnv *env, const AVCodecParameters *params, const AVPacket *packet,
+                          int edge, float aspect) {
+  Video v;
+  if (!prepare(v, avcodec_find_decoder(params->codec_id)) ||
+      avcodec_parameters_to_context(v.codec, params) < 0 ||
+      avcodec_open2(v.codec, v.codec->codec, nullptr) < 0 ||
+      avcodec_send_packet(v.codec, packet) < 0) return nullptr;
+  return thumbnail(env, v, edge, aspect);
+}
+
+THUMB(jintArray, decodeIndexed)(JNIEnv *env, jobject, jstring name, jint width, jint height,
+                                jbyteArray extra, jobjectArray units, jint edge, jfloat aspect) {
+  auto chars = env->GetStringUTFChars(name, nullptr);
+  if (!chars) return nullptr;
+  auto decoder = avcodec_find_decoder_by_name(chars);
+  env->ReleaseStringUTFChars(name, chars);
+  Video v;
+  if (!prepare(v, decoder)) return nullptr;
+  auto c = v.codec;
+  if (width > 0 && height > 0) {
+    c->width = width;
+    c->height = height;
+  }
+  int size = env->GetArrayLength(extra);
+  if (size) {
+    c->extradata = static_cast<uint8_t *>(av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE));
+    if (!c->extradata) return nullptr;
+    c->extradata_size = size;
+    env->GetByteArrayRegion(extra, 0, size, reinterpret_cast<jbyte *>(c->extradata));
+    if (env->ExceptionCheck()) return nullptr;
+  }
+  if (avcodec_open2(c, decoder, nullptr) < 0) return nullptr;
+  for (int i = 0; i < env->GetArrayLength(units); ++i) {
+    auto bytes = static_cast<jbyteArray>(env->GetObjectArrayElement(units, i));
+    if (!bytes) return nullptr;
+    int n = env->GetArrayLength(bytes);
+    if (!n || av_new_packet(v.packet, n) < 0) return nullptr;
+    env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(v.packet->data));
+    env->DeleteLocalRef(bytes);
+    if (env->ExceptionCheck()) return nullptr;
+    v.packet->flags |= AV_PKT_FLAG_KEY;
+    int status = avcodec_send_packet(c, v.packet);
+    av_packet_unref(v.packet);
+    if (status == AVERROR(EAGAIN)) break;
+    if (status < 0) return nullptr;
+  }
+  return thumbnail(env, v, edge, aspect);
 }

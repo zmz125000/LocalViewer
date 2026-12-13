@@ -61,7 +61,7 @@ class ZipAsDirHistoryThumbTest {
             LocalHistory.zipOrRemoteThumbKey(3L, "share", "Shows", "b.mkv", smb = false),
         )
         assertEquals(
-            null,
+            HistoryThumbKey.videoSmb(3L, "share/Shows/old.avi"),
             LocalHistory.zipOrRemoteThumbKey(3L, "share", "Shows", "old.avi", smb = true),
         )
         assertEquals(
@@ -73,7 +73,7 @@ class ZipAsDirHistoryThumbTest {
             LocalHistory.zipOrRemoteThumbKey(3L, "share", "pack.zip", "01.jpg", smb = true),
         )
         assertEquals(
-            null,
+            HistoryThumbKey.videoSmb(3L, "Shows/old.wmv"),
             HistoryThumbKey.looseRemoteCoverKey(smb = true, sourceId = 3L, remoteRelativeFile = "Shows/old.wmv"),
         )
         assertEquals(

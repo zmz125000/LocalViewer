@@ -1,4 +1,4 @@
-#include <jni.h>
+#include "thumbnail.h"
 #include <memory>
 #include <vector>
 extern "C" {
@@ -48,12 +48,9 @@ struct Legacy {
     return l.offset = pos;
   }
 
-  bool open() {
-    auto cls = env->GetObjectClass(source);
-    readAt = env->GetMethodID(cls, "readAt", "(J[B)I");
-    track = env->GetMethodID(cls, "track", "(IZLjava/lang/String;II[BLjava/lang/String;F)V");
-    sample = env->GetMethodID(cls, "sample", "(IJZ[B)V");
-    if (!readAt || !track || !sample || !format || !pkt) return false;
+  bool openInput(bool thumbnail) {
+    readAt = env->GetMethodID(env->GetObjectClass(source), "readAt", "(J[B)I");
+    if (!readAt || !format || !pkt) return false;
     auto buf = static_cast<uint8_t *>(av_malloc(65536));
     if (!buf) return false;
     io = avio_alloc_context(buf, 65536, 0, this, read, nullptr, size > 0 ? seek : nullptr);
@@ -64,11 +61,25 @@ struct Legacy {
     format->flags |= AVFMT_FLAG_CUSTOM_IO | AVFMT_FLAG_GENPTS;
     format->pb = io;
     format->max_streams = 64;
-    format->probesize = 2 * 1024 * 1024;
-    format->max_analyze_duration = 1500000;
+    format->probesize = thumbnail ? 262144 : 2 * 1024 * 1024;
+    format->max_analyze_duration = thumbnail ? 250000 : 1500000;
+    if (thumbnail) {
+      format->skip_estimate_duration_from_pts = 1;
+      format->max_index_size = 1024 * 1024;
+    }
     if (avformat_open_input(&format, nullptr, nullptr, nullptr) < 0 ||
-        env->ExceptionCheck() || avformat_find_stream_info(format, nullptr) < 0 ||
         env->ExceptionCheck()) return false;
+    // MPEG-PS identifies its video codec by probing elementary streams.
+    if (thumbnail && strcmp(format->iformat->name, "mpeg")) return true;
+    return avformat_find_stream_info(format, nullptr) >= 0 && !env->ExceptionCheck();
+  }
+
+  bool open() {
+    if (!openInput(false)) return false;
+    auto cls = env->GetObjectClass(source);
+    track = env->GetMethodID(cls, "track", "(IZLjava/lang/String;II[BLjava/lang/String;F)V");
+    sample = env->GetMethodID(cls, "sample", "(IJZ[B)V");
+    if (!track || !sample) return false;
     start = format->start_time == AV_NOPTS_VALUE ? 0 : format->start_time;
     next.resize(format->nb_streams);
     bool video = false;
@@ -171,5 +182,51 @@ LEGACY(jlong, readPacket)(JNIEnv *env, jobject source, jlong handle, jlong seekU
 }
 
 LEGACY(void, close)(JNIEnv *, jobject, jlong handle) {
+  delete reinterpret_cast<Legacy *>(handle);
+}
+
+// Keep the packet alive between the fetch and decode slots. No I/O during decode.
+THUMB(jlong, open)(JNIEnv *env, jobject source, jlong size) {
+  std::unique_ptr<Legacy> l(new Legacy);
+  l->env = env;
+  l->source = source;
+  l->size = size;
+  if (!l->openInput(true)) return 0;
+  for (unsigned i = 0; i < l->format->nb_streams; ++i) {
+    auto st = l->format->streams[i];
+    if (st->codecpar->codec_type != AVMEDIA_TYPE_VIDEO ||
+        (st->disposition & AV_DISPOSITION_ATTACHED_PIC)) st->discard = AVDISCARD_ALL;
+  }
+  return reinterpret_cast<jlong>(l.release());
+}
+
+THUMB(jint, nextPacket)(JNIEnv *env, jobject source, jlong handle) {
+  auto &l = *reinterpret_cast<Legacy *>(handle);
+  l.env = env;
+  l.source = source;
+  av_packet_unref(l.pkt);
+  // Walk forward for another sync sample only if the previous image was dark.
+  for (int n = 0; n < 512; ++n) {
+    if (av_read_frame(l.format, l.pkt) < 0 || env->ExceptionCheck()) break;
+    auto st = l.format->streams[l.pkt->stream_index];
+    auto p = st->codecpar;
+    if (p->codec_type == AVMEDIA_TYPE_VIDEO && !(st->disposition & AV_DISPOSITION_ATTACHED_PIC) &&
+        (l.pkt->flags & AV_PKT_FLAG_KEY) && l.pkt->size > 0 &&
+        p->extradata_size >= 0 && p->extradata_size <= 4194304 && avcodec_find_decoder(p->codec_id))
+      return l.pkt->size;
+    av_packet_unref(l.pkt);
+  }
+  return 0;
+}
+
+THUMB(jintArray, decodePacket)(JNIEnv *env, jobject, jlong handle, jint edge) {
+  auto &l = *reinterpret_cast<Legacy *>(handle);
+  auto st = l.format->streams[l.pkt->stream_index];
+  auto sar = av_guess_sample_aspect_ratio(l.format, st, nullptr);
+  return decodeThumbnail(env, st->codecpar, l.pkt, edge,
+                         sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1.f);
+}
+
+THUMB(void, close)(JNIEnv *, jobject, jlong handle) {
   delete reinterpret_cast<Legacy *>(handle);
 }

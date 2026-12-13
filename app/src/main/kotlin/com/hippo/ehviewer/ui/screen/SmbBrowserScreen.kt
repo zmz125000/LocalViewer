@@ -113,7 +113,6 @@ import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.isMobiContainerFileName
 import com.hippo.ehviewer.library.isPdfFileName
 import com.hippo.ehviewer.library.isPdfOrEbookFileName
-import com.hippo.ehviewer.library.isPlatformVideoThumbFileName
 import com.hippo.ehviewer.library.isShallowIncompleteListing
 import com.hippo.ehviewer.library.isSolidArchiveFileName
 import com.hippo.ehviewer.library.isStreamableArchiveFileName
@@ -2963,8 +2962,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 return BrowseCover.SmbArchive(sourceId, remote)
                             }
                             if (isVideoFileName(leaf)) {
-                                // Blocked containers are not thumbs. Zip-as-dir members are not either.
-                                if (!isPlatformVideoThumbFileName(leaf)) return null
                                 if (zipMemberCover(dir.relativeName, fileName) != null) return null
                                 return BrowseCover.Smb(sourceId, remote)
                             }

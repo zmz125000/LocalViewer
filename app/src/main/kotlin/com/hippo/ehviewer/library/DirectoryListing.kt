@@ -1355,7 +1355,7 @@ fun classifyRemoteListingWithPeeks(
                         val leafName: String,
                         val relativeName: String,
                         val lastModifiedMs: Long = 0L,
-                        /** Platform-video basename under [relativeName]. Blocked containers stay unset. */
+                        /** Video basename under [relativeName]. */
                         val coverFileName: String? = null,
                     )
 
@@ -2030,8 +2030,8 @@ private fun firstImageNameInPeek(peek: List<RemoteChild>): String? {
 
 /**
  * Cover for a promoted `@` video folder. Relative to the leaf, so the row can
- * use the same platform-video thumb as a real video directory. Zip interiors
- * and blocked containers stay without a video cover.
+ * use the same video thumb as a real video directory. Zip interiors
+ * stay without a video cover.
  */
 private fun promotedVideoCoverName(
     peek: List<RemoteChild>,
@@ -2044,14 +2044,13 @@ private fun promotedVideoCoverName(
 }
 
 /**
- * Natural-first video basename that [isPlatformVideoThumbFileName] accepts.
- * Blocked containers (avi, wmv, …) are skipped so the next eligible file wins.
+ * Natural-first video basename, including formats handled by FFmpeg.
  */
 private fun firstVideoCoverNameInPeek(peek: List<RemoteChild>): String? {
     var best: String? = null
     for (c in peek) {
         if (c.isDirectory || c.name.startsWith('.') || isProtectedSystemName(c.name)) continue
-        if (!isPlatformVideoThumbFileName(c.name)) continue
+        if (!isVideoFileName(c.name)) continue
         val name = c.name
         if (best == null || naturalCompare(name, best) < 0) best = name
     }

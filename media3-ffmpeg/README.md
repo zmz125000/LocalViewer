@@ -48,3 +48,15 @@ Run `./media3-ffmpeg/test-metadata.sh /path/to/clean/FFmpeg` on Linux to build
 the host JNI probe and generate temporary tagged fixtures. Set `JAVA_HOME`
 to the JDK and `FFMPEG` to an FFmpeg executable with libmp3lame, libvorbis
 and libopus enabled. The script uses the configured Android SDK for Gradle.
+
+For thumbnails, the app keeps its MP4, Matroska and TS indexes. It sends
+High 10 AVC keyframes directly to FFmpeg and retries AVC, MPEG-1/2, MPEG-4
+Visual and H.263 keyframes when platform decoding fails. Other containers
+and unrecognized tracks can use libavformat to find early video sync packets.
+This probe uses at most 96 range callbacks and 6 MiB of input. Thumbnail
+decoding runs separately from network fetching and scales to the cache size.
+
+Run `./media3-ffmpeg/test-thumbnails.sh /path/to/clean/FFmpeg` on Linux with
+the same JDK and SDK setup as the metadata test. The fixture generator also
+needs libx264 with 10-bit encoding and libtheora. It checks decoded pixels
+and range reads for legacy containers, WMV in MKV, and High 10 in MKV and MP4.

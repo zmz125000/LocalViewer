@@ -119,10 +119,8 @@ sealed interface VideoThumbnailSource {
  *   handle — app [ON_STOP] closes browse pools and that used to stick `media.extractor`
  *   at 100% CPU. Local = full-file MMR, keyframe seeks **2s → 30s**
  *   ([MediaMetadataRetriever.OPTION_CLOSEST_SYNC] only).
- * - **Blacklist (AVI, WMV/ASF, FLV, MPG/MPEG, VOB, OGV, and any filename containing
- *   Hi10P):** not attempted. No MediaStore thumb, no keyframe index, no MMR. Every
- *   other playable video is attempted. MMR cannot be interrupted, and those containers
- *   often stick it. Hi10P (High 10 AVC) often hangs MediaCodec.
+ * - **Legacy containers and Hi10P:** FFmpeg only. Android extractors can hang on
+ *   these inputs. FFmpeg also handles indexed keyframes rejected by MediaCodec.
  *
  * **Timeout / leave-folder safety:**
  * - MMR runs on [decodePool]. Waiter uses [withTimeout] only — **never**
@@ -458,7 +456,7 @@ object VideoThumbnail {
             return@withIOContext it
         }
         val target = File(directory, "$cacheKey.${OriginDiskCache.THUMB_EXT}")
-        val failure = File(directory, "$cacheKey.failed")
+        val failure = File(directory, "$cacheKey.v2.failed")
         if (shouldSkipFailed(failure)) {
             noteFolderThumbFailure(folderKey, source.cacheIdentity)
             return@withIOContext null
@@ -468,8 +466,7 @@ object VideoThumbnail {
             return@withIOContext null
         }
         if (skipIfPaused(privacyLogLabel(source))) return@withIOContext null
-        // Blacklisted containers and Hi10P filenames never reach MediaCodec or MediaMetadataRetriever.
-        if (!isPlatformVideoThumbFileName(source.fileName)) return@withIOContext null
+        if (!isVideoFileName(source.fileName)) return@withIOContext null
 
         val mutex = pathLocks.getOrPut(source.cacheIdentity) { Mutex() }
         mutex.withLock {
@@ -488,6 +485,7 @@ object VideoThumbnail {
             // files is not stuck on 3 native extractors + 24h failure markers.
             if (source is VideoThumbnailSource.Local &&
                 ZipPaths.parse(source.path) == null &&
+                isPlatformVideoThumbFileName(source.fileName) &&
                 persistOsThumbnail(source, target)
             ) {
                 failure.delete()
@@ -675,9 +673,14 @@ object VideoThumbnail {
                     // Same extract slots as MMR — unbounded keyframe index/decode
                     // from dozens of Compose cells was still possible before admission.
                     extractSemaphore.withPermit {
-                        extractLocalKeyframe(source, gen)?.let { return@withPermit it }
+                        when (val result = extractLocalKeyframe(source, gen)) {
+                            is KeyframeThumbnailer.Result.Frame -> return@withPermit result.bitmap
+                            KeyframeThumbnailer.Result.Transient -> throw TransientVideoThumbException()
+                            is KeyframeThumbnailer.Result.Failed -> if (!result.allowLocalFallback) return@withPermit null
+                            KeyframeThumbnailer.Result.Unsupported -> Unit
+                        }
                         ensureFolder(gen)
-                        extractLocalFrame(source, persistTarget)
+                        if (isPlatformVideoThumbFileName(source.fileName)) extractLocalFrame(source, persistTarget) else null
                     }
                 }
             }
@@ -719,14 +722,11 @@ object VideoThumbnail {
         override suspend fun <T> withSlot(block: suspend () -> T): T = probeSemaphore.withPermit { block() }
     }
 
-    /** Keyframe path for a plain local file; null means "let MMR try". */
-    private suspend fun extractLocalKeyframe(source: VideoThumbnailSource.Local, gen: Long): Bitmap? {
-        val raw = withIOContext { openLocalArchiveByteSource(source.path.toPath()) } ?: return null
+    /** Preserve the decoder result so unsafe tracks cannot fall through to MMR. */
+    private suspend fun extractLocalKeyframe(source: VideoThumbnailSource.Local, gen: Long): KeyframeThumbnailer.Result {
+        val raw = withIOContext { openLocalArchiveByteSource(source.path.toPath()) } ?: return KeyframeThumbnailer.Result.Unsupported
         try {
-            return when (val result = extractKeyframe(raw, source, FetchGate.None)) {
-                is KeyframeThumbnailer.Result.Frame -> result.bitmap
-                else -> null
-            }
+            return extractKeyframe(raw, source, FetchGate.None)
         } finally {
             runCatching { raw.close() }
             ensureFolder(gen)
@@ -744,12 +744,12 @@ object VideoThumbnail {
         gate = gate,
         score = ::visibleSampleCount,
         goodScore = MIN_VISIBLE_SAMPLES,
+        softwareOnly = !isPlatformVideoThumbFileName(source.fileName),
     )
 
     /**
      * SMB / WebDAV / ZIP member. Keyframe path first; an indexed container the sniffer
-     * does not recognize uses an offline snapshot for MMR. Blacklisted containers
-     * and Hi10P filenames never get here. Closes [raw].
+     * does not recognize uses an offline snapshot for MMR. Legacy and Hi10P files skip MMR. Closes [raw].
      */
     private suspend fun extractRemoteFrame(
         raw: ArchiveByteSource,
@@ -762,12 +762,13 @@ object VideoThumbnail {
             if (raw.isRandomAccess) {
                 when (val result = extractKeyframe(raw, source, gate)) {
                     is KeyframeThumbnailer.Result.Frame -> return result.bitmap
-                    KeyframeThumbnailer.Result.Failed -> return null
+                    is KeyframeThumbnailer.Result.Failed -> return null
                     KeyframeThumbnailer.Result.Transient -> throw TransientVideoThumbException()
                     KeyframeThumbnailer.Result.Unsupported -> Unit
                 }
                 ensureFolder(gen)
             }
+            if (!isPlatformVideoThumbFileName(source.fileName)) return null
             val snapshot = gate.withSlot { fetchProbeSnapshot(raw, source) } ?: return null
             ensureFolder(gen)
             return extractSemaphore.withPermit { decodeSnapshot(snapshot, source, persistTarget) }

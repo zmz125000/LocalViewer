@@ -104,7 +104,6 @@ import com.hippo.ehviewer.library.isArchiveFileName
 import com.hippo.ehviewer.library.isDocumentFileName
 import com.hippo.ehviewer.library.isMobiContainerFileName
 import com.hippo.ehviewer.library.isPdfFileName
-import com.hippo.ehviewer.library.isPlatformVideoThumbFileName
 import com.hippo.ehviewer.library.isSolidArchiveFileName
 import com.hippo.ehviewer.library.isSvgFileName
 import com.hippo.ehviewer.library.isVideoFileName
@@ -481,15 +480,15 @@ internal fun BrowseCover.isSvgThumbnail(): Boolean = when (this) {
 }
 
 /**
- * Folder thumb: loose image, platform video frame, or archive/PDF first page.
- * Zip-member videos and blocked containers (avi, wmv, …) are not covers.
+ * Folder thumb: loose image, video frame, or archive/PDF first page.
+ * Zip-member videos are not covers.
  */
 fun directoryBrowseCover(path: Path): BrowseCover? {
     val raw = path.toString()
     val leaf = ZipPaths.memberLeafName(raw) ?: path.name
     if (isSvgFileName(leaf)) return null
     if (isVideoFileName(leaf)) {
-        if (ZipPaths.isZipPath(raw) || !isPlatformVideoThumbFileName(leaf)) return null
+        if (ZipPaths.isZipPath(raw)) return null
         return BrowseCover.Local(path)
     }
     return if (isArchiveFileName(path.name) || isMobiContainerFileName(path.name)) {
@@ -504,7 +503,7 @@ fun BrowseCover.folderVideoThumbSource(knownSizeBytes: Long = 0L): VideoThumbnai
     is BrowseCover.Local -> {
         val raw = path.toString()
         val leaf = ZipPaths.memberLeafName(raw) ?: path.name
-        if (ZipPaths.isZipPath(raw) || !isPlatformVideoThumbFileName(leaf)) {
+        if (ZipPaths.isZipPath(raw) || !isVideoFileName(leaf)) {
             null
         } else {
             VideoThumbnailSource.Local(raw, knownSizeBytes)
@@ -512,7 +511,7 @@ fun BrowseCover.folderVideoThumbSource(knownSizeBytes: Long = 0L): VideoThumbnai
     }
     is BrowseCover.Smb -> {
         val leaf = remoteRelativeFile.substringAfterLast('/').substringAfterLast('\\')
-        if (!isPlatformVideoThumbFileName(leaf)) {
+        if (!isVideoFileName(leaf)) {
             null
         } else {
             VideoThumbnailSource.Smb(sourceId, remoteRelativeFile, knownSizeBytes)
@@ -520,7 +519,7 @@ fun BrowseCover.folderVideoThumbSource(knownSizeBytes: Long = 0L): VideoThumbnai
     }
     is BrowseCover.WebDav -> {
         val leaf = remoteRelativeFile.substringAfterLast('/').substringAfterLast('\\')
-        if (!isPlatformVideoThumbFileName(leaf)) {
+        if (!isVideoFileName(leaf)) {
             null
         } else {
             VideoThumbnailSource.WebDav(sourceId, remoteRelativeFile, knownSizeBytes)

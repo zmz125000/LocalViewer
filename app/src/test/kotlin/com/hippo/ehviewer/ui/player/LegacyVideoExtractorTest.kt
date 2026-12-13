@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.player
 
+import com.hippo.ehviewer.library.videothumb.isHigh10Avc
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

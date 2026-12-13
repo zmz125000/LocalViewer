@@ -114,7 +114,6 @@ import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.isMobiContainerFileName
 import com.hippo.ehviewer.library.isPdfFileName
 import com.hippo.ehviewer.library.isPdfOrEbookFileName
-import com.hippo.ehviewer.library.isPlatformVideoThumbFileName
 import com.hippo.ehviewer.library.isShallowIncompleteListing
 import com.hippo.ehviewer.library.isSolidArchiveFileName
 import com.hippo.ehviewer.library.isStreamableArchiveFileName
@@ -2851,7 +2850,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 return BrowseCover.WebDavArchive(sourceId, remote)
                             }
                             if (isVideoFileName(leaf)) {
-                                if (!isPlatformVideoThumbFileName(leaf)) return null
                                 if (zipMemberCover(dir.relativeName, fileName) != null) return null
                                 return BrowseCover.WebDav(sourceId, remote)
                             }

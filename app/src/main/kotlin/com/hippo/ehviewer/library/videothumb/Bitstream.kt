@@ -340,3 +340,12 @@ internal object Mpeg2Video {
         return PictureGeometry(width, height, pixelAspect)
     }
 }
+
+// Profile 110 (0x6e) is High 10. Some hardware decoders accept this track and hang.
+internal fun isHigh10Avc(codecs: String?, initializationData: List<ByteArray>): Boolean = codecs?.split(',')?.any { it.trim().startsWith("avc1.6e", true) || it.trim().startsWith("avc3.6e", true) } == true ||
+    initializationData.any { bytes ->
+        val prefix = bytes.indexOfFirst { it.toInt() != 0 }
+        if (prefix !in 2..3 || bytes[prefix].toInt() != 1 || bytes.size < prefix + 3) return@any false
+        val nal = prefix + 1
+        bytes[nal].toInt() and 31 == 7 && bytes[nal + 1].toInt() == 110
+    }
