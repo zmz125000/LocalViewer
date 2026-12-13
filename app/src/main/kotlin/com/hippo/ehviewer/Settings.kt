@@ -1161,6 +1161,9 @@ object Settings : DataStorePreferences(null) {
     const val MEDIA3_AUDIO_DEVICE = 1
     const val MEDIA3_AUDIO_STEREO = 2
     const val MEDIA3_AUDIO_PASSTHROUGH = 3
+    const val MEDIA3_AUDIO_DIALOGUE = 4
+    const val MEDIA3_AUDIO_NIGHT = 5
+    const val MEDIA3_AUDIO_MONO = 6
 
     /** In-app video audio output: original, device layout, stereo, or encoded passthrough. */
     val media3AudioDownmixing = intPref("media3_audio_downmixing", MEDIA3_AUDIO_DEVICE)
@@ -1180,6 +1183,7 @@ object Settings : DataStorePreferences(null) {
     internal val musicOpenMode = stringPref("music_open_mode", "PlayAlbum")
     internal val musicPlayFolder = boolPref("music_play_folder", false)
     internal val musicSkipHostWarning = boolPref("music_skip_host_warning", false)
+    internal val musicSkipNativeWarning = boolPref("music_skip_native_warning", false)
     internal val musicSkipDopWarning = boolPref("music_skip_dop_warning", false)
     internal val musicOutput = stringPref("music_output", "System")
     internal val musicFallbackOutput = stringPref("music_fallback_output", "System")

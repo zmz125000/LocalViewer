@@ -19,6 +19,7 @@ internal data class UsbAudioProfile(
     val feedbackSize: Int,
     val power: UsbPowerDomain?,
     val basic: Boolean,
+    val rawDsd: Boolean,
 )
 
 internal fun usbAudioProfiles(raw: ByteArray): List<UsbAudioProfile> {
@@ -83,6 +84,7 @@ internal fun usbAudioProfiles(raw: ByteArray): List<UsbAudioProfile> {
         val cluster: Int
         val slot: Int
         val bits: Int
+        var rawDsd = false
         if (basic) {
             // UAC3 Basic Audio Device Definition uses fixed 48 kHz packet sizes.
             slot = when (out.word(4)) {
@@ -101,7 +103,10 @@ internal fun usbAudioProfiles(raw: ByteArray): List<UsbAudioProfile> {
             slot = header.u(18)
             bits = header.u(19)
         } else {
-            if (header.size < 16 || header.u(5) != 1 || header.u(6) and 1 == 0 || header.u(10) != 2) continue
+            if (header.size < 16 || header.u(5) != 1 || header.u(10) != 2) continue
+            // UAC2 Type I RAW_DATA alone does not specify the wire format.
+            rawDsd = header.word(6) == 0 && header.word(8) == 0x8000
+            if (!rawDsd && header.u(6) and 1 == 0) continue
             val fmt = cs.firstOrNull { it.u(2) == 2 && it.size >= 6 && it.u(3) == 1 } ?: continue
             cluster = 0
             slot = fmt.u(4)
@@ -110,7 +115,7 @@ internal fun usbAudioProfiles(raw: ByteArray): List<UsbAudioProfile> {
         if (slot !in 2..4 || bits !in 16..slot * 8) continue
         profiles += UsbAudioProfile(
             control, iface.u(2), iface.u(3), clock, selectors, cluster, slot, bits,
-            out.u(2), out.u(6), out.word(4), feedback?.u(2) ?: 0, feedback?.word(4) ?: 0, power, basic,
+            out.u(2), out.u(6), out.word(4), feedback?.u(2) ?: 0, feedback?.word(4) ?: 0, power, basic, rawDsd,
         )
     }
     return profiles

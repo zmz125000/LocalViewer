@@ -16,12 +16,12 @@ internal fun ArchiveByteSource.dsdBytes(offset: Long, length: Int): ByteArray {
     return result
 }
 
-private fun ByteArray.u8(i: Int) = this[i].toInt() and 255
-private fun ByteArray.u16(i: Int) = (u8(i) shl 8) or u8(i + 1)
-private fun ByteArray.u32(i: Int) = (u16(i).toLong() shl 16) or u16(i + 2).toLong()
-private fun ByteArray.ascii(i: Int, length: Int) = String(this, i, length, Charsets.US_ASCII)
+internal fun ByteArray.u8(i: Int) = this[i].toInt() and 255
+internal fun ByteArray.u16(i: Int) = (u8(i) shl 8) or u8(i + 1)
+internal fun ByteArray.u32(i: Int) = (u16(i).toLong() shl 16) or u16(i + 2).toLong()
+internal fun ByteArray.ascii(i: Int, length: Int) = String(this, i, length, Charsets.US_ASCII)
 
-/** MSB-first, interleaved stereo DSD. A SACD sector contains framing as well as audio. */
+/** MSB-first, interleaved DSD. A SACD sector contains framing as well as audio. */
 internal class StereoDsd(
     val rate: Int,
     val length: Long,
@@ -29,12 +29,15 @@ internal class StereoDsd(
     val id3: Long = 0,
     val id3Size: Int = 0,
     val album: MusicTags? = null,
+    val channels: Int = 2,
+    private val frames: DsdFrames? = null,
 ) {
     private var cachedSector = -1L
     private var sectors = ByteArray(0)
 
     fun read(raw: ArchiveByteSource, offset: Long, count: Int): ByteArray {
         require(offset >= 0 && offset <= length - count)
+        frames?.let { return it.read(offset, count) }
         if (album == null) return raw.dsdBytes(start + offset, count)
         val out = ByteArray(count)
         var pos = 0
@@ -82,7 +85,10 @@ internal fun ArchiveByteSource.dffLayout(): StereoDsd {
     var length = 0L
     var id3 = 0L
     var id3Size = 0
-    var uncompressed = false
+    var compression = ""
+    var dstEnd = 0L
+    var index = 0L
+    var indexSize = 0L
     fun chunks(first: Long, end: Long, property: Boolean) {
         var offset = first
         var remaining = 4096
@@ -97,11 +103,19 @@ internal fun ArchiveByteSource.dffLayout(): StereoDsd {
                 when {
                     tag == "FS  " && n == 4L -> rate = dsdBytes(offset, 4).u32(0).toInt()
                     tag == "CHNL" && n >= 2 -> channels = dsdBytes(offset, 2).u16(0)
-                    tag == "CMPR" && n >= 4 -> uncompressed = dsdBytes(offset, 4).ascii(0, 4) == "DSD "
+                    tag == "CMPR" && n >= 4 -> compression = dsdBytes(offset, 4).ascii(0, 4)
                 }
             } else {
                 when {
                     tag == "PROP" && n >= 4 && dsdBytes(offset, 4).ascii(0, 4) == "SND " -> chunks(offset + 4, offset + n, true)
+                    tag == "DST " && n >= 18 -> {
+                        start = offset
+                        dstEnd = offset + n
+                    }
+                    tag == "DSTI" -> {
+                        index = offset
+                        indexSize = n
+                    }
                     tag == "DSD " -> {
                         start = offset
                         length = n
@@ -116,27 +130,44 @@ internal fun ArchiveByteSource.dffLayout(): StereoDsd {
         }
     }
     chunks(16, form + 12, false)
-    require(channels == 2 && uncompressed && length > 0) { "Expected uncompressed stereo DSDIFF" }
-    return StereoDsd(rate, length, start, id3, id3Size)
+    require(channels in 1..6 && rate in dsdRates)
+    if (compression == "DST " && dstEnd > start) {
+        val info = dsdBytes(start, 18)
+        require(info.ascii(0, 4) == "FRTE" && ByteBuffer.wrap(info).getLong(4) == 6L && info.u16(16) == 75)
+        val count = info.u32(12)
+        require(count in 1..4000000 && count <= (dstEnd - start) / 12)
+        val frameSize = rate / 600 * channels
+        val frames = dffFrames(start + 18, dstEnd, channels, frameSize, if (indexSize >= count * 12) index else 0)
+        return StereoDsd(rate, count * frameSize, start, id3, id3Size, channels = channels, frames = frames)
+    }
+    require(compression == "DSD " && length > 0 && length % channels == 0L)
+    return StereoDsd(rate, length, start, id3, id3Size, channels = channels)
 }
 
-// Scarlet Book, stereo area, uncompressed three frames per fourteen sectors.
 internal fun ArchiveByteSource.sacdLayout(): StereoDsd {
     val master = dsdBytes(510L * 2048, 4096)
     require(master.ascii(0, 8) == "SACDMTOC")
-    val area = sequenceOf(64, 72).map { master.u32(it) }.filter { it > 0 && it < size / 2048 }
-        .first { dsdBytes(it * 2048, 8).ascii(0, 8) == "TWOCHTOC" } * 2048
+    val areas = listOf(64, 72).map { master.u32(it) }.filter { it > 0 && it < size / 2048 }
+        .associateBy { dsdBytes(it * 2048, 8).ascii(0, 8) }
+    val area = requireNotNull(areas["TWOCHTOC"] ?: areas["MULCHTOC"]) * 2048
     val blocks = dsdBytes(area, 12).u16(10)
     require(blocks in 2..128)
     val toc = dsdBytes(area, blocks * 2048)
-    require(toc.u8(21) and 15 == 2 && toc.u8(32) == 2) { "Expected stereo SACD 3-in-14 DSD" }
+    val format = toc.u8(21) and 15
+    val channels = toc.u8(32)
+    require(format in listOf(0, 2, 3) && channels in 2..6)
     val count = toc.u8(69)
     val start = toc.u32(72) * 2048
     val end = (toc.u32(76) + 1) * 2048
     fun frames(i: Int) = (toc.u8(i) * 60L + toc.u8(i + 1)) * 75 + toc.u8(i + 2)
     val total = frames(64)
-    val length = total * 9408
-    require(count > 0 && total > 0 && start >= area + toc.size && end <= size && (length + 2015) / 2016 * 2048 == end - start)
+    val length = total * 4704 * channels
+    require(count > 0 && total > 0 && start >= area + toc.size && end in start + 2048..size)
+    val framed = if (format == 2 && channels == 2 && (length + 2015) / 2016 * 2048 == end - start) {
+        null
+    } else {
+        discFrames(start, end, channels, format == 0)
+    }
     val tables = (1 until blocks).map { it * 2048 }
     val times = tables.first { toc.ascii(it, 8) == "SACDTRL2" }
     val text = tables.firstOrNull { toc.ascii(it, 8) == "SACDTTxt" }
@@ -175,5 +206,5 @@ internal fun ArchiveByteSource.sacdLayout(): StereoDsd {
         PlaylistEntry("sacd", song, performer ?: artist, title, first * 1000000 / 75, last * 1000000 / 75, index, index + 1, artist)
     }
     val tags = MusicTags(album = title, artist = artist, albumArtist = artist, rate = 2822400, cue = tracks, durationMs = total * 1000 / 75)
-    return StereoDsd(2822400, length, start, album = tags)
+    return StereoDsd(2822400, length, start, album = tags, channels = channels, frames = framed)
 }
