@@ -131,8 +131,8 @@ class StereoDsdTest {
             assertEquals("Priscilla Chan", tracks.last().artist)
             val pcm = DsfPcmSource(input, false, layout)
             for (entry in tracks.reversed()) {
-                val start = 44 + entry.startUs * 88200 / 1000000 * 4
-                assertTrue(pcm.dsdBytes(start + 352800, 4096).any { it != 0.toByte() })
+                val start = 44 + entry.startUs * 88200 / 1000000 * 8
+                assertTrue(pcm.dsdBytes(start + 705600, 4096).any { it != 0.toByte() })
             }
             checkOutputs(input, layout)
         }

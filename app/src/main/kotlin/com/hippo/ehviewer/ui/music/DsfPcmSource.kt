@@ -20,7 +20,7 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
     val durationMs: Long
     private var cachedIndex = -1L
     private val samples: ByteArray
-    private val filter: List<IntArray>
+    private val filter: List<DoubleArray>
 
     init {
         val rate: Int
@@ -53,7 +53,7 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
         }
         durationMs = count * 1000 / rate
         outputChannels = if (!direct && channels in pcmChannels) channels else 2
-        val depth = if (nativeDsd) 32 else 16
+        val depth = if (dop) 16 else 32
         val stride = outputChannels * (depth / 8)
         bytesPerSample = rate / outputRate / 8
         val length = count / (bytesPerSample * 8) * stride
@@ -101,14 +101,14 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
             emptyList()
         } else {
             List(bytesPerSample * 4) { i ->
-                IntArray(256) { byte ->
+                DoubleArray(256) { byte ->
                     var sum = 0.0
                     for (j in 0..7) {
                         val bit = if (reverseBits) j else 7 - j
                         val weight = weights.getOrNull(i * 8 + j) ?: 0.0
                         sum += if (byte and (1 shl bit) == 0) -weight else weight
                     }
-                    (sum * 32767 * 256).roundToInt()
+                    sum * 2147483648.0
                 }
             }
         }
@@ -150,21 +150,18 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
             }
         } else {
             // Standard DSD order L R [C] [LFE] [Ls Rs]. Normalize to leave headroom.
-            val pcm = IntArray(channels)
+            // Keep all contributions in Float64 until the final signed PCM32 write.
+            val pcm = DoubleArray(channels)
+            val output = ByteBuffer.wrap(samples).order(ByteOrder.LITTLE_ENDIAN)
             for (frame in 0 until BLOCK / bytesPerSample) {
                 for (ch in input.indices) {
-                    var sample = 0
+                    var sample = 0.0
                     val data = input[ch]
                     for (i in filter.indices) sample += filter[i][data[frame * bytesPerSample + i].toInt() and 255]
-                    pcm[ch] = (sample + 128) shr 8
+                    pcm[ch] = sample
                 }
                 if (outputChannels == channels) {
-                    for (ch in pcm.indices) {
-                        val pos = (frame * channels + ch) * 2
-                        val value = pcm[ch].coerceIn(-32768, 32767)
-                        samples[pos] = value.toByte()
-                        samples[pos + 1] = (value shr 8).toByte()
-                    }
+                    for (value in pcm) output.putInt(value.roundToInt())
                     continue
                 }
                 for (side in 0..1) {
@@ -174,10 +171,8 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
                         4 -> (100 * pcm[side] + 71 * pcm[2 + side]) / 171
                         5 -> (100 * pcm[side] + 71 * (pcm[2] + pcm[3 + side])) / 242
                         else -> (100 * pcm[side] + 71 * (pcm[2] + pcm[4 + side]) + 50 * pcm[3]) / 292
-                    }.coerceIn(-32768, 32767)
-                    val pos = frame * 4 + side * 2
-                    samples[pos] = value.toByte()
-                    samples[pos + 1] = (value shr 8).toByte()
+                    }
+                    output.putInt(value.roundToInt())
                 }
             }
         }

@@ -59,6 +59,7 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
     private var playing = false
     private var advanced = false
     private var baseUs = C.TIME_UNSET
+    private var outputWidth = 0
     private var mixer: StereoMix? = null
     private var mixed: ByteBuffer? = null
     private var written = 0L
@@ -88,7 +89,6 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
             throw AudioSink.ConfigurationException("Unsupported USB stereo format", next)
         }
         if (::format.isInitialized && (next.channelCount != format.channelCount || next.sampleRate != format.sampleRate || next.pcmEncoding != format.pcmEncoding)) flush()
-        mixer = if (next.channelCount == 2) null else StereoMix(next.channelCount, width(next.pcmEncoding))
         format = next
     }
 
@@ -151,9 +151,9 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
             if (nativeDsd) {
                 it.rawDsd && it.slot == 4 && it.bits == 32 && device.vendorId in listOf(0x152a, 0x20b1, 0x292b, 0x2972)
             } else {
-                !it.rawDsd && it.bits >= (if (dop) 24 else bytes * 8)
+                !it.rawDsd && (!dop || it.bits >= 24)
             }
-        }.sortedBy { it.slot }
+        }.sortedWith(compareByDescending<UsbAudioProfile> { minOf(bytes * 8, it.bits) }.thenBy { it.slot })
         fun iface(id: Int, alt: Int) = (0 until device.interfaceCount).map(device::getInterface)
             .first { it.id == id && it.alternateSetting == alt }
         for (profile in profiles) {
@@ -173,7 +173,9 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
                 if (usb.controlTransfer(0xa1, 6, profile.cluster, profile.control, cluster, 7, 300) != 7 || cluster[6].toInt() != 2) continue
             }
             if (!usb.setInterface(iface(profile.stream, 0)) || !usb.setRate(profile) || !usb.setInterface(alt)) continue
-            handle = UsbIso.start(fd, format.sampleRate, bytes, profile.slot, profile.endpoint, profile.capacity, pps, profile.feedback, profile.feedbackSize, dop, nativeDsd)
+            outputWidth = minOf(bytes, (profile.bits + 7) / 8)
+            mixer = if (format.channelCount == 2 && bytes == outputWidth) null else StereoMix(format.channelCount, bytes, outputWidth)
+            handle = UsbIso.start(fd, format.sampleRate, outputWidth, profile.slot, profile.endpoint, profile.capacity, pps, profile.feedback, profile.feedbackSize, dop, nativeDsd)
             if (handle != 0L) {
                 Log.i("UsbHost", "Streaming ${format.sampleRate} Hz, DoP=$dop, native=$nativeDsd, $profile")
                 UsbIso.play(handle, playing)
@@ -203,7 +205,7 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
         val output = mixed ?: mixer?.convert(buffer)?.also { mixed = it } ?: buffer
         val count = UsbIso.write(handle, output, output.position(), output.remaining())
         if (count < 0) throw AudioSink.WriteException(count, format, false)
-        val frames = count / (bytes * 2)
+        val frames = count / (outputWidth * 2)
         if (output !== buffer) {
             output.position(output.position() + count)
             if (!output.hasRemaining()) mixed = null

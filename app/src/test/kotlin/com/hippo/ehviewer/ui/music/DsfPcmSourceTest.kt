@@ -47,6 +47,17 @@ class DsfPcmSourceTest {
     }
 
     @Test
+    fun pcmUsesLowBitsBeyond24BitResolution() {
+        val file = source(45158400)
+        val frame = ByteBuffer.wrap(file.dsdBytes(44 + (file.size - 44) / 2, 8)).order(ByteOrder.LITTLE_ENDIAN)
+        val left = frame.int
+        val right = frame.int
+        // The filter ends with three zero taps, giving 2^31 - C(512, 4) / 16.
+        assertEquals(1_970_616_328, left)
+        assertEquals(-left, right)
+    }
+
+    @Test
     fun nativeWordsPreserveTimeAndChannelOrder() {
         for (rate in dsdRates) {
             val file = source(rate, native = true)
@@ -63,14 +74,14 @@ class DsfPcmSourceTest {
             val surround = source(2822400, channels = channels, supported = listOf(channels))
             val wav = ByteBuffer.wrap(surround.dsdBytes(0, 44)).order(ByteOrder.LITTLE_ENDIAN)
             assertEquals(channels, wav.getShort(22).toInt())
-            assertEquals(16, wav.getShort(34).toInt())
-            assertEquals(2048 * channels * 2, wav.getInt(40))
-            val samples = ByteBuffer.wrap(surround.dsdBytes(44 + 10L * channels * 2, channels * 2)).order(ByteOrder.LITTLE_ENDIAN)
-            assertEquals(32767, samples.getShort(0).toInt())
-            assertEquals(-32767, samples.getShort(2).toInt())
+            assertEquals(32, wav.getShort(34).toInt())
+            assertEquals(2048 * channels * 4, wav.getInt(40))
+            val samples = ByteBuffer.wrap(surround.dsdBytes(44 + 10L * channels * 4, channels * 4)).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(Int.MAX_VALUE, samples.getInt(0))
+            assertEquals(Int.MIN_VALUE, samples.getInt(4))
             val pcm = source(2822400, channels = channels)
-            val frame = ByteBuffer.wrap(pcm.dsdBytes(128, 4)).order(ByteOrder.LITTLE_ENDIAN)
-            check(frame.getShort(0) > frame.getShort(2))
+            val frame = ByteBuffer.wrap(pcm.dsdBytes(124, 8)).order(ByteOrder.LITTLE_ENDIAN)
+            check(frame.getInt(0) > frame.getInt(4))
             check(runCatching { source(2822400, dop = true, channels = channels) }.isFailure)
             check(runCatching { source(2822400, native = true, channels = channels) }.isFailure)
         }
@@ -99,8 +110,8 @@ class DsfPcmSourceTest {
                 val wav = ByteBuffer.wrap(file.dsdBytes(0, 44)).order(ByteOrder.LITTLE_ENDIAN)
                 val expected = minOf(rate / 32, limit)
                 assertEquals(expected, wav.getInt(24))
-                assertEquals(65536 / (rate / expected) * 4, wav.getInt(40))
-                assertEquals(-32767, ByteBuffer.wrap(file.dsdBytes(file.size - 4, 4)).order(ByteOrder.LITTLE_ENDIAN).short.toInt())
+                assertEquals(65536 / (rate / expected) * 8, wav.getInt(40))
+                assertEquals(Int.MIN_VALUE, ByteBuffer.wrap(file.dsdBytes(file.size - 8, 4)).order(ByteOrder.LITTLE_ENDIAN).int)
             }
         }
     }
@@ -118,10 +129,10 @@ class DsfPcmSourceTest {
             }
             val wav = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
             assertEquals(88200, wav.getInt(24))
-            assertEquals(65536 / (rate / 88200) * 4, wav.getInt(40))
-            assertEquals(32767, wav.getShort(128).toInt())
-            assertEquals(-32767, wav.getShort(130).toInt())
-            assertEquals(-32767, wav.getShort(pcm.size - 4).toInt())
+            assertEquals(65536 / (rate / 88200) * 8, wav.getInt(40))
+            assertEquals(Int.MAX_VALUE, wav.getInt(124))
+            assertEquals(Int.MIN_VALUE, wav.getInt(128))
+            assertEquals(Int.MIN_VALUE, wav.getInt(pcm.size - 8))
             val start = 44 + (pcm.size - 44) / 2
             val seek = ByteArray(32)
             source(rate).readAt(start.toLong(), seek, 0, seek.size)

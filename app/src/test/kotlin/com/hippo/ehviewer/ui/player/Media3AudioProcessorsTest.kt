@@ -16,6 +16,22 @@ import org.junit.Test
 @UnstableApi
 class Media3AudioProcessorsTest {
     @Test
+    fun stereoPcm32RoundsAndSaturatesForNarrowDacs() {
+        for (width in 2..3) {
+            val input = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            val step = 1 shl (8 * (4 - width))
+            input.putInt(Int.MAX_VALUE).putInt(Int.MIN_VALUE).putInt(step - 1).putInt(1 - step)
+            input.flip()
+            val output = StereoMix(2, 4, width).convert(input)
+            assertEquals(width * 4, output.remaining())
+            assertEquals(127, output.get(width - 1).toInt())
+            assertEquals(-128, output.get(width * 2 - 1).toInt())
+            assertEquals(1, output.get(width * 2).toInt())
+            assertEquals(-1, output.get(width * 3).toInt())
+        }
+    }
+
+    @Test
     fun usbMixPreservesDepthAndStereoPlacement() {
         for (channels in 1..8) {
             for (width in 2..4) {

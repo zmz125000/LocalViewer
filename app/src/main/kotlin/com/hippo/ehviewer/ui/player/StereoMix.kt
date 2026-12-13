@@ -43,11 +43,12 @@ internal fun stereoWeights(channels: Int, dialogue: Boolean = false): FloatArray
     return weights
 }
 
-/** Keep the decoder's integer depth, including packed 24-bit PCM. */
-internal class StereoMix(private val channels: Int, private val width: Int) {
+/** Round only at the DAC boundary when the device requires a narrower integer format. */
+internal class StereoMix(private val channels: Int, private val width: Int, private val outputWidth: Int = width) {
     private val weights = stereoWeights(channels)
-    private val max = (1L shl (8 * width - 1)) - 1
-    private val output = ByteBuffer.allocateDirect(1024 * width * 2)
+    private val max = (1L shl (8 * outputWidth - 1)) - 1
+    private val scale = (1L shl (8 * (width - outputWidth))).toDouble()
+    private val output = ByteBuffer.allocateDirect(1024 * outputWidth * 2)
 
     fun convert(input: ByteBuffer): ByteBuffer {
         output.clear()
@@ -71,7 +72,7 @@ internal class StereoMix(private val channels: Int, private val width: Int) {
     }
 
     private fun write(value: Double) {
-        val sample = value.roundToLong().coerceIn(-max - 1, max)
-        repeat(width) { output.put((sample shr (it * 8)).toByte()) }
+        val sample = (value / scale).roundToLong().coerceIn(-max - 1, max)
+        repeat(outputWidth) { output.put((sample shr (it * 8)).toByte()) }
     }
 }
