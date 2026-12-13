@@ -21,7 +21,17 @@ internal data class PlaylistEntry(
     val startUs: Long = 0,
     val endUs: Long? = null,
     val ordinal: Int = 0,
-)
+    val trackNumber: Int? = null,
+    val albumArtist: String? = null,
+    val durationMs: Long? = null,
+) {
+    fun playingTimeMs(fileDurationMs: Long?): Long? {
+        val end = endUs ?: fileDurationMs?.takeIf { it > 0 }?.times(1000)
+        return end?.let { (it - startUs) / 1000 }?.takeIf { it > 0 } ?: durationMs?.takeIf { it > 0 }
+    }
+}
+
+private fun String.secondsToMillis() = trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.let { (it * 1000).toLong() }
 
 internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEntry> {
     val tracks = mutableListOf<PlaylistEntry>()
@@ -30,6 +40,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
     var performer: String? = null
     var title: String? = null
     var artist: String? = null
+    var trackNumber: Int? = null
     var audio = false
     var inTrack = false
     var fileStart = 0
@@ -47,6 +58,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
             }
             "TRACK" -> {
                 inTrack = true
+                trackNumber = raw.substringBefore(' ').toIntOrNull()
                 audio = raw.endsWith("AUDIO", true)
                 title = null
                 artist = null
@@ -63,7 +75,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
                     if (start <= previous.startUs) continue
                     if (previous.endUs == null) tracks[tracks.lastIndex] = previous.copy(endUs = start)
                 }
-                if (audio) tracks += PlaylistEntry(file, title ?: "Track ${tracks.size + 1}", artist ?: performer, album, start)
+                if (audio) tracks += PlaylistEntry(file, title ?: "Track ${tracks.size + 1}", artist ?: performer, album, start, trackNumber = trackNumber, albumArtist = performer)
             }
         }
     }
@@ -73,6 +85,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
 private fun xmlTracks(text: String): List<PlaylistEntry> = buildList {
     val parser = Xml.newPullParser()
     parser.setInput(text.reader())
+    var duration: Long? = null
     var location: String? = null
     var title: String? = null
     var artist: String? = null
@@ -80,17 +93,19 @@ private fun xmlTracks(text: String): List<PlaylistEntry> = buildList {
         if (parser.eventType == XmlPullParser.START_TAG) {
             when (parser.name.lowercase()) {
                 "track" -> {
+                    duration = null
                     location = null
                     artist = null
                     title = null
                 }
                 "location" -> location = parser.nextText().trim()
                 "title" -> title = parser.nextText().trim()
+                "duration" -> duration = parser.nextText().trim().toLongOrNull()
                 "creator" -> artist = parser.nextText().trim()
                 "media" -> parser.getAttributeValue(null, "src")?.let { add(PlaylistEntry(it)) }
             }
         } else if (parser.eventType == XmlPullParser.END_TAG && parser.name == "track") {
-            location?.let { add(PlaylistEntry(it, title, artist)) }
+            location?.let { add(PlaylistEntry(it, title, artist, durationMs = duration)) }
         }
     }
 }
@@ -103,15 +118,20 @@ internal fun parsePlaylist(extension: String, text: String): List<PlaylistEntry>
             it.substringBefore('=').trim().lowercase() to it.substringAfter('=').trim()
         }
         fields.keys.filter { it.startsWith("file") }.mapNotNull { it.drop(4).toIntOrNull() }.sorted().map {
-            PlaylistEntry(fields.getValue("file$it"), fields["title$it"])
+            PlaylistEntry(fields.getValue("file$it"), fields["title$it"], durationMs = fields["length$it"]?.secondsToMillis())
         }
     }
     else -> buildList {
         var title: String? = null
+        var duration: Long? = null
         for (line in text.lineSequence().map(String::trim)) {
-            if (line.startsWith("#EXTINF:", true)) title = line.substringAfter(',', "").ifBlank { null }
+            if (line.startsWith("#EXTINF:", true)) {
+                title = line.substringAfter(',', "").ifBlank { null }
+                duration = line.substringAfter(':').substringBefore(',').substringBefore(' ').secondsToMillis()
+            }
             if (line.isBlank() || line.startsWith('#')) continue
-            add(PlaylistEntry(line, title))
+            add(PlaylistEntry(line, title, durationMs = duration))
+            duration = null
             title = null
         }
     }
@@ -142,7 +162,16 @@ internal fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
             else -> ref
         }.removePrefix("./")
         val leaf = path.substringAfterLast('/')
-        if (url) return@mapIndexedNotNull copy(name = leaf.ifBlank { ref }, entry = entry.copy(ordinal = i), streamUrl = ref)
+        if (url) {
+            return@mapIndexedNotNull copy(
+                name = leaf.substringBefore('?').substringBefore('#').ifBlank { ref },
+                entry = entry.copy(ordinal = i),
+                streamUrl = ref,
+                size = 0,
+                modified = 0,
+                folderKey = null,
+            )
+        }
         if (!isMusic(leaf)) return@mapIndexedNotNull null
         val sibling = if ('/' in path) null else byName[leaf.lowercase()]
         // CD rips may still reference the original WAV after conversion to FLAC.
@@ -155,7 +184,9 @@ internal fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
         base.copy(entry = entry.copy(ordinal = i))
     }
     require(tracks.isNotEmpty())
-    return MusicAlbum(tracks.first().entry?.album ?: name.substringBeforeLast('.'), tracks.map { it.copy(playlist = this) })
+    val fallback = name.substringBeforeLast('.')
+    val title = if (extension == "cue") MusicTags().albumTitle(fallback, tracks.first().entry) else fallback
+    return MusicAlbum(title, tracks.map { it.copy(playlist = this) })
 }
 
 private fun MusicTrack.resolveSong(path: String): BrowseCover? {
@@ -178,5 +209,5 @@ internal fun MusicTrack.embeddedAlbum(tags: MusicTags): MusicAlbum? {
     val tracks = tags.cue.mapIndexed { index, part ->
         copy(entry = part.copy(path = name, ordinal = index))
     }
-    return MusicAlbum(tags.album ?: tags.cue.first().album ?: name, tracks)
+    return MusicAlbum(tags.albumTitle(name, tags.cue.first()), tracks)
 }

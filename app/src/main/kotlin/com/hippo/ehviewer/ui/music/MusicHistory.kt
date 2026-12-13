@@ -42,11 +42,16 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
         else -> null
     }
     if (playlist == null && !tags.cue.isNullOrEmpty()) {
-        return LocalHistory.musicAlbumInfo(target, tags.album ?: tags.cue.first().album ?: name, "embedded:$name")
+        return LocalHistory.musicAlbumInfo(target, tags.albumTitle(name, tags.cue.first()) + " (cue)", "embedded:$name")
             .apply { thumbKey = artwork }
     }
     if (playlist != null) {
-        return LocalHistory.musicAlbumInfo(target, playlist.name, "playlist:${playlist.name}")
+        val title = if (playlist.name.endsWith(".cue", true)) {
+            tags.albumTitle(playlist.name.substringBeforeLast('.'), entry) + " (cue)"
+        } else {
+            playlist.name
+        }
+        return LocalHistory.musicAlbumInfo(target, title, "playlist:${playlist.name}")
             .apply { thumbKey = artwork }
     }
     val parent = when (target) {
@@ -55,12 +60,15 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
         is LocalHistoryTarget.WebDavFile -> target.remotePath
         else -> ""
     }.substringBeforeLast('/', "").substringAfterLast('/')
-    val title = tags.album ?: parent.ifBlank { name }
+    val title = tags.albumTitle(parent.ifBlank { name })
     return LocalHistory.musicAlbumInfo(target, title, "album:${tags.album.orEmpty()}\u0000${tags.albumArtist.orEmpty()}")
         .apply { thumbKey = artwork }
 }
 
 internal val MusicTrack.progressKey get() = entry?.let { "index:${it.ordinal}" } ?: name
+
+// Older non-CUE playlists stored only the stem. CUE titles carry album metadata.
+internal fun musicHistoryTitle(name: String, stored: String?): String? = if (isPlaylist(name) && !name.endsWith(".cue", true)) name else stored
 
 internal object MusicHistory {
     private val lock = Mutex()

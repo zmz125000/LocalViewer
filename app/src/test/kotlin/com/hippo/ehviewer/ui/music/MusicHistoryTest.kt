@@ -32,8 +32,37 @@ class MusicHistoryTest {
             )
             val info = song.albumInfo()
             assertEquals(name, info.title)
+            assertEquals(name, musicHistoryTitle(name, "Old title"))
             assertEquals(name, LocalHistory.fileNameOfHistory(info))
         }
+    }
+
+    @Test
+    fun cueHistoryUsesAlbumPerformerAndRetainsFileIdentity() = runBlocking {
+        val file = MusicTrack("CDImage.ape.cue", BrowseCover.Smb(2, "Music/CDImage.ape.cue"), 0, 0)
+        val entry = cueTracks(
+            """
+            PERFORMER "Album Artist"
+            TITLE "Album"
+            FILE "CDImage.ape" WAVE
+            TRACK 01 AUDIO
+            PERFORMER "Guest"
+            INDEX 01 00:00:00
+            """.trimIndent(),
+        ).single()
+        val info = file.copy(entry = entry, playlist = file, streamUrl = "https://example.org/audio").albumInfo()
+        assertEquals("Album · Album Artist (cue)", info.title)
+        assertEquals(info.title, musicHistoryTitle(LocalHistory.fileNameOfHistory(info), info.title))
+        assertEquals(file.name, LocalHistory.fileNameOfHistory(info))
+        assertEquals(LocalHistory.musicAlbumInfo(file.folderTarget(), file.name, "playlist:${file.name}").gid, info.gid)
+    }
+
+    @Test
+    fun albumTitlesPreferAlbumArtistAndOmitMissingParts() {
+        val tags = MusicTags(album = "Album", artist = "Singer", albumArtist = "Band")
+        assertEquals("Album · Band", tags.albumTitle("Folder"))
+        assertEquals("Album · Singer", tags.copy(albumArtist = null).albumTitle("Folder"))
+        assertEquals("Album", MusicTags(album = "Album").albumTitle("Folder"))
     }
 
     @Test

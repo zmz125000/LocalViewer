@@ -35,7 +35,7 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.
         if (rows.isEmpty()) Text(stringResource(R.string.music_no_albums))
         LazyColumn(Modifier.fillMaxWidth()) {
             items(rows, key = { it.gid }) { album ->
-                Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         album.title ?: LocalHistory.fileNameOfHistory(album),
                         modifier = Modifier.weight(1f).combinedClickable(

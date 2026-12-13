@@ -18,6 +18,7 @@ internal class LosslessSource(private val raw: ArchiveByteSource) : ArchiveByteS
 
     private var handle: Long
     private val header: ByteArray
+    val durationMs: Long
     val rate: Int
     override val size: Long
 
@@ -27,6 +28,7 @@ internal class LosslessSource(private val raw: ArchiveByteSource) : ArchiveByteS
         handle = openNative(raw.size, info)
         if (handle == 0L) throw IOException("Invalid or unsupported lossless audio")
         rate = info[1].toInt()
+        durationMs = info[0] / (info[2] * (info[3] / 8)) * 1000 / rate
         header = waveHeader(info[0], info[2].toInt(), rate, info[3].toInt())
         size = header.size + info[0]
     }

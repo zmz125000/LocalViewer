@@ -82,12 +82,14 @@ internal data class MusicTrack(
                 disc = file.tag("disc")?.substringBefore('/')?.toIntOrNull(),
                 year = file.tag("year") ?: file.tag("date"),
                 rate = file.rate,
+                durationMs = file.durationMs,
                 art = file.cover()?.let { cacheArt(it) },
             )
         }
         if (file is DsfPcmSource) {
-            val bytes = file.id3() ?: return@use MusicTags(rate = 88200)
-            val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200)
+            val duration = (file.size - 44) * 1000 / (88200 * 4)
+            val bytes = file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
+            val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200, durationMs = duration)
             val metadata = MediaMetadata.Builder()
             for (i in 0 until frames.length()) frames[i].populateMediaMetadata(metadata)
             val tags = metadata.build()
@@ -100,6 +102,7 @@ internal data class MusicTrack(
                 disc = tags.discNumber,
                 year = tags.recordingYear?.toString(),
                 rate = 88200,
+                durationMs = duration,
                 art = tags.artworkData?.let { cacheArt(it) },
             )
         }
@@ -125,10 +128,11 @@ internal data class MusicTrack(
                 artist = comments["ARTIST"] ?: field(MediaMetadataRetriever.METADATA_KEY_ARTIST),
                 album = comments["ALBUM"] ?: field(MediaMetadataRetriever.METADATA_KEY_ALBUM),
                 albumArtist = comments["ALBUMARTIST"] ?: field(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
-                number = field(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')?.toIntOrNull(),
+                number = (comments["TRACKNUMBER"] ?: field(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER))?.substringBefore('/')?.toIntOrNull(),
                 disc = field(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')?.toIntOrNull(),
                 year = field(MediaMetadataRetriever.METADATA_KEY_YEAR),
                 rate = field(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull(),
+                durationMs = field(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
                 cue = flac?.cue,
                 art = reader.embeddedPicture?.let { cacheArt(it) },
             )
@@ -150,7 +154,24 @@ internal data class MusicTags(
     val rate: Int? = null,
     val art: String? = null,
     val cue: List<PlaylistEntry>? = null,
+    // Null denotes a cache entry written before duration was collected. Zero means unknown.
+    val durationMs: Long? = null,
 )
+
+internal fun MusicTags.albumTitle(fallback: String, cue: PlaylistEntry? = null): String {
+    val performer = sequenceOf(cue?.albumArtist, albumArtist, cue?.artist, artist).firstOrNull { !it.isNullOrBlank() }
+    val title = cue?.album?.takeIf { it.isNotBlank() } ?: album?.takeIf { it.isNotBlank() } ?: fallback
+    if (performer == null || title.endsWith(" · $performer", ignoreCase = true)) return title
+    val albumName = if (title.startsWith("$performer - ", ignoreCase = true)) title.drop(performer.length + 3) else title
+    return "$albumName · $performer"
+}
+
+internal fun MusicTags.caption(fileName: String): String {
+    val label = title ?: fileName
+    val track = number?.takeIf { it > 0 } ?: return label
+    if (label == "Track $track" || label.takeWhile(Char::isDigit).toIntOrNull() == track) return label
+    return "$track. $label"
+}
 
 // Identical embedded pictures across an album share a single managed thumbnail.
 private suspend fun cacheArt(bytes: ByteArray): String? {

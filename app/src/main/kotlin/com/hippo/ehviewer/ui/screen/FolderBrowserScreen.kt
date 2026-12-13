@@ -190,7 +190,7 @@ import com.hippo.ehviewer.ui.main.selectable
 import com.hippo.ehviewer.ui.main.toPick
 import com.hippo.ehviewer.ui.music.BindMusicScroll
 import com.hippo.ehviewer.ui.music.MusicAlbum
-import com.hippo.ehviewer.ui.music.MusicAlbumGrid
+import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.navToLocalFolderReader
@@ -3725,7 +3725,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         } else if (album != null) {
                             val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
                             scrollToTop.Attach(gridState)
-                            MusicAlbumGrid(
+                            MusicAlbumList(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),

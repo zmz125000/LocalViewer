@@ -74,6 +74,7 @@ internal suspend fun MusicTrack.readTags(priority: ProbePriority = ProbePriority
 private suspend fun MusicTrack.cachedTags(): MusicTags? {
     val cached = cache.get(this) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
         ?.takeIf { it.size == size && it.modified == modified }?.tags ?: return null
+    if (cached.durationMs == null) return null
     if (cached.cue == null && name.endsWith(".flac", true)) return null
     if (cached.art != null && !File(cached.art).isFile) return null
     cache.put(this, cached)
@@ -99,22 +100,24 @@ internal suspend fun MusicTrack.displayTags(priority: ProbePriority = ProbePrior
     } else {
         MusicTags()
     }
-    val entry = track.entry
-    return if (entry == null) {
-        tags
-    } else {
-        tags.copy(
-            title = entry.title ?: tags.title,
-            artist = entry.artist ?: tags.artist,
-            album = entry.album ?: tags.album,
-        )
-    }
+    return track.withEntryTags(tags)
+}
+
+private fun MusicTrack.withEntryTags(tags: MusicTags): MusicTags {
+    val entry = entry ?: return tags
+    return tags.copy(
+        title = entry.title ?: tags.title,
+        number = entry.trackNumber ?: (entry.ordinal + 1),
+        durationMs = entry.playingTimeMs(tags.durationMs),
+        artist = entry.artist ?: tags.artist,
+        album = entry.album ?: tags.album,
+    )
 }
 
 @Composable
 internal fun rememberTags(track: MusicTrack, enabled: Boolean = true, priority: ProbePriority = ProbePriority.Visible): MusicTags {
     val tags by androidx.compose.runtime.key(track, enabled, priority) {
-        produceState(MusicTags()) {
+        produceState(track.withEntryTags(MusicTags())) {
             value = if (enabled) track.displayTags(priority) else MusicTags()
         }
     }
@@ -242,20 +245,24 @@ internal fun MusicCell(
     val tags = rememberTags(track, enabled)
 
     val embedded = remember(track, tags) { track.embeddedAlbum(tags) }
-    val title = embedded?.title ?: if (open != null) tags.album ?: stringResource(R.string.music_title) else tags.title ?: track.name
+    val title = when {
+        embedded != null -> embedded.title
+        open != null -> tags.albumTitle(stringResource(R.string.music_title))
+        else -> tags.caption(track.name)
+    }
     val details = if (open != null || embedded != null) {
-        listOfNotNull(tags.albumArtist ?: tags.artist, stringResource(R.string.music_tracks, embedded?.tracks?.size ?: queue.size))
+        stringResource(R.string.music_tracks, embedded?.tracks?.size ?: queue.size)
     } else {
-        listOfNotNull(tags.artist, tags.album)
-    }.joinToString(" · ")
+        listOfNotNull(tags.artist, tags.album).joinToString(" · ")
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    fun load(showGrid: Boolean) {
+    fun load(showList: Boolean) {
         scope.launch {
             val album = withContext(Dispatchers.IO) { runCatching { track.loadPlaylist(queue) }.getOrNull() }
             if (album == null) {
                 Toast.makeText(context, R.string.music_invalid_playlist, Toast.LENGTH_SHORT).show()
-            } else if (showGrid) {
+            } else if (showList) {
                 openPlaylist?.invoke(album)
             } else {
                 player.play(album.tracks, 0, resumeAlbum = true)
@@ -322,6 +329,8 @@ internal fun MusicCell(
             onLongClick = longClick,
             overflow = overflow,
             fileName = track.name,
+            showFileName = track.entry == null || (track.playlist != null && !track.playlist.name.endsWith(".cue", true)),
+            durationMs = tags.durationMs,
             showFileMetadata = open == null,
             sizeBytes = track.size,
             lastModifiedMs = track.modified,
@@ -332,18 +341,15 @@ internal fun MusicCell(
 }
 
 @Composable
-internal fun MusicAlbumGrid(album: MusicAlbum, state: LazyGridState, modifier: Modifier, onBack: () -> Unit) {
-    val spacing = GalleryGridDefaults.spacedBy()
+internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, onBack: () -> Unit) {
     FastScrollLazyVerticalGrid(
-        columns = GalleryGridDefaults.columns(),
+        columns = GalleryGridDefaults.listColumns(),
         state = state,
         modifier = modifier,
-        contentPadding = GalleryGridDefaults.contentPadding(),
-        horizontalArrangement = spacing,
-        verticalArrangement = spacing,
+        contentPadding = GalleryGridDefaults.listVerticalContentPadding(),
     ) {
         items(album.tracks) { song ->
-            MusicCell(song, album.tracks, true, external = onBack)
+            MusicCell(song, album.tracks, false, external = onBack)
         }
     }
 }

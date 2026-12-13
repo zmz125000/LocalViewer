@@ -271,8 +271,10 @@ fun browseListMetaSegments(
     pageCountCapped: Boolean = false,
     dateLabel: String = "",
     readProgress: Int = 0,
+    durationMs: Long? = null,
 ): String = buildList {
     add(typeLabel)
+    if (durationMs != null && durationMs > 0) add(android.text.format.DateUtils.formatElapsedTime(durationMs / 1000))
     val pages = browseListPagesLabel(pageCount, pageCountCapped, readProgress)
     if (pages.isNotEmpty()) add(pages)
     val size = browseListSizeLabel(sizeBytes)
@@ -288,8 +290,10 @@ fun browseListSupportingLine(
     pageCountCapped: Boolean = false,
     lastModifiedMs: Long = 0L,
     readProgress: Int = 0,
+    durationMs: Long? = null,
 ): String = browseListMetaSegments(
     typeLabel = typeLabel,
+    durationMs = durationMs,
     sizeBytes = sizeBytes,
     pageCount = pageCount,
     pageCountCapped = pageCountCapped,
@@ -1021,6 +1025,8 @@ fun BrowseFileRow(
     overflow: BrowseOverflowActions? = null,
     musicDetails: String? = null,
     showFileMetadata: Boolean = true,
+    showFileName: Boolean = true,
+    durationMs: Long? = null,
     artwork: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val longClick = onLongClick ?: onClick
@@ -1032,10 +1038,11 @@ fun BrowseFileRow(
         supportingContent = {
             if (!musicDetails.isNullOrBlank()) Text(musicDetails)
             if (showFileMetadata) {
-                if (musicDetails != null && fileName != name) Text(fileName)
+                if (musicDetails != null && showFileName && fileName != name) Text(fileName)
                 Text(
                     browseListSupportingLine(
                         typeLabel = browseFileExtensionLabel(fileName),
+                        durationMs = durationMs,
                         sizeBytes = sizeBytes,
                         lastModifiedMs = lastModifiedMs,
                     ),

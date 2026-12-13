@@ -62,11 +62,10 @@ object RemovableHistory {
             val indexer = HistoryStorageIndexer()
             emitAll(
                 EhDB.historyListFlow.flatMapLatest { rows ->
-                    // Older music records stored the playlist stem or embedded album title.
                     rows.forEach { row ->
                         if (row.category == HISTORY_FILE_CATEGORY_MUSIC) {
                             val name = LocalHistory.fileNameOfHistory(row)
-                            if (com.hippo.ehviewer.ui.music.isPlaylist(name)) row.title = name
+                            row.title = com.hippo.ehviewer.ui.music.musicHistoryTitle(name, row.title)
                         }
                     }
                     val ids = rows.asSequence()
