@@ -64,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -105,7 +106,8 @@ internal fun phonePlayerMargin(): androidx.compose.ui.unit.Dp {
 }
 
 @Composable
-internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false, inReader: Boolean = false) {
+internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false, readerBackground: Color? = null) {
+    val inReader = readerBackground != null
     val openFolder = LocalOpenMusicFolder.current
     val queue = player.queue
     if (!player.visible) return
@@ -205,8 +207,8 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 }
             },
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = readerBackground ?: MaterialTheme.colorScheme.surfaceContainerHigh),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (inReader) 0.dp else 3.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
             if (track == null) {
@@ -346,7 +348,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                                         val current = player.index == i
                                         Row(
                                             Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
-                                                .background(if (current) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                                .background(if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                                                 .clickable { player.select(i) }.padding(horizontal = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {

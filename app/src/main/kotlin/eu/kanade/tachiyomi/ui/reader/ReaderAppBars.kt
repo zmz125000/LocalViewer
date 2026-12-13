@@ -98,7 +98,7 @@ fun BoxScope.ReaderAppBars(
                     player,
                     Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally)
                         .padding(horizontal = inset).widthIn(max = 420.dp),
-                    inReader = true,
+                    readerBackground = backgroundColor,
                 )
             }
             if (showSeekBar && totalPages > 1) {
