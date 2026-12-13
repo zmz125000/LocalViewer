@@ -357,7 +357,6 @@ fun ExplorerSidePanelHost(
     val screenH = configuration.screenHeightDp.dp
     val foldOpen = foldableUnfolded()
     val player = LocalMusicPlayer.current
-    if (player.showAlbums) com.hippo.ehviewer.ui.music.AlbumHistoryDialog(player)
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     BoxWithConstraints(
         Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
@@ -632,10 +631,7 @@ private fun ExplorerPanel(
                     indication = null,
                 ) {
                     music.show()
-                    if (!music.docked) {
-                        // Closing Explorer would cancel the pending upload destination.
-                        if (choosingUpload) music.showAlbums = true else explorer.close()
-                    }
+                    if (!music.docked && !choosingUpload) explorer.close()
                 },
                 tint = if (music.visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -22,4 +22,7 @@
     <string name="music_no_albums">No recently played albums</string>
     <string name="music_clear">Clear playback history</string>
     <string name="music_clear_confirm">Remove all music albums and playlists from History, including hidden entries?</string>
+    <string name="music_queue">Track queue</string>
+    <string name="music_play_album">Play album</string>
+    <string name="music_append_album">Add album to queue</string>
 </resources>

@@ -74,6 +74,10 @@ class MusicPlaybackService : Service() {
             isActive = true
         }
         scope.launch {
+            // Appending to the last track enables Next without replacing the engine.
+            snapshotFlow { music.index < music.queue.lastIndex }.collect { publish() }
+        }
+        scope.launch {
             snapshotFlow { music.queue.getOrNull(music.index) to music.engine }.collectLatest { (track, engine) ->
                 if (track == null) return@collectLatest
                 tags = MusicTags()

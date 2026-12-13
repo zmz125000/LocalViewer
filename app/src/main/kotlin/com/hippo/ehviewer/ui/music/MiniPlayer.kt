@@ -126,19 +126,19 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val scope = rememberCoroutineScope()
     val exitDistance = with(density) { (LocalConfiguration.current.screenWidthDp.dp + 24.dp).toPx() }
     var settling by remember { mutableStateOf(false) }
-    fun settle(dismiss: Boolean) {
+    fun settle(commitSwipe: Boolean) {
         if (settling) return
         settling = true
         val target = when {
-            !dismiss -> 0f
+            !commitSwipe -> 0f
             drag < 0 -> -exitDistance
             else -> exitDistance
         }
         scope.launch {
             try {
                 animate(drag, target, animationSpec = tween(200)) { value, _ -> drag = value }
-                if (target < 0f) player.close()
-                if (target > 0f) {
+                if (target > 0f) player.close()
+                if (target < 0f) {
                     player.toggleDock()
                     if (!player.docked) panel.close()
                 }
@@ -179,6 +179,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
             if (track == null) {
+                if (expanded && player.showAlbums) AlbumHistoryList(player)
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     AlbumButton(player)
                     Text(stringResource(R.string.music_player), style = MaterialTheme.typography.titleSmall)
@@ -244,29 +245,33 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
-                    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
-                        val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
-                        val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 2).coerceAtLeast(0))
-                        LaunchedEffect(player.index, queue, centerOffset) {
-                            state.animateScrollToItem(player.index, -centerOffset)
-                        }
-                        LazyColumn(state = state) {
-                            itemsIndexed(queue) { i, song ->
-                                val info = rememberTags(song)
-                                val current = player.index == i
-                                Row(
-                                    Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
-                                        .background(if (current) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                                        .clickable { player.select(i) }.padding(horizontal = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        "${i + 1}.  " + listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
-                                        color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                    if (player.showAlbums) {
+                        AlbumHistoryList(player)
+                    } else {
+                        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+                            val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
+                            val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 2).coerceAtLeast(0))
+                            LaunchedEffect(player.index, queue, centerOffset) {
+                                state.animateScrollToItem(player.index, -centerOffset)
+                            }
+                            LazyColumn(state = state) {
+                                itemsIndexed(queue) { i, song ->
+                                    val info = rememberTags(song)
+                                    val current = player.index == i
+                                    Row(
+                                        Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
+                                            .background(if (current) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                            .clickable { player.select(i) }.padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "${i + 1}.  " + listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
+                                            color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -290,8 +295,16 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
 
 @Composable
 private fun AlbumButton(player: MusicPlayer) {
-    IconButton(onClick = { player.showAlbums = true }) {
-        Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.music_albums))
+    val history = player.expanded && player.showAlbums
+    IconButton(onClick = {
+        player.showAlbums = !history || player.queue.isEmpty()
+        player.expanded = !history || player.queue.isNotEmpty()
+    }) {
+        Icon(
+            Icons.AutoMirrored.Filled.QueueMusic,
+            stringResource(if (history && player.queue.isNotEmpty()) R.string.music_queue else R.string.music_albums),
+            tint = if (history) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+        )
     }
 }
 

@@ -30,6 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,9 +63,52 @@ internal class MusicPlayer(private val context: Application) {
     fun show() {
         visible = true
         hiddenByScroll = false
-        expanded = queue.isNotEmpty()
-        if (queue.isEmpty()) showAlbums = true
+        expanded = true
+        showAlbums = true
+        if (queue.isEmpty() && !loadingAlbum) loadAlbum(null)
     }
+
+    private var albumJob: Job? = null
+    var loadingAlbum by mutableStateOf(false)
+        private set
+    var albumUnavailable by mutableStateOf(false)
+        private set
+
+    // A menu open restores the latest visible album without starting playback.
+    fun loadAlbum(album: com.ehviewer.core.model.GalleryInfo?, append: Boolean = false) {
+        cancelAlbumLoad()
+        loadingAlbum = true
+        albumJob = scope.launch {
+            try {
+                val row = album ?: MusicHistory.albums().first().firstOrNull() ?: return@launch
+                val tracks = withContext(Dispatchers.IO) {
+                    runCatching { MusicHistory.reopen(row) }.getOrNull()
+                }
+                when {
+                    tracks.isNullOrEmpty() -> albumUnavailable = true
+                    append && queue.isNotEmpty() -> {
+                        queue = queue + tracks
+                        showAlbums = false
+                    }
+                    else -> {
+                        albumJob = null
+                        play(tracks, 0, resumeAlbum = !append, autoplay = album != null && !append)
+                        showAlbums = album == null
+                    }
+                }
+            } finally {
+                if (kotlinx.coroutines.currentCoroutineContext().isActive) loadingAlbum = false
+            }
+        }
+    }
+
+    private fun cancelAlbumLoad() {
+        albumJob?.cancel()
+        albumJob = null
+        albumUnavailable = false
+        loadingAlbum = false
+    }
+
     var hiddenByScroll by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var height by mutableStateOf(0.dp)
@@ -139,6 +184,7 @@ internal class MusicPlayer(private val context: Application) {
     }
 
     fun clearHistory() {
+        cancelAlbumLoad()
         progressJob?.cancel()
         progressJob = null
         currentAlbum = null
@@ -164,15 +210,17 @@ internal class MusicPlayer(private val context: Application) {
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
 
-    fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false) {
+    fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true) {
         val track = tracks.getOrNull(start) ?: return
+        cancelAlbumLoad()
+        showAlbums = false
         opening?.cancel()
         release()
         hiddenByScroll = false
         visible = true
         queue = tracks
         index = start
-        MusicPlaybackService.start(context)
+        if (autoplay) ensureService()
         failure = null
         opening = scope.launch {
             val saved = withContext(Dispatchers.IO) {
@@ -181,7 +229,7 @@ internal class MusicPlayer(private val context: Application) {
             val previous = tracks.indexOfFirst { it.progressKey == saved?.audioTrack }
             val next = if (resumeAlbum && previous >= 0) previous else start
             val position = if (previous == next) saved?.page?.toLong() ?: 0L else 0L
-            startPlayer(next, position, true)
+            startPlayer(next, position, autoplay)
         }
     }
 
@@ -218,6 +266,13 @@ internal class MusicPlayer(private val context: Application) {
         select(index, position, play)
     }
 
+    private var serviceStarted = false
+    private fun ensureService() {
+        if (serviceStarted) return
+        MusicPlaybackService.start(context)
+        serviceStarted = true
+    }
+
     fun resume() {
         if (configuring || (inBackground && !background) || (pauseForVideo && videos.isNotEmpty())) return
         interruption.reset()
@@ -225,6 +280,7 @@ internal class MusicPlayer(private val context: Application) {
         if (player == null || failure != null) {
             select(index)
         } else {
+            ensureService()
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
             player.play()
         }
@@ -238,6 +294,7 @@ internal class MusicPlayer(private val context: Application) {
 
     private fun startPlayer(next: Int, position: Long, play: Boolean) {
         val track = queue.getOrNull(next) ?: return
+        if (play) ensureService()
         release()
         index = next
         failure = null
@@ -286,7 +343,7 @@ internal class MusicPlayer(private val context: Application) {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED && index < queue.lastIndex) {
                     android.os.Handler(player.applicationLooper).post {
-                        if (engine === player) select(index + 1)
+                        if (engine === player && player.playWhenReady && player.playbackState == Player.STATE_ENDED) select(index + 1)
                     }
                 }
             }
@@ -365,6 +422,8 @@ internal class MusicPlayer(private val context: Application) {
     }
 
     fun close() {
+        cancelAlbumLoad()
+        serviceStarted = false
         opening?.cancel()
         release()
         expanded = false
