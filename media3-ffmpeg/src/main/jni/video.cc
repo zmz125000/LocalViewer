@@ -99,10 +99,14 @@ VIDEO(jint, receive)(JNIEnv *env, jclass, jlong handle, jlongArray info) {
 }
 
 #ifdef __ANDROID__
-VIDEO(jboolean, render)(JNIEnv *env, jclass, jlong handle, jobject surface) {
+VIDEO(jboolean, render)(JNIEnv *env, jclass, jlong handle, jobject surface, jint rotation) {
   auto &v = *reinterpret_cast<Video *>(handle);
   auto window = ANativeWindow_fromSurface(env, surface);
   if (!window) return false;
+  int transform = rotation == 90 ? ANATIVEWINDOW_TRANSFORM_ROTATE_90 :
+                  rotation == 180 ? ANATIVEWINDOW_TRANSFORM_ROTATE_180 :
+                  rotation == 270 ? ANATIVEWINDOW_TRANSFORM_ROTATE_270 : 0;
+  ANativeWindow_setBuffersTransform(window, transform);
   int w = v.frame->width, h = v.frame->height;
   ANativeWindow_Buffer buffer;
   bool ok = false;

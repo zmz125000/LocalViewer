@@ -454,7 +454,7 @@ object VideoThumbnail {
             return@withIOContext it
         }
         val target = File(directory, "$cacheKey.${OriginDiskCache.THUMB_EXT}")
-        val failure = File(directory, "$cacheKey.v2.failed")
+        val failure = File(directory, "$cacheKey.v3.failed")
         if (shouldSkipFailed(failure)) {
             noteFolderThumbFailure(folderKey, source.cacheIdentity)
             return@withIOContext null
@@ -743,6 +743,7 @@ object VideoThumbnail {
         score = ::visibleSampleCount,
         goodScore = MIN_VISIBLE_SAMPLES,
         softwareOnly = !isPlatformVideoThumbFileName(source.fileName),
+        quickTime = source.fileName.endsWith(".mov", ignoreCase = true),
     )
 
     /**

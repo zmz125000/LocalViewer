@@ -7,6 +7,13 @@ import org.junit.Test
 
 class LegacyVideoExtractorTest {
     @Test
+    fun routesLegacyCameraAvc() {
+        assertTrue(legacyCameraAvc("avc1.64000D", 640, 480, 0))
+        assertTrue(legacyCameraAvc("avc1.42C01E", 640, 480, 90))
+        assertFalse(legacyCameraAvc("avc1.640029", 1920, 1080, 90))
+    }
+
+    @Test
     fun matchesContainerSignaturesWithoutClaimingWavMp4OrMatroska() {
         fun header(vararg bytes: Int) = hasLegacyVideoHeader(ByteArray(12) { bytes.getOrNull(it)?.toByte() ?: 0 })
         assertTrue(header(0x30, 0x26, 0xb2, 0x75))

@@ -14,7 +14,7 @@ mkdir "$LV_THUMB_SAMPLES"
     "$source_dir/configure" --disable-x86asm --enable-pic --disable-programs --disable-everything \
         --disable-network --disable-avfilter --disable-avdevice --disable-doc --disable-debug \
         --disable-zlib --disable-bzlib --disable-lzma --disable-iconv \
-        --enable-decoder=h264,wmv2,flv,theora,mpeg1video,mpeg2video,mpeg4,mp2,ac3 "${formats[@]}"
+        --enable-decoder=h264,mjpeg,wmv2,flv,theora,mpeg1video,mpeg2video,mpeg4,mp2,ac3 "${formats[@]}"
     make -j6
     g++ -std=c++17 -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I. -I"$source_dir" -fPIC -shared \
         "$jni/video.cc" "$jni/legacy.cc" libavformat/libavformat.a libavcodec/libavcodec.a \
@@ -28,6 +28,18 @@ fixture() {
 }
 fixture wmv wmv2 wmav2
 fixture avi mpeg4 mp3
+fixture mjpg.avi mjpeg pcm_s16le -threads:v 1
+fixture mov libx264 aac -profile:v baseline -level:v 3.0
+# Reproduce a High@1.3 container header around a Baseline@3 AVC stream.
+python3 - "$LV_THUMB_SAMPLES/test.mov" <<'PYTHON'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+data = bytearray(path.read_bytes())
+offset = data.index(b"avcC") + 5
+data[offset:offset+3] = bytes([100, 0, 13])
+path.write_bytes(data)
+PYTHON
 fixture vob mpeg2video ac3 -f vob -bf 2
 fixture mpg mpeg1video mp2
 fixture ogv libtheora libvorbis

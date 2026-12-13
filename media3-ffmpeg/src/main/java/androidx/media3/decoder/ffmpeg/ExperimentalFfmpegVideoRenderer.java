@@ -72,7 +72,7 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
   @Override protected void renderOutputBufferToSurface(VideoDecoderOutputBuffer buffer, Surface surface)
       throws FfmpegDecoderException {
     try {
-      if (surface.isValid() && !render(buffer.decoderPrivate, surface) && surface.isValid()) {
+      if (surface.isValid() && !render(buffer.decoderPrivate, surface, buffer.format.rotationDegrees) && surface.isValid()) {
         throw new FfmpegDecoderException("FFmpeg surface output failed");
       }
     } finally {
@@ -152,7 +152,9 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
           output.init(info[0], C.VIDEO_OUTPUT_MODE_SURFACE_YUV, null);
           // DecoderVideoRenderer reports square pixels. Account for anamorphic DVD video.
           int displayWidth = Math.round(info[1] * format.pixelWidthHeightRatio);
-          output.initForPrivateFrame(displayWidth > 0 ? displayWidth : (int) info[1], (int) info[2]);
+          if (displayWidth <= 0) displayWidth = (int) info[1];
+          boolean swap = format.rotationDegrees == 90 || format.rotationDegrees == 270;
+          output.initForPrivateFrame(swap ? (int) info[2] : displayWidth, swap ? displayWidth : (int) info[2]);
           output.decoderPrivate = handle;
           output.format = format;
         }
@@ -166,7 +168,7 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
   private static native long open(String codec, int width, int height, byte[] extra);
   private static native int send(long handle, ByteBuffer data, int length, long timeUs);
   private static native int receive(long handle, long[] info);
-  private static native boolean render(long handle, Surface surface);
+  private static native boolean render(long handle, Surface surface, int rotation);
   private static native void reset(long handle);
   private static native void close(long handle);
 }
