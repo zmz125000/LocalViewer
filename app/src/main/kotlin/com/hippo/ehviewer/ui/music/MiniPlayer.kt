@@ -132,8 +132,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         onDispose { engine?.removeListener(listener) }
     }
     var seek by remember(engine, track) { mutableStateOf<Float?>(null) }
-    var format by remember(engine) { mutableStateOf("") }
-    LaunchedEffect(engine, track, tags.rate) {
+    val output = player.output
+    var format by remember(engine, track, output) { mutableStateOf("") }
+    LaunchedEffect(engine, track, tags.rate, output) {
         if (engine == null || track == null) return@LaunchedEffect
         while (true) {
             position = engine.currentPosition
@@ -141,12 +142,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             val audio = engine.audioFormat
             format = listOfNotNull(
                 track.name.substringAfterLast('.').uppercase(),
-                (audio?.sampleRate ?: tags.rate)?.takeIf { it > 0 }?.let { rate ->
-                    val khz = (rate / 1000.0).toString().removeSuffix(".0")
-                    "$khz kHz"
-                },
+                output.rateLabel(track, audio?.sampleRate, tags.rate),
                 audio?.channelCount?.takeIf { it > 0 }?.let { "$it ch" },
-                audio?.bitrate?.takeIf { it > 0 }?.let { "${it / 1000} kbps" },
+                audio?.bitrate?.takeIf { it > 0 && !output.usesNative(track) && !output.usesDop(track) }?.let { "${it / 1000} kbps" },
             ).joinToString(" · ")
             delay(300)
         }

@@ -114,7 +114,6 @@ import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.isMobiContainerFileName
 import com.hippo.ehviewer.library.isPdfFileName
 import com.hippo.ehviewer.library.isPdfOrEbookFileName
-import com.hippo.ehviewer.library.isPlatformVideoThumbFileName
 import com.hippo.ehviewer.library.isShallowIncompleteListing
 import com.hippo.ehviewer.library.isSolidArchiveFileName
 import com.hippo.ehviewer.library.isStreamableArchiveFileName
@@ -2851,7 +2850,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 return BrowseCover.WebDavArchive(sourceId, remote)
                             }
                             if (isVideoFileName(leaf)) {
-                                if (!isPlatformVideoThumbFileName(leaf)) return null
                                 if (zipMemberCover(dir.relativeName, fileName) != null) return null
                                 return BrowseCover.WebDav(sourceId, remote)
                             }
@@ -3067,7 +3065,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             folderTracks = music.queue,
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
-                                            external = { openExternalFile(entry.fileName) },
                                         )
                                     } else if (grid) {
                                         if (isImage) {
@@ -3297,7 +3294,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.fileName, it.size, it.lastModifiedMs) } },
-                                onBack = { musicAlbum = null },
                             )
                         } else if (useGrid) {
                             val gridState = rememberSmbBrowseGridState(sourceId, "dav|$dirKey", scrollLayoutKey)

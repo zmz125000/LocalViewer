@@ -280,7 +280,7 @@ fun isArchiveFileName(name: String): Boolean {
  * Tap → in-app Media3 player; long-press → external app via StreamDocumentProvider.
  */
 val VIDEO_EXTENSIONS = setOf(
-    "mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "flv",
+    "mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "asf", "flv",
     "ts", "m2ts", "mts", "3gp", "mpg", "mpeg", "vob", "ogv",
 )
 
@@ -308,11 +308,8 @@ fun isPlatformVideoThumbFileName(name: String): Boolean {
     return ext !in PLATFORM_VIDEO_THUMB_BLOCKED_EXTENSIONS
 }
 
-/**
- * True when [name] is a video format in [PLATFORM_VIDEO_THUMB_BLOCKED_EXTENSIONS] (or Hi10P)
- * that Media3 / platform decoders often fail to play cleanly.
- */
-fun isMedia3UnsupportedVideoFileName(name: String): Boolean = isVideoFileName(name) && !isPlatformVideoThumbFileName(name)
+/** Keep the conservative thumbnail exclusions independent of player decoder availability. */
+fun isMedia3UnsupportedVideoFileName(name: String): Boolean = isVideoFileName(name) && !isPlatformVideoThumbFileName(name) && !androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable()
 
 fun isVideoFileName(name: String): Boolean {
     if (name.startsWith('.')) return false
@@ -403,6 +400,7 @@ fun mimeTypeForFileName(name: String): String {
             "avi" -> "video/x-msvideo"
             "mov" -> "video/quicktime"
             "wmv" -> "video/x-ms-wmv"
+            "asf" -> "video/x-ms-asf"
             "flv" -> "video/x-flv"
             "ts", "m2ts", "mts" -> "video/mp2t"
             "3gp" -> "video/3gpp"
