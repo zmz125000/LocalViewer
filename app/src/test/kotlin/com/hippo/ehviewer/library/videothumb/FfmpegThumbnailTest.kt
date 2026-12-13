@@ -62,7 +62,7 @@ class FfmpegThumbnailTest {
         assumeTrue(library != null && directory != null)
         System.load(requireNotNull(library))
         runBlocking {
-            for (ext in listOf("mjpg.avi", "mov", "avi", "wmv", "flv", "vob", "mpg", "ogv", "mixed.mkv", "mkv", "mp4")) {
+            for (ext in listOf("dv.mov", "ts", "mjpg.avi", "mov", "avi", "wmv", "flv", "vob", "mpg", "ogv", "mixed.mkv", "mkv", "mp4")) {
                 val file = File(directory, "test.$ext")
                 var bytes = 0L
                 val source = object : ArchiveByteSource {
@@ -89,7 +89,7 @@ class FfmpegThumbnailTest {
                                     assertEquals(ext != "mov", isHigh10Avc(null, frame.track.csd))
                                     ffmpeg.decode(frame, 160)
                                 } else {
-                                    if (attempt == 0) assertTrue(runCatching { VideoContainers.open(cache) }.exceptionOrNull() is UnsupportedVideoException)
+                                    if (attempt == 0 && ext != "ts") assertTrue(runCatching { VideoContainers.open(cache) }.exceptionOrNull() is UnsupportedVideoException)
                                     assertTrue(ext, withTimeout(5000) { ffmpeg.fetch(lease) })
                                     ffmpeg.decode(160)
                                 }

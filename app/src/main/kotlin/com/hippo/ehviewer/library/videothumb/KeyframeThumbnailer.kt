@@ -83,9 +83,9 @@ object KeyframeThumbnailer {
                 // packet. Never re-demux after a successful indexed decode.
                 val times = index?.let { VideoContainers.candidateTimesUs(it.durationUs, raw.size) }.orEmpty().iterator()
                 while (decodes < MAX_DECODES && bestScore < goodScore) {
-                    // Reserve a QuickTime demux attempt if the sample table yielded no decodable frame.
-                    val retryMov = quickTime && best == null && decodes == MAX_DECODES - 1 && FfmpegLibrary.isAvailable()
-                    val indexed = times.hasNext() && !retryMov
+                    // Reserve a QuickTime or TS demux attempt if the sample table yielded no decodable frame.
+                    val retryDemux = (quickTime || index is TsIndex) && best == null && decodes == MAX_DECODES - 1 && FfmpegLibrary.isAvailable()
+                    val indexed = times.hasNext() && !retryDemux
                     if (!indexed && ((best != null && index != null) || !FfmpegLibrary.isAvailable())) break
                     val mark = lease.mark()
                     try {

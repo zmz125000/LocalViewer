@@ -61,6 +61,8 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
   private static String codec(Format format) {
     if (format.sampleMimeType == null) return null;
     switch (format.sampleMimeType) {
+      case MimeTypes.VIDEO_MJPEG: return "mjpeg";
+      case MimeTypes.VIDEO_H263: return "h263";
       case MimeTypes.VIDEO_H264: return "h264";
       case MimeTypes.VIDEO_MPEG2: return "mpeg2video";
       case MimeTypes.VIDEO_MP4V: return "mpeg4";
