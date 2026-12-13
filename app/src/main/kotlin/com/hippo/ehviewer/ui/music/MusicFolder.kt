@@ -94,7 +94,7 @@ private suspend fun MusicTrack.probeTags(): MusicTags {
 
 internal suspend fun MusicTrack.displayTags(priority: ProbePriority = ProbePriority.Playback): MusicTags {
     val track = this
-    val tags = if (track.streamUrl == null && !isPlaylist(track.name)) {
+    val tags = if (track.streamUrl == null && (!isPlaylist(track.name) || track.isDisc && track.entry != null)) {
         track.copy(entry = null, playlist = null).readTags(priority)
     } else {
         MusicTags()
@@ -151,7 +151,7 @@ internal class MusicFolder<T>(
     val grouped: Boolean,
     val scanOnPlay: Boolean,
 ) {
-    val playlists = tracks.filterValues { it.isDisc || isPlaylist(it.name) }.keys.toList()
+    val playlists = tracks.filterValues { isPlaylist(it.name) }.keys.toList()
     val queue = (albums.singleOrNull() ?: albums.flatten()).map { tracks.getValue(it) }
 
     // When grouped, only single-song albums and playlist files use the file renderer.
@@ -174,9 +174,9 @@ internal fun <T> rememberMusicFolder(
     size: (T) -> Long,
     modified: (T) -> Long,
 ): MusicFolder<T> {
-    val candidates = remember(files, source, covers, folderKey) {
+    val tracks = remember(files, source, covers, folderKey) {
         val cover = musicCover(covers.associateBy(name))?.let(source)
-        files.filter { isMusic(name(it)) || isPlaylist(name(it)) || name(it).endsWith(".iso", true) }.mapNotNull {
+        files.filter { isMusic(name(it)) || isPlaylist(name(it)) }.mapNotNull {
             val location = source(it)
             if (location is BrowseCover.Local || location is BrowseCover.Smb || location is BrowseCover.WebDav) {
                 it to MusicTrack(name(it), location, size(it), modified(it), cover, folderKey = folderKey)
@@ -185,17 +185,8 @@ internal fun <T> rememberMusicFolder(
             }
         }.toMap()
     }
-    // Ordinary ISO images remain files. Only promote discs with a readable stereo TOC.
-    val tracks by androidx.compose.runtime.key(candidates) {
-        val ordinary = remember { candidates.filterValues { !it.isDisc } }
-        produceState(ordinary) {
-            if (ordinary.size != candidates.size) {
-                value = candidates.filterValues { !it.isDisc || !it.readTags(ProbePriority.Grouping).cue.isNullOrEmpty() }
-            }
-        }
-    }
     return androidx.compose.runtime.key(tracks, files, group, enabled) {
-        val songs = remember { tracks.filterValues { !it.isDisc && !isPlaylist(it.name) } }
+        val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
         val initial = remember { songs.keys.map { listOf(it) } }
         val result by produceState<List<List<T>>?>(null) {
             if (group && enabled && songs.size > 1) {
@@ -263,7 +254,7 @@ internal fun MusicCell(
     folderTracks: List<MusicTrack> = queue,
 ) {
     val player = LocalMusicPlayer.current
-    val tags = rememberTags(track, enabled || track.isDisc)
+    val tags = rememberTags(track, enabled || track.isDisc && track.entry != null)
 
     val embedded = remember(track, tags) { track.embeddedAlbum(tags) }
     val title = when {
@@ -293,7 +284,7 @@ internal fun MusicCell(
         }
     }
     val playlist = track.entry == null && isPlaylist(track.name)
-    val singleTrack = open == null && !playlist && embedded == null && (!track.isDisc || track.entry != null)
+    val singleTrack = open == null && !playlist && embedded == null
     fun openMusic(mode: MusicOpenMode) {
         if (mode == MusicOpenMode.AddTrack && singleTrack) {
             player.appendTrack(track)
@@ -302,7 +293,7 @@ internal fun MusicCell(
         } else {
             scope.launch {
                 // A tap can precede the first metadata probe, especially over SMB.
-                val album = embedded ?: if (track.entry == null && (track.isDisc || track.name.endsWith(".flac", true))) {
+                val album = embedded ?: if (track.entry == null && track.name.endsWith(".flac", true)) {
                     track.embeddedAlbum(track.readTags(ProbePriority.Playback))
                 } else {
                     null

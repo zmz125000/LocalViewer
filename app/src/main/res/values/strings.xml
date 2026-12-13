@@ -35,6 +35,7 @@
     <string name="music_usb_host_pcm">USB Host driver · PCM</string>
     <string name="music_usb_host">USB Host driver · PCM / DoP</string>
     <string name="music_usb_pcm_warning">Turn down the DAC or amplifier first. This mode bypasses Android volume controls and takes exclusive access to the USB audio interface.</string>
+    <string name="music_skip_usb_warning">Do not show again for this mode</string>
     <string name="music_usb_host_warning">Turn down the DAC or amplifier first. This mode bypasses Android volume controls and takes exclusive access to the USB audio interface. Play DSD files only on a DoP-capable DAC to avoid noise.</string>
     <string name="music_usb_host_failed">USB audio unavailable. Check permission and DAC format support.</string>
     <string name="music_direct">USB Direct · Bit-perfect PCM</string>

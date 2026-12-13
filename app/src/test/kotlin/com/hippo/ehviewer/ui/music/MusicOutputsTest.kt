@@ -6,6 +6,16 @@ import org.junit.Test
 
 class MusicOutputsTest {
     @Test
+    fun discIsListedAsPlaylistAndKeepsAlbumTitleInHistory() {
+        val name = "Disc.ISO"
+        val track = MusicTrack(name, BrowseCover.Smb(1, name), 0, 0)
+        val folder = MusicFolder(mapOf(name to track), emptyList(), true, false, false)
+        assertEquals(listOf(name), folder.playlists)
+        assertEquals(true, folder.queue.isEmpty())
+        assertEquals("Album (SACD)", musicHistoryTitle(name, "Album (SACD)"))
+    }
+
+    @Test
     fun onlyDopModeSendsDsdPayloads() {
         for (name in listOf("album.iso", "song.DSF", "track.dff", "track.flac")) {
             val track = MusicTrack(name, BrowseCover.Smb(1, name), 0, 0)

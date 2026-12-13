@@ -1179,6 +1179,8 @@ object Settings : DataStorePreferences(null) {
     internal val musicPlayHistory = boolPref("music_play_history", false)
     internal val musicOpenMode = stringPref("music_open_mode", "PlayAlbum")
     internal val musicPlayFolder = boolPref("music_play_folder", false)
+    internal val musicSkipHostWarning = boolPref("music_skip_host_warning", false)
+    internal val musicSkipDopWarning = boolPref("music_skip_dop_warning", false)
     internal val musicOutput = stringPref("music_output", "System")
     internal val musicFallbackOutput = stringPref("music_fallback_output", "System")
 

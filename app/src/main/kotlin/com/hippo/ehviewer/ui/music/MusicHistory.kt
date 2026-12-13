@@ -68,7 +68,7 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
 internal val MusicTrack.progressKey get() = entry?.let { "index:${it.ordinal}" } ?: name
 
 // Older non-CUE playlists stored only the stem. CUE titles carry album metadata.
-internal fun musicHistoryTitle(name: String, stored: String?): String? = if (isPlaylist(name) && !name.endsWith(".cue", true)) name else stored
+internal fun musicHistoryTitle(name: String, stored: String?): String? = if (isPlaylist(name) && !name.endsWith(".cue", true) && !name.endsWith(".iso", true)) name else stored
 
 internal fun <T : GalleryInfo> historyCandidates(rows: List<T>, queue: List<MusicTrack>, pending: Set<Long>): List<T> {
     val queued = queue.mapTo(mutableSetOf()) { it.folderTarget() }

@@ -398,12 +398,35 @@ private fun AlbumButton(player: MusicPlayer) {
     }
 }
 
+@Composable
+internal fun UsbHostWarning(player: MusicPlayer) {
+    val output = player.hostWarning ?: return
+    var skip by remember(output) { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { player.answerHostWarning(false) },
+        text = {
+            Column {
+                Text(stringResource(if (output == MusicOutput.UsbHost) R.string.music_usb_host_warning else R.string.music_usb_pcm_warning))
+                Row(Modifier.clickable { skip = !skip }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = skip, onCheckedChange = null)
+                    Text(stringResource(R.string.music_skip_usb_warning), Modifier.padding(start = 8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { player.answerHostWarning(true, skip) }) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { player.answerHostWarning(false) }) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
+}
+
 private enum class PlayerMenu { Settings, Audio, File }
 
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
     var options by remember { mutableStateOf(false) }
-    var confirmHost by remember { mutableStateOf<MusicOutput?>(null) }
     var menu by remember { mutableStateOf(PlayerMenu.Settings) }
     var confirm by remember { mutableStateOf(false) }
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
@@ -411,21 +434,6 @@ private fun PlayerSettings(player: MusicPlayer) {
         val wasDocked = player.docked
         change()
         if (wasDocked && !player.docked) panel.close()
-    }
-    confirmHost?.let { output ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmHost = null },
-            text = { Text(stringResource(if (output == MusicOutput.UsbHost) R.string.music_usb_host_warning else R.string.music_usb_pcm_warning)) },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    confirmHost = null
-                    player.changeOutput(output)
-                }) { Text(stringResource(android.R.string.ok)) }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { confirmHost = null }) { Text(stringResource(android.R.string.cancel)) }
-            },
-        )
     }
     if (confirm) {
         androidx.compose.material3.AlertDialog(
@@ -463,7 +471,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             if (menu == PlayerMenu.Audio) {
                 MusicOutput.entries.forEach { value ->
                     option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
-                        if (value.usesHost) confirmHost = value else player.changeOutput(value)
+                        player.changeOutput(value)
                     }
                 }
                 return@DropdownMenu

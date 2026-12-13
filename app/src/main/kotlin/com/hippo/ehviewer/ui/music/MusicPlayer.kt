@@ -297,6 +297,8 @@ internal class MusicPlayer(
 
     fun videoChanged(owner: Any, active: Boolean) {
         if (active) videos.add(owner) else videos.remove(owner)
+        // A manual fade may already be in progress when video takes over the media stream.
+        if (active && pauseForVideo && pausing) engine?.let { fadePlayback(it, false, immediate = true) }
         updateInterruption()
     }
 
@@ -308,7 +310,7 @@ internal class MusicPlayer(
             backgroundBlocks = inBackground && !background,
         )
         when (action) {
-            MusicInterruption.Action.Pause -> fadePlayback(player, false)
+            MusicInterruption.Action.Pause -> fadePlayback(player, false, immediate = pauseForVideo && videos.isNotEmpty())
             MusicInterruption.Action.Resume -> if (failure == null) fadePlayback(player, true)
             MusicInterruption.Action.None -> Unit
         }
@@ -318,10 +320,10 @@ internal class MusicPlayer(
     var pausing by mutableStateOf(false)
         private set
 
-    private fun fadePlayback(player: ExoPlayer, play: Boolean) {
+    private fun fadePlayback(player: ExoPlayer, play: Boolean, immediate: Boolean = false) {
         fade?.cancel()
         pausing = !play
-        if (activeOutput == MusicOutput.UsbDirect || activeOutput.usesHost || (!play && !player.isPlaying)) {
+        if (immediate || activeOutput == MusicOutput.UsbDirect || activeOutput.usesHost || (!play && !player.isPlaying)) {
             pausing = false
             player.playWhenReady = play
             return
@@ -496,19 +498,68 @@ internal class MusicPlayer(
     private val usbManager by lazy { context.getSystemService(UsbManager::class.java) }
     private var usbReceiver: BroadcastReceiver? = null
 
+    private var skipHostWarning = initial[Settings.musicSkipHostWarning]
+    private var skipDopWarning = initial[Settings.musicSkipDopWarning]
+    private var confirmedHost: Pair<Int, MusicOutput>? = null
+    var hostWarning by mutableStateOf<MusicOutput?>(null)
+        private set
+
+    fun answerHostWarning(accept: Boolean, skip: Boolean = false) {
+        val output = hostWarning ?: return
+        hostWarning = null
+        val player = engine ?: return
+        if (!accept) {
+            pause()
+            return
+        }
+        if (skip) {
+            if (output == MusicOutput.UsbHost) {
+                skipDopWarning = true
+                Settings.musicSkipDopWarning.value = true
+            } else {
+                skipHostWarning = true
+                Settings.musicSkipHostWarning.value = true
+            }
+        }
+        val device = usbManager?.audioDevice() ?: return
+        confirmedHost = device.deviceId to output
+        if (player.playWhenReady) prepareHost(player, device)
+    }
+
+    private fun watchHost(player: ExoPlayer, device: UsbDevice?) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (engine !== player) return
+                val current = usbManager?.audioDevice()
+                if (current?.deviceId == device?.deviceId) return
+                confirmedHost = null
+                // Detaching must never send ongoing playback to the speaker.
+                startPlayer(index, player.currentPosition, device == null && !pausing && player.playWhenReady)
+            }
+        }
+        hostReceiver = receiver
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED).apply { addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    private var hostReceiver: BroadcastReceiver? = null
+
     private fun prepareHost(player: ExoPlayer, device: UsbDevice) {
+        val skip = if (activeOutput == MusicOutput.UsbHost) skipDopWarning else skipHostWarning
+        if (!skip && confirmedHost != (device.deviceId to activeOutput)) {
+            hostWarning = activeOutput
+            return
+        }
         val host = requireNotNull(usbManager)
         val action = "${context.packageName}.USB_AUDIO.${device.deviceId}"
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (engine !== player) return
-                if (intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
-                    if (device.deviceName !in host.deviceList) {
-                        pause()
-                        player.stop()
-                        failure = context.getString(R.string.music_usb_host_failed)
-                    }
-                } else if (intent.action == action) {
+                if (intent.action == action) {
                     if (host.hasPermission(device)) {
                         player.prepare()
                     } else {
@@ -521,9 +572,7 @@ internal class MusicPlayer(
         ContextCompat.registerReceiver(
             context,
             receiver,
-            IntentFilter(action).apply {
-                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            },
+            IntentFilter(action),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         usbReceiver = receiver
@@ -551,11 +600,12 @@ internal class MusicPlayer(
         val previous = outputs
         val selected = outputs.choose(value, connected)
         if (selected == previous && value == output) return
+        if (previous.preferred != selected.preferred) confirmedHost = null
         outputs = selected
         Settings.saveMusicOutput(outputs.preferred.name, outputs.fallback.name)
         if (!connected && value.usesUsb) {
             android.widget.Toast.makeText(context, R.string.music_no_usb, android.widget.Toast.LENGTH_SHORT).show()
-            if (previous.preferred.usesUsb) return
+            if (previous.preferred.usesUsb && previous.preferred.usesHost == value.usesHost) return
         }
         val player = engine ?: return
         val play = !pausing && player.playWhenReady && player.playbackState != Player.STATE_ENDED
@@ -566,7 +616,11 @@ internal class MusicPlayer(
         val callback = object : AudioDeviceCallback() {
             private fun reroute() {
                 if (engine !== player || player.playbackState == Player.STATE_ENDED || player.playerError != null) return
-                if (usbDevice()?.id == usb?.id) return
+                if (outputs.preferred.usesHost) {
+                    if (usbManager?.audioDevice() == null) return
+                } else if (usbDevice()?.id == usb?.id) {
+                    return
+                }
                 // Never send ongoing DAC playback to the speaker after unplugging.
                 val play = usb == null && !pausing && player.playWhenReady
                 startPlayer(index, player.currentPosition, play)
@@ -744,7 +798,8 @@ internal class MusicPlayer(
         // detachment instead for the exclusive USB sink.
         player.setHandleAudioBecomingNoisy(host == null)
         if (usb != null) player.setPreferredAudioDevice(usb)
-        if (outputs.preferred.usesUsb && !outputs.preferred.usesHost) watchUsb(player, usb)
+        if (outputs.preferred.usesHost) watchHost(player, host)
+        if (outputs.preferred.usesUsb && host == null) watchUsb(player, usb)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         var audioStarted = false
@@ -782,6 +837,7 @@ internal class MusicPlayer(
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (engine !== player) return
+                if (!playWhenReady) hostWarning = null
                 if (host != null && playWhenReady && usbReceiver == null) {
                     prepareHost(player, host)
                 }
@@ -864,6 +920,9 @@ internal class MusicPlayer(
         progressJob?.cancel()
         progressJob = null
         currentAlbum = null
+        hostWarning = null
+        hostReceiver?.let(context::unregisterReceiver)
+        hostReceiver = null
         usbReceiver?.let(context::unregisterReceiver)
         usbReceiver = null
         usbCallback?.let(manager::unregisterAudioDeviceCallback)
@@ -888,6 +947,7 @@ internal class MusicPlayer(
     }
 
     private fun stopQueue() {
+        confirmedHost = null
         folderScan?.cancel()
         cancelAlbumLoad()
         serviceStarted = false
