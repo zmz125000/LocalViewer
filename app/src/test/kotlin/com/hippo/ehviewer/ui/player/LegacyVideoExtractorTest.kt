@@ -1,11 +1,43 @@
 package com.hippo.ehviewer.ui.player
 
 import com.hippo.ehviewer.library.videothumb.isHigh10Avc
+import java.nio.ByteBuffer
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LegacyVideoExtractorTest {
+    @Test
+    fun movProbeSkipsMediaAndAudioBeforeVideo() {
+        fun box(tag: String, data: ByteArray): ByteArray = ByteBuffer.allocate(8 + data.size)
+            .putInt(8 + data.size).put(tag.toByteArray()).put(data).array()
+        fun track(tag: String): ByteArray {
+            val description = ByteArray(7) + 1.toByte() + box(tag, ByteArray(8))
+            return listOf("stsd", "stbl", "minf", "mdia", "trak").fold(description) { data, type -> box(type, data) }
+        }
+        fun matches(tag: String): Boolean {
+            val media = box("mdat", track("mjpb") + ByteArray(65536))
+            val movie = media + box("moov", track("sowt") + track(tag))
+            return legacyMovVideo(movie.size.toLong()) { offset, count ->
+                assertTrue(offset == 0L || offset >= media.size)
+                movie.copyOfRange(offset.toInt(), offset.toInt() + count)
+            }
+        }
+        assertTrue(matches("mjpb"))
+        assertTrue(matches("dvcp"))
+        assertTrue(matches("dvc "))
+        assertFalse(matches("avc1"))
+        assertFalse(matches("hvc1"))
+        assertFalse(legacyMovVideo(32) { _, _ -> ByteArray(32).also { it[3] = 4 } })
+    }
+
+    @Test
+    fun routesLegacyCameraAvc() {
+        assertTrue(legacyCameraAvc("avc1.64000D", 640, 480, 0))
+        assertTrue(legacyCameraAvc("avc1.42C01E", 640, 480, 90))
+        assertFalse(legacyCameraAvc("avc1.640029", 1920, 1080, 90))
+    }
+
     @Test
     fun matchesContainerSignaturesWithoutClaimingWavMp4OrMatroska() {
         fun header(vararg bytes: Int) = hasLegacyVideoHeader(ByteArray(12) { bytes.getOrNull(it)?.toByte() ?: 0 })

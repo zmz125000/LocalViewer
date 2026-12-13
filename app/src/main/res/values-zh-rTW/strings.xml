@@ -79,4 +79,13 @@
     <string name="video_dialogue_stereo">立體聲 · 對白增強</string>
     <string name="video_night_stereo">立體聲 · 夜間</string>
     <string name="video_mono">單聲道</string>
+    <string name="video_audio_and_video">音訊與視訊</string>
+    <string name="video_deinterlace">去交錯 · %1$s</string>
+    <string name="video_field_single">單倍影格率</string>
+    <string name="video_field_auto">雙倍影格率 · 自動</string>
+    <string name="video_field_force">雙倍影格率 · 強制</string>
+    <string name="video_field_order">場序 · %1$s</string>
+    <string name="video_field_order_auto">自動</string>
+    <string name="video_field_order_top">上場優先</string>
+    <string name="video_field_order_bottom">下場優先</string>
 </resources>

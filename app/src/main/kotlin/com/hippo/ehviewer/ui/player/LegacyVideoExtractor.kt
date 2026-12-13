@@ -8,6 +8,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.Extractor
@@ -33,6 +34,51 @@ internal fun hasLegacyVideoHeader(bytes: ByteArray): Boolean {
     }
 }
 
+private val movPath = listOf("moov", "trak", "mdia", "minf", "stbl", "stsd")
+private val legacyMovTags = setOf(
+    "mjpb", "mjpa", "jpeg", "dmb1", "AVDJ", "AVRn",
+    "dvcp", "dvc ", "dvlp", "dvl ", "dvpp", "dv5p", "dv5n", "AVdv", "AVd1",
+    "dvhq", "dvhp", "dvh1", "dvh2", "dvh3", "dvh4", "dvh5", "dvh6",
+)
+
+// Follow box sizes to skip mdat, including when the sample description is at EOF.
+internal fun legacyMovVideo(length: Long, read: (Long, Int) -> ByteArray?): Boolean {
+    var remaining = 128
+    fun scan(start: Long, end: Long, depth: Int): Boolean? {
+        var offset = start
+        while (end - offset >= 8 && remaining-- > 0) {
+            val bytes = read(offset, minOf(32L, end - offset).toInt()) ?: return false
+            val header = ByteBuffer.wrap(bytes)
+            val type = String(bytes, 4, 4, Charsets.US_ASCII)
+            val size = header.int.toLong() and 0xffffffffL
+            val prefix = if (size == 1L) 16 else 8
+            if (bytes.size < prefix) return false
+            val span = when (size) {
+                0L -> end - offset
+                1L -> header.getLong(8)
+                else -> size
+            }
+            if (span < prefix || span > end - offset) return false
+            if (type == movPath[depth]) {
+                if (type == "stsd") {
+                    if (span < prefix + 16 || header.getInt(prefix + 4) <= 0) return false
+                    val tag = String(bytes, prefix + 12, 4, Charsets.US_ASCII)
+                    if (tag in legacyMovTags) return true
+                    // Stop on common video entries, but keep searching past audio tracks.
+                    return when (tag) {
+                        "avc1", "avc3", "hvc1", "hev1", "mp4v", "vp09", "av01" -> false
+                        else -> null
+                    }
+                }
+                scan(offset + prefix, offset + span, depth + 1)?.let { return it }
+            }
+            offset += span
+        }
+        return null
+    }
+    return scan(0, length, 0) == true
+}
+
 /** Sequential packets come from Media3. Only synchronous libavformat index probes need a second range. */
 @Keep
 @UnstableApi
@@ -48,7 +94,49 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
     override fun sniff(input: ExtractorInput): Boolean {
         val bytes = ByteArray(12)
         if (!input.peekFully(bytes, 0, bytes.size, true)) return false
-        return hasLegacyVideoHeader(bytes) && FfmpegLibrary.isAvailable()
+        if (!FfmpegLibrary.isAvailable()) return false
+        if (hasLegacyVideoHeader(bytes)) return true
+        val quickTime = when (String(bytes, 4, 4, Charsets.US_ASCII)) {
+            "ftyp" -> String(bytes, 8, 4, Charsets.US_ASCII) == "qt  "
+            "wide", "mdat", "moov" -> true
+            else -> false
+        }
+        if (!quickTime && uri.lastPathSegment?.endsWith(".mov", true) != true) return false
+        return sniffMov(input)
+    }
+
+    private fun sniffMov(input: ExtractorInput): Boolean {
+        // Reuse the peek buffer near the head and cap remote probes for tail metadata.
+        var base = -1L
+        var block = ByteArray(0)
+        var reads = 0
+        return try {
+            legacyMovVideo(input.length) { offset, count ->
+                if (offset < base || offset - base > block.size - count) {
+                    if (++reads > 5) return@legacyMovVideo null
+                    base = offset
+                    val size = minOf(32768L, input.length - offset).toInt()
+                    block = if (offset == 0L) {
+                        input.resetPeekPosition()
+                        ByteArray(size).also { input.peekFully(it, 0, size) }
+                    } else {
+                        val source = sources.createDataSource()
+                        try {
+                            source.open(DataSpec.Builder().setUri(uri).setPosition(offset).setLength(size.toLong()).build())
+                            DataSourceUtil.readExactly(source, size)
+                        } finally {
+                            source.close()
+                        }
+                    }
+                }
+                val index = (offset - base).toInt()
+                block.copyOfRange(index, index + count)
+            }
+        } catch (_: IOException) {
+            false
+        } finally {
+            input.resetPeekPosition()
+        }
     }
 
     override fun init(output: ExtractorOutput) {

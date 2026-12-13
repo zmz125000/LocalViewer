@@ -22,7 +22,7 @@ ln -s "$ffmpeg_source" "$ffmpeg_link"
 trap 'rm -f "$ffmpeg_link"' EXIT
 
 bash "$jni_dir/build_ffmpeg.sh" "$module_dir/src/main" "$ndk_dir" linux-x86_64 31 \
-    vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd wavpack ape tak h264 mpeg1video mpeg2video mpeg4 msmpeg4v1 msmpeg4v2 msmpeg4v3 wmv1 wmv2 wmv3 vc1 flv vp6f theora wmav1 wmav2 wmapro wmalossless mp2 pcm_dvd pcm_s16le
+    vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd wavpack ape tak h264 mjpeg mjpegb dvvideo mpeg1video mpeg2video mpeg4 msmpeg4v1 msmpeg4v2 msmpeg4v3 wmv1 wmv2 wmv3 vc1 flv vp6f theora wmav1 wmav2 wmapro wmalossless mp2 pcm_dvd pcm_s16le
 
 for abi in arm64-v8a armeabi-v7a x86_64; do
     build_dir="$module_dir/build/native/$abi"
