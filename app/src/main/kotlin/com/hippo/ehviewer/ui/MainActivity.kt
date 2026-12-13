@@ -43,6 +43,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,6 +85,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.currentCompositeKeyHashCode
@@ -97,8 +99,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -163,6 +169,9 @@ import com.hippo.ehviewer.ui.main.UsbDriveHost
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.isUploadShare
 import com.hippo.ehviewer.ui.main.sharedUploadFiles
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
+import com.hippo.ehviewer.ui.music.LocalOpenMusicFolder
+import com.hippo.ehviewer.ui.music.MiniPlayer
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
 import com.hippo.ehviewer.ui.screen.ExplorerPanelActions
@@ -170,6 +179,7 @@ import com.hippo.ehviewer.ui.screen.ExplorerSidePanelHost
 import com.hippo.ehviewer.ui.screen.FolderExitHistoryActions
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import com.hippo.ehviewer.ui.screen.LocalFolderExitHistory
+import com.hippo.ehviewer.ui.screen.openFileParent
 import com.hippo.ehviewer.ui.screen.openSelectionPlace
 import com.hippo.ehviewer.ui.screen.toggleHistorySection
 import com.hippo.ehviewer.ui.screen.toggleLibraryFlattenMode
@@ -254,6 +264,35 @@ private val mainNavItems = listOf(
 )
 
 private val mainTabDestinations: Set<DestinationSpec> = mainNavItems.map { it.destination }.toSet()
+
+// Attach only to tab content so the player and side panel can scroll independently.
+@Composable
+private fun mainTabMusicScroll(currentDestination: DestinationSpec?): Modifier {
+    val musicPlayer = LocalMusicPlayer.current
+    if (!musicPlayer.visible || musicPlayer.docked) return Modifier
+    val density = LocalDensity.current
+    val connection = remember(currentDestination, density) {
+        val threshold = with(density) { 24.dp.toPx() }
+        object : NestedScrollConnection {
+            private var distance = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (consumed.y * distance < 0f) distance = 0f
+                distance += consumed.y
+                if (available.y > 0f || kotlin.math.abs(distance) >= threshold) {
+                    musicPlayer.hiddenByScroll = available.y <= 0f && distance < 0f
+                    distance = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    DisposableEffect(connection) {
+        onDispose { musicPlayer.hiddenByScroll = false }
+    }
+    return Modifier.nestedScroll(connection)
+}
 
 /** Destinations that belong under Settings. */
 private val settingsNestedDestinations: Set<DestinationSpec> = setOf(
@@ -483,6 +522,7 @@ private fun MainNavDestinationIcon(
 }
 
 class MainActivity : AppCompatActivity() {
+    internal val musicPlayer get() = (application as com.hippo.ehviewer.EhApplication).musicPlayer
 
     private var shareUrl: String? = null
 
@@ -495,6 +535,11 @@ class MainActivity : AppCompatActivity() {
                 shareUrl = null
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        musicPlayer.videoChanged(OpenFileExternally, false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -511,6 +556,7 @@ class MainActivity : AppCompatActivity() {
         installSplashScreen().setKeepOnScreenCondition { !initialized }
         super.onCreate(savedInstanceState)
         currentRef = WeakReference(this)
+        musicPlayer.restoreIfOpen()
         // Manifest colorMode=wideColorGamut makes the surface capable of WCG; start in DEFAULT
         // so browse/settings do not pay whole-app WCG cost. Reader requests HDR/WCG on demand.
         setReaderColorMode(hdr = false, wideColor = false)
@@ -774,6 +820,16 @@ class MainActivity : AppCompatActivity() {
             }
             UsbDriveHost(navigator)
             HttpShareAccessPromptDialog()
+            val browserSourceId = when (currentDestination) {
+                SmbBrowserScreenDestination ->
+                    navBackStackEntry?.arguments
+                        ?.let { SmbBrowserScreenDestination.argsFrom(it).sourceId }
+                WebDavBrowserScreenDestination ->
+                    navBackStackEntry?.arguments
+                        ?.let { WebDavBrowserScreenDestination.argsFrom(it).sourceId }
+                else -> null
+            }
+            SideEffect { musicPlayer.forceDock = !useRail && !isFolderNavDestination(currentDestination) }
             CompositionLocalProvider(
                 LocalTabReselectActions provides tabReselectActions,
                 LocalExplorerPanel provides explorerPanel,
@@ -786,127 +842,93 @@ class MainActivity : AppCompatActivity() {
                 LocalSnackBarFabPadding provides animateDpAsState(snackbarFabPadding, label = "SnackbarFabPadding"),
                 LocalWindowSizeClass provides windowSizeClass,
                 LocalShowNavShortcutFab provides showNavShortcutFab,
-            ) {
-                // Do not consume status-bar insets here — each screen TopAppBar already does.
-                // Only reserve space for the bottom nav so we don't double-pad under the notch/status bar.
-                Scaffold(
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    snackbarHost = {
-                        Column(
-                            modifier = Modifier.onGloballyPositioned {
-                                with(density) {
-                                    snackbarFabPadding = it.size.height.toDp()
-                                }
-                            },
-                        ) {
-                            BrowseSaveSnackbars()
-                            UploadTransferBars()
-                            FolderSelectBars(
-                                onOpenFolder = { place ->
-                                    val browserSourceId = when (currentDestination) {
-                                        SmbBrowserScreenDestination ->
-                                            navBackStackEntry?.arguments?.let {
-                                                SmbBrowserScreenDestination.argsFrom(it).sourceId
-                                            }
-                                        WebDavBrowserScreenDestination ->
-                                            navBackStackEntry?.arguments?.let {
-                                                WebDavBrowserScreenDestination.argsFrom(it).sourceId
-                                            }
-                                        else -> null
-                                    }
-                                    openSelectionPlace(
-                                        navigator,
-                                        place,
-                                        currentDestination,
-                                        browserSourceId,
-                                        fromHistoryArg,
-                                        fromLibraryArg,
-                                    )
-                                },
+                LocalMusicPlayer provides musicPlayer,
+                LocalOpenMusicFolder provides { target ->
+                    if (musicPlayer.docked) explorerPanel.close()
+                    musicPlayer.expanded = false
+                    scope.launch {
+                        val opened = with(navigator) {
+                            openFileParent(
+                                target,
+                                fromHistory = selectedTab == HistoryScreenDestination,
+                                fromLibrary = selectedTab == LibraryScreenDestination,
                             )
-                            HttpShareSnackbars(
-                                onShare = { item ->
-                                    scope.launch {
-                                        with(shareDialogState) {
-                                            with(this@MainActivity) {
-                                                awaitHttpShareQr(item)
+                        }
+                        if (!opened) snackbarState.showSnackbar(getString(R.string.history_unavailable))
+                    }
+                },
+            ) {
+                // Explorer and its docked player can cover the bottom navigation bar.
+                ExplorerSidePanelHost(
+                    gesturesEnabled = explorerGesture.isNotEmpty(),
+                    navigator = navigator,
+                    currentDestination = currentDestination,
+                    browserSourceId = browserSourceId,
+                    activeFromHistory = fromHistoryArg,
+                    activeFromLibrary = fromLibraryArg,
+                    navTab = selectedTab?.let(::navTabOf),
+                ) {
+                    // Do not consume status-bar insets here — each screen TopAppBar already does.
+                    // Only reserve space for the bottom nav so we don't double-pad under the notch/status bar.
+                    Scaffold(
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        snackbarHost = {
+                            Column(
+                                modifier = Modifier.onGloballyPositioned {
+                                    with(density) {
+                                        snackbarFabPadding = it.size.height.toDp()
+                                    }
+                                },
+                            ) {
+                                BrowseSaveSnackbars()
+                                UploadTransferBars()
+                                FolderSelectBars(
+                                    onOpenFolder = { place ->
+                                        openSelectionPlace(
+                                            navigator,
+                                            place,
+                                            currentDestination,
+                                            browserSourceId,
+                                            fromHistoryArg,
+                                            fromLibraryArg,
+                                        )
+                                    },
+                                )
+                                HttpShareSnackbars(
+                                    onShare = { item ->
+                                        scope.launch {
+                                            with(shareDialogState) {
+                                                with(this@MainActivity) {
+                                                    awaitHttpShareQr(item)
+                                                }
                                             }
                                         }
-                                    }
-                                },
-                            )
-                            SnackbarHost(hostState = snackbarState) { data ->
-                                val message = snackbarDismissContentColor()
-                                Snackbar(
-                                    snackbarData = data,
-                                    containerColor = snackbarContainerColor(),
-                                    contentColor = message,
-                                    actionContentColor = snackbarActionContentColor(),
-                                    dismissActionContentColor = message,
+                                    },
                                 )
-                            }
-                        }
-                    },
-                    bottomBar = {
-                        AnimatedVisibility(
-                            visible = showMainNav && !useRail,
-                            enter = slideInVertically { it } + fadeIn(),
-                            // exit = slideOutVertically { it } + fadeOut(),
-                        ) {
-                            NavigationBar {
-                                mainNavItems.forEach { item ->
-                                    val selected = selectedTab == item.direction
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        ),
-                                        onClick = { onMainNavClick(item) },
-                                        icon = {
-                                            MainNavDestinationIcon(
-                                                item = item,
-                                                selected = selected,
-                                                onLongClick = if (item.direction == LibraryScreenDestination) {
-                                                    { toggleLibraryFlattenMode() }
-                                                } else {
-                                                    null
-                                                },
-                                            )
-                                        },
-                                        label = {
-                                            Text(text = stringResource(id = item.labelRes))
-                                        },
+                                SnackbarHost(hostState = snackbarState) { data ->
+                                    val message = snackbarDismissContentColor()
+                                    Snackbar(
+                                        snackbarData = data,
+                                        containerColor = snackbarContainerColor(),
+                                        contentColor = message,
+                                        actionContentColor = snackbarActionContentColor(),
+                                        dismissActionContentColor = message,
                                     )
                                 }
                             }
-                        }
-                    },
-                ) { paddingValues ->
-                    Row(Modifier.fillMaxSize()) {
-                        AnimatedVisibility(
-                            visible = showMainNav && useRail,
-                            enter = slideInHorizontally { -it } + fadeIn(),
-                            // exit = slideOutHorizontally { -it } + fadeOut(),
-                        ) {
-                            // M3 NavigationRail is top-aligned with 4.dp item spacing
-                            // (NavigationRailVerticalPadding). No header/FAB → center the
-                            // destination cluster for reachability on tall tablet rails.
-                            // Medium (phone landscape): keep MD3 4.dp. Expanded (tablet):
-                            // open to 12.dp so four labeled destinations aren't a tight stick.
-                            NavigationRail(modifier = Modifier.fillMaxHeight()) {
-                                Spacer(Modifier.weight(1f))
-                                val itemSpacing =
-                                    if (windowSizeClass.isExpanded) 12.dp else 4.dp
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                                ) {
+                        },
+                        bottomBar = {
+                            AnimatedVisibility(
+                                visible = showMainNav && !useRail,
+                                enter = slideInVertically { it } + fadeIn(),
+                                // exit = slideOutVertically { it } + fadeOut(),
+                            ) {
+                                NavigationBar {
                                     mainNavItems.forEach { item ->
                                         val selected = selectedTab == item.direction
-                                        NavigationRailItem(
+                                        NavigationBarItem(
                                             selected = selected,
-                                            colors = NavigationRailItemDefaults.colors(
+                                            colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = MaterialTheme.colorScheme.primary,
                                                 selectedTextColor = MaterialTheme.colorScheme.primary,
                                             ),
@@ -928,44 +950,91 @@ class MainActivity : AppCompatActivity() {
                                         )
                                     }
                                 }
-                                Spacer(Modifier.weight(1f))
                             }
-                        }
-                        MutableSideSheet(
-                            drawerState = sideSheetState,
-                            // Only bottom padding for NavigationBar height (not status bar / rail)
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(bottom = paddingValues.calculateBottomPadding()),
-                            enabled = drawerEnabled,
-                        ) {
-                            val browserSourceId = when (currentDestination) {
-                                SmbBrowserScreenDestination ->
-                                    navBackStackEntry?.arguments
-                                        ?.let { SmbBrowserScreenDestination.argsFrom(it).sourceId }
-                                WebDavBrowserScreenDestination ->
-                                    navBackStackEntry?.arguments
-                                        ?.let { WebDavBrowserScreenDestination.argsFrom(it).sourceId }
-                                else -> null
-                            }
-                            ExplorerSidePanelHost(
-                                gesturesEnabled = explorerGesture.isNotEmpty(),
-                                navigator = navigator,
-                                currentDestination = currentDestination,
-                                browserSourceId = browserSourceId,
-                                activeFromHistory = fromHistoryArg,
-                                activeFromLibrary = fromLibraryArg,
-                                navTab = selectedTab?.let(::navTabOf),
+                        },
+                    ) { paddingValues ->
+                        Row(Modifier.fillMaxSize()) {
+                            AnimatedVisibility(
+                                visible = showMainNav && useRail,
+                                enter = slideInHorizontally { -it } + fadeIn(),
+                                // exit = slideOutHorizontally { -it } + fadeOut(),
                             ) {
-                                SharedTransitionLayout {
-                                    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
-                                        val start = LibraryScreenDestination
-                                        DestinationsNavHost(
-                                            navGraph = NavGraphs.root,
-                                            start = start,
-                                            defaultTransitions = rememberEhNavAnim(),
-                                            navController = navController,
-                                        )
+                                // M3 NavigationRail is top-aligned with 4.dp item spacing
+                                // (NavigationRailVerticalPadding). No header/FAB → center the
+                                // destination cluster for reachability on tall tablet rails.
+                                // Medium (phone landscape): keep MD3 4.dp. Expanded (tablet):
+                                // open to 12.dp so four labeled destinations aren't a tight stick.
+                                NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                                    Spacer(Modifier.weight(1f))
+                                    val itemSpacing =
+                                        if (windowSizeClass.isExpanded) 12.dp else 4.dp
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                                    ) {
+                                        mainNavItems.forEach { item ->
+                                            val selected = selectedTab == item.direction
+                                            NavigationRailItem(
+                                                selected = selected,
+                                                colors = NavigationRailItemDefaults.colors(
+                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                ),
+                                                onClick = { onMainNavClick(item) },
+                                                icon = {
+                                                    MainNavDestinationIcon(
+                                                        item = item,
+                                                        selected = selected,
+                                                        onLongClick = if (item.direction == LibraryScreenDestination) {
+                                                            { toggleLibraryFlattenMode() }
+                                                        } else {
+                                                            null
+                                                        },
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(text = stringResource(id = item.labelRes))
+                                                },
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                            MutableSideSheet(
+                                drawerState = sideSheetState,
+                                // Only bottom padding for NavigationBar height (not status bar / rail)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(bottom = paddingValues.calculateBottomPadding()),
+                                enabled = drawerEnabled,
+                            ) {
+                                Box(Modifier.fillMaxSize()) {
+                                    val tabScroll = if (!useRail && currentDestination in mainTabDestinations) {
+                                        mainTabMusicScroll(currentDestination)
+                                    } else {
+                                        Modifier
+                                    }
+                                    SharedTransitionLayout(modifier = tabScroll) {
+                                        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                                            val start = LibraryScreenDestination
+                                            DestinationsNavHost(
+                                                navGraph = NavGraphs.root,
+                                                start = start,
+                                                defaultTransitions = rememberEhNavAnim(),
+                                                navController = navController,
+                                            )
+                                        }
+                                    }
+                                    androidx.compose.runtime.key(musicPlayer.dockSwipeId) {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = !musicPlayer.docked && !musicPlayer.hiddenByScroll,
+                                            modifier = Modifier.align(Alignment.BottomEnd),
+                                            enter = androidx.compose.animation.slideInVertically { it },
+                                            exit = androidx.compose.animation.slideOutVertically { it },
+                                        ) {
+                                            MiniPlayer(musicPlayer, Modifier, wide = useRail)
+                                        }
                                     }
                                 }
                             }

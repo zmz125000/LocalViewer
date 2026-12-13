@@ -119,8 +119,10 @@ class VideoBackendHolder(
             while (isActive) {
                 val wait = idleMs - (nowMs() - lastReadMs)
                 if (wait <= 0L) {
+                    // A concurrent resume can touch the source between the time
+                    // check and eviction. Keep the timer alive in that case.
                     checkIdle()
-                    return@launch
+                    continue
                 }
                 delay(wait.coerceAtLeast(50L))
             }

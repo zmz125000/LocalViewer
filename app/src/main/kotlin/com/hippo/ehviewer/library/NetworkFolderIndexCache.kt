@@ -4,6 +4,8 @@ import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -54,12 +56,53 @@ object NetworkFolderIndexCache {
     private val legacyCacheDir: File
         get() = File(appCtx.cacheDir, "network_folder_index")
 
+    internal data class MusicFolderKey(val protocol: String, val sourceId: Long, val dir: String)
+
+    internal suspend fun musicFiles(folder: MusicFolderKey) = load(folder.protocol, folder.sourceId, "", folder.dir).orEmpty()
+        .filterIsInstance<BrowseEntryRemote.RegularFile>().associateBy { it.name }
+
+    private val musicWrites = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private class MusicRows(val entries: MutableMap<String, IndexedMusic>) {
+        var pending = false
+    }
+
+    // Called from the tag probe dispatcher. Coalesce the writes for tracks scanned together.
+    internal suspend fun musicTags(folder: MusicFolderKey, name: String, update: IndexedMusic? = null): IndexedMusic? {
+        if (!Settings.networkFolderIndexCache.value) return null
+        return lock.withLock {
+            val idx = existingMemory(folder.protocol, folder.sourceId, "") ?: return@withLock null
+            val dir = FolderIndexDisk.normalizeDir(folder.dir)
+            val rows = idx.music.getOrPut(dir) { MusicRows(idx.disk.readMusic(dir)) }
+            if (update == null) return@withLock rows.entries[name]
+            rows.entries[name] = update
+            if (!rows.pending) {
+                rows.pending = true
+                musicWrites.launch {
+                    delay(500)
+                    lock.withLock {
+                        rows.pending = false
+                        if (memory[memoryKey(folder.protocol, folder.sourceId)] === idx && idx.music[dir] === rows) {
+                            val listing = idx.decoded[dir] ?: idx.disk.readListing(dir)
+                            if (listing != null) {
+                                rows.entries.retainCurrentMusic(listing)
+                                idx.disk.writeMusic(dir, rows.entries)
+                            }
+                        }
+                    }
+                }
+            }
+            update
+        }
+    }
+
     private class MemoryIndex(
         val disk: FolderIndexDisk,
         var configKey: String,
         val decoded: HashMap<String, List<BrowseEntryRemote>> = HashMap(),
     ) {
+        val music = HashMap<String, MusicRows>()
         fun dropDecodedUnder(prefix: String) {
+            music.keys.removeAll { it == prefix || it.startsWith("$prefix/") }
             if (prefix.isEmpty()) return
             val stale = decoded.keys.filter { it == prefix || it.startsWith("$prefix/") }
             stale.forEach { decoded.remove(it) }
@@ -428,6 +471,7 @@ object NetworkFolderIndexCache {
             }
         }
         if (!merge.unchanged) {
+            idx.music[key]?.entries?.retainCurrentMusic(merge.stored)
             if (!idx.disk.writeListing(key, merge.stored)) {
                 // Keep RAM so a large-folder write failure does not drop the listing
                 // we just merged. Disk stays at the previous file (if any).

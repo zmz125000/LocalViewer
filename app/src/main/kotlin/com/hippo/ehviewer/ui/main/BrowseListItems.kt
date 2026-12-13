@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -270,8 +271,10 @@ fun browseListMetaSegments(
     pageCountCapped: Boolean = false,
     dateLabel: String = "",
     readProgress: Int = 0,
+    durationMs: Long? = null,
 ): String = buildList {
     add(typeLabel)
+    if (durationMs != null && durationMs > 0) add(android.text.format.DateUtils.formatElapsedTime(durationMs / 1000))
     val pages = browseListPagesLabel(pageCount, pageCountCapped, readProgress)
     if (pages.isNotEmpty()) add(pages)
     val size = browseListSizeLabel(sizeBytes)
@@ -287,8 +290,10 @@ fun browseListSupportingLine(
     pageCountCapped: Boolean = false,
     lastModifiedMs: Long = 0L,
     readProgress: Int = 0,
+    durationMs: Long? = null,
 ): String = browseListMetaSegments(
     typeLabel = typeLabel,
+    durationMs = durationMs,
     sizeBytes = sizeBytes,
     pageCount = pageCount,
     pageCountCapped = pageCountCapped,
@@ -1018,6 +1023,11 @@ fun BrowseFileRow(
     sizeBytes: Long = 0L,
     lastModifiedMs: Long = 0L,
     overflow: BrowseOverflowActions? = null,
+    musicDetails: String? = null,
+    showFileMetadata: Boolean = true,
+    showFileName: Boolean = true,
+    durationMs: Long? = null,
+    artwork: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val longClick = onLongClick ?: onClick
     val usePhotoThumb = showPhotoThumb && cover != null
@@ -1026,24 +1036,33 @@ fun BrowseFileRow(
     BrowseFolderListItem(
         headlineContent = { Text(name) },
         supportingContent = {
-            Text(
-                browseListSupportingLine(
-                    typeLabel = browseFileExtensionLabel(fileName),
-                    sizeBytes = sizeBytes,
-                    lastModifiedMs = lastModifiedMs,
-                ),
-            )
+            if (!musicDetails.isNullOrBlank()) Text(musicDetails)
+            if (showFileMetadata) {
+                if (musicDetails != null && showFileName && fileName != name) Text(fileName)
+                Text(
+                    browseListSupportingLine(
+                        typeLabel = browseFileExtensionLabel(fileName),
+                        durationMs = durationMs,
+                        sizeBytes = sizeBytes,
+                        lastModifiedMs = lastModifiedMs,
+                    ),
+                )
+            }
         },
         leadingContent = {
-            BrowseCoverThumb(
-                cover = cover.takeIf { usePhotoThumb },
-                modifier = leadMod.clip(ShapeDefaults.Medium),
-                decodeSizePx = CoverThumb.listDecodePx(),
-                retryKey = thumbRetryKey,
-                allowRemoteFetch = allowRemoteFetch,
-                photoGridThumb = usePhotoThumb,
-                placeholderIcon = browseFileIcon(fileName),
-            )
+            if (artwork != null) {
+                artwork(leadMod.clip(ShapeDefaults.Medium))
+            } else {
+                BrowseCoverThumb(
+                    cover = cover.takeIf { usePhotoThumb },
+                    modifier = leadMod.clip(ShapeDefaults.Medium),
+                    decodeSizePx = CoverThumb.listDecodePx(),
+                    retryKey = thumbRetryKey,
+                    allowRemoteFetch = allowRemoteFetch,
+                    photoGridThumb = usePhotoThumb,
+                    placeholderIcon = browseFileIcon(fileName),
+                )
+            }
         },
         trailingContent = overflow?.let { actions ->
             {
@@ -1465,15 +1484,18 @@ fun BrowseFileGridItem(
     onLongClick: (() -> Unit)? = null,
     overflow: BrowseOverflowActions? = null,
     highlighted: Boolean = false,
+    artwork: (@Composable () -> Unit)? = null,
+    musicDetails: String? = null,
 ) {
     BrowseGridCell(
         name = name,
+        musicDetails = musicDetails,
         onClick = onClick,
         onLongClick = onLongClick ?: onClick,
         modifier = modifier,
         overflow = overflow,
         highlighted = highlighted,
-        thumb = {
+        thumb = artwork ?: {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
@@ -1499,9 +1521,10 @@ private fun BrowseGridCell(
     overflow: BrowseOverflowActions? = null,
     highlighted: Boolean = false,
     isGallery: Boolean = false,
+    musicDetails: String? = null,
 ) {
     if (Settings.gridCards.collectAsState().value) {
-        BrowseGridCellCard(name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery)
+        BrowseGridCellCard(name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails)
         return
     }
     val longClick = onLongClick ?: onClick
@@ -1551,25 +1574,11 @@ private fun BrowseGridCell(
                         null
                     },
                     triggerContent = { trigger ->
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = captionMaxLines,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = trigger.fillMaxWidth(),
-                        )
+                        GridCaption(name, musicDetails, captionMaxLines, TextAlign.Center, trigger.fillMaxWidth())
                     },
                 )
             } else {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = captionMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                GridCaption(name, musicDetails, captionMaxLines, TextAlign.Center, Modifier.fillMaxWidth())
             }
         }
     }
@@ -2336,6 +2345,7 @@ enum class BrowseFolderSection {
     Galleries,
     Documents,
     Videos,
+    Music,
     Files,
 }
 
@@ -2463,6 +2473,7 @@ private fun BrowseGridCellCard(
     overflow: BrowseOverflowActions? = null,
     highlighted: Boolean = false,
     isGallery: Boolean = false,
+    musicDetails: String? = null,
 ) {
     val longClick = onLongClick ?: onClick
     val tap = folderSelectTap(overflow)
@@ -2501,14 +2512,7 @@ private fun BrowseGridCellCard(
                         .padding(vertical = namePadBottom),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = captionMaxLines,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.weight(1f),
-                    )
+                    GridCaption(name, musicDetails, captionMaxLines, TextAlign.Start, Modifier.weight(1f))
                     overflow?.let { actions ->
                         BrowseItemOverflowButton(
                             actions = actions,
@@ -2517,6 +2521,18 @@ private fun BrowseGridCellCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GridCaption(name: String, details: String?, lines: Int, align: TextAlign, modifier: Modifier) {
+    if (details == null) {
+        Text(name, modifier, style = MaterialTheme.typography.labelMedium, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
+    } else {
+        Column(modifier) {
+            Text(name, Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align)
+            Text(details, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align, overflow = TextOverflow.Ellipsis)
         }
     }
 }

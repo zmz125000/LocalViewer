@@ -1,0 +1,61 @@
+package com.hippo.ehviewer.ui.music
+
+import com.hippo.ehviewer.library.ArchiveByteSource
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class DsfPcmSourceTest {
+    private fun source(rate: Int): DsfPcmSource {
+        val bytes = ByteArray(92 + 4 * 4096 + 10)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("DSD ".toByteArray())
+            putLong(20, bytes.size - 10L)
+            putInt(52, 2)
+            putInt(56, rate)
+            putInt(60, 1)
+            putLong(64, 65536)
+            putInt(72, 4096)
+            position(80)
+            put("data".toByteArray())
+        }
+        bytes.fill(-1, 92, 92 + 4096)
+        bytes.fill(-1, 92 + 3 * 4096, 92 + 4 * 4096)
+        return DsfPcmSource(object : ArchiveByteSource {
+            override val size = bytes.size.toLong()
+            override fun close() = Unit
+            override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
+                val count = minOf(len, 97)
+                bytes.copyInto(buf, off, offset.toInt(), offset.toInt() + count)
+                return count
+            }
+        })
+    }
+
+    @Test
+    fun stereoAndSeekAcrossDsfBlocks() {
+        for (rate in listOf(2822400, 5644800, 11289600)) {
+            val file = source(rate)
+            val pcm = ByteArray(file.size.toInt())
+            var offset = 0
+            while (offset < pcm.size) {
+                val count = file.readAt(offset.toLong(), pcm, offset, pcm.size - offset)
+                check(count > 0)
+                offset += count
+            }
+            val wav = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(88200, wav.getInt(24))
+            assertEquals(65536 / (rate / 88200) * 4, wav.getInt(40))
+            assertEquals(32767, wav.getShort(128).toInt())
+            assertEquals(-32767, wav.getShort(130).toInt())
+            assertEquals(-32767, wav.getShort(pcm.size - 4).toInt())
+            val start = 44 + (pcm.size - 44) / 2
+            val seek = ByteArray(32)
+            source(rate).readAt(start.toLong(), seek, 0, seek.size)
+            assertArrayEquals(pcm.copyOfRange(start, start + seek.size), seek)
+            assertArrayEquals(ByteArray(10), file.id3())
+        }
+    }
+}

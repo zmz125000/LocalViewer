@@ -15,6 +15,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FolderIndexDiskTest {
+    @Test
+    fun musicTagsSurviveReloadAndFollowSlimFileChanges() = withDisk { disk ->
+        val files = listOf("one", "two", "three", "four").map {
+            BrowseEntryRemote.RegularFile("$it.flac", size = 1200, lastModifiedMs = 42)
+        }
+        disk.writeListing("album", files)
+        val saved = files.associate { it.name to IndexedMusic(it.size, it.lastModifiedMs, com.hippo.ehviewer.ui.music.MusicTags(title = it.name)) }
+        disk.writeMusic("album", saved)
+        val reopened = FolderIndexDisk(disk.sourceDir)
+        assertEquals(saved, reopened.readMusic("album"))
+        assertEquals(setOf("album"), reopened.loadAllListings().keys)
+        val refreshed = replaceSlimDirectFilesFromLive(
+            files,
+            listOf(
+                RemoteChild("one.flac", false, size = 1200, lastModifiedMs = 42),
+                RemoteChild("two.flac", false, size = 1400, lastModifiedMs = 42),
+                RemoteChild("three.flac", false, size = 1200, lastModifiedMs = 43),
+            ),
+            "album",
+        )
+        reopened.writeListing("album", refreshed)
+        assertEquals(setOf("one.flac"), reopened.readMusic("album").keys)
+        reopened.removeUnder("album")
+        assertTrue(reopened.readMusic("album").isEmpty())
+    }
+
     private val photos = listOf(
         BrowseEntryRemote.Directory(
             name = "Comics",
