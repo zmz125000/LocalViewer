@@ -177,11 +177,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         modifier
     } else {
         val margin = phonePlayerMargin()
-        val measured = modifier.onSizeChanged { player.height = with(density) { it.height.toDp() } }
+        val inset = if (wide) 20.dp else 8.dp
+        // FAB clearance includes the bottom inset but excludes space above the card.
+        val measured = modifier.padding(top = inset).onSizeChanged { player.height = with(density) { it.height.toDp() } }
         if (margin > 0.dp) {
-            measured.fillMaxWidth().padding(start = margin, end = margin, top = 8.dp, bottom = 24.dp)
+            measured.fillMaxWidth().padding(start = margin, end = margin, bottom = 24.dp)
         } else {
-            measured.padding(if (wide) 20.dp else 8.dp).widthIn(max = 348.dp)
+            measured.padding(start = inset, end = inset, bottom = inset).widthIn(max = 348.dp)
         }
     }
     ElevatedCard(
@@ -436,6 +438,9 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
+            option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
+            option(R.string.music_play_history, player.playHistory, action = player::togglePlayHistory)
+            option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             option(R.string.music_background, player.background, action = player::toggleBackground)
             option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)

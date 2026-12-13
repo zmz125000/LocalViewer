@@ -192,7 +192,7 @@ private val ExplorerGridIconSizeTablet = 32.dp
 private val LocalExplorerTablet = compositionLocalOf { false }
 private val LocalExplorerActionColor = compositionLocalOf<Color?> { null }
 private val PanelMargin = 16.dp
-private val PlayerGap = 12.dp
+internal val PlayerGap = 12.dp
 
 internal fun phonePanelWidth(screenWidth: Dp) = screenWidth * 0.85f
 

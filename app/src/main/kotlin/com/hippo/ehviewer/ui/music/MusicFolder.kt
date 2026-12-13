@@ -196,7 +196,7 @@ internal fun <T> rememberMusicFolder(
     }
 }
 
-internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>)
+internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>, val folderTracks: List<MusicTrack> = tracks)
 
 internal fun <T> LazyGridScope.musicAlbums(
     folder: MusicFolder<T>,
@@ -223,7 +223,7 @@ internal fun <T> LazyGridScope.musicAlbums(
     } else {
         items(folder.albums) { entries ->
             val tracks = entries.map { folder.tracks.getValue(it) }
-            MusicCell(tracks.first(), tracks, grid, open = open)
+            MusicCell(tracks.first(), tracks, grid, open = open, folderTracks = folder.queue)
         }
     }
 }
@@ -240,6 +240,7 @@ internal fun MusicCell(
     external: (() -> Unit)? = null,
     openPlaylist: ((MusicAlbum) -> Unit)? = null,
     scanOnPlay: Boolean = false,
+    folderTracks: List<MusicTrack> = queue,
 ) {
     val player = LocalMusicPlayer.current
     val tags = rememberTags(track, enabled)
@@ -283,6 +284,8 @@ internal fun MusicCell(
                 }
                 if (album != null) {
                     player.play(album.tracks, 0, resumeAlbum = true)
+                } else if (player.playFolder && open == null && track.entry == null) {
+                    player.playFolderTracks(folderTracks, track)
                 } else if (scanOnPlay) {
                     player.play(listOf(track), 0, folder = queue)
                 } else {
@@ -296,7 +299,7 @@ internal fun MusicCell(
             embedded != null -> (openPlaylist ?: open)?.invoke(embedded)
             playlist -> load(true)
             external != null -> external()
-            else -> open?.invoke(MusicAlbum(title, queue))
+            else -> open?.invoke(MusicAlbum(title, queue, folderTracks))
         }
     }
     if (grid) {
@@ -349,7 +352,7 @@ internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: M
         contentPadding = GalleryGridDefaults.listVerticalContentPadding(),
     ) {
         items(album.tracks) { song ->
-            MusicCell(song, album.tracks, false, external = onBack)
+            MusicCell(song, album.tracks, false, external = onBack, folderTracks = album.folderTracks)
         }
     }
 }

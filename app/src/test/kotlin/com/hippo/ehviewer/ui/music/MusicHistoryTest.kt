@@ -78,4 +78,25 @@ class MusicHistoryTest {
         assertNotEquals(record.gid, album(first, "playlist:Best.cue").gid)
         assertNotEquals(record.gid, album(first, "album:Other").gid)
     }
+
+    @Test
+    fun historyContinuationSkipsQueuedFilesPlaylistsAndPreviouslyVisitedRows() {
+        fun track(name: String) = MusicTrack(name, BrowseCover.Smb(7, "Music/$name"), 0, 0)
+        val song = track("01.flac")
+        val playlist = track("album.cue")
+        val queued = listOf(song, track("image.ape").copy(playlist = playlist))
+        val rows = listOf(song, track("B.flac"), playlist, track("C.flac"), track("D.flac")).map {
+            LocalHistory.musicAlbumInfo(it.folderTarget(), it.name, it.name)
+        }
+        val pending = rows.dropLast(1).map { it.gid }.toSet()
+        assertEquals(listOf("B.flac", "C.flac"), historyCandidates(rows, queued, pending).map { it.title })
+    }
+
+    @Test
+    fun folderQueueIncludesAllAlbumsAndExcludesPlaylists() {
+        val files = listOf("01.flac", "image.cue", "songs.m3u", "02.ape", "03.mp3")
+        val tracks = files.associateWith { MusicTrack(it, BrowseCover.Smb(7, it), 0, 0) }
+        val folder = MusicFolder(tracks, listOf(listOf("01.flac", "02.ape"), listOf("03.mp3")), true, true, false)
+        assertEquals(listOf("01.flac", "02.ape", "03.mp3"), folder.queue.map { it.name })
+    }
 }
