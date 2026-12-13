@@ -42,7 +42,7 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
         else -> null
     }
     if (playlist == null && !tags.cue.isNullOrEmpty()) {
-        return LocalHistory.musicAlbumInfo(target, tags.albumTitle(name, tags.cue.first()) + " (cue)", "embedded:$name")
+        return LocalHistory.musicAlbumInfo(target, tags.albumTitle(name, tags.cue.first()) + if (isDisc) " (SACD)" else " (cue)", "embedded:$name")
             .apply { thumbKey = artwork }
     }
     if (playlist != null) {
@@ -68,7 +68,7 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
 internal val MusicTrack.progressKey get() = entry?.let { "index:${it.ordinal}" } ?: name
 
 // Older non-CUE playlists stored only the stem. CUE titles carry album metadata.
-internal fun musicHistoryTitle(name: String, stored: String?): String? = if (isPlaylist(name) && !name.endsWith(".cue", true)) name else stored
+internal fun musicHistoryTitle(name: String, stored: String?): String? = if (isPlaylist(name) && !name.endsWith(".cue", true) && !name.endsWith(".iso", true)) name else stored
 
 internal fun <T : GalleryInfo> historyCandidates(rows: List<T>, queue: List<MusicTrack>, pending: Set<Long>): List<T> {
     val queued = queue.mapTo(mutableSetOf()) { it.folderTarget() }
@@ -138,6 +138,7 @@ internal object MusicHistory {
             else -> null
         }
         val file = MusicTrack(name, origin, 0, 0)
+        if (file.isDisc) return file.embeddedAlbum(file.readTags(ProbePriority.Playback))?.tracks.orEmpty()
         val files = when (origin) {
             is BrowseCover.Local -> LocalFolderListing.listDirectorySync(requireNotNull(origin.path.parent))
                 .filterIsInstance<BrowseEntry.RegularFile>().associate { it.name to BrowseCover.Local(it.path) }

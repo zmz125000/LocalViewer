@@ -74,6 +74,8 @@ it comes with a powerful comic reader with advanced image options like RAW, HDR,
 
 and a customized video player featuring fast video thumbnails and HDR tone mapping,   
 
+and a ffmpeg music player with CUE sheet, seamless playback and USB DAC passthrough,
+
 and cloud storage connectors ([alist](https://github.com/AlistGo/alist)/[OpenList](https://github.com/OpenListTeam/OpenList)) to mount your cloud drives in one place.   
 
 Built on top of EhViewer, with a clean [Material Design 3](https://m3.material.io/blog/announcing-material-you) interface for daily use.  
@@ -116,6 +118,7 @@ RAW image samples from [rawsamples.ch](https://www.rawsamples.ch/index.php/en/ca
 * ZIP/RAR/CBZ/CBR/CBT/PDF/EPUB stream over network.
 * PDF/EPUB/MOBI/FB2/TXT/AZW3/Markdown Ebook support with text formatting.
 * JXL/JXR/JPG/PNG/AVIF/HEIC HDR support.
+* Music player, MP3, AAC, ALAC, Vorbis, Opus, FLAC, Ogg FLAC, WAV, AC3, WavPack, APE, TAK, MKA, MP1, MP2, raw DTS, PCM AIFF/AIFC, AU/SND, Wave64, RF64 recognition, WebA, M4B, AMR.
 * 16-bit RAW formats decoding with true HDR output.
 * RAW controls sliders for tone curve, HDR headroom, HDR brightness target.
 * RAW formats support dng/cr2/cr3/nef/nrw/arw/raf/orf/rw2/pef/srw/raw.

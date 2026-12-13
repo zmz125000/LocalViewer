@@ -17,6 +17,7 @@ import androidx.media3.common.Player
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.MainActivity
+import com.hippo.ehviewer.ui.PlaybackFocus
 import com.hippo.ehviewer.ui.main.BrowseCover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -143,7 +144,7 @@ class MusicPlaybackService : Service() {
         val state = when {
             music.failure != null -> PlaybackState.STATE_ERROR
             playing && engine.isPlaying -> PlaybackState.STATE_PLAYING
-            playing || music.configuring -> PlaybackState.STATE_BUFFERING
+            playing -> PlaybackState.STATE_BUFFERING
             else -> PlaybackState.STATE_PAUSED
         }
         session.setPlaybackState(
@@ -170,7 +171,9 @@ class MusicPlaybackService : Service() {
         idle?.cancel()
         if (!playing) {
             idle = scope.launch {
-                kotlinx.coroutines.delay(10 * 60_000L)
+                do {
+                    kotlinx.coroutines.delay(10 * 60_000L)
+                } while (PlaybackFocus.waitingFor(engine))
                 stopForeground(STOP_FOREGROUND_DETACH)
             }
         }

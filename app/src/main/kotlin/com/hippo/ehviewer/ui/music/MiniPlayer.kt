@@ -141,7 +141,10 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             val audio = engine.audioFormat
             format = listOfNotNull(
                 track.name.substringAfterLast('.').uppercase(),
-                (audio?.sampleRate ?: tags.rate)?.takeIf { it > 0 }?.let { "$it Hz" },
+                (audio?.sampleRate ?: tags.rate)?.takeIf { it > 0 }?.let { rate ->
+                    val khz = (rate / 1000.0).toString().removeSuffix(".0")
+                    "$khz kHz"
+                },
                 audio?.channelCount?.takeIf { it > 0 }?.let { "$it ch" },
                 audio?.bitrate?.takeIf { it > 0 }?.let { "${it / 1000} kbps" },
             ).joinToString(" · ")
@@ -240,7 +243,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MusicArt(tags.art, Modifier.size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
+                    MusicArt(tags.art, Modifier.padding(start = 2.dp).size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
                     Column(Modifier.padding(start = 8.dp)) {
                         Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -260,11 +263,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         onLongClickLabel = stringResource(R.string.music_clear_playlist),
                         onLongClick = player::clearPlaylist,
                         onClick = {
-                            if (!player.configuring) {
-                                playing = !playing
-                                if (playing) player.resume() else player.pause()
-                                if (engine === player.engine) playing = wantsPlayback()
-                            }
+                            playing = !playing
+                            if (playing) player.resume() else player.pause()
+                            if (engine === player.engine) playing = wantsPlayback()
                         },
                     ),
                     contentAlignment = Alignment.Center,
@@ -398,8 +399,35 @@ private fun AlbumButton(player: MusicPlayer) {
 }
 
 @Composable
+internal fun UsbHostWarning(player: MusicPlayer) {
+    val output = player.hostWarning ?: return
+    var skip by remember(output) { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { player.answerHostWarning(false) },
+        text = {
+            Column {
+                Text(stringResource(if (output == MusicOutput.UsbHost) R.string.music_usb_host_warning else R.string.music_usb_pcm_warning))
+                Row(Modifier.clickable { skip = !skip }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = skip, onCheckedChange = null)
+                    Text(stringResource(R.string.music_skip_usb_warning), Modifier.padding(start = 8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { player.answerHostWarning(true, skip) }) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { player.answerHostWarning(false) }) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
+}
+
+private enum class PlayerMenu { Settings, Audio, File }
+
+@Composable
 private fun PlayerSettings(player: MusicPlayer) {
     var options by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(PlayerMenu.Settings) }
     var confirm by remember { mutableStateOf(false) }
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     fun toggleDocking(change: () -> Unit) {
@@ -422,7 +450,10 @@ private fun PlayerSettings(player: MusicPlayer) {
             },
         )
     }
-    IconButton(onClick = { options = true }) {
+    IconButton(onClick = {
+        menu = PlayerMenu.Settings
+        options = true
+    }) {
         Icon(Icons.Default.Tune, stringResource(R.string.music_settings))
         DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
             @Composable
@@ -437,6 +468,34 @@ private fun PlayerSettings(player: MusicPlayer) {
                     },
                 )
             }
+            if (menu == PlayerMenu.Audio) {
+                MusicOutput.entries.forEach { value ->
+                    option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
+                        player.changeOutput(value)
+                    }
+                }
+                return@DropdownMenu
+            }
+            if (menu == PlayerMenu.File) {
+                MusicOpenMode.entries.forEach { mode ->
+                    option(mode.label, player.openMode == mode) { player.changeOpenMode(mode) }
+                }
+                return@DropdownMenu
+            }
+            @Composable
+            fun selector(label: Int, selected: Int, destination: PlayerMenu) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(label))
+                            Text(stringResource(selected), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    onClick = { menu = destination },
+                )
+            }
+            selector(R.string.music_audio_output, player.output.label, PlayerMenu.Audio)
+            selector(R.string.music_open_mode, player.openMode.label, PlayerMenu.File)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
@@ -449,11 +508,6 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
             option(R.string.music_close, false) { player.close() }
             option(R.string.music_clear, false) { confirm = true }
-            MusicOutput.entries.forEach { value ->
-                option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
-                    player.changeOutput(value)
-                }
-            }
         }
     }
 }

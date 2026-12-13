@@ -540,3 +540,4 @@ target_link_libraries(
         -Wl,-u,JNI_OnLoad -Wl,--undefined-glob,Java_*
         -Wl,--version-script,${CMAKE_SOURCE_DIR}/libehviewer.map.txt
 )
+target_sources(${PROJECT_NAME} PRIVATE usb_audio.cpp)

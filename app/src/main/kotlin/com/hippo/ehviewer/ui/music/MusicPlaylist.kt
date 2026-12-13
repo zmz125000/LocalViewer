@@ -8,7 +8,7 @@ import java.net.URI
 import okio.Path.Companion.toPath
 import org.xmlpull.v1.XmlPullParser
 
-private val playlistExtensions = setOf("cue", "m3u", "m3u8", "pls", "xspf", "wpl")
+private val playlistExtensions = setOf("iso", "cue", "m3u", "m3u8", "pls", "xspf", "wpl")
 
 internal fun isPlaylist(name: String) = name.substringAfterLast('.').lowercase() in playlistExtensions
 
@@ -137,7 +137,8 @@ internal fun parsePlaylist(extension: String, text: String): List<PlaylistEntry>
     }
 }
 
-internal fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
+internal suspend fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
+    if (isDisc) return requireNotNull(embeddedAlbum(readTags(ProbePriority.Playback)))
     val bytes = open().use { file ->
         require(file.size in 1..4_194_304L)
         val data = ByteArray(file.size.toInt())
