@@ -147,6 +147,36 @@ internal class MusicPlayer(private val context: Application) {
     var seamless by mutableStateOf(preferences.getBoolean("seamless", true))
         private set
 
+    var resumeProgress by mutableStateOf(preferences.getBoolean("resumeProgress", true))
+        private set
+
+    fun toggleResumeProgress() {
+        resumeProgress = !resumeProgress
+        preferences.edit().putBoolean("resumeProgress", resumeProgress).apply()
+    }
+
+    var playHistory by mutableStateOf(preferences.getBoolean("playHistory", false))
+        private set
+    private var continuation: Job? = null
+    private var remainingHistory: Set<Long>? = null
+
+    fun togglePlayHistory() {
+        playHistory = !playHistory
+        preferences.edit().putBoolean("playHistory", playHistory).apply()
+        if (!playHistory) {
+            continuation?.cancel()
+            remainingHistory = null
+        }
+    }
+
+    var playFolder by mutableStateOf(preferences.getBoolean("playFolder", false))
+        private set
+
+    fun togglePlayFolder() {
+        playFolder = !playFolder
+        preferences.edit().putBoolean("playFolder", playFolder).apply()
+    }
+
     fun toggleSeamless() {
         seamless = !seamless
         preferences.edit().putBoolean("seamless", seamless).apply()
@@ -263,6 +293,8 @@ internal class MusicPlayer(private val context: Application) {
     }
 
     fun clearHistory() {
+        continuation?.cancel()
+        remainingHistory = null
         cancelAlbumLoad()
         progressJob?.cancel()
         progressJob = null
@@ -286,12 +318,25 @@ internal class MusicPlayer(private val context: Application) {
         private set
 
     private val remoteSources = mutableMapOf<Int, MusicPlaybackSource>()
+    private var folderScan: Job? = null
     private var opening: Job? = null
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
 
+    fun playFolderTracks(files: List<MusicTrack>, selected: MusicTrack) {
+        // MusicFolder.queue already excludes standalone playlists and CUE sheets.
+        val start = files.indexOf(selected)
+        if (start < 0) return
+        play(files, start)
+        folderScan = scope.launch(Dispatchers.IO) {
+            for (track in files) track.readTags(ProbePriority.Grouping)
+        }
+    }
+
     fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true, folder: List<MusicTrack>? = null) {
         val track = tracks.getOrNull(start) ?: return
+        remainingHistory = null
+        folderScan?.cancel()
         cancelAlbumLoad()
         showAlbums = false
         opening?.cancel()
@@ -304,10 +349,14 @@ internal class MusicPlayer(private val context: Application) {
         if (autoplay) ensureService()
         failure = null
         opening = scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                runCatching { MusicHistory.load(track.albumInfo().gid) }.getOrNull()
+            val saved = if (resumeProgress) {
+                withContext(Dispatchers.IO) {
+                    runCatching { MusicHistory.load(track.albumInfo().gid) }.getOrNull()
+                }
+            } else {
+                null
             }
-            val previous = tracks.indexOfFirst { it.progressKey == saved?.audioTrack }
+            val previous = saved?.audioTrack?.let { key -> tracks.indexOfFirst { it.progressKey == key } } ?: -1
             val next = if (resumeAlbum && previous >= 0) previous else start
             val position = if (previous == next) saved?.page?.toLong() ?: 0L else 0L
             startPlayer(next, position, autoplay)
@@ -392,6 +441,42 @@ internal class MusicPlayer(private val context: Application) {
         if (next !in queue.indices) return
         opening?.cancel()
         startPlayer(next, position, play)
+    }
+
+    private fun advanceAfterEnd(player: ExoPlayer) {
+        fun finished() = engine === player && !pausing && player.playWhenReady && player.playbackState == Player.STATE_ENDED
+        if (!finished()) return
+        if (index < queue.lastIndex) {
+            select(index + 1)
+            return
+        }
+        if (!playHistory || continuation?.isActive == true) return
+        continuation = scope.launch {
+            // A folder scan or a manual append may still be extending this queue.
+            opening?.join()
+            albumJob?.join()
+            if (!finished()) return@launch
+            if (index < queue.lastIndex) {
+                select(index + 1)
+                return@launch
+            }
+            val rows = MusicHistory.albums().first()
+            val pending = remainingHistory ?: rows.mapTo(linkedSetOf()) { it.gid }
+            val candidates = historyCandidates(rows, queue, pending)
+            remainingHistory = candidates.mapTo(mutableSetOf()) { it.gid }
+            for (row in candidates) {
+                if (!finished() || index != queue.lastIndex || !playHistory) return@launch
+                val tracks = withContext(Dispatchers.IO) {
+                    runCatching { MusicHistory.reopen(row) }.getOrNull()
+                }
+                remainingHistory = remainingHistory.orEmpty() - row.gid
+                if (tracks.isNullOrEmpty()) continue
+                if (!finished() || !playHistory) return@launch
+                if (index == queue.lastIndex) queue = queue + tracks
+                select(index + 1)
+                return@launch
+            }
+        }
     }
 
     private fun fileSource(at: Int): MediaSource {
@@ -515,10 +600,8 @@ internal class MusicPlayer(private val context: Application) {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && index < queue.lastIndex) {
-                    android.os.Handler(player.applicationLooper).post {
-                        if (engine === player && !pausing && player.playWhenReady && player.playbackState == Player.STATE_ENDED) select(index + 1)
-                    }
+                if (playbackState == Player.STATE_ENDED) {
+                    android.os.Handler(player.applicationLooper).post { advanceAfterEnd(player) }
                 }
             }
 
@@ -573,6 +656,8 @@ internal class MusicPlayer(private val context: Application) {
     }
 
     private fun release() {
+        continuation?.cancel()
+        continuation = null
         saveProgress()
         progressJob?.cancel()
         progressJob = null
@@ -599,6 +684,7 @@ internal class MusicPlayer(private val context: Application) {
     }
 
     private fun stopQueue() {
+        folderScan?.cancel()
         cancelAlbumLoad()
         serviceStarted = false
         opening?.cancel()
