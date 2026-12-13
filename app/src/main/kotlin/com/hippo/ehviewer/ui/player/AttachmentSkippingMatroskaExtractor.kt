@@ -2,7 +2,11 @@ package com.hippo.ehviewer.ui.player
 
 import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.DiscardingTrackOutput
 import androidx.media3.extractor.Extractor
@@ -11,6 +15,7 @@ import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ForwardingExtractor
 import androidx.media3.extractor.ForwardingExtractorOutput
 import androidx.media3.extractor.ForwardingExtractorsFactory
+import androidx.media3.extractor.ForwardingTrackOutput
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mkv.EbmlProcessor
@@ -19,16 +24,52 @@ import androidx.media3.extractor.text.SubtitleParser
 import java.io.IOException
 
 @UnstableApi
-internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly: Boolean = false) = object : ForwardingExtractorsFactory(DefaultExtractorsFactory().setSubtitleParserFactory(subtitles)) {
+internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly: Boolean = false, sources: DataSource.Factory? = null) = object : ForwardingExtractorsFactory(DefaultExtractorsFactory().setSubtitleParserFactory(subtitles)) {
     override fun createExtractors(): Array<Extractor> = configureExtractors(super.createExtractors())
 
-    override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> = configureExtractors(super.createExtractors(uri, responseHeaders))
+    override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
+        val defaults = configureExtractors(super.createExtractors(uri, responseHeaders))
+        if (sources == null || videoOnly || !FfmpegLibrary.isAvailable()) return defaults
+        return Array(defaults.size + 1) { index ->
+            if (index == 0) LegacyVideoExtractor(uri, sources) else SoftwareAvcExtractor(defaults[index - 1])
+        }
+    }
 
     private fun configureExtractors(extractors: Array<Extractor>): Array<Extractor> = Array(extractors.size) { index ->
         when (val extractor = extractors[index]) {
             is MatroskaExtractor -> AttachmentSkippingMatroskaExtractor(subtitles, videoOnly)
             else -> if (videoOnly) VideoTrackExtractor(extractor) else extractor
         }
+    }
+}
+
+// Profile 110 (0x6e) is High 10. Some hardware decoders accept this track and hang.
+internal fun isHigh10Avc(codecs: String?, initializationData: List<ByteArray>): Boolean = codecs?.split(',')?.any { it.trim().startsWith("avc1.6e", true) || it.trim().startsWith("avc3.6e", true) } == true ||
+    initializationData.any { bytes ->
+        val prefix = bytes.indexOfFirst { it.toInt() != 0 }
+        if (prefix !in 2..3 || bytes[prefix].toInt() != 1 || bytes.size < prefix + 3) return@any false
+        val nal = prefix + 1
+        bytes[nal].toInt() and 31 == 7 && bytes[nal + 1].toInt() == 110
+    }
+
+@UnstableApi
+private class SoftwareAvcExtractor(extractor: Extractor) : ForwardingExtractor(extractor) {
+    override fun init(output: ExtractorOutput) {
+        super.init(object : ForwardingExtractorOutput(output) {
+            override fun track(id: Int, type: Int): TrackOutput {
+                val track = super.track(id, type)
+                if (type != C.TRACK_TYPE_VIDEO) return track
+                return object : ForwardingTrackOutput(track) {
+                    override fun format(format: Format) {
+                        if (format.sampleMimeType == MimeTypes.VIDEO_H264 && isHigh10Avc(format.codecs, format.initializationData)) {
+                            super.format(format.buildUpon().setSampleMimeType("video/x-lv-h264").build())
+                        } else {
+                            super.format(format)
+                        }
+                    }
+                }
+            }
+        })
     }
 }
 

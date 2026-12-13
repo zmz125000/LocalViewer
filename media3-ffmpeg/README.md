@@ -1,4 +1,4 @@
-# Media3 FFmpeg audio decoder
+# Media3 FFmpeg audio and video decoders
 
 This module vendors the AndroidX Media3 FFmpeg decoder source from the
 [`1.11.0` tag](https://github.com/androidx/media/tree/1.11.0/libraries/decoder_ffmpeg).
@@ -17,9 +17,20 @@ git -C /tmp/ffmpeg-6.0 checkout FETCH_HEAD
 ./media3-ffmpeg/build-native.sh /tmp/ffmpeg-6.0 /path/to/Android/Sdk/ndk/29.0.14206865
 ```
 
-The Media3 FFmpeg extension supplies an audio renderer. Its experimental video
-renderer is unfinished and does not support any video format. Video continues
-to use the Android platform decoders.
+The local ExperimentalFfmpegVideoRenderer implements software decoding and
+Surface output. Media3 tries platform video renderers first for ordinary AVC,
+MPEG-2 and MPEG-4 Visual tracks. High 10 AVC is routed directly to FFmpeg
+based on the codec string or SPS. MP4 and Matroska keep their Media3 extractors.
+
+LegacyVideoExtractor recognizes ASF/WMV, AVI, MPEG program streams (including
+unencrypted VOB), FLV and Ogg by signature. It passes compressed packets to
+Media3 and uses the player data source for sequential reads and index probes.
+These containers use software video decoding, including VC-1, WMV, MPEG-1/2,
+MPEG-4 Visual, FLV1 and Theora. Audio includes WMA, MP2, AC-3 and DVD LPCM.
+The legacy extractor publishes audio and video tracks only. External subtitles
+still use Media3. DVD menus, encrypted discs and embedded DVD subtitles are
+outside its scope. Software output is 8-bit RGBA, including for High 10 AVC.
+The decoder limits frames to 4096 × 2304 pixels in total.
 
 The music player also uses a small libavformat build for standalone WavPack
 (.wv), Monkey's Audio (.ape) and TAK (.tak) files. FFmpeg network access is disabled. The app

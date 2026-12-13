@@ -1,0 +1,175 @@
+#include <jni.h>
+#include <memory>
+#include <vector>
+extern "C" {
+#include <libavformat/avformat.h>
+#include <libavcodec/avcodec.h>
+#include <libavutil/intreadwrite.h>
+}
+
+namespace {
+struct Legacy {
+  AVFormatContext *format = avformat_alloc_context();
+  AVIOContext *io = nullptr;
+  AVPacket *pkt = av_packet_alloc();
+  JNIEnv *env = nullptr;
+  jobject source = nullptr;
+  jmethodID readAt, track, sample;
+  int64_t size, offset = 0, start = 0;
+  std::vector<int64_t> next;
+  ~Legacy() {
+    av_packet_free(&pkt);
+    avformat_close_input(&format);
+    if (io) av_freep(&io->buffer);
+    avio_context_free(&io);
+  }
+
+  static int read(void *opaque, uint8_t *dst, int length) {
+    auto &l = *static_cast<Legacy *>(opaque);
+    if (l.size >= 0 && l.offset >= l.size) return AVERROR_EOF;
+    auto e = l.env;
+    if (e->ExceptionCheck()) return AVERROR(EIO);
+    auto data = e->NewByteArray(length);
+    if (!data) return AVERROR(ENOMEM);
+    int n = e->CallIntMethod(l.source, l.readAt, static_cast<jlong>(l.offset), data);
+    if (!e->ExceptionCheck() && n > 0 && n <= length)
+      e->GetByteArrayRegion(data, 0, n, reinterpret_cast<jbyte *>(dst));
+    e->DeleteLocalRef(data);
+    if (e->ExceptionCheck() || n > length) return AVERROR(EIO);
+    if (n <= 0) return AVERROR_EOF;
+    l.offset += n;
+    return n;
+  }
+
+  static int64_t seek(void *opaque, int64_t pos, int whence) {
+    auto &l = *static_cast<Legacy *>(opaque);
+    if (whence == AVSEEK_SIZE) return l.size;
+    if (whence != SEEK_SET || pos < 0 || pos > l.size) return AVERROR(EINVAL);
+    return l.offset = pos;
+  }
+
+  bool open() {
+    auto cls = env->GetObjectClass(source);
+    readAt = env->GetMethodID(cls, "readAt", "(J[B)I");
+    track = env->GetMethodID(cls, "track", "(IZLjava/lang/String;II[BLjava/lang/String;F)V");
+    sample = env->GetMethodID(cls, "sample", "(IJZ[B)V");
+    if (!readAt || !track || !sample || !format || !pkt) return false;
+    auto buf = static_cast<uint8_t *>(av_malloc(65536));
+    if (!buf) return false;
+    io = avio_alloc_context(buf, 65536, 0, this, read, nullptr, size > 0 ? seek : nullptr);
+    if (!io) {
+      av_free(buf);
+      return false;
+    }
+    format->flags |= AVFMT_FLAG_CUSTOM_IO | AVFMT_FLAG_GENPTS;
+    format->pb = io;
+    format->max_streams = 64;
+    format->probesize = 2 * 1024 * 1024;
+    format->max_analyze_duration = 1500000;
+    if (avformat_open_input(&format, nullptr, nullptr, nullptr) < 0 ||
+        env->ExceptionCheck() || avformat_find_stream_info(format, nullptr) < 0 ||
+        env->ExceptionCheck()) return false;
+    start = format->start_time == AV_NOPTS_VALUE ? 0 : format->start_time;
+    next.resize(format->nb_streams);
+    bool video = false;
+    for (unsigned i = 0; i < format->nb_streams; ++i) {
+      auto st = format->streams[i];
+      auto p = st->codecpar;
+      bool picture = p->codec_type == AVMEDIA_TYPE_VIDEO;
+      if ((!picture && p->codec_type != AVMEDIA_TYPE_AUDIO) ||
+          (st->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
+      auto decoder = avcodec_find_decoder(p->codec_id);
+      if (!decoder || p->extradata_size < 0 || p->extradata_size > 4194304) continue;
+      int prefix = p->codec_id == AV_CODEC_ID_WMAV1 || p->codec_id == AV_CODEC_ID_WMAV2 ||
+                   p->codec_id == AV_CODEC_ID_WMAPRO || p->codec_id == AV_CODEC_ID_WMALOSSLESS ? 8 : 0;
+      auto extra = env->NewByteArray(prefix + p->extradata_size);
+      if (!extra) return false;
+      if (prefix) {
+        uint8_t header[8];
+        AV_WL32(header, p->block_align);
+        AV_WL32(header + 4, p->bit_rate);
+        env->SetByteArrayRegion(extra, 0, prefix, reinterpret_cast<jbyte *>(header));
+      }
+      if (p->extradata_size)
+        env->SetByteArrayRegion(extra, prefix, p->extradata_size, reinterpret_cast<jbyte *>(p->extradata));
+      auto name = env->NewStringUTF(decoder->name);
+      auto lang = av_dict_get(st->metadata, "language", nullptr, 0);
+      auto language = env->NewStringUTF(lang && strspn(lang->value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") == strlen(lang->value) ? lang->value : "");
+      AVRational sar = picture ? av_guess_sample_aspect_ratio(format, st, nullptr) : AVRational{1,1};
+      env->CallVoidMethod(source, track, static_cast<jint>(i), picture, name,
+                          picture ? p->width : p->sample_rate,
+                          picture ? p->height : p->ch_layout.nb_channels, extra, language,
+                          sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1.);
+      env->DeleteLocalRef(name);
+      env->DeleteLocalRef(language);
+      env->DeleteLocalRef(extra);
+      if (env->ExceptionCheck()) return false;
+      video |= picture;
+    }
+    return video;
+  }
+};
+}
+
+#define LEGACY(type, name) extern "C" JNIEXPORT type JNICALL \
+  Java_com_hippo_ehviewer_ui_player_LegacyVideoExtractor_##name
+
+LEGACY(jlong, open)(JNIEnv *env, jobject source, jlong size, jlongArray info) {
+  std::unique_ptr<Legacy> l(new Legacy);
+  l->env = env;
+  l->source = source;
+  l->size = size;
+  if (!l->open()) return 0;
+  jlong values[] = {l->format->duration, l->offset};
+  env->SetLongArrayRegion(info, 0, 2, values);
+  return reinterpret_cast<jlong>(l.release());
+}
+
+LEGACY(jlong, readPacket)(JNIEnv *env, jobject source, jlong handle, jlong seekUs) {
+  auto &l = *reinterpret_cast<Legacy *>(handle);
+  l.env = env;
+  l.source = source;
+  if (seekUs >= 0) {
+    // MPEG-PS seeks land on a PES packet that may follow the preceding I-frame.
+    // Allow a GOP of preroll and let Media3 discard frames before the target.
+    if (!strcmp(l.format->iformat->name, "mpeg")) seekUs = std::max<jlong>(0, seekUs - 1000000);
+    if (av_seek_frame(l.format, -1, av_sat_add64(l.start, seekUs), AVSEEK_FLAG_BACKWARD) < 0 ||
+        env->ExceptionCheck()) return -2;
+    std::fill(l.next.begin(), l.next.end(), seekUs);
+  }
+  auto p = l.pkt;
+  int status = av_read_frame(l.format, p);
+  if (status < 0) return status == AVERROR_EOF ? -1 : -2;
+  int i = p->stream_index;
+  if (!env->ExceptionCheck() && i >= 0 && static_cast<size_t>(i) < l.next.size() && p->size > 0) {
+    auto st = l.format->streams[i];
+    int64_t pts = p->pts == AV_NOPTS_VALUE ? p->dts : p->pts;
+    int64_t time = pts == AV_NOPTS_VALUE ? l.next[i] :
+        av_sat_sub64(av_rescale_q(pts, st->time_base, AV_TIME_BASE_Q), l.start);
+    l.next[i] = av_sat_add64(time, av_rescale_q(p->duration, st->time_base, AV_TIME_BASE_Q));
+    // The first PES packet after a program-stream seek can begin mid-frame.
+    // Do not queue partial audio as sync samples.
+    auto codec = st->codecpar->codec_id;
+    if (!strcmp(l.format->iformat->name, "mpeg") &&
+        (((codec == AV_CODEC_ID_MP2 || codec == AV_CODEC_ID_MP3) &&
+          (p->size < 4 || p->data[0] != 0xff || (p->data[1] & 0xe0) != 0xe0)) ||
+         ((codec == AV_CODEC_ID_AC3 || codec == AV_CODEC_ID_EAC3) &&
+          (p->size < 2 || AV_RB16(p->data) != 0x0b77)))) {
+      av_packet_unref(p);
+      return l.offset;
+    }
+    auto data = env->NewByteArray(p->size);
+    if (data) {
+      env->SetByteArrayRegion(data, 0, p->size, reinterpret_cast<jbyte *>(p->data));
+      env->CallVoidMethod(source, l.sample, i, static_cast<jlong>(time),
+                          st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO || (p->flags & AV_PKT_FLAG_KEY), data);
+      env->DeleteLocalRef(data);
+    }
+  }
+  av_packet_unref(p);
+  return l.offset;
+}
+
+LEGACY(void, close)(JNIEnv *, jobject, jlong handle) {
+  delete reinterpret_cast<Legacy *>(handle);
+}
