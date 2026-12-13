@@ -3,10 +3,7 @@ package com.hippo.ehviewer.ui.music
 import android.app.Application
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioMixerAttributes
-import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -348,9 +345,7 @@ internal class MusicPlayer(
     }
 
     private var usbCallback: AudioDeviceCallback? = null
-    var configuring by mutableStateOf(false)
-        private set
-    private var clearMixer: (() -> Unit)? = null
+    private var directProcessor: UsbDirectProcessor? = null
     private var outputs by mutableStateOf(MusicOutputs.restore(initial[Settings.musicOutput], initial[Settings.musicFallbackOutput]))
     private var usbDirectRequested = false
     private var activeOutput by mutableStateOf(outputs.preferred)
@@ -502,7 +497,7 @@ internal class MusicPlayer(
     }
 
     fun resume() {
-        if (configuring || (inBackground && !background) || (pauseForVideo && videos.isNotEmpty())) return
+        if ((inBackground && !background) || (pauseForVideo && videos.isNotEmpty())) return
         interruption.reset()
         val player = engine
         if (player == null || failure != null) {
@@ -610,7 +605,18 @@ internal class MusicPlayer(
         val usb = if (outputs.preferred.usesUsb) usbDevice() else null
         activeOutput = outputs.active(usb != null)
         usbDirectRequested = activeOutput == MusicOutput.UsbDirect
-        val factory = DefaultRenderersFactory(context)
+        if (usbDirectRequested && usb != null) {
+            lateinit var processor: UsbDirectProcessor
+            processor = UsbDirectProcessor(manager, usb, attributes) { message ->
+                scope.launch {
+                    if (directProcessor !== processor || activeOutput != MusicOutput.UsbDirect) return@launch
+                    activeOutput = MusicOutput.System
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            directProcessor = processor
+        }
+        val factory = (directProcessor?.factory(context) ?: DefaultRenderersFactory(context))
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableAudioFloatOutput(activeOutput == MusicOutput.FloatPcm || activeOutput == MusicOutput.Usb)
         val local = track.streamUrl == null && track.source is com.hippo.ehviewer.ui.main.BrowseCover.Local
@@ -677,7 +683,6 @@ internal class MusicPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                configuring = false
                 failure = error.errorCodeName
             }
         })
@@ -687,43 +692,9 @@ internal class MusicPlayer(
             player.setMediaSource(fileSource(index), position)
             updateNextTrack(player)
         }
-        if (usbDirectRequested && usb != null) {
-            configuring = true
-            player.addListener(object : Player.Listener {
-                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                    val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } ?: return
-                    player.removeListener(this)
-                    val format = group.getTrackFormat((0 until group.length).first { group.isTrackSelected(it) })
-                    configuring = false
-                    val accepted = Build.VERSION.SDK_INT >= 34 && runCatching {
-                        configureDirect(usb, format.sampleRate, format.channelCount)
-                    }.getOrDefault(false)
-                    if (!accepted) {
-                        // Keep the preferred USB device, but retry bit-perfect mixing on the next track.
-                        activeOutput = MusicOutput.System
-                        android.widget.Toast.makeText(context, R.string.music_no_direct, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    player.playWhenReady = play
-                    updateInterruption()
-                }
-            })
-        }
-        player.playWhenReady = play && !configuring
+        player.playWhenReady = play
         player.prepare()
         updateInterruption()
-    }
-
-    @androidx.annotation.RequiresApi(34)
-    private fun configureDirect(device: AudioDeviceInfo, rate: Int, channels: Int): Boolean {
-        val platform = attributes.platformAudioAttributes
-        val mixer = manager.getSupportedMixerAttributes(device).firstOrNull {
-            it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
-                it.format.sampleRate == rate && it.format.channelCount == channels &&
-                it.format.encoding == AudioFormat.ENCODING_PCM_16BIT
-        } ?: return false
-        if (!manager.setPreferredMixerAttributes(platform, device, mixer)) return false
-        clearMixer = { manager.clearPreferredMixerAttributes(platform, device) }
-        return true
     }
 
     private fun release() {
@@ -735,7 +706,6 @@ internal class MusicPlayer(
         currentAlbum = null
         usbCallback?.let(manager::unregisterAudioDeviceCallback)
         usbCallback = null
-        configuring = false
         interruption.reset()
         fade?.cancel()
         fade = null
@@ -745,8 +715,8 @@ internal class MusicPlayer(
         remoteSources.values.forEach { it.close() }
         remoteSources.clear()
         engine = null
-        runCatching { clearMixer?.invoke() }
-        clearMixer = null
+        directProcessor?.close()
+        directProcessor = null
     }
 
     fun clearPlaylist() {

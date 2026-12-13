@@ -32,6 +32,7 @@
     <string name="music_usb">USB DAC · 浮動小数点 PCM を優先</string>
     <string name="music_direct">USB ダイレクト · ビットパーフェクト PCM</string>
     <string name="music_no_usb">USB 設定を保存しました。DAC の接続時に適用されます。</string>
+    <string name="music_no_direct_device">この USB 機器では Android のビットパーフェクトモードを利用できないため、通常の USB 音声出力を使用します。</string>
     <string name="music_no_direct">この曲はビットパーフェクト再生に対応していないため、通常の USB 音声出力を使用します。</string>
     <string name="music_tracks">%1$d 曲</string>
     <string name="music_previous">前の曲</string>

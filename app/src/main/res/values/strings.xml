@@ -33,6 +33,7 @@
     <string name="music_usb">USB DAC · Prefer float PCM</string>
     <string name="music_direct">USB Direct · Bit-perfect PCM</string>
     <string name="music_no_usb">USB preference saved. It will apply when a DAC is connected.</string>
+    <string name="music_no_direct_device">Android offers no bit-perfect mode for this USB device. Using mixed USB audio.</string>
     <string name="music_no_direct">Bit-perfect playback unavailable for this track. Using mixed USB audio.</string>
     <string name="music_tracks">%1$d tracks</string>
     <string name="music_previous">Previous track</string>

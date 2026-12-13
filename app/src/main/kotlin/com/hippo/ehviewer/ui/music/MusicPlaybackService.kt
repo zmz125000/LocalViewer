@@ -144,7 +144,7 @@ class MusicPlaybackService : Service() {
         val state = when {
             music.failure != null -> PlaybackState.STATE_ERROR
             playing && engine.isPlaying -> PlaybackState.STATE_PLAYING
-            playing || music.configuring -> PlaybackState.STATE_BUFFERING
+            playing -> PlaybackState.STATE_BUFFERING
             else -> PlaybackState.STATE_PAUSED
         }
         session.setPlaybackState(

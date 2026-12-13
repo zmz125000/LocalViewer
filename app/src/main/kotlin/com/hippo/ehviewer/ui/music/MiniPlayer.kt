@@ -260,11 +260,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         onLongClickLabel = stringResource(R.string.music_clear_playlist),
                         onLongClick = player::clearPlaylist,
                         onClick = {
-                            if (!player.configuring) {
-                                playing = !playing
-                                if (playing) player.resume() else player.pause()
-                                if (engine === player.engine) playing = wantsPlayback()
-                            }
+                            playing = !playing
+                            if (playing) player.resume() else player.pause()
+                            if (engine === player.engine) playing = wantsPlayback()
                         },
                     ),
                     contentAlignment = Alignment.Center,
