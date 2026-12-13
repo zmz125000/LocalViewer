@@ -35,6 +35,21 @@ import java.nio.ByteBuffer;
 /** Surface-only software fallback, loaded after the platform renderer by Media3. */
 @UnstableApi
 public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer {
+  private int deinterlaceMode;
+  private int fieldOrder;
+  private int outputField;
+  private boolean firstOfPair;
+
+  @Override protected void onProcessedOutputBuffer(long timeUs) {
+    // Media3 counts one compressed input per picture, not per displayed field.
+    if (!firstOfPair) super.onProcessedOutputBuffer(timeUs);
+  }
+
+  public void setDeinterlaceMode(int mode, int order) {
+    fieldOrder = order;
+    deinterlaceMode = mode;
+  }
+
   public ExperimentalFfmpegVideoRenderer(long joiningMs, @Nullable Handler handler,
       @Nullable VideoRendererEventListener listener, int maxDropped) {
     super(joiningMs, handler, listener, maxDropped);
@@ -72,7 +87,7 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
   @Override protected void renderOutputBufferToSurface(VideoDecoderOutputBuffer buffer, Surface surface)
       throws FfmpegDecoderException {
     try {
-      if (surface.isValid() && !render(buffer.decoderPrivate, surface, buffer.format.rotationDegrees) && surface.isValid()) {
+      if (surface.isValid() && !render(buffer.decoderPrivate, surface, buffer.format.rotationDegrees, outputField) && surface.isValid()) {
         throw new FfmpegDecoderException("FFmpeg surface output failed");
       }
     } finally {
@@ -86,20 +101,23 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
 
   // FFmpeg frame threads decode ahead. Hold a single unsent packet on EAGAIN and drain
   // reordered pictures (including those delayed past the last packet) before reporting EOS.
-  private static final class VideoDecoder
+  private final class VideoDecoder
       implements Decoder<DecoderInputBuffer, VideoDecoderOutputBuffer, FfmpegDecoderException> {
     private final DecoderInputBuffer input =
         new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_DIRECT);
     private final VideoDecoderOutputBuffer output = new VideoDecoderOutputBuffer(b -> b.clear());
-    private final long[] info = new long[3];
+    private final long[] info = new long[4];
     private final long handle;
     private final Format format;
+    private final FieldTiming timing;
+    private long secondUs = C.TIME_UNSET;
     private boolean pending;
     private int skipped;
     private long startUs = Long.MIN_VALUE;
 
     VideoDecoder(Format format) throws FfmpegDecoderException {
       this.format = format;
+      timing = new FieldTiming(format.frameRate);
       ByteArrayOutputStream csd = new ByteArrayOutputStream();
       for (byte[] bytes : format.initializationData) csd.write(bytes, 0, bytes.length);
       handle = open(codec(format), format.width, format.height, csd.toByteArray());
@@ -111,6 +129,9 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
     @Override public void release() { close(handle); }
     @Override public void flush() {
       reset(handle);
+      timing.reset();
+      secondUs = C.TIME_UNSET;
+      firstOfPair = false;
       pending = false;
       skipped = 0;
       startUs = Long.MIN_VALUE;
@@ -138,8 +159,10 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
 
     @Override public VideoDecoderOutputBuffer dequeueOutputBuffer() throws FfmpegDecoderException {
       while (true) {
-        sendPending();
-        int status = receive(handle, info);
+        // Reuse the same native AVFrame until both fields have been displayed.
+        boolean second = secondUs != C.TIME_UNSET;
+        if (!second) sendPending();
+        int status = second ? 1 : receive(handle, info);
         if (status < 0) throw new FfmpegDecoderException("FFmpeg frame error " + status);
         if (status == 0) return null;
         if (status == 2) {
@@ -149,7 +172,17 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
             skipped++;
             continue;
           }
-          output.init(info[0], C.VIDEO_OUTPUT_MODE_SURFACE_YUV, null);
+          int scan = (int) info[3];
+          firstOfPair = !second && FieldTiming.doubleRate(deinterlaceMode, scan);
+          int first = FieldTiming.firstField(deinterlaceMode, scan, fieldOrder);
+          outputField = second ? 3 - first : first;
+          output.init(second ? secondUs : info[0], C.VIDEO_OUTPUT_MODE_SURFACE_YUV, null);
+          if (!second) {
+            long next = timing.secondFieldUs(info[0]);
+            secondUs = firstOfPair ? next : C.TIME_UNSET;
+          } else {
+            secondUs = C.TIME_UNSET;
+          }
           // DecoderVideoRenderer reports square pixels. Account for anamorphic DVD video.
           int displayWidth = Math.round(info[1] * format.pixelWidthHeightRatio);
           if (displayWidth <= 0) displayWidth = (int) info[1];
@@ -168,7 +201,7 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
   private static native long open(String codec, int width, int height, byte[] extra);
   private static native int send(long handle, ByteBuffer data, int length, long timeUs);
   private static native int receive(long handle, long[] info);
-  private static native boolean render(long handle, Surface surface, int rotation);
+  private static native boolean render(long handle, Surface surface, int rotation, int deinterlaceMode);
   private static native void reset(long handle);
   private static native void close(long handle);
 }

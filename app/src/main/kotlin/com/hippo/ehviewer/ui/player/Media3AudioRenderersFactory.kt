@@ -6,6 +6,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.decoder.ffmpeg.ExperimentalFfmpegVideoRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioCapabilities
@@ -22,6 +23,8 @@ internal class Media3AudioRenderersFactory(
     context: Context,
     private val mode: Int,
     private val hdrMode: Int,
+    private val deinterlace: DeinterlaceMode,
+    private val fieldOrder: FieldOrder,
     private val audioBoost: Media3AudioBoostProcessor?,
 ) : DefaultRenderersFactory(context) {
     init {
@@ -38,10 +41,10 @@ internal class Media3AudioRenderersFactory(
         allowedVideoJoiningTimeMs: Long,
         out: ArrayList<Renderer>,
     ) {
-        val videoIndex = out.size
         super.buildVideoRenderers(
             context,
-            extensionRendererMode,
+            // Only FFmpeg provides per-frame field order and progressive/interlaced flags.
+            if (deinterlace == DeinterlaceMode.AUTO) EXTENSION_RENDERER_MODE_PREFER else extensionRendererMode,
             mediaCodecSelector,
             enableDecoderFallback,
             eventHandler,
@@ -49,6 +52,9 @@ internal class Media3AudioRenderersFactory(
             allowedVideoJoiningTimeMs,
             out,
         )
+        out.filterIsInstance<ExperimentalFfmpegVideoRenderer>().forEach { it.setDeinterlaceMode(deinterlace.nativeMode, fieldOrder.code) }
+        val videoIndex = out.indexOfFirst { it is MediaCodecVideoRenderer }
+        if (videoIndex < 0) return
         if (hdrMode == Settings.MEDIA3_HDR) {
             (out[videoIndex] as? MediaCodecVideoRenderer)?.setRenderTimeLimitMs(VIDEO_RENDER_TIME_LIMIT_MS)
             return

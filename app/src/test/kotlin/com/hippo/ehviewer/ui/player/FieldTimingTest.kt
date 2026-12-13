@@ -1,0 +1,50 @@
+package com.hippo.ehviewer.ui.player
+
+import androidx.media3.decoder.ffmpeg.FieldTiming
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FieldTimingTest {
+    @Test
+    fun autoFollowsScanChangesAndFieldOrder() {
+        val scans = listOf(0, 1, 2, 0)
+        assertEquals(scans, scans.map { FieldTiming.firstField(FieldTiming.AUTO, it, 0) })
+        assertEquals(listOf(false, true, true, false), scans.map { FieldTiming.doubleRate(FieldTiming.AUTO, it) })
+        for (scan in scans) {
+            assertEquals(false, FieldTiming.doubleRate(FieldTiming.SINGLE, scan))
+            assertEquals(true, FieldTiming.doubleRate(FieldTiming.FORCE, scan))
+            assertEquals(0, FieldTiming.firstField(FieldTiming.OFF, scan, 0))
+        }
+        assertEquals(1, FieldTiming.firstField(FieldTiming.FORCE, 0, 0))
+        assertEquals(2, FieldTiming.firstField(FieldTiming.FORCE, 2, 0))
+    }
+
+    @Test
+    fun manualOrderOverridesParityWithoutForcingProgressiveFrames() {
+        assertEquals(0, FieldTiming.firstField(FieldTiming.AUTO, 0, 2))
+        assertEquals(1, FieldTiming.firstField(FieldTiming.AUTO, 2, 1))
+        assertEquals(2, FieldTiming.firstField(FieldTiming.FORCE, 1, 2))
+        assertEquals(2, FieldTiming.firstField(FieldTiming.SINGLE, 0, 2))
+        assertEquals(0, FieldTiming.firstField(FieldTiming.OFF, 1, 2))
+    }
+
+    @Test
+    fun palOutputsFiftyEvenlySpacedFieldsPerSecond() {
+        val timing = FieldTiming(25f)
+        val times = (0L until 25L).flatMap {
+            val frame = it * 40_000
+            listOf(frame, timing.secondFieldUs(frame))
+        }
+        assertEquals(List(50) { it * 20_000L }, times)
+    }
+
+    @Test
+    fun followsPresentationTimesAndResetsOnSeek() {
+        val timing = FieldTiming(29.97f)
+        assertEquals(16_683L, timing.secondFieldUs(0))
+        assertEquals(50_049L, timing.secondFieldUs(33_366))
+        assertEquals(93_366L, timing.secondFieldUs(73_366))
+        timing.reset()
+        assertEquals(130_049L, timing.secondFieldUs(113_366))
+    }
+}

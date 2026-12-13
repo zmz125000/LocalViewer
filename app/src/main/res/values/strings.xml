@@ -80,4 +80,12 @@
     <string name="video_dialogue_stereo">Stereo · Dialogue</string>
     <string name="video_night_stereo">Stereo · Night</string>
     <string name="video_mono">Mono</string>
+    <string name="video_deinterlace">Deinterlacing · %1$s</string>
+    <string name="video_field_single">Single-rate</string>
+    <string name="video_field_auto">Double-rate · Auto</string>
+    <string name="video_field_force">Double-rate · Force</string>
+    <string name="video_field_order">Field order · %1$s</string>
+    <string name="video_field_order_auto">Auto</string>
+    <string name="video_field_order_top">Top field first</string>
+    <string name="video_field_order_bottom">Bottom field first</string>
 </resources>

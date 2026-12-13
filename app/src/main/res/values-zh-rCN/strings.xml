@@ -79,4 +79,12 @@
     <string name="video_dialogue_stereo">立体声 · 对白增强</string>
     <string name="video_night_stereo">立体声 · 夜间</string>
     <string name="video_mono">单声道</string>
+    <string name="video_deinterlace">去隔行 · %1$s</string>
+    <string name="video_field_single">单倍帧率</string>
+    <string name="video_field_auto">双倍帧率 · 自动</string>
+    <string name="video_field_force">双倍帧率 · 强制</string>
+    <string name="video_field_order">场序 · %1$s</string>
+    <string name="video_field_order_auto">自动</string>
+    <string name="video_field_order_top">顶场优先</string>
+    <string name="video_field_order_bottom">底场优先</string>
 </resources>
