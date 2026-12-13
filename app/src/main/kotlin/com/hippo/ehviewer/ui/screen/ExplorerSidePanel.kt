@@ -495,8 +495,16 @@ fun ExplorerSidePanelHost(
                         onNavigated = { closePanel() },
                     )
                 }
-                if (docked && (panelOpen || offset < slidePx)) {
-                    MiniPlayer(player, Modifier.fillMaxWidth().padding(top = PlayerGap).heightIn(max = heightCap * 0.65f), docked = true)
+                if (panelOpen || offset < slidePx) {
+                    androidx.compose.runtime.key(player.dockSwipeId) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = docked,
+                            enter = androidx.compose.animation.slideInVertically { it },
+                            exit = androidx.compose.animation.slideOutVertically { it },
+                        ) {
+                            MiniPlayer(player, Modifier.fillMaxWidth().padding(top = PlayerGap).heightIn(max = heightCap * 0.65f), docked = true)
+                        }
+                    }
                 }
             }
         }

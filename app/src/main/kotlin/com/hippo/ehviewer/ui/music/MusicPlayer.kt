@@ -152,6 +152,15 @@ internal class MusicPlayer(private val context: Application) {
         engine?.let(::updateNextTrack)
     }
 
+    // A completed horizontal swipe has already animated the player offscreen.
+    var dockSwipeId by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    fun swipeDock() {
+        dockSwipeId++
+        toggleDock()
+    }
+
     fun toggleDock() {
         expanded = false
         preferDock = !docked
@@ -243,6 +252,10 @@ internal class MusicPlayer(private val context: Application) {
     fun pause() {
         interruption.reset()
         engine?.let { fadePlayback(it, false) }
+    }
+
+    fun removeHistory(album: com.ehviewer.core.database.model.GalleryEntity) {
+        scope.launch { MusicHistory.remove(album) }
     }
 
     fun clearHistory() {

@@ -164,7 +164,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 animate(drag, target, animationSpec = tween(200)) { value, _ -> drag = value }
                 if (target < 0f) player.close()
                 if (target > 0f) {
-                    player.toggleDock()
+                    player.swipeDock()
                     if (!player.docked) panel.close()
                 }
             } finally {
@@ -186,7 +186,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     }
     ElevatedCard(
         placement.absoluteOffset { IntOffset(drag.roundToInt(), 0) }
-            .onGloballyPositioned { player.bounds = it.boundsInRoot() }
+            .onGloballyPositioned { if (player.docked == docked) player.bounds = it.boundsInRoot() }
             .semantics {
                 dismiss {
                     player.close()
@@ -301,10 +301,30 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
+                    var swipeToHistory by remember { mutableStateOf<Boolean?>(null) }
+                    var swipeLeft by remember { mutableStateOf(false) }
                     AnimatedContent(
                         targetState = player.showAlbums && albums != null,
+                        modifier = Modifier.fillMaxWidth().pointerInput(player) {
+                            // Claim horizontal list drags before the card's dock/dismiss gesture.
+                            var distance = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { distance = 0f },
+                                onDragEnd = {
+                                    if (kotlin.math.abs(distance) >= 40.dp.toPx()) {
+                                        swipeLeft = distance < 0
+                                        swipeToHistory = !player.showAlbums
+                                        player.showAlbums = !player.showAlbums
+                                    }
+                                },
+                            ) { change, delta ->
+                                change.consume()
+                                distance += delta
+                            }
+                        },
                         transitionSpec = {
-                            val direction = if (targetState) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
+                            val left = if (targetState == swipeToHistory) swipeLeft else targetState
+                            val direction = if (left) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
                             slideIntoContainer(direction, tween(256)) togetherWith slideOutOfContainer(direction, tween(256))
                         },
                         label = "Music queue and history",

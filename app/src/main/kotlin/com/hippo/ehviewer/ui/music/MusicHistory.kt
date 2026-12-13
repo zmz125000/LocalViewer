@@ -69,6 +69,10 @@ internal object MusicHistory {
         rows.filter { it.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC }
     }
 
+    suspend fun remove(album: com.ehviewer.core.database.model.GalleryEntity) = lock.withLock {
+        EhDB.deleteHistoryInfo(album)
+    }
+
     suspend fun clear() = lock.withLock {
         EhDB.historyListFlow.first()
             .filter { it.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC }
