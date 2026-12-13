@@ -69,12 +69,21 @@ import okio.Path.Companion.toPath
  * Open one history row the same way History does.
  * [filterQuery] records a device search when the list was filtered.
  */
-context(_: DestinationsNavigator, _: CoroutineScope, _: SnackbarHostState, _: MainActivity)
+context(_: DestinationsNavigator, _: CoroutineScope, _: SnackbarHostState, activity: MainActivity)
 fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String = "") {
     if (filterQuery.isNotEmpty()) {
         launch { withIOContext { recordDeviceSearchHistory(filterQuery) } }
     }
     launch {
+        if (info.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) {
+            val tracks = withIOContext { runCatching { com.hippo.ehviewer.ui.music.MusicHistory.reopen(info) }.getOrNull() }
+            if (tracks.isNullOrEmpty()) {
+                snackbar(string(R.string.history_unavailable))
+            } else {
+                activity.musicPlayer.play(tracks, 0, resumeAlbum = true)
+            }
+            return@launch
+        }
         // A folder or library playlist describes the previous browse view. History
         // opens resolve the actual parent in the reader, independently of opening.
         ReaderGalleryPlaylist.clear()
@@ -847,6 +856,39 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
     }
 }
 
+context(_: DestinationsNavigator)
+internal suspend fun openFileParent(
+    target: LocalHistoryTarget,
+    fromHistory: Boolean,
+    fromLibrary: Boolean,
+): Boolean {
+    when (target) {
+        is LocalHistoryTarget.LocalFile -> {
+            val parent = withIOContext { LocalLibrary.resolveArchiveBrowseParent(target.path) } ?: return false
+            val prefers = withIOContext { LocalLibrary.loadRoot(parent.rootId)?.prefersMediaStore } ?: false
+            openLocalBrowseDir(
+                rootId = parent.rootId,
+                rootDisplayName = parent.rootDisplayName,
+                rootPath = parent.rootPath,
+                relativePath = parent.parentRelativePath,
+                preferMediaStore = prefers,
+                fromHistory = fromHistory,
+                fromLibrary = fromLibrary,
+            )
+        }
+        is LocalHistoryTarget.SmbFile -> {
+            val source = withIOContext { SmbRepository.load(target.sourceId) } ?: return false
+            openSmbBrowseDir(source.id, parentRelativeOfFile(target.remotePath), fromHistory, fromLibrary)
+        }
+        is LocalHistoryTarget.WebDavFile -> {
+            val source = withIOContext { WebDavRepository.load(target.sourceId) } ?: return false
+            openWebDavBrowseDir(source.id, parentRelativeOfFile(target.remotePath), fromHistory, fromLibrary)
+        }
+        else -> return false
+    }
+    return true
+}
+
 /** The Open folder overflow action, also used by Library Recent long presses. */
 context(_: DestinationsNavigator, _: CoroutineScope, _: SnackbarHostState, _: MainActivity)
 internal fun openFolderFromHistory(
@@ -904,95 +946,22 @@ internal fun openFolderFromHistory(
                     fromLibrary = fromLibrary,
                 )
             }
-            is LocalHistoryTarget.LocalArchive -> {
-                val parent = withIOContext { LocalLibrary.resolveArchiveBrowseParent(target.path) }
-                if (parent == null) {
-                    snackbar(string(R.string.history_unavailable))
-                    return@launch
+            is LocalHistoryTarget.LocalArchive,
+            is LocalHistoryTarget.SmbStreamArchive,
+            is LocalHistoryTarget.WebDavStreamArchive,
+            is LocalHistoryTarget.LocalFile,
+            is LocalHistoryTarget.SmbFile,
+            is LocalHistoryTarget.WebDavFile,
+            -> {
+                val file = when (target) {
+                    is LocalHistoryTarget.LocalArchive -> LocalHistoryTarget.LocalFile(target.path)
+                    is LocalHistoryTarget.SmbStreamArchive -> LocalHistoryTarget.SmbFile(target.sourceId, target.remotePath)
+                    is LocalHistoryTarget.WebDavStreamArchive -> LocalHistoryTarget.WebDavFile(target.sourceId, target.remotePath)
+                    else -> target
                 }
-                val prefers = withIOContext {
-                    LocalLibrary.loadRoot(parent.rootId)?.prefersMediaStore
-                } ?: false
-                openLocalBrowseDir(
-                    rootId = parent.rootId,
-                    rootDisplayName = parent.rootDisplayName,
-                    rootPath = parent.rootPath,
-                    relativePath = parent.parentRelativePath,
-                    preferMediaStore = prefers,
-                    fromHistory = !fromLibrary,
-                    fromLibrary = fromLibrary,
-                )
-            }
-            is LocalHistoryTarget.LocalFile -> {
-                val parent = withIOContext { LocalLibrary.resolveArchiveBrowseParent(target.path) }
-                if (parent == null) {
+                if (!openFileParent(file, fromHistory = !fromLibrary, fromLibrary = fromLibrary)) {
                     snackbar(string(R.string.history_unavailable))
-                    return@launch
                 }
-                val prefers = withIOContext {
-                    LocalLibrary.loadRoot(parent.rootId)?.prefersMediaStore
-                } ?: false
-                openLocalBrowseDir(
-                    rootId = parent.rootId,
-                    rootDisplayName = parent.rootDisplayName,
-                    rootPath = parent.rootPath,
-                    relativePath = parent.parentRelativePath,
-                    preferMediaStore = prefers,
-                    fromHistory = !fromLibrary,
-                    fromLibrary = fromLibrary,
-                )
-            }
-            is LocalHistoryTarget.SmbStreamArchive -> {
-                val source = withIOContext { SmbRepository.load(target.sourceId) }
-                if (source == null) {
-                    snackbar(string(R.string.history_unavailable))
-                    return@launch
-                }
-                openSmbBrowseDir(
-                    sourceId = source.id,
-                    remoteDir = parentRelativeOfFile(target.remotePath),
-                    fromHistory = !fromLibrary,
-                    fromLibrary = fromLibrary,
-                )
-            }
-            is LocalHistoryTarget.SmbFile -> {
-                val source = withIOContext { SmbRepository.load(target.sourceId) }
-                if (source == null) {
-                    snackbar(string(R.string.history_unavailable))
-                    return@launch
-                }
-                openSmbBrowseDir(
-                    sourceId = source.id,
-                    remoteDir = parentRelativeOfFile(target.remotePath),
-                    fromHistory = !fromLibrary,
-                    fromLibrary = fromLibrary,
-                )
-            }
-            is LocalHistoryTarget.WebDavStreamArchive -> {
-                val source = withIOContext { WebDavRepository.load(target.sourceId) }
-                if (source == null) {
-                    snackbar(string(R.string.history_unavailable))
-                    return@launch
-                }
-                openWebDavBrowseDir(
-                    sourceId = source.id,
-                    remoteDir = parentRelativeOfFile(target.remotePath),
-                    fromHistory = !fromLibrary,
-                    fromLibrary = fromLibrary,
-                )
-            }
-            is LocalHistoryTarget.WebDavFile -> {
-                val source = withIOContext { WebDavRepository.load(target.sourceId) }
-                if (source == null) {
-                    snackbar(string(R.string.history_unavailable))
-                    return@launch
-                }
-                openWebDavBrowseDir(
-                    sourceId = source.id,
-                    remoteDir = parentRelativeOfFile(target.remotePath),
-                    fromHistory = !fromLibrary,
-                    fromLibrary = fromLibrary,
-                )
             }
             is LocalHistoryTarget.LibraryGallery -> {
                 val local = withIOContext { LocalLibrary.loadGallery(target.galleryId) }

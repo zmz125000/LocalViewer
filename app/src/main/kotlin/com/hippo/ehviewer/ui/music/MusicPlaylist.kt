@@ -1,0 +1,213 @@
+package com.hippo.ehviewer.ui.music
+
+import android.util.Xml
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.library.document.TextCharset
+import com.hippo.ehviewer.ui.main.BrowseCover
+import java.net.URI
+import okio.Path.Companion.toPath
+import org.xmlpull.v1.XmlPullParser
+
+private val playlistExtensions = setOf("cue", "m3u", "m3u8", "pls", "xspf", "wpl")
+
+internal fun isPlaylist(name: String) = name.substringAfterLast('.').lowercase() in playlistExtensions
+
+@kotlinx.serialization.Serializable
+internal data class PlaylistEntry(
+    val path: String,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val startUs: Long = 0,
+    val endUs: Long? = null,
+    val ordinal: Int = 0,
+    val trackNumber: Int? = null,
+    val albumArtist: String? = null,
+    val durationMs: Long? = null,
+) {
+    fun playingTimeMs(fileDurationMs: Long?): Long? {
+        val end = endUs ?: fileDurationMs?.takeIf { it > 0 }?.times(1000)
+        return end?.let { (it - startUs) / 1000 }?.takeIf { it > 0 } ?: durationMs?.takeIf { it > 0 }
+    }
+}
+
+private fun String.secondsToMillis() = trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.let { (it * 1000).toLong() }
+
+internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEntry> {
+    val tracks = mutableListOf<PlaylistEntry>()
+    var file = if (embedded) "embedded" else ""
+    var album: String? = null
+    var performer: String? = null
+    var title: String? = null
+    var artist: String? = null
+    var trackNumber: Int? = null
+    var audio = false
+    var inTrack = false
+    var fileStart = 0
+    val command = Regex("""(\w+)\s+(.+)""")
+    val index = Regex("""0?1\s+(\d+):(\d+):(\d+)""")
+    for (line in text.lineSequence()) {
+        val (key, raw) = command.matchEntire(line.trim())?.destructured ?: continue
+        val value = raw.removeSurrounding("\"")
+        when (key.uppercase()) {
+            "FILE" -> {
+                if (embedded && tracks.isNotEmpty()) return emptyList()
+                if (!embedded) file = raw.substringBeforeLast(' ').trim().removeSurrounding("\"")
+                fileStart = tracks.size
+                audio = false
+            }
+            "TRACK" -> {
+                inTrack = true
+                trackNumber = raw.substringBefore(' ').toIntOrNull()
+                audio = raw.endsWith("AUDIO", true)
+                title = null
+                artist = null
+            }
+            "TITLE" -> if (inTrack) title = value else album = value
+            "PERFORMER" -> if (inTrack) artist = value else performer = value
+            "INDEX" -> {
+                if (!inTrack || file.isBlank()) continue
+                val (m, s, f) = index.matchEntire(value)?.destructured ?: continue
+                val frames = (m.toInt() * 60L + s.toInt()) * 75 + f.toInt()
+                val start = frames * 1_000_000 / 75
+                if (tracks.size > fileStart) {
+                    val previous = tracks.last()
+                    if (start <= previous.startUs) continue
+                    if (previous.endUs == null) tracks[tracks.lastIndex] = previous.copy(endUs = start)
+                }
+                if (audio) tracks += PlaylistEntry(file, title ?: "Track ${tracks.size + 1}", artist ?: performer, album, start, trackNumber = trackNumber, albumArtist = performer)
+            }
+        }
+    }
+    return tracks
+}
+
+private fun xmlTracks(text: String): List<PlaylistEntry> = buildList {
+    val parser = Xml.newPullParser()
+    parser.setInput(text.reader())
+    var duration: Long? = null
+    var location: String? = null
+    var title: String? = null
+    var artist: String? = null
+    while (parser.next() != XmlPullParser.END_DOCUMENT) {
+        if (parser.eventType == XmlPullParser.START_TAG) {
+            when (parser.name.lowercase()) {
+                "track" -> {
+                    duration = null
+                    location = null
+                    artist = null
+                    title = null
+                }
+                "location" -> location = parser.nextText().trim()
+                "title" -> title = parser.nextText().trim()
+                "duration" -> duration = parser.nextText().trim().toLongOrNull()
+                "creator" -> artist = parser.nextText().trim()
+                "media" -> parser.getAttributeValue(null, "src")?.let { add(PlaylistEntry(it)) }
+            }
+        } else if (parser.eventType == XmlPullParser.END_TAG && parser.name == "track") {
+            location?.let { add(PlaylistEntry(it, title, artist, durationMs = duration)) }
+        }
+    }
+}
+
+internal fun parsePlaylist(extension: String, text: String): List<PlaylistEntry> = when (extension) {
+    "cue" -> cueTracks(text)
+    "xspf", "wpl" -> xmlTracks(text)
+    "pls" -> {
+        val fields = text.lineSequence().filter { '=' in it }.associate {
+            it.substringBefore('=').trim().lowercase() to it.substringAfter('=').trim()
+        }
+        fields.keys.filter { it.startsWith("file") }.mapNotNull { it.drop(4).toIntOrNull() }.sorted().map {
+            PlaylistEntry(fields.getValue("file$it"), fields["title$it"], durationMs = fields["length$it"]?.secondsToMillis())
+        }
+    }
+    else -> buildList {
+        var title: String? = null
+        var duration: Long? = null
+        for (line in text.lineSequence().map(String::trim)) {
+            if (line.startsWith("#EXTINF:", true)) {
+                title = line.substringAfter(',', "").ifBlank { null }
+                duration = line.substringAfter(':').substringBefore(',').substringBefore(' ').secondsToMillis()
+            }
+            if (line.isBlank() || line.startsWith('#')) continue
+            add(PlaylistEntry(line, title, durationMs = duration))
+            duration = null
+            title = null
+        }
+    }
+}
+
+internal fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
+    val bytes = open().use { file ->
+        require(file.size in 1..4_194_304L)
+        val data = ByteArray(file.size.toInt())
+        var offset = 0
+        while (offset < data.size) {
+            val count = file.readAt(offset.toLong(), data, offset, data.size - offset)
+            require(count > 0)
+            offset += count
+        }
+        data
+    }
+    val extension = name.substringAfterLast('.').lowercase()
+    val pref = if (extension == "cue") Settings.ebookCharset.value else TextCharset.PREF_AUTO
+    val entries = parsePlaylist(extension, TextCharset.decode(bytes, forced = TextCharset.forcedCharset(pref), pref = pref))
+    val byName = siblings.associateBy { it.name.lowercase() }
+    val tracks = entries.mapIndexedNotNull { i, entry ->
+        val ref = entry.path.replace('\\', '/')
+        val url = ref.startsWith("https://", true) || ref.startsWith("http://", true)
+        val path = when {
+            url -> ref
+            ref.startsWith("file:") || extension == "xspf" -> runCatching { URI(ref).path }.getOrNull() ?: ref
+            else -> ref
+        }.removePrefix("./")
+        val leaf = path.substringAfterLast('/')
+        if (url) {
+            return@mapIndexedNotNull copy(
+                name = leaf.substringBefore('?').substringBefore('#').ifBlank { ref },
+                entry = entry.copy(ordinal = i),
+                streamUrl = ref,
+                size = 0,
+                modified = 0,
+                folderKey = null,
+            )
+        }
+        if (!isMusic(leaf)) return@mapIndexedNotNull null
+        val sibling = if ('/' in path) null else byName[leaf.lowercase()]
+        // CD rips may still reference the original WAV after conversion to FLAC.
+        val converted = if (extension == "cue" && sibling == null && '/' !in path) {
+            siblings.singleOrNull { it.name.substringBeforeLast('.').equals(leaf.substringBeforeLast('.'), true) }
+        } else {
+            null
+        }
+        val base = sibling ?: converted ?: copy(name = leaf, source = resolveSong(path) ?: return@mapIndexedNotNull null, folderKey = null, size = 0, modified = 0)
+        base.copy(entry = entry.copy(ordinal = i))
+    }
+    require(tracks.isNotEmpty())
+    val fallback = name.substringBeforeLast('.')
+    val title = if (extension == "cue") MusicTags().albumTitle(fallback, tracks.first().entry) else fallback
+    return MusicAlbum(title, tracks.map { it.copy(playlist = this) })
+}
+
+private fun MusicTrack.resolveSong(path: String): BrowseCover? {
+    fun remote(current: String): String? {
+        val parent = current.substringBeforeLast('/', "")
+        val joined = if (path.startsWith('/') || parent.isEmpty()) path else "$parent/$path"
+        val normalized = joined.toPath(normalize = true).toString().trimStart('/')
+        return normalized.takeUnless { it.startsWith("../") }
+    }
+    return when (source) {
+        is BrowseCover.Local -> BrowseCover.Local(source.path.parent?.resolve(path, normalize = true) ?: return null)
+        is BrowseCover.Smb -> source.copy(remoteRelativeFile = remote(source.remoteRelativeFile) ?: return null)
+        is BrowseCover.WebDav -> source.copy(remoteRelativeFile = remote(source.remoteRelativeFile) ?: return null)
+        else -> null
+    }
+}
+
+internal fun MusicTrack.embeddedAlbum(tags: MusicTags): MusicAlbum? {
+    if (entry != null || tags.cue.isNullOrEmpty()) return null
+    val tracks = tags.cue.mapIndexed { index, part ->
+        copy(entry = part.copy(path = name, ordinal = index))
+    }
+    return MusicAlbum(tags.albumTitle(name, tags.cue.first()), tracks)
+}

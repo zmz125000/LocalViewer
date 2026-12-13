@@ -26,6 +26,11 @@ class SidecarAudioTracksTest {
     fun recognizesExternalAudioFormats() {
         assertTrue(SidecarAudioTracks.isAudioFileName("movie.MKA"))
         assertTrue(SidecarAudioTracks.isAudioFileName("movie.eac3"))
+        assertTrue(SidecarAudioTracks.isAudioFileName("track.WV"))
+        assertTrue(SidecarAudioTracks.isAudioFileName("track.ape"))
+        assertTrue(SidecarAudioTracks.isAudioFileName("track.tak"))
+        assertEquals("audio/x-wavpack", mimeTypeForFileName("track.wv"))
+        assertEquals("audio/x-tak", mimeTypeForFileName("track.tak"))
         assertFalse(SidecarAudioTracks.isAudioFileName("movie.mkv"))
         assertFalse(SidecarAudioTracks.isAudioFileName(".hidden.mka"))
         assertEquals("audio/x-matroska", mimeTypeForFileName("movie.mka"))

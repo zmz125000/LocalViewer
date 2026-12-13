@@ -1,0 +1,451 @@
+package com.hippo.ehviewer.ui.music
+
+import android.os.Build
+import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ShapeDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.media3.common.Player
+import com.hippo.ehviewer.R
+import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.screen.phonePanelWidth
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun BindMusicScroll(visible: Boolean) {
+    val player = LocalMusicPlayer.current
+    val layout = GalleryGridDefaults.listLayout()
+    val hide = !visible && (layout.columns == 1 || !layout.capReaderSheet)
+    LifecycleResumeEffect(hide) {
+        player.hiddenByScroll = hide
+        onPauseOrDispose { player.hiddenByScroll = false }
+    }
+}
+
+@Composable
+internal fun phonePlayerMargin(): androidx.compose.ui.unit.Dp {
+    if (GalleryGridDefaults.listLayout().columns != 1) return 0.dp
+    val width = LocalConfiguration.current.screenWidthDp.dp
+    return (width - phonePanelWidth(width)) / 2
+}
+
+@Composable
+internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false) {
+    val openFolder = LocalOpenMusicFolder.current
+    val queue = player.queue
+    if (!player.visible) return
+    val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
+    val track = queue.getOrNull(player.index)
+    val expanded = player.expanded
+    val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
+    val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
+    val engine = player.engine
+    val tags = key(track) { if (track == null) MusicTags() else rememberTags(track, priority = ProbePriority.Playback) }
+    var position by remember(engine) { mutableStateOf(0L) }
+    var duration by remember(engine) { mutableStateOf(0L) }
+    fun wantsPlayback() = !player.pausing && engine?.playWhenReady == true && engine.playbackState != Player.STATE_ENDED && engine.playerError == null
+    var playing by remember(engine) { mutableStateOf(wantsPlayback()) }
+    DisposableEffect(engine) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                playing = wantsPlayback()
+            }
+        }
+        engine?.addListener(listener)
+        onDispose { engine?.removeListener(listener) }
+    }
+    var seek by remember(engine, track) { mutableStateOf<Float?>(null) }
+    var format by remember(engine) { mutableStateOf("") }
+    LaunchedEffect(engine, track, tags.rate) {
+        if (engine == null || track == null) return@LaunchedEffect
+        while (true) {
+            position = engine.currentPosition
+            duration = engine.duration.coerceAtLeast(0)
+            val audio = engine.audioFormat
+            format = listOfNotNull(
+                track.name.substringAfterLast('.').uppercase(),
+                (audio?.sampleRate ?: tags.rate)?.takeIf { it > 0 }?.let { "$it Hz" },
+                audio?.channelCount?.takeIf { it > 0 }?.let { "$it ch" },
+                audio?.bitrate?.takeIf { it > 0 }?.let { "${it / 1000} kbps" },
+            ).joinToString(" · ")
+            delay(300)
+        }
+    }
+    val density = LocalDensity.current
+    var drag by remember { mutableStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val exitDistance = with(density) { (LocalConfiguration.current.screenWidthDp.dp + 24.dp).toPx() }
+    var settling by remember { mutableStateOf(false) }
+    fun settle(commitSwipe: Boolean) {
+        if (settling) return
+        settling = true
+        val target = when {
+            !commitSwipe -> 0f
+            drag < 0 -> -exitDistance
+            else -> exitDistance
+        }
+        scope.launch {
+            try {
+                animate(drag, target, animationSpec = tween(200)) { value, _ -> drag = value }
+                if (target < 0f) player.close()
+                if (target > 0f) {
+                    player.swipeDock()
+                    if (!player.docked) panel.close()
+                }
+            } finally {
+                settling = false
+                drag = 0f
+            }
+        }
+    }
+    val placement = if (docked) {
+        modifier
+    } else {
+        val margin = phonePlayerMargin()
+        val measured = modifier.onSizeChanged { player.height = with(density) { it.height.toDp() } }
+        if (margin > 0.dp) {
+            measured.fillMaxWidth().padding(start = margin, end = margin, top = 8.dp, bottom = 24.dp)
+        } else {
+            measured.padding(if (wide) 20.dp else 8.dp).widthIn(max = 348.dp)
+        }
+    }
+    ElevatedCard(
+        placement.absoluteOffset { IntOffset(drag.roundToInt(), 0) }
+            .onGloballyPositioned { if (player.docked == docked) player.bounds = it.boundsInRoot() }
+            .semantics {
+                dismiss {
+                    player.close()
+                    true
+                }
+            }
+            .pointerInput(player, exitDistance) {
+                detectHorizontalDragGestures(
+                    onDragCancel = { settle(false) },
+                    onDragEnd = { settle(kotlin.math.abs(drag) > size.width * 0.3f) },
+                ) { change, delta ->
+                    change.consume()
+                    if (!settling) drag += delta
+                }
+            },
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
+            if (track == null) {
+                if (expanded && player.showAlbums) {
+                    if (albums == null) {
+                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else {
+                        AlbumHistoryList(player, requireNotNull(albums))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    AlbumButton(player)
+                    Text(stringResource(R.string.music_player), style = MaterialTheme.typography.titleSmall)
+                    PlayerSettings(player)
+                }
+                return@Column
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).combinedClickable(
+                        interactionSource = null,
+                        indication = null,
+                        onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
+                        onLongClick = { openFolder(track.folderTarget()) },
+                        onClick = {
+                            player.showAlbums = false
+                            player.expanded = !expanded
+                        },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MusicArt(tags.art, Modifier.size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
+                    Column(Modifier.padding(start = 8.dp)) {
+                        Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            player.failure ?: listOfNotNull(tags.artist, tags.album).joinToString(" · ").ifBlank { track.name },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        AnimatedVisibility(visible = expanded) {
+                            Text(listOfNotNull(format.takeIf { it.isNotBlank() }, tags.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onLongClickLabel = stringResource(R.string.music_clear_playlist),
+                        onLongClick = player::clearPlaylist,
+                        onClick = {
+                            if (!player.configuring) {
+                                playing = !playing
+                                if (playing) player.resume() else player.pause()
+                                if (engine === player.engine) playing = wantsPlayback()
+                            }
+                        },
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(R.string.music_toggle))
+                }
+            }
+            AnimatedVisibility(visible = expanded, modifier = Modifier.weight(1f, fill = false)) {
+                Column {
+                    val active = MaterialTheme.colorScheme.primary
+                    val inactive = MaterialTheme.colorScheme.surfaceVariant
+                    val value = seek ?: position.toFloat().coerceIn(0f, duration.toFloat())
+                    Slider(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(30.dp),
+                        thumb = { Box(Modifier.size(12.dp)) },
+                        track = {
+                            Box(
+                                Modifier.fillMaxWidth().height(12.dp).drawBehind {
+                                    val fraction = (value / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                                    val center = Offset(size.width * (if (rtl) 1f - fraction else fraction), size.height / 2)
+                                    drawLine(inactive, Offset(0f, center.y), Offset(size.width, center.y), 4.dp.toPx(), StrokeCap.Round)
+                                    drawLine(active, Offset(if (rtl) size.width else 0f, center.y), center, 4.dp.toPx(), StrokeCap.Round)
+                                    drawCircle(active, 6.dp.toPx(), center)
+                                },
+                            )
+                        },
+                        value = value,
+                        valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                        enabled = duration > 0,
+                        onValueChange = { seek = it },
+                        onValueChangeFinished = {
+                            seek?.let { engine?.seekTo(it.toLong()) }
+                            seek = null
+                        },
+                    )
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
+                        Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
+                    }
+                    var swipeToHistory by remember { mutableStateOf<Boolean?>(null) }
+                    var swipeLeft by remember { mutableStateOf(false) }
+                    AnimatedContent(
+                        targetState = player.showAlbums && albums != null,
+                        modifier = Modifier.fillMaxWidth().pointerInput(player) {
+                            // Claim horizontal list drags before the card's dock/dismiss gesture.
+                            var distance = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { distance = 0f },
+                                onDragEnd = {
+                                    if (kotlin.math.abs(distance) >= 40.dp.toPx()) {
+                                        swipeLeft = distance < 0
+                                        swipeToHistory = !player.showAlbums
+                                        player.showAlbums = !player.showAlbums
+                                    }
+                                },
+                            ) { change, delta ->
+                                change.consume()
+                                distance += delta
+                            }
+                        },
+                        transitionSpec = {
+                            val left = if (targetState == swipeToHistory) swipeLeft else targetState
+                            val direction = if (left) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
+                            slideIntoContainer(direction, tween(256)) togetherWith slideOutOfContainer(direction, tween(256))
+                        },
+                        label = "Music queue and history",
+                    ) { history ->
+                        if (history) {
+                            AlbumHistoryList(player, requireNotNull(albums))
+                        } else {
+                            BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+                                val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
+                                val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 2).coerceAtLeast(0))
+                                LaunchedEffect(player.index, queue, centerOffset) {
+                                    state.animateScrollToItem(player.index, -centerOffset)
+                                }
+                                LazyColumn(state = state) {
+                                    itemsIndexed(queue) { i, song ->
+                                        val info = rememberTags(song)
+                                        val current = player.index == i
+                                        Row(
+                                            Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
+                                                .background(if (current) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                                .clickable { player.select(i) }.padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                "${i + 1}.  " + listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
+                                                color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                AlbumButton(player)
+                IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
+                    Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
+                }
+                Text("${player.index + 1} / ${queue.size}", style = MaterialTheme.typography.labelMedium)
+                IconButton(onClick = { player.select(player.index + 1) }, enabled = player.index < queue.lastIndex) {
+                    Icon(Icons.Rounded.SkipNext, stringResource(R.string.music_next))
+                }
+                PlayerSettings(player)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumButton(player: MusicPlayer) {
+    val history = player.expanded && player.showAlbums
+    IconButton(onClick = {
+        player.showAlbums = !history || player.queue.isEmpty()
+        player.expanded = !history || player.queue.isNotEmpty()
+    }) {
+        Icon(
+            Icons.AutoMirrored.Filled.QueueMusic,
+            stringResource(if (history && player.queue.isNotEmpty()) R.string.music_queue else R.string.music_albums),
+            tint = if (history) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+        )
+    }
+}
+
+@Composable
+private fun PlayerSettings(player: MusicPlayer) {
+    var options by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
+    fun toggleDocking(change: () -> Unit) {
+        val wasDocked = player.docked
+        change()
+        if (wasDocked && !player.docked) panel.close()
+    }
+    if (confirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = false },
+            text = { Text(stringResource(R.string.music_clear_confirm)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirm = false
+                    player.clearHistory()
+                }) { Text(stringResource(R.string.music_clear)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
+    IconButton(onClick = { options = true }) {
+        Icon(Icons.Default.Tune, stringResource(R.string.music_settings))
+        DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
+            @Composable
+            fun option(label: Int, checked: Boolean, enabled: Boolean = true, action: () -> Unit) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    trailingIcon = { if (checked) Icon(Icons.Default.Check, null) },
+                    enabled = enabled,
+                    onClick = {
+                        options = false
+                        action()
+                    },
+                )
+            }
+            option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
+            option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
+            option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
+            option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
+            option(R.string.music_background, player.background, action = player::toggleBackground)
+            option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
+            option(R.string.music_close, false) { player.close() }
+            option(R.string.music_clear, false) { confirm = true }
+            MusicOutput.entries.forEach { value ->
+                option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
+                    if (value != player.output) player.changeOutput(value)
+                }
+            }
+        }
+    }
+}

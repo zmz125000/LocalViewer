@@ -418,6 +418,8 @@ fun rememberLibrarySquareGridMode(): SquareGridMode {
  */
 @Composable
 fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
+    val music = com.hippo.ehviewer.ui.music.LocalMusicPlayer.current
+    val panel = LocalExplorerPanel.current
     var expanded by remember { mutableStateOf(false) }
     val listMode by Settings.listMode.collectAsState()
     var sortModePref by Settings.librarySortMode.asMutableState()
@@ -607,6 +609,14 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
                 label = stringResource(R.string.browse_menu_reading_progress),
                 checked = showReadingProgress,
                 onClick = { showReadingProgress = !showReadingProgress },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(com.hippo.ehviewer.R.string.music_player)) },
+                onClick = {
+                    expanded = false
+                    music.show()
+                    if (music.docked) panel.open()
+                },
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.theme_selector)) },

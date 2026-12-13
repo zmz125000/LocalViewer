@@ -20,3 +20,10 @@ git -C /tmp/ffmpeg-6.0 checkout FETCH_HEAD
 The Media3 FFmpeg extension supplies an audio renderer. Its experimental video
 renderer is unfinished and does not support any video format. Video continues
 to use the Android platform decoders.
+
+The music player also uses a small libavformat build for standalone WavPack
+(.wv), Monkey's Audio (.ape) and TAK (.tak) files. Only these three demuxers
+and the TAK parser are enabled. FFmpeg network access is disabled. The app
+provides seekable input through LosslessSource and exposes decoded PCM to
+Media3 as WAV or RF64. The input must declare a sample count. Hybrid WavPack
+correction files (.wvc) are not loaded.

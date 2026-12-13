@@ -1769,6 +1769,7 @@ object OpenFileExternally {
             val launched = withUIContext {
                 try {
                     context.startActivity(view)
+                    (context.applicationContext as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this@OpenFileExternally, true)
                     true
                 } catch (e: ActivityNotFoundException) {
                     logcat("OpenFileExternally", e)
@@ -1786,6 +1787,7 @@ object OpenFileExternally {
         withUIContext {
             try {
                 context.startActivity(chooser)
+                (context.applicationContext as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this@OpenFileExternally, true)
             } catch (e: ActivityNotFoundException) {
                 logcat("OpenFileExternally", e)
                 error(context.getString(R.string.browse_open_failed))

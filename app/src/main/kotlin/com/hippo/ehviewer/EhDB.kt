@@ -279,12 +279,16 @@ object EhDB {
      * Re-opening the same gallery never creates a second history row.
      */
     suspend fun putHistoryInfo(galleryInfo: GalleryInfo) {
+        tryPutHistoryInfo(galleryInfo)
+    }
+
+    suspend fun tryPutHistoryInfo(galleryInfo: GalleryInfo): Boolean {
         // Master, file-type and removable-storage privacy gates also control recency updates.
-        if (!LocalHistory.isHistoryWriteAllowed(galleryInfo)) return
-        if (RemovableHistory.blocksWrite(galleryInfo)) return
-        if (HistoryHidePersist.blocksWrite(galleryInfo)) return
+        if (!LocalHistory.isHistoryWriteAllowed(galleryInfo)) return false
+        if (RemovableHistory.blocksWrite(galleryInfo)) return false
+        if (HistoryHidePersist.blocksWrite(galleryInfo)) return false
         val hiddenItem = com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(galleryInfo)
-        if (hiddenItem && Settings.hiddenFileHistoryMode.value == Settings.HIDDEN_FILE_HISTORY_OFF) return
+        if (hiddenItem && Settings.hiddenFileHistoryMode.value == Settings.HIDDEN_FILE_HISTORY_OFF) return false
         val entity = galleryInfo.asEntity()
         // Keep sparse re-records from wiping cover / page count.
         db.galleryDao().load(entity.gid)?.let { prev ->
@@ -304,6 +308,7 @@ object EhDB {
         // Content opens (gallery/file/archive) also promote the parent browse-dir pin.
         // Browse-dir tokens no-op inside [LocalHistory.bumpParentBrowseDirectory].
         LocalHistory.bumpParentBrowseDirectory(galleryInfo)
+        return true
     }
 
     /** Existing GALLERIES row, if any (used to preserve thumbKey on re-record). */

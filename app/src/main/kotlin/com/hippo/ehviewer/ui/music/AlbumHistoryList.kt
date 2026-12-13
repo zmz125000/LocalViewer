@@ -1,0 +1,64 @@
+package com.hippo.ehviewer.ui.music
+
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.hippo.ehviewer.R
+import com.hippo.ehviewer.library.LocalHistory
+
+@Composable
+internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.database.model.GalleryEntity>) {
+    val openFolder = LocalOpenMusicFolder.current
+    Column(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+        if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (player.albumUnavailable) Text(stringResource(com.ehviewer.core.i18n.R.string.history_unavailable))
+        if (rows.isEmpty()) Text(stringResource(R.string.music_no_albums))
+        LazyColumn(Modifier.fillMaxWidth()) {
+            items(rows, key = { it.gid }) { album ->
+                Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        album.title ?: LocalHistory.fileNameOfHistory(album),
+                        modifier = Modifier.weight(1f).combinedClickable(
+                            onClick = { player.loadAlbum(album) },
+                            onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
+                            onLongClick = { openFolder(LocalHistory.parse(album)) },
+                        ).padding(vertical = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Icon(
+                        Icons.AutoMirrored.Filled.PlaylistAdd,
+                        stringResource(R.string.music_append_album),
+                        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).combinedClickable(
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onClick = { player.loadAlbum(album, append = true) },
+                            onLongClickLabel = stringResource(R.string.music_remove_history),
+                            onLongClick = { player.removeHistory(album) },
+                        ).padding(8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
