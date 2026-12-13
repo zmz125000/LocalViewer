@@ -79,6 +79,11 @@ internal data class MusicTrack(
     }
 
     private suspend fun audioTags(): MusicTags = playbackSource(sticky = false).use { file ->
+        if (name.substringAfterLast('.').lowercase() in setOf("opus", "ogg", "oga")) {
+            file.opusMetadata()?.let { (tags, picture) ->
+                return@use tags.copy(art = picture?.let { cacheArt(it) })
+            }
+        }
         if (file is LosslessSource) {
             return@use MusicTags(
                 title = file.tag("title"),

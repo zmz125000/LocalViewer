@@ -36,19 +36,7 @@ internal fun ArchiveByteSource.flacMetadata(): FlacMetadata {
         if (type == 4) {
             if (length > 2 * 1024 * 1024) return FlacMetadata()
             val data = ByteBuffer.wrap(read(offset, length)).order(ByteOrder.LITTLE_ENDIAN)
-            fun string(): String {
-                val n = data.int
-                require(n in 0..data.remaining())
-                return ByteArray(n).also { data.get(it) }.decodeToString()
-            }
-            string()
-            comments = buildMap {
-                repeat(data.int.coerceIn(0, 4096)) {
-                    val entry = string()
-                    val value = entry.substringAfter('=', "").trim()
-                    if (value.isNotEmpty()) putIfAbsent(entry.substringBefore('=').uppercase(), value)
-                }
-            }
+            comments = vorbisComments(data)
             comments["CUESHEET"]?.let { text ->
                 val entries = runCatching { cueTracks(text, embedded = true) }.getOrNull()
                 if (!entries.isNullOrEmpty()) return FlacMetadata(comments, entries)
@@ -84,5 +72,21 @@ private fun nativeCue(bytes: ByteArray, rate: Int): List<PlaylistEntry> = buildL
             if (last().endUs == null) this[lastIndex] = last().copy(endUs = time)
         }
         if (audio && index < count - 1) add(PlaylistEntry("embedded", startUs = time, trackNumber = number))
+    }
+}
+
+internal fun vorbisComments(data: ByteBuffer): Map<String, String> {
+    fun string(): String {
+        val n = data.int
+        require(n in 0..data.remaining())
+        return ByteArray(n).also { data.get(it) }.decodeToString()
+    }
+    string()
+    return buildMap {
+        repeat(data.int.coerceIn(0, 4096)) {
+            val entry = string()
+            val value = entry.substringAfter('=', "").trim()
+            if (value.isNotEmpty()) putIfAbsent(entry.substringBefore('=').uppercase(), value)
+        }
     }
 }
