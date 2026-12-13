@@ -51,6 +51,27 @@ internal enum class MusicOutput(val label: Int) {
     FloatPcm(R.string.music_float),
     Usb(R.string.music_usb),
     UsbDirect(R.string.music_direct),
+    ;
+
+    val usesUsb get() = this == Usb || this == UsbDirect
+}
+
+internal data class MusicOutputs(val preferred: MusicOutput, val fallback: MusicOutput) {
+    fun active(connected: Boolean) = if (connected || !preferred.usesUsb) preferred else fallback
+
+    fun choose(value: MusicOutput, connected: Boolean) = when {
+        value.usesUsb -> copy(preferred = value)
+        !connected && preferred.usesUsb -> copy(fallback = value)
+        else -> MusicOutputs(value, value)
+    }
+
+    companion object {
+        fun restore(preferred: String, fallback: String): MusicOutputs {
+            val output = MusicOutput.entries.firstOrNull { it.name == preferred } ?: MusicOutput.System
+            val normal = MusicOutput.entries.firstOrNull { !it.usesUsb && it.name == fallback } ?: MusicOutput.System
+            return MusicOutputs(output, if (output.usesUsb) normal else output)
+        }
+    }
 }
 
 @UnstableApi
@@ -280,7 +301,7 @@ internal class MusicPlayer(
     private fun fadePlayback(player: ExoPlayer, play: Boolean) {
         fade?.cancel()
         pausing = !play
-        if (output == MusicOutput.UsbDirect || (!play && !player.isPlaying)) {
+        if (activeOutput == MusicOutput.UsbDirect || (!play && !player.isPlaying)) {
             pausing = false
             player.playWhenReady = play
             return
@@ -328,8 +349,10 @@ internal class MusicPlayer(
     var configuring by mutableStateOf(false)
         private set
     private var clearMixer: (() -> Unit)? = null
-    var output by mutableStateOf(MusicOutput.entries.firstOrNull { it.name == initial[Settings.musicOutput] } ?: MusicOutput.System)
-        private set
+    private var outputs by mutableStateOf(MusicOutputs.restore(initial[Settings.musicOutput], initial[Settings.musicFallbackOutput]))
+    private var usbDirectRequested = false
+    private var activeOutput by mutableStateOf(outputs.preferred)
+    val output get() = if (engine == null) outputs.preferred else activeOutput
     var queue by mutableStateOf(emptyList<MusicTrack>())
         private set
     var index by mutableStateOf(0)
@@ -383,9 +406,9 @@ internal class MusicPlayer(
             val position = if (previous == next) saved?.page?.toLong() ?: 0L else 0L
             startPlayer(next, position, autoplay)
             if (folder != null) {
-                val player = engine ?: return@launch
                 val album = withContext(Dispatchers.IO) { adjacentAlbum(folder, track) }
-                if (engine !== player || album.size == 1) return@launch
+                val player = engine ?: return@launch
+                if (album.size == 1) return@launch
                 // The selected file is already playing. Move its handle with it.
                 queue = album
                 index = album.indexOf(track)
@@ -431,12 +454,42 @@ internal class MusicPlayer(
         }
     }
 
+    private fun usbDevice() = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+        it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+    }
+
     fun changeOutput(value: MusicOutput) {
-        val position = engine?.currentPosition ?: 0L
-        val play = failure != null || configuring || (!pausing && engine?.playWhenReady != false)
-        output = value
-        Settings.musicOutput.value = value.name
-        select(index, position, play)
+        val connected = usbDevice() != null
+        val previous = outputs
+        val selected = outputs.choose(value, connected)
+        if (selected == previous && value == output) return
+        outputs = selected
+        Settings.saveMusicOutput(outputs.preferred.name, outputs.fallback.name)
+        if (!connected && value.usesUsb) {
+            android.widget.Toast.makeText(context, R.string.music_no_usb, android.widget.Toast.LENGTH_SHORT).show()
+            if (previous.preferred.usesUsb) return
+        }
+        val player = engine ?: return
+        val play = !pausing && player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        startPlayer(index, player.currentPosition, play)
+    }
+
+    private fun watchUsb(player: ExoPlayer, usb: AudioDeviceInfo?) {
+        val callback = object : AudioDeviceCallback() {
+            private fun reroute() {
+                if (engine !== player || player.playbackState == Player.STATE_ENDED || player.playerError != null) return
+                if (usbDevice()?.id == usb?.id) return
+                // Never send ongoing DAC playback to the speaker after unplugging.
+                val play = usb == null && !pausing && player.playWhenReady
+                startPlayer(index, player.currentPosition, play)
+            }
+
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = reroute()
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = reroute()
+        }
+        usbCallback = callback
+        manager.registerAudioDeviceCallback(callback, android.os.Handler(player.applicationLooper))
     }
 
     private var serviceStarted = false
@@ -454,7 +507,13 @@ internal class MusicPlayer(
             select(index)
         } else {
             ensureService()
-            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            if (player.playbackState == Player.STATE_ENDED) {
+                if (outputs.preferred.usesUsb) {
+                    select(index)
+                    return
+                }
+                player.seekTo(0)
+            }
             fadePlayback(player, true)
         }
     }
@@ -528,7 +587,7 @@ internal class MusicPlayer(
     private fun updateNextTrack(player: ExoPlayer) {
         if (player.mediaItemCount == 0 || player.playbackState == Player.STATE_ENDED) return
         val next = index + 1
-        val preload = seamless && output != MusicOutput.UsbDirect && next in queue.indices &&
+        val preload = seamless && !usbDirectRequested && next in queue.indices &&
             queue[index].streamUrl == null && queue[next].streamUrl == null
         val network = remoteSources.containsKey(index) || (preload && queue[next].source !is com.hippo.ehviewer.ui.main.BrowseCover.Local)
         player.setWakeMode(if (network || queue[index].streamUrl != null) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
@@ -546,19 +605,12 @@ internal class MusicPlayer(
         release()
         index = next
         failure = null
-        val usb = if (output == MusicOutput.Usb || output == MusicOutput.UsbDirect) {
-            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-            } ?: run {
-                failure = context.getString(R.string.music_no_usb)
-                return
-            }
-        } else {
-            null
-        }
+        val usb = if (outputs.preferred.usesUsb) usbDevice() else null
+        activeOutput = outputs.active(usb != null)
+        usbDirectRequested = activeOutput == MusicOutput.UsbDirect
         val factory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .setEnableAudioFloatOutput(output == MusicOutput.FloatPcm || output == MusicOutput.Usb)
+            .setEnableAudioFloatOutput(activeOutput == MusicOutput.FloatPcm || activeOutput == MusicOutput.Usb)
         val local = track.streamUrl == null && track.source is com.hippo.ehviewer.ui.main.BrowseCover.Local
         val player = ExoPlayer.Builder(context, factory)
             .setLoadControl(
@@ -572,19 +624,8 @@ internal class MusicPlayer(
         engine = player
         player.setAudioAttributes(attributes, true)
         player.setHandleAudioBecomingNoisy(true)
-        if (usb != null) {
-            player.setPreferredAudioDevice(usb)
-            val callback = object : AudioDeviceCallback() {
-                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-                    if (engine === player && removedDevices.any { it.id == usb.id }) {
-                        release()
-                        failure = context.getString(R.string.music_no_usb)
-                    }
-                }
-            }
-            usbCallback = callback
-            manager.registerAudioDeviceCallback(callback, null)
-        }
+        if (usb != null) player.setPreferredAudioDevice(usb)
+        if (outputs.preferred.usesUsb) watchUsb(player, usb)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         // isPlaying can turn true before a playlist entry produces any audio.
@@ -638,7 +679,7 @@ internal class MusicPlayer(
             player.setMediaSource(fileSource(index), position)
             updateNextTrack(player)
         }
-        if (output == MusicOutput.UsbDirect && usb != null) {
+        if (usbDirectRequested && usb != null) {
             configuring = true
             player.addListener(object : Player.Listener {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -649,13 +690,13 @@ internal class MusicPlayer(
                     val accepted = Build.VERSION.SDK_INT >= 34 && runCatching {
                         configureDirect(usb, format.sampleRate, format.channelCount)
                     }.getOrDefault(false)
-                    if (accepted) {
-                        player.playWhenReady = play
-                        updateInterruption()
-                    } else {
-                        failure = context.getString(R.string.music_no_direct)
-                        player.stop()
+                    if (!accepted) {
+                        // Keep the preferred USB device, but retry bit-perfect mixing on the next track.
+                        activeOutput = MusicOutput.System
+                        android.widget.Toast.makeText(context, R.string.music_no_direct, android.widget.Toast.LENGTH_SHORT).show()
                     }
+                    player.playWhenReady = play
+                    updateInterruption()
                 }
             })
         }
