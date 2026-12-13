@@ -75,7 +75,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
                     if (start <= previous.startUs) continue
                     if (previous.endUs == null) tracks[tracks.lastIndex] = previous.copy(endUs = start)
                 }
-                if (audio) tracks += PlaylistEntry(file, title ?: "Track ${tracks.size + 1}", artist ?: performer, album, start, trackNumber = trackNumber, albumArtist = performer)
+                if (audio) tracks += PlaylistEntry(file, title, artist ?: performer, album, start, trackNumber = trackNumber ?: (tracks.size + 1), albumArtist = performer)
             }
         }
     }
