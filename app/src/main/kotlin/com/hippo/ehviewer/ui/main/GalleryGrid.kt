@@ -357,12 +357,12 @@ internal fun windowListLayout(smallestWidthDp: Int, landscape: Boolean): WindowL
 // Fade above the measured caption so even the first line sits on a dark backdrop.
 // The surrounding card clips the gradient to its rounded corners.
 internal fun Modifier.coverCaptionScrim() = drawWithCache {
-    val fade = 18.dp.toPx()
+    val fade = 8.dp.toPx()
     val height = fade + size.height
     val brush = Brush.verticalGradient(
         0f to Color.Transparent,
-        fade / height to Color.Black.copy(alpha = 0.64f),
-        1f to Color.Black.copy(alpha = 0.84f),
+        fade / height to Color.Black.copy(alpha = 0.32f),
+        1f to Color.Black.copy(alpha = 0.48f),
         startY = -fade,
         endY = size.height,
     )
