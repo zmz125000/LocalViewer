@@ -33,9 +33,11 @@
     <string name="music_audio_output">音訊輸出</string>
     <string name="music_usb_host_pcm">USB 主機驅動程式 · PCM</string>
     <string name="music_usb_host">USB 主機驅動程式 · PCM / DoP</string>
+    <string name="music_usb_native">USB 主機驅動程式 · PCM / Native DSD</string>
     <string name="music_usb_pcm_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。</string>
     <string name="music_skip_usb_warning">此模式下不再提示</string>
     <string name="music_usb_host_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。DSD 檔案需要支援 DoP 的 DAC，否則可能產生噪音。</string>
+    <string name="music_usb_native_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。DSD 檔案需要支援 Native DSD 的 DAC，否則可能產生噪音。</string>
     <string name="music_usb_host_failed">無法啟動 USB 音訊，請檢查權限和 DAC 支援的格式。</string>
     <string name="music_direct">USB 直通 · 位元完美 PCM</string>
     <string name="music_no_usb">已儲存 USB 偏好設定，連接 DAC 後將自動套用。</string>
@@ -74,4 +76,7 @@
     <string name="music_append_album">將專輯加入播放佇列</string>
     <string name="music_remove_history">從歷史紀錄中移除</string>
     <string name="music_track_number">曲目 %1$d</string>
+    <string name="video_dialogue_stereo">立體聲 · 對白增強</string>
+    <string name="video_night_stereo">立體聲 · 夜間</string>
+    <string name="video_mono">單聲道</string>
 </resources>
