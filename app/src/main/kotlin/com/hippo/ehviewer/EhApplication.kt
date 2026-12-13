@@ -99,6 +99,7 @@ private val lifecycle = ProcessLifecycleOwner.get().lifecycle
 private val lifecycleScope = lifecycle.coroutineScope
 
 class EhApplication : Application(), SingletonImageLoader.Factory {
+    internal val musicPlayer by lazy { com.hippo.ehviewer.ui.music.MusicPlayer(this) }
     override fun onCreate() = with(lifecycleScope) {
         initSETConnection()
         // Apply night mode on main before any Activity paints system bars.
@@ -133,6 +134,7 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
             LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_STOP -> {
+                        musicPlayer.backgroundChanged(true)
                         // Pause all thumbs (local library included) so MMR is never left
                         // in media.extractor at 100% after the UI is gone. Browse sockets stay pooled.
                         VideoThumbnail.onAppBackgrounded()
@@ -142,6 +144,7 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
                         MediaStoreWatch.onAppBackgrounded()
                     }
                     Lifecycle.Event.ON_START -> {
+                        musicPlayer.backgroundChanged(false)
                         VideoThumbnail.onAppForegrounded()
                         SmbGateway.onAppForegrounded()
                         WebDavClient.onAppForegrounded()

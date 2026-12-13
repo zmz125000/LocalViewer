@@ -21,6 +21,7 @@
     <!-- Network streamdoc proxy for external players (SMB/WebDAV movies/PDFs). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Device media access (alternative to SAF tree picker), same model as Aves gallery. -->
@@ -366,6 +367,10 @@
             android:name="com.hippo.ehviewer.provider.StreamKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name="com.hippo.ehviewer.ui.music.MusicPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <!-- Cancels a content-trigger job left by an older build. Live updates do not schedule it. -->
         <service
             android:name=".library.MediaStoreWatchJobService"

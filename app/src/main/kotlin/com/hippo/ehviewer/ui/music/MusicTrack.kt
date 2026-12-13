@@ -22,25 +22,27 @@ import kotlinx.coroutines.runBlocking
 internal data class MusicTrack(val name: String, val source: BrowseCover, val size: Long, val modified: Long, val cover: BrowseCover? = null, val entry: PlaylistEntry? = null, val streamUrl: String? = null, val playlist: MusicTrack? = null) {
     val dsf get() = name.endsWith(".dsf", true)
 
-    fun open(): ArchiveByteSource = when (source) {
+    fun open(sticky: Boolean = false): ArchiveByteSource = when (source) {
         is BrowseCover.Local -> openLocalArchiveByteSource(source.path) ?: throw IOException(name)
         is BrowseCover.Smb -> SmbArchiveByteSource(
             runBlocking { SmbRepository.load(source.sourceId) } ?: throw IOException(name),
             SmbPasswordStore.get(source.sourceId),
             source.remoteRelativeFile,
             pipeline = false,
+            stickySession = sticky,
         )
         is BrowseCover.WebDav -> WebDavArchiveByteSource(
             runBlocking { WebDavRepository.load(source.sourceId) } ?: throw IOException(name),
             WebDavPasswordStore.get(source.sourceId),
             source.remoteRelativeFile,
             pipeline = false,
+            stickySession = sticky,
         )
         else -> throw IOException(name)
     }
 
-    fun playbackSource(): ArchiveByteSource {
-        val raw = open()
+    fun playbackSource(sticky: Boolean = true): ArchiveByteSource {
+        val raw = open(sticky)
         if (!dsf) return raw
         try {
             return DsfPcmSource(raw)
@@ -50,7 +52,7 @@ internal data class MusicTrack(val name: String, val source: BrowseCover, val si
         }
     }
 
-    suspend fun tags(): MusicTags = playbackSource().use { file ->
+    suspend fun tags(): MusicTags = playbackSource(sticky = false).use { file ->
         if (file is DsfPcmSource) {
             val bytes = file.id3() ?: return@use MusicTags(rate = 88200)
             val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200)

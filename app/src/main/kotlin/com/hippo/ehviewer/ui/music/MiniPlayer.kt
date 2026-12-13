@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -44,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,21 +91,22 @@ internal fun BindMusicScroll(visible: Boolean) {
 }
 
 @Composable
-internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false) {
+internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false) {
     val queue = player.queue
-    val track = queue.getOrNull(player.index) ?: return
+    if (!player.visible) return
+    val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
+    val track = queue.getOrNull(player.index)
     val expanded = player.expanded
     val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
-    var options by remember { mutableStateOf(false) }
     val engine = player.engine
-    val tags = key(track) { rememberTags(track) }
+    val tags = key(track) { if (track == null) MusicTags() else rememberTags(track) }
     var position by remember(engine) { mutableStateOf(0L) }
     var duration by remember(engine) { mutableStateOf(0L) }
     var playing by remember(engine) { mutableStateOf(false) }
     var seek by remember(engine) { mutableStateOf<Float?>(null) }
     var format by remember(engine) { mutableStateOf("") }
     LaunchedEffect(engine, tags.rate) {
-        if (engine == null) return@LaunchedEffect
+        if (engine == null || track == null) return@LaunchedEffect
         while (true) {
             position = engine.currentPosition
             duration = engine.duration.coerceAtLeast(0)
@@ -137,7 +137,11 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         scope.launch {
             try {
                 animate(drag, target, animationSpec = tween(200)) { value, _ -> drag = value }
-                if (dismiss) player.close()
+                if (target < 0f) player.close()
+                if (target > 0f) {
+                    player.toggleDock()
+                    if (!player.docked) panel.close()
+                }
             } finally {
                 settling = false
                 drag = 0f
@@ -149,10 +153,10 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     } else {
         modifier
             .onSizeChanged { player.height = with(density) { it.height.toDp() } }
-            .padding(8.dp).widthIn(max = 348.dp)
+            .padding(if (wide) 20.dp else 8.dp).widthIn(max = 348.dp)
     }
     ElevatedCard(
-        placement.offset { IntOffset(drag.roundToInt(), 0) }
+        placement.absoluteOffset { IntOffset(drag.roundToInt(), 0) }
             .onGloballyPositioned { player.bounds = it.boundsInRoot() }
             .semantics {
                 dismiss {
@@ -174,6 +178,14 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
+            if (track == null) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    AlbumButton(player)
+                    Text(stringResource(R.string.music_player), style = MaterialTheme.typography.titleSmall)
+                    PlayerSettings(player)
+                }
+                return@Column
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.weight(1f).clickable(interactionSource = null, indication = null) { player.expanded = !expanded },
@@ -194,14 +206,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     }
                 }
                 IconButton(enabled = !player.configuring, onClick = {
-                    if (engine == null || player.failure != null) {
-                        player.select(player.index)
-                    } else if (playing) {
-                        engine.pause()
-                    } else {
-                        if (engine.playbackState == Player.STATE_ENDED) engine.seekTo(0)
-                        engine.play()
-                    }
+                    if (playing && player.failure == null) player.pause() else player.resume()
                 }) {
                     Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(R.string.music_toggle))
                 }
@@ -239,9 +244,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
-                    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
                         val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
-                        val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 1).coerceAtLeast(0))
+                        val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 2).coerceAtLeast(0))
                         LaunchedEffect(player.index, queue, centerOffset) {
                             state.animateScrollToItem(player.index, -centerOffset)
                         }
@@ -269,7 +274,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                IconButton(onClick = { player.expanded = !expanded }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.music_queue)) }
+                AlbumButton(player)
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
                     Icon(Icons.Default.SkipPrevious, stringResource(R.string.music_previous))
                 }
@@ -277,31 +282,71 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 IconButton(onClick = { player.select(player.index + 1) }, enabled = player.index < queue.lastIndex) {
                     Icon(Icons.Default.SkipNext, stringResource(R.string.music_next))
                 }
-                IconButton(onClick = { options = true }) {
-                    Icon(Icons.Default.Tune, stringResource(R.string.music_output))
-                    DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.music_dock_folders)) },
-                            trailingIcon = { Switch(checked = player.dockInFolders, onCheckedChange = null) },
-                            onClick = {
-                                options = false
-                                player.toggleDock()
-                            },
-                        )
-                        MusicOutput.entries.forEach { value ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(value.label)) },
-                                trailingIcon = { if (value == player.output) Icon(Icons.Default.Check, null) },
-                                enabled = value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34,
-                                onClick = {
-                                    options = false
-                                    if (value != player.output) player.changeOutput(value)
-                                },
-                            )
-                        }
-                    }
+                PlayerSettings(player)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumButton(player: MusicPlayer) {
+    IconButton(onClick = { player.showAlbums = true }) {
+        Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.music_albums))
+    }
+}
+
+@Composable
+private fun PlayerSettings(player: MusicPlayer) {
+    var options by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
+    fun toggleDocking(change: () -> Unit) {
+        val wasDocked = player.docked
+        change()
+        if (wasDocked && !player.docked) panel.close()
+    }
+    if (confirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = false },
+            text = { Text(stringResource(R.string.music_clear_confirm)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirm = false
+                    player.clearHistory()
+                }) { Text(stringResource(R.string.music_clear)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
+    IconButton(onClick = { options = true }) {
+        Icon(Icons.Default.Tune, stringResource(R.string.music_settings))
+        DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
+            @Composable
+            fun option(label: Int, checked: Boolean, enabled: Boolean = true, action: () -> Unit) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    trailingIcon = { if (checked) Icon(Icons.Default.Check, null) },
+                    enabled = enabled,
+                    onClick = {
+                        options = false
+                        action()
+                    },
+                )
+            }
+            option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
+            option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
+            option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
+            option(R.string.music_background, player.background, action = player::toggleBackground)
+            androidx.compose.material3.HorizontalDivider()
+            MusicOutput.entries.forEach { value ->
+                option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
+                    if (value != player.output) player.changeOutput(value)
                 }
             }
+            androidx.compose.material3.HorizontalDivider()
+            option(R.string.music_clear, false) { confirm = true }
         }
     }
 }

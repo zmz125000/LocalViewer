@@ -69,25 +69,30 @@ internal suspend fun MusicTrack.readTags(): MusicTags = withContext(probes) {
     result ?: MusicTags()
 }
 
+internal suspend fun MusicTrack.displayTags(): MusicTags {
+    val track = this
+    val tags = if (track.streamUrl == null && !isPlaylist(track.name)) {
+        track.copy(entry = null, playlist = null).readTags()
+    } else {
+        MusicTags()
+    }
+    val entry = track.entry
+    return if (entry == null) {
+        tags
+    } else {
+        tags.copy(
+            title = entry.title ?: tags.title,
+            artist = entry.artist ?: tags.artist,
+            album = entry.album ?: tags.album,
+        )
+    }
+}
+
 @Composable
 internal fun rememberTags(track: MusicTrack, enabled: Boolean = true): MusicTags {
     val tags by androidx.compose.runtime.key(track, enabled) {
         produceState(MusicTags()) {
-            val tags = if (enabled && track.streamUrl == null && !isPlaylist(track.name)) {
-                track.copy(entry = null, playlist = null).readTags()
-            } else {
-                MusicTags()
-            }
-            val entry = track.entry
-            value = if (entry == null) {
-                tags
-            } else {
-                tags.copy(
-                    title = entry.title ?: tags.title,
-                    artist = entry.artist ?: tags.artist,
-                    album = entry.album ?: tags.album,
-                )
-            }
+            value = if (enabled) track.displayTags() else MusicTags()
         }
     }
     return tags

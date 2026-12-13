@@ -185,6 +185,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (application as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this, true)
         subtitleHistory = Settings.media3SubtitleHistory.value
         requestedHdrMode = Settings.media3HdrToneMapping.value
         loopMode = VideoLoopMode.entries.getOrNull(Settings.media3VideoLoopMode.value) ?: VideoLoopMode.NEXT
@@ -357,6 +358,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         InternalVideoPlaylistRegistry.remove(playlistSessionId)
         playlistSessionId = null
         playerView = null
+        (application as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this, false)
         super.onDestroy()
     }
 

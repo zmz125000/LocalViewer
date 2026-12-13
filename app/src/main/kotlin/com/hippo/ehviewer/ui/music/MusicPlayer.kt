@@ -12,8 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -45,24 +43,106 @@ internal enum class MusicOutput(val label: Int) {
 }
 
 @UnstableApi
-internal class MusicPlayer(application: Application) : AndroidViewModel(application) {
+internal class MusicPlayer(private val context: Application) {
+    private val scope = kotlinx.coroutines.MainScope()
     var bounds = androidx.compose.ui.geometry.Rect.Zero
-    var outsideFolder by mutableStateOf(false)
-    val docked get() = outsideFolder || dockInFolders
+    private var mainScreen by mutableStateOf(false)
+    var forceDock: Boolean
+        get() = mainScreen
+        set(value) {
+            if (mainScreen != value) undockedHere = false
+            mainScreen = value
+        }
+    private var undockedHere by mutableStateOf(false)
+    val docked get() = preferDock || (autoDock && forceDock && !undockedHere)
+    var visible by mutableStateOf(false)
+        private set
+    var showAlbums by mutableStateOf(false)
+    fun show() {
+        visible = true
+        hiddenByScroll = false
+        expanded = queue.isNotEmpty()
+        if (queue.isEmpty()) showAlbums = true
+    }
     var hiddenByScroll by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var height by mutableStateOf(0.dp)
     val pinnedHeight get() = if (docked) 0.dp else height
-    private val manager = application.getSystemService(AudioManager::class.java)
+    private val manager = context.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-    private val preferences = application.getSharedPreferences("music", 0)
-    var dockInFolders by mutableStateOf(preferences.getBoolean("dock", false))
+    private val preferences = context.getSharedPreferences("music", 0)
+    private var preferDock by mutableStateOf(preferences.getBoolean("dock", false))
+
+    var autoDock by mutableStateOf(preferences.getBoolean("autoDock", true))
+        private set
+    var background by mutableStateOf(preferences.getBoolean("background", true))
+        private set
+    var pauseForVideo by mutableStateOf(preferences.getBoolean("pauseForVideo", true))
         private set
 
     fun toggleDock() {
-        dockInFolders = !dockInFolders
-        preferences.edit().putBoolean("dock", dockInFolders).apply()
+        preferDock = !docked
+        undockedHere = !preferDock && forceDock
+        preferences.edit().putBoolean("dock", preferDock).apply()
         hiddenByScroll = false
+    }
+
+    fun toggleAutoDock() {
+        autoDock = !autoDock
+        undockedHere = false
+        if (autoDock) preferDock = false
+        preferences.edit().putBoolean("autoDock", autoDock).putBoolean("dock", preferDock).apply()
+    }
+
+    fun toggleBackground() {
+        background = !background
+        preferences.edit().putBoolean("background", background).apply()
+        updateInterruption()
+    }
+
+    fun toggleVideo() {
+        pauseForVideo = !pauseForVideo
+        preferences.edit().putBoolean("pauseForVideo", pauseForVideo).apply()
+        updateInterruption()
+    }
+
+    private var inBackground = false
+    private val videos = mutableSetOf<Any>()
+    private val interruption = MusicInterruption()
+    fun backgroundChanged(value: Boolean) {
+        inBackground = value
+        updateInterruption()
+    }
+
+    fun videoChanged(owner: Any, active: Boolean) {
+        if (active) videos.add(owner) else videos.remove(owner)
+        updateInterruption()
+    }
+
+    private fun updateInterruption() {
+        val player = engine ?: return
+        val action = interruption.update(
+            wantsPlayback = player.playWhenReady && player.playbackState != Player.STATE_ENDED,
+            videoBlocks = pauseForVideo && videos.isNotEmpty(),
+            backgroundBlocks = inBackground && !background,
+        )
+        when (action) {
+            MusicInterruption.Action.Pause -> player.pause()
+            MusicInterruption.Action.Resume -> if (failure == null) player.play()
+            MusicInterruption.Action.None -> Unit
+        }
+    }
+
+    fun pause() {
+        interruption.reset()
+        engine?.pause()
+    }
+
+    fun clearHistory() {
+        progressJob?.cancel()
+        progressJob = null
+        currentAlbum = null
+        scope.launch { MusicHistory.clear() }
     }
 
     private var usbCallback: AudioDeviceCallback? = null
@@ -89,10 +169,12 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         opening?.cancel()
         release()
         hiddenByScroll = false
+        visible = true
         queue = tracks
         index = start
+        MusicPlaybackService.start(context)
         failure = null
-        opening = viewModelScope.launch {
+        opening = scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching { MusicHistory.load(track.albumInfo().gid) }.getOrNull()
             }
@@ -108,7 +190,7 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         val player = engine ?: return
         val key = queue[index].progressKey
         val position = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 runCatching { MusicHistory.save(album, key, position) }
             }
@@ -116,7 +198,7 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
     }
 
     private fun recordPlayback(player: ExoPlayer, track: MusicTrack) {
-        progressJob = viewModelScope.launch {
+        progressJob = scope.launch {
             val info = withContext(Dispatchers.IO) { track.albumInfo() }
             if (!runCatching { MusicHistory.record(info) }.getOrDefault(false) || engine !== player) return@launch
             currentAlbum = info
@@ -136,7 +218,20 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         select(index, position, play)
     }
 
+    fun resume() {
+        if (configuring || (inBackground && !background) || (pauseForVideo && videos.isNotEmpty())) return
+        interruption.reset()
+        val player = engine
+        if (player == null || failure != null) {
+            select(index)
+        } else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.play()
+        }
+    }
+
     fun select(next: Int, position: Long = 0L, play: Boolean = true) {
+        if (next !in queue.indices) return
         opening?.cancel()
         startPlayer(next, position, play)
     }
@@ -146,7 +241,6 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         release()
         index = next
         failure = null
-        val context = getApplication<Application>()
         val usb = if (output == MusicOutput.Usb || output == MusicOutput.UsbDirect) {
             manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
                 it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
@@ -160,7 +254,10 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         val factory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableAudioFloatOutput(output == MusicOutput.FloatPcm || output == MusicOutput.Usb)
-        val player = ExoPlayer.Builder(context, factory).build()
+        val local = track.streamUrl == null && track.source is com.hippo.ehviewer.ui.main.BrowseCover.Local
+        val player = ExoPlayer.Builder(context, factory)
+            .setWakeMode(if (local) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+            .build()
         engine = player
         player.setAudioAttributes(attributes, true)
         player.setHandleAudioBecomingNoisy(true)
@@ -202,7 +299,7 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         if (track.streamUrl != null) {
             player.setMediaItem(MediaItem.fromUri(track.streamUrl), position)
         } else {
-            val source = ProgressiveMediaSource.Factory(StreamDocDataSource.Factory("music", track::playbackSource))
+            val source = ProgressiveMediaSource.Factory(StreamDocDataSource.Factory("music", { track.playbackSource() }))
                 .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
             val entry = track.entry
             if (entry != null && (entry.startUs > 0 || entry.endUs != null)) {
@@ -226,6 +323,7 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
                     }.getOrDefault(false)
                     if (accepted) {
                         player.playWhenReady = play
+                        updateInterruption()
                     } else {
                         failure = context.getString(R.string.music_no_direct)
                         player.stop()
@@ -235,6 +333,7 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         }
         player.playWhenReady = play && !configuring
         player.prepare()
+        updateInterruption()
     }
 
     @androidx.annotation.RequiresApi(34)
@@ -258,6 +357,7 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         usbCallback?.let(manager::unregisterAudioDeviceCallback)
         usbCallback = null
         configuring = false
+        interruption.reset()
         engine?.release()
         engine = null
         runCatching { clearMixer?.invoke() }
@@ -269,8 +369,10 @@ internal class MusicPlayer(application: Application) : AndroidViewModel(applicat
         release()
         expanded = false
         height = 0.dp
+        visible = false
+        undockedHere = false
+        showAlbums = false
         queue = emptyList()
+        context.stopService(android.content.Intent(context, MusicPlaybackService::class.java))
     }
-
-    override fun onCleared() = close()
 }

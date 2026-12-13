@@ -16,6 +16,7 @@ import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okio.Path.Companion.toPath
@@ -55,6 +56,12 @@ internal val MusicTrack.progressKey get() = entry?.let { "index:${it.ordinal}" }
 
 internal object MusicHistory {
     private val lock = Mutex()
+
+    suspend fun clear() = lock.withLock {
+        EhDB.historyListFlow.first()
+            .filter { it.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC }
+            .forEach { EhDB.deleteHistoryInfo(it) }
+    }
 
     suspend fun load(gid: Long) = lock.withLock { EhDB.getVideoProgress(gid) }
 

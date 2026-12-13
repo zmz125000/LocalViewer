@@ -170,7 +170,7 @@ object StreamKeepAlivePolicy {
 
     fun onScreenOff() {
         logcat("StreamKeepAlive") { "screen_off before: ${runtimeSnapshot()}" }
-        if (isPlaying() || taskHoldsFgs()) {
+        if (isPlaying() || taskHoldsFgs() || com.hippo.ehviewer.ui.music.MusicPlaybackService.networkPlayback) {
             // Background playback or a folder task: leave the live SMB/WebDAV handle alone.
             logcat("StreamKeepAlive") { "screen_off: transfer — sticky kept" }
         } else {

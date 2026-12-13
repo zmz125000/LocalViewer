@@ -28,7 +28,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionLayout
@@ -167,7 +166,6 @@ import com.hippo.ehviewer.ui.main.isUploadShare
 import com.hippo.ehviewer.ui.main.sharedUploadFiles
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MiniPlayer
-import com.hippo.ehviewer.ui.music.MusicPlayer
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
 import com.hippo.ehviewer.ui.screen.ExplorerPanelActions
@@ -487,7 +485,7 @@ private fun MainNavDestinationIcon(
 }
 
 class MainActivity : AppCompatActivity() {
-    internal val musicPlayer by viewModels<MusicPlayer>()
+    internal val musicPlayer get() = (application as com.hippo.ehviewer.EhApplication).musicPlayer
 
     private var shareUrl: String? = null
 
@@ -500,6 +498,11 @@ class MainActivity : AppCompatActivity() {
                 shareUrl = null
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        musicPlayer.videoChanged(OpenFileExternally, false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -953,7 +956,7 @@ class MainActivity : AppCompatActivity() {
                                         ?.let { WebDavBrowserScreenDestination.argsFrom(it).sourceId }
                                 else -> null
                             }
-                            SideEffect { musicPlayer.outsideFolder = !isFolderNavDestination(currentDestination) }
+                            SideEffect { musicPlayer.forceDock = !useRail && !isFolderNavDestination(currentDestination) }
                             CompositionLocalProvider(LocalMusicPlayer provides musicPlayer) {
                                 ExplorerSidePanelHost(
                                     gesturesEnabled = explorerGesture.isNotEmpty(),
@@ -982,7 +985,7 @@ class MainActivity : AppCompatActivity() {
                                             enter = androidx.compose.animation.slideInVertically { it },
                                             exit = androidx.compose.animation.slideOutVertically { it },
                                         ) {
-                                            MiniPlayer(musicPlayer, Modifier)
+                                            MiniPlayer(musicPlayer, Modifier, wide = useRail)
                                         }
                                     }
                                 }

@@ -357,6 +357,7 @@ fun ExplorerSidePanelHost(
     val screenH = configuration.screenHeightDp.dp
     val foldOpen = foldableUnfolded()
     val player = LocalMusicPlayer.current
+    if (player.showAlbums) com.hippo.ehviewer.ui.music.AlbumHistoryDialog(player)
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     BoxWithConstraints(
         Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
@@ -433,7 +434,7 @@ fun ExplorerSidePanelHost(
             }
             val rawOffset = panelState.currentOffset
             val offset = if (rawOffset.isNaN()) slidePx else rawOffset
-            val docked = player.docked && player.queue.isNotEmpty()
+            val docked = player.docked && player.visible
             val radiusFraction by animateFloatAsState(if (docked) 1f else 0f)
             val panelCorner = ShapeDefaults.ExtraLarge.topStart
             val playerCorner = MaterialTheme.shapes.medium.topStart
@@ -621,19 +622,24 @@ private fun ExplorerPanel(
                         ) { if (!choosingUpload) showFavorites = !showFavorites },
                 )
             }
+            val music = LocalMusicPlayer.current
+            val explorer = LocalExplorerPanel.current
+            Icon(
+                Icons.Default.MusicNote,
+                contentDescription = stringResource(com.hippo.ehviewer.R.string.music_player),
+                modifier = Modifier.padding(8.dp).size(headerIconSize).clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    music.show()
+                    if (!music.docked) {
+                        // Closing Explorer would cancel the pending upload destination.
+                        if (choosingUpload) music.showAlbums = true else explorer.close()
+                    }
+                },
+                tint = if (music.visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (!choosingUpload) {
-                val music = LocalMusicPlayer.current
-                if (music.queue.isNotEmpty() && !music.outsideFolder) {
-                    Icon(
-                        Icons.Default.MusicNote,
-                        contentDescription = stringResource(if (music.docked) com.hippo.ehviewer.R.string.music_undock else com.hippo.ehviewer.R.string.music_dock),
-                        modifier = Modifier.padding(8.dp).size(headerIconSize).clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null,
-                        ) { music.toggleDock() },
-                        tint = if (music.docked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 Icon(
                     Icons.Default.Palette,
                     contentDescription = stringResource(R.string.theme_selector),
