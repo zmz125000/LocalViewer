@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -139,6 +140,7 @@ fun BrowseItemOverflowButton(
     actions: BrowseOverflowActions,
     placement: BrowseOverflowPlacement,
     modifier: Modifier = Modifier,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     triggerContent: (@Composable (Modifier) -> Unit)? = null,
     triggerLongClick: (() -> Unit)? = null,
 ) {
@@ -246,7 +248,7 @@ fun BrowseItemOverflowButton(
                 imageVector = Icons.Default.MoreVert,
                 contentDescription = more,
                 modifier = Modifier.size(iconSize).then(triggerModifier),
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = iconTint,
             )
         }
         DropdownMenu(

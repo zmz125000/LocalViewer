@@ -1140,15 +1140,17 @@ fun BrowseDirectoryGridItem(
                             placeholderIcon = Icons.Default.Folder,
                         )
                     }
+                    val selected = tap?.selected == true && useCardStyle
+                    val captionColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else Color.White
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .background(
-                                if (tap?.selected == true && useCardStyle) {
-                                    MaterialTheme.colorScheme.secondaryContainer
+                            .then(
+                                if (selected) {
+                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
                                 } else {
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                                    Modifier.coverCaptionScrim()
                                 },
                             )
                             .padding(horizontal = namePadH)
@@ -1157,7 +1159,7 @@ fun BrowseDirectoryGridItem(
                     ) {
                         Text(
                             text = name,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = captionColor,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -1168,6 +1170,7 @@ fun BrowseDirectoryGridItem(
                             BrowseItemOverflowButton(
                                 actions = actions,
                                 placement = BrowseOverflowPlacement.GridBottomEnd,
+                                iconTint = captionColor,
                             )
                         }
                     }

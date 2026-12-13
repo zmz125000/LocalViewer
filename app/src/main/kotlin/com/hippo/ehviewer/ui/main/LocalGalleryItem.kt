@@ -790,6 +790,7 @@ fun HistorySquareGridItem(
             }
             Text(
                 text = info.title.orEmpty(),
+                color = Color.White,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio),
                 overflow = TextOverflow.Ellipsis,
@@ -797,7 +798,7 @@ fun HistorySquareGridItem(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                    .coverCaptionScrim()
                     .padding(horizontal = namePadH)
                     .padding(top = 4.dp, bottom = namePadBottom),
             )
@@ -861,7 +862,7 @@ fun HistoryDirectoryGridItem(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                        .coverCaptionScrim()
                         .padding(horizontal = namePadH)
                         .padding(top = 4.dp, bottom = namePadBottom)
                         .then(
@@ -880,6 +881,7 @@ fun HistoryDirectoryGridItem(
                 ) {
                     Text(
                         text = info.title.orEmpty(),
+                        color = Color.White,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -890,6 +892,7 @@ fun HistoryDirectoryGridItem(
                         BrowseItemOverflowButton(
                             actions = actions,
                             placement = BrowseOverflowPlacement.GridBottomEnd,
+                            iconTint = Color.White,
                         )
                     }
                 }
