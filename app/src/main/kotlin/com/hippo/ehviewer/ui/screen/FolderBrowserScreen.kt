@@ -195,7 +195,6 @@ import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumGrid
 import com.hippo.ehviewer.ui.music.MusicCell
-import com.hippo.ehviewer.ui.music.musicAlbums
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.navToLocalFolderReader
 import com.hippo.ehviewer.ui.navToLocalZipFolderReader
@@ -3306,9 +3305,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             folderSelect.sectionKeys = mapOf(
                                 BrowseFolderSection.Directories to dirs.map { localSelectKey("d:${it.relativeName}") },
                                 BrowseFolderSection.Galleries to galleries.map { localEntrySelectKey(it) },
-                                BrowseFolderSection.Documents to documents.map { localEntrySelectKey(it) },
-                                BrowseFolderSection.Videos to videos.map { localSelectKey("v:${it.path}") },
                                 BrowseFolderSection.Music to musicFiles.map { localSelectKey("f:${it.path}") },
+                                BrowseFolderSection.Videos to videos.map { localSelectKey("v:${it.path}") },
+                                BrowseFolderSection.Documents to documents.map { localEntrySelectKey(it) },
                                 BrowseFolderSection.Files to visibleFiles.map { localSelectKey("f:${it.path}") },
                                 BrowseFolderSection.Recent to recentEntries.map { localEntrySelectKey(it) },
                                 BrowseFolderSection.Search to searchHits.map { localEntrySelectKey(it) },
@@ -3316,9 +3315,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             folderSelect.sectionSelect = mapOf(
                                 BrowseFolderSection.Directories to { picksFor(dirs) },
                                 BrowseFolderSection.Galleries to { picksFor(galleries) },
-                                BrowseFolderSection.Documents to { picksFor(documents) },
-                                BrowseFolderSection.Videos to { picksFor(videos) },
                                 BrowseFolderSection.Music to { picksFor(musicFiles) },
+                                BrowseFolderSection.Videos to { picksFor(videos) },
+                                BrowseFolderSection.Documents to { picksFor(documents) },
                                 BrowseFolderSection.Files to { picksFor(visibleFiles) },
                                 BrowseFolderSection.Search to { picksFor(searchHits) },
                             )
@@ -3607,30 +3606,20 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             }
                         }
 
-                        fun LazyGridScope.contentSections(grid: Boolean) {
-                            val followsGrid = browseFolderSections(
-                                grid = grid,
-                                auto = autoMode,
-                                directories = dirs,
-                                galleries = galleries,
-                                videos = videos,
-                                documents = documents,
-                                collapsed = collapsedSections,
-                                toggle = toggleSection,
-                                animateItems = animateItems,
-                                key = ::browseEntryKey,
-                                render = renderBrowseRow,
-                            )
-                            musicAlbums(
-                                music,
-                                grid,
-                                followsGrid,
-                                collapsedSections,
-                                toggleSection,
-                                { musicAlbum = it },
-                                renderBrowseRow,
-                            )
-                        }
+                        fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
+                            grid = grid,
+                            music = music,
+                            openAlbum = { musicAlbum = it },
+                            directories = dirs,
+                            galleries = galleries,
+                            videos = videos,
+                            documents = documents,
+                            collapsed = collapsedSections,
+                            toggle = toggleSection,
+                            animateItems = animateItems,
+                            key = ::browseEntryKey,
+                            render = renderBrowseRow,
+                        )
                         if (browseRecentOpen && historyTimeByGid == null && !photoGrid) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularWavyProgressIndicator()
@@ -3769,7 +3758,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             ) {
                                 searchSection(grid = true)
                                 recentSection(grid = true)
-                                contentSections(grid = true)
+                                val followsGrid = contentSections(grid = true)
                                 if (visibleFiles.isNotEmpty()) {
                                     item(
                                         key = "hdr-files",
@@ -3778,12 +3767,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         BrowseSectionHeader(
                                             stringResource(R.string.browse_files),
                                             section = BrowseFolderSection.Files,
-                                            compactTop = !Settings.gridCards.collectAsState().value && (
-                                                (music.tracks.isNotEmpty() && BrowseFolderSection.Music !in collapsedSections) ||
-                                                    (videos.isNotEmpty() && BrowseFolderSection.Videos !in collapsedSections) ||
-                                                    (documents.isNotEmpty() && BrowseFolderSection.Documents !in collapsedSections) ||
-                                                    (galleries.isNotEmpty() && BrowseFolderSection.Galleries !in collapsedSections)
-                                                ),
+                                            compactTop = followsGrid && !Settings.gridCards.collectAsState().value,
                                             onClick = { toggleSection(BrowseFolderSection.Files) },
                                         )
                                     }

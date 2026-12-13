@@ -12,10 +12,14 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
+import com.hippo.ehviewer.ui.music.MusicAlbum
+import com.hippo.ehviewer.ui.music.MusicFolder
+import com.hippo.ehviewer.ui.music.musicAlbums
 
-internal fun <T> LazyGridScope.browseFolderSections(
+internal fun <T, F : T> LazyGridScope.browseFolderSections(
     grid: Boolean,
-    auto: Boolean,
+    music: MusicFolder<F>,
+    openAlbum: (MusicAlbum) -> Unit,
     directories: List<T>,
     galleries: List<T>,
     videos: List<T>,
@@ -46,9 +50,12 @@ internal fun <T> LazyGridScope.browseFolderSections(
     }
 
     section(BrowseFolderSection.Directories, "hdr-dirs", R.string.browse_directories, directories)
-    if (auto) section(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos, videos)
     section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
+    if (music.tracks.isNotEmpty()) {
+        musicAlbums(music, grid, followsGrid, collapsed, toggle, openAlbum, render)
+        followsGrid = grid && BrowseFolderSection.Music !in collapsed
+    }
+    section(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos, videos)
     section(BrowseFolderSection.Documents, "hdr-docs", R.string.browse_documents, documents)
-    if (!auto) section(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos, videos)
     return followsGrid
 }

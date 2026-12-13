@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +57,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private val cache = LruCache<MusicTrack, MusicTags>(2048)
@@ -65,22 +67,29 @@ internal fun cachedMusicArt(source: BrowseCover): String? = cache.snapshot().ent
 
 private val probes = Dispatchers.IO.limitedParallelism(2)
 
+// Album grouping, cells and the player can request the same file concurrently.
+private val probeLocks = Array(64) { Mutex() }
+
 internal suspend fun MusicTrack.readTags(): MusicTags = withContext(probes) {
-    val cached = cache.get(this@readTags) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
+    probeLocks[source.hashCode().mod(probeLocks.size)].withLock { readCachedTags() }
+}
+
+private suspend fun MusicTrack.readCachedTags(): MusicTags {
+    val cached = cache.get(this) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
         ?.takeIf { it.size == size && it.modified == modified }?.tags
     if (cached != null && (cached.art == null || File(cached.art).isFile)) {
-        cache.put(this@readTags, cached)
-        return@withContext cached
+        cache.put(this, cached)
+        return cached
     }
     val result = runCatching { tags() }.getOrNull()
     currentCoroutineContext().ensureActive()
     if (result != null) {
-        cache.put(this@readTags, result)
+        cache.put(this, result)
         if (folderKey != null) {
             NetworkFolderIndexCache.musicTags(folderKey, name, IndexedMusic(size, modified, result))
         }
     }
-    result ?: MusicTags()
+    return result ?: MusicTags()
 }
 
 internal suspend fun MusicTrack.displayTags(): MusicTags {
@@ -191,7 +200,6 @@ internal fun <T> LazyGridScope.musicAlbums(
     open: (MusicAlbum) -> Unit,
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
 ) {
-    if (folder.tracks.isEmpty()) return
     val section = BrowseFolderSection.Music
     item(key = "music-header", span = { GridItemSpan(maxLineSpan) }) {
         BrowseSectionHeader(
@@ -276,10 +284,10 @@ internal fun MusicCell(
                     MusicArt(tags.art, Modifier.fillMaxSize(), track.cover.takeIf { enabled })
                     if (playlist) {
                         Icon(
-                            Icons.Default.Folder,
+                            Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = null,
-                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(12.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
+                            tint = MaterialTheme.colorScheme.onError,
                         )
                     }
                 }
