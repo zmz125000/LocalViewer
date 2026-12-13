@@ -185,6 +185,7 @@ private val ExplorerGridIconSizeTablet = 32.dp
 private val LocalExplorerTablet = compositionLocalOf { false }
 private val LocalExplorerActionColor = compositionLocalOf<Color?> { null }
 private val PanelMargin = 16.dp
+private val PlayerGap = 12.dp
 
 /**
  * Jetpack [FoldingFeature] is only in the current window while the fold is open
@@ -454,7 +455,11 @@ fun ExplorerSidePanelHost(
                     )
                     .padding(
                         top = topBarClearance + PanelMargin,
-                        bottom = if (phoneLandscape) PanelMargin else 0.dp,
+                        bottom = when {
+                            phoneLandscape -> PanelMargin
+                            docked -> PlayerGap
+                            else -> 0.dp
+                        },
                         end = if (phonePortrait) 0.dp else endPad,
                     )
                     .then(
@@ -487,7 +492,7 @@ fun ExplorerSidePanelHost(
                     )
                 }
                 if (docked && (panelOpen || offset < slidePx)) {
-                    MiniPlayer(player, Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(max = heightCap * 0.65f), docked = true)
+                    MiniPlayer(player, Modifier.fillMaxWidth().padding(top = PlayerGap).heightIn(max = heightCap * 0.65f), docked = true)
                 }
             }
         }

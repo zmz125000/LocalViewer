@@ -1,6 +1,6 @@
 package com.hippo.ehviewer.ui.music
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +30,7 @@ import com.hippo.ehviewer.library.LocalHistory
 
 @Composable
 internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.database.model.GalleryEntity>) {
+    val openFolder = LocalOpenMusicFolder.current
     Column(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
         if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (player.albumUnavailable) Text(stringResource(com.ehviewer.core.i18n.R.string.history_unavailable))
@@ -39,7 +40,11 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.
                 Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         album.title ?: LocalHistory.fileNameOfHistory(album),
-                        modifier = Modifier.weight(1f).clickable { player.loadAlbum(album) }.padding(vertical = 8.dp),
+                        modifier = Modifier.weight(1f).combinedClickable(
+                            onClick = { player.loadAlbum(album) },
+                            onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
+                            onLongClick = { openFolder(LocalHistory.parse(album)) },
+                        ).padding(vertical = 8.dp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,

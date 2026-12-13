@@ -24,15 +24,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okio.Path.Companion.toPath
 
-// Store the playlist path, never an individual signed stream URL.
+// A playlist can contain external URLs. Its own location is always browsable.
+internal fun MusicTrack.folderTarget(): LocalHistoryTarget = when (val location = (playlist ?: this).source) {
+    is BrowseCover.Local -> LocalHistoryTarget.LocalFile(location.path.toString())
+    is BrowseCover.Smb -> LocalHistoryTarget.SmbFile(location.sourceId, location.remoteRelativeFile)
+    is BrowseCover.WebDav -> LocalHistoryTarget.WebDavFile(location.sourceId, location.remoteRelativeFile)
+    else -> error("Unsupported music source")
+}
+
 internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
-    val origin = playlist ?: this
-    val target = when (val location = origin.source) {
-        is BrowseCover.Local -> LocalHistoryTarget.LocalFile(location.path.toString())
-        is BrowseCover.Smb -> LocalHistoryTarget.SmbFile(location.sourceId, location.remoteRelativeFile)
-        is BrowseCover.WebDav -> LocalHistoryTarget.WebDavFile(location.sourceId, location.remoteRelativeFile)
-        else -> error("Unsupported music source")
-    }
+    val target = folderTarget()
     val tags = if (streamUrl == null) copy(entry = null, playlist = null).readTags() else MusicTags()
     val artwork = tags.art ?: when (val image = cover) {
         is BrowseCover.Local -> image.path.toString()

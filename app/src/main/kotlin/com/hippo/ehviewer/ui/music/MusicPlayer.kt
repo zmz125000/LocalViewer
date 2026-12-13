@@ -35,6 +35,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal val LocalOpenMusicFolder = androidx.compose.runtime.compositionLocalOf<(com.hippo.ehviewer.library.LocalHistoryTarget) -> Unit> { error("Missing folder navigation") }
 internal val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> { error("Missing music player") }
 
 internal enum class MusicOutput(val label: Int) {
@@ -64,7 +65,7 @@ internal class MusicPlayer(private val context: Application) {
         if (visible || !preferences.getBoolean("visible", false)) return
         visible = true
         showAlbums = false
-        loadAlbum(null)
+        if (!preferences.getBoolean("queueCleared", false)) loadAlbum(null)
     }
 
     fun show() {
@@ -73,7 +74,7 @@ internal class MusicPlayer(private val context: Application) {
         hiddenByScroll = false
         expanded = true
         showAlbums = queue.isEmpty()
-        if (queue.isEmpty() && !loadingAlbum) loadAlbum(null)
+        if (queue.isEmpty() && !loadingAlbum && !preferences.getBoolean("queueCleared", false)) loadAlbum(null)
     }
 
     private var albumJob: Job? = null
@@ -227,7 +228,7 @@ internal class MusicPlayer(private val context: Application) {
         release()
         hiddenByScroll = false
         visible = true
-        preferences.edit().putBoolean("visible", true).apply()
+        preferences.edit().putBoolean("visible", true).remove("queueCleared").apply()
         queue = tracks
         index = start
         if (autoplay) ensureService()
@@ -431,18 +432,30 @@ internal class MusicPlayer(private val context: Application) {
         clearMixer = null
     }
 
-    fun close(dismiss: Boolean = true) {
-        if (dismiss) preferences.edit().putBoolean("visible", false).apply()
+    fun clearPlaylist() {
+        preferences.edit().putBoolean("queueCleared", true).apply()
+        stopQueue()
+        showAlbums = true
+    }
+
+    private fun stopQueue() {
         cancelAlbumLoad()
         serviceStarted = false
         opening?.cancel()
         release()
+        queue = emptyList()
+        index = 0
+        failure = null
+        context.stopService(android.content.Intent(context, MusicPlaybackService::class.java))
+    }
+
+    fun close(dismiss: Boolean = true) {
+        if (dismiss) preferences.edit().putBoolean("visible", false).remove("queueCleared").apply()
+        stopQueue()
         expanded = false
         height = 0.dp
         visible = false
         undockedHere = false
         showAlbums = false
-        queue = emptyList()
-        context.stopService(android.content.Intent(context, MusicPlaybackService::class.java))
     }
 }

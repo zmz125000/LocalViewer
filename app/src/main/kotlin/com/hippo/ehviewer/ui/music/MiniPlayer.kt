@@ -6,10 +6,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,11 +98,13 @@ internal fun BindMusicScroll(visible: Boolean) {
 
 @Composable
 internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false) {
+    val openFolder = LocalOpenMusicFolder.current
     val queue = player.queue
     if (!player.visible) return
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     val track = queue.getOrNull(player.index)
     val expanded = player.expanded
+    val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
     val engine = player.engine
     val tags = key(track) { if (track == null) MusicTags() else rememberTags(track) }
@@ -208,13 +212,19 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).clickable(interactionSource = null, indication = null) {
-                        player.showAlbums = false
-                        player.expanded = !expanded
-                    },
+                    Modifier.weight(1f).combinedClickable(
+                        interactionSource = null,
+                        indication = null,
+                        onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
+                        onLongClick = { openFolder(track.folderTarget()) },
+                        onClick = {
+                            player.showAlbums = false
+                            player.expanded = !expanded
+                        },
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MusicArt(tags.art, Modifier.size(60.dp).clip(MaterialTheme.shapes.small), track.cover)
+                    MusicArt(tags.art, Modifier.size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
                     Column(Modifier.padding(start = 8.dp)) {
                         Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -223,14 +233,26 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Text(listOfNotNull(format.takeIf { it.isNotBlank() }, tags.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        AnimatedVisibility(visible = expanded) {
+                            Text(listOfNotNull(format.takeIf { it.isNotBlank() }, tags.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
-                IconButton(enabled = !player.configuring, onClick = {
-                    playing = !playing
-                    if (playing) player.resume() else player.pause()
-                    if (engine === player.engine) playing = wantsPlayback()
-                }) {
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onLongClickLabel = stringResource(R.string.music_clear_playlist),
+                        onLongClick = player::clearPlaylist,
+                        onClick = {
+                            if (!player.configuring) {
+                                playing = !playing
+                                if (playing) player.resume() else player.pause()
+                                if (engine === player.engine) playing = wantsPlayback()
+                            }
+                        },
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(R.string.music_toggle))
                 }
             }
@@ -240,7 +262,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     val inactive = MaterialTheme.colorScheme.surfaceVariant
                     val value = seek ?: position.toFloat().coerceIn(0f, duration.toFloat())
                     Slider(
-                        modifier = Modifier.fillMaxWidth().height(30.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(30.dp),
                         thumb = { Box(Modifier.size(12.dp)) },
                         track = {
                             Box(
@@ -383,6 +405,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_background, player.background, action = player::toggleBackground)
+            option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
+            option(R.string.music_close, false) { player.close() }
             option(R.string.music_clear, false) { confirm = true }
             MusicOutput.entries.forEach { value ->
                 option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {

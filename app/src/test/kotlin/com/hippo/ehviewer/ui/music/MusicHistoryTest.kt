@@ -4,11 +4,22 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.ui.main.BrowseCover
 import kotlinx.coroutines.runBlocking
+import okio.Path.Companion.toPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class MusicHistoryTest {
+    @Test
+    fun folderTargetUsesTheAlbumSourceWithoutReadingTags() {
+        val track = MusicTrack("01.flac", BrowseCover.Local("/Music/Album/01.flac".toPath()), 0, 0)
+        assertEquals(LocalHistoryTarget.LocalFile("/Music/Album/01.flac"), track.folderTarget())
+        val remote = track.copy(source = BrowseCover.WebDav(3, "Album/01.flac"))
+        assertEquals(LocalHistoryTarget.WebDavFile(3, "Album/01.flac"), remote.folderTarget())
+        val playlist = MusicTrack("My list.m3u", BrowseCover.Smb(2, "Lists/My list.m3u"), 0, 0)
+        assertEquals(LocalHistoryTarget.SmbFile(2, "Lists/My list.m3u"), remote.copy(playlist = playlist).folderTarget())
+    }
+
     @Test
     fun playlistHistoryUsesFullFilenameEvenWithAlbumTags() = runBlocking {
         for (name in listOf("playlist.m3u8", "my list.m3u")) {
