@@ -1470,7 +1470,7 @@ internal fun BrowseVideoThumbnail(
     }
 }
 
-private fun browseFileIcon(name: String): ImageVector = when (name.substringAfterLast('.', "").lowercase()) {
+internal fun browseFileIcon(name: String): ImageVector = when (name.substringAfterLast('.', "").lowercase()) {
     "apk", "apks", "aab", "xapk", "apkm" -> Icons.Default.Android
     else -> Icons.AutoMirrored.Filled.InsertDriveFile
 }

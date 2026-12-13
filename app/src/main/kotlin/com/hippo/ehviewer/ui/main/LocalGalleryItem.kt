@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -87,6 +88,25 @@ import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.library.safFolderLabel
 import okio.Path.Companion.toPath
+
+internal fun historyIcon(info: GalleryInfo, kind: LocalHistory.KindLabel = LocalHistory.kindLabelKey(info)): ImageVector = when (kind) {
+    LocalHistory.KindLabel.Archive -> Icons.Default.Inventory2
+    LocalHistory.KindLabel.Smb -> Icons.Default.Lan
+    LocalHistory.KindLabel.WebDav -> Icons.Default.Cloud
+    LocalHistory.KindLabel.Library -> Icons.AutoMirrored.Filled.InsertDriveFile
+    LocalHistory.KindLabel.File -> {
+        val name = LocalHistory.fileNameOfHistory(info)
+        if (info.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC ||
+            com.hippo.ehviewer.ui.music.isMusic(name) || com.hippo.ehviewer.ui.music.isPlaylist(name)
+        ) {
+            Icons.Default.MusicNote
+        } else {
+            browseFileIcon(name)
+        }
+    }
+    LocalHistory.KindLabel.Video -> Icons.Default.Movie
+    else -> Icons.Default.Folder
+}
 
 @Composable
 private fun rememberHistoryCoverKey(info: GalleryInfo): String? {
@@ -470,15 +490,7 @@ fun HistoryListItem(
 ) {
     val haptic = LocalHapticFeedback.current
     val kind = LocalHistory.kindLabelKey(info)
-    val placeholderIcon: ImageVector = when (kind) {
-        LocalHistory.KindLabel.Archive -> Icons.Default.Inventory2
-        LocalHistory.KindLabel.Smb -> Icons.Default.Lan
-        LocalHistory.KindLabel.WebDav -> Icons.Default.Cloud
-        LocalHistory.KindLabel.Library, LocalHistory.KindLabel.File ->
-            Icons.AutoMirrored.Filled.InsertDriveFile
-        LocalHistory.KindLabel.Video -> Icons.Default.Movie
-        else -> Icons.Default.Folder
-    }
+    val placeholderIcon = historyIcon(info, kind)
     val historyFileName = remember(info.uploader, info.title) { LocalHistory.fileNameOfHistory(info) }
     val typeLabel = when {
         LocalHistory.isBrowseDirectory(info) -> "Dir"
@@ -617,16 +629,7 @@ fun HistoryGridItem(
         HistoryGridItemCard(info, onClick, onLongClick, onCaptionLongClick, showPages, showProgress, modifier, overflow)
         return
     }
-    val kind = LocalHistory.kindLabelKey(info)
-    val placeholderIcon: ImageVector = when (kind) {
-        LocalHistory.KindLabel.Archive -> Icons.Default.Inventory2
-        LocalHistory.KindLabel.Smb -> Icons.Default.Lan
-        LocalHistory.KindLabel.WebDav -> Icons.Default.Cloud
-        LocalHistory.KindLabel.Library, LocalHistory.KindLabel.File ->
-            Icons.AutoMirrored.Filled.InsertDriveFile
-        LocalHistory.KindLabel.Video -> Icons.Default.Movie
-        else -> Icons.Default.Folder
-    }
+    val placeholderIcon = historyIcon(info)
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
@@ -747,16 +750,7 @@ fun HistorySquareGridItem(
     showProgress: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val kind = LocalHistory.kindLabelKey(info)
-    val placeholderIcon: ImageVector = when (kind) {
-        LocalHistory.KindLabel.Archive -> Icons.Default.Inventory2
-        LocalHistory.KindLabel.Smb -> Icons.Default.Lan
-        LocalHistory.KindLabel.WebDav -> Icons.Default.Cloud
-        LocalHistory.KindLabel.Library, LocalHistory.KindLabel.File ->
-            Icons.AutoMirrored.Filled.InsertDriveFile
-        LocalHistory.KindLabel.Video -> Icons.Default.Movie
-        else -> Icons.Default.Folder
-    }
+    val placeholderIcon = historyIcon(info)
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val coverKey = rememberHistoryCoverKey(info)
@@ -1101,16 +1095,7 @@ private fun HistoryGridItemCard(
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
 ) {
-    val kind = LocalHistory.kindLabelKey(info)
-    val placeholderIcon: ImageVector = when (kind) {
-        LocalHistory.KindLabel.Archive -> Icons.Default.Inventory2
-        LocalHistory.KindLabel.Smb -> Icons.Default.Lan
-        LocalHistory.KindLabel.WebDav -> Icons.Default.Cloud
-        LocalHistory.KindLabel.Library, LocalHistory.KindLabel.File ->
-            Icons.AutoMirrored.Filled.InsertDriveFile
-        LocalHistory.KindLabel.Video -> Icons.Default.Movie
-        else -> Icons.Default.Folder
-    }
+    val placeholderIcon = historyIcon(info)
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     val captionMaxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio)
     val nameHeight = GalleryGridDefaults.nameHeight()
