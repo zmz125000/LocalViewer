@@ -57,30 +57,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private val cache = LruCache<MusicTrack, MusicTags>(2048)
 internal fun cachedMusicArt(source: BrowseCover): String? = cache.snapshot().entries
     .lastOrNull { it.key.source == source }?.value?.art?.takeIf { File(it).isFile }
 
-private val probes = Dispatchers.IO.limitedParallelism(2)
+private val probes = MusicProbeQueue<BrowseCover>()
 
-// Album grouping, cells and the player can request the same file concurrently.
-private val probeLocks = Array(64) { Mutex() }
-
-internal suspend fun MusicTrack.readTags(): MusicTags = withContext(probes) {
-    probeLocks[source.hashCode().mod(probeLocks.size)].withLock { readCachedTags() }
+internal suspend fun MusicTrack.readTags(priority: ProbePriority = ProbePriority.Visible): MusicTags = withContext(Dispatchers.IO) {
+    cachedTags() ?: probes.run(source, priority) {
+        cachedTags() ?: probeTags()
+    }
 }
 
-private suspend fun MusicTrack.readCachedTags(): MusicTags {
+private suspend fun MusicTrack.cachedTags(): MusicTags? {
     val cached = cache.get(this) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
-        ?.takeIf { it.size == size && it.modified == modified }?.tags
-    if (cached != null && (cached.cue != null || !name.endsWith(".flac", true)) && (cached.art == null || File(cached.art).isFile)) {
-        cache.put(this, cached)
-        return cached
-    }
+        ?.takeIf { it.size == size && it.modified == modified }?.tags ?: return null
+    if (cached.cue == null && name.endsWith(".flac", true)) return null
+    if (cached.art != null && !File(cached.art).isFile) return null
+    cache.put(this, cached)
+    return cached
+}
+
+private suspend fun MusicTrack.probeTags(): MusicTags {
     val result = runCatching { tags() }.getOrNull()
     currentCoroutineContext().ensureActive()
     if (result != null) {
@@ -92,10 +92,10 @@ private suspend fun MusicTrack.readCachedTags(): MusicTags {
     return result ?: MusicTags()
 }
 
-internal suspend fun MusicTrack.displayTags(): MusicTags {
+internal suspend fun MusicTrack.displayTags(priority: ProbePriority = ProbePriority.Playback): MusicTags {
     val track = this
     val tags = if (track.streamUrl == null && !isPlaylist(track.name)) {
-        track.copy(entry = null, playlist = null).readTags()
+        track.copy(entry = null, playlist = null).readTags(priority)
     } else {
         MusicTags()
     }
@@ -112,10 +112,10 @@ internal suspend fun MusicTrack.displayTags(): MusicTags {
 }
 
 @Composable
-internal fun rememberTags(track: MusicTrack, enabled: Boolean = true): MusicTags {
-    val tags by androidx.compose.runtime.key(track, enabled) {
+internal fun rememberTags(track: MusicTrack, enabled: Boolean = true, priority: ProbePriority = ProbePriority.Visible): MusicTags {
+    val tags by androidx.compose.runtime.key(track, enabled, priority) {
         produceState(MusicTags()) {
-            value = if (enabled) track.displayTags() else MusicTags()
+            value = if (enabled) track.displayTags(priority) else MusicTags()
         }
     }
     return tags
@@ -179,7 +179,7 @@ internal fun <T> rememberMusicFolder(
         val initial = remember { songs.keys.map { listOf(it) } }
         val result by produceState<List<List<T>>?>(null) {
             if (group && enabled && songs.size > 1) {
-                val tags = songs.mapValues { it.value.readTags() }
+                val tags = songs.mapValues { it.value.readTags(ProbePriority.Grouping) }
                 value = songs.keys.groupBy {
                     val tag = tags.getValue(it)
                     Triple(tag.album, tag.albumArtist, it.takeUnless { tag.cue.isNullOrEmpty() })
@@ -268,7 +268,7 @@ internal fun MusicCell(
             scope.launch {
                 // A tap can precede the first metadata probe, especially over SMB.
                 val album = embedded ?: if (track.entry == null && track.name.endsWith(".flac", true)) {
-                    track.embeddedAlbum(track.readTags())
+                    track.embeddedAlbum(track.readTags(ProbePriority.Playback))
                 } else {
                     null
                 }

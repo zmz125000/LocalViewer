@@ -99,8 +99,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -259,6 +263,35 @@ private val mainNavItems = listOf(
 )
 
 private val mainTabDestinations: Set<DestinationSpec> = mainNavItems.map { it.destination }.toSet()
+
+// Attach only to tab content so the player and side panel can scroll independently.
+@Composable
+private fun mainTabMusicScroll(currentDestination: DestinationSpec?): Modifier {
+    val musicPlayer = LocalMusicPlayer.current
+    if (!musicPlayer.visible || musicPlayer.docked) return Modifier
+    val density = LocalDensity.current
+    val connection = remember(currentDestination, density) {
+        val threshold = with(density) { 24.dp.toPx() }
+        object : NestedScrollConnection {
+            private var distance = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (consumed.y * distance < 0f) distance = 0f
+                distance += consumed.y
+                if (available.y > 0f || kotlin.math.abs(distance) >= threshold) {
+                    musicPlayer.hiddenByScroll = available.y <= 0f && distance < 0f
+                    distance = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    DisposableEffect(connection) {
+        onDispose { musicPlayer.hiddenByScroll = false }
+    }
+    return Modifier.nestedScroll(connection)
+}
 
 /** Destinations that belong under Settings. */
 private val settingsNestedDestinations: Set<DestinationSpec> = setOf(
@@ -975,7 +1008,12 @@ class MainActivity : AppCompatActivity() {
                                 enabled = drawerEnabled,
                             ) {
                                 Box(Modifier.fillMaxSize()) {
-                                    SharedTransitionLayout {
+                                    val tabScroll = if (!useRail && currentDestination in mainTabDestinations) {
+                                        mainTabMusicScroll(currentDestination)
+                                    } else {
+                                        Modifier
+                                    }
+                                    SharedTransitionLayout(modifier = tabScroll) {
                                         CompositionLocalProvider(LocalSharedTransitionScope provides this) {
                                             val start = LibraryScreenDestination
                                             DestinationsNavHost(

@@ -115,7 +115,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
     val engine = player.engine
-    val tags = key(track) { if (track == null) MusicTags() else rememberTags(track) }
+    val tags = key(track) { if (track == null) MusicTags() else rememberTags(track, priority = ProbePriority.Playback) }
     var position by remember(engine) { mutableStateOf(0L) }
     var duration by remember(engine) { mutableStateOf(0L) }
     fun wantsPlayback() = !player.pausing && engine?.playWhenReady == true && engine.playbackState != Player.STATE_ENDED && engine.playerError == null

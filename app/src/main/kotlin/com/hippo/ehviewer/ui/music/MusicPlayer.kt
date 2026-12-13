@@ -152,12 +152,15 @@ internal class MusicPlayer(private val context: Application) {
         engine?.let(::updateNextTrack)
     }
 
-    // A completed horizontal swipe has already animated the player offscreen.
+    // Reset only the outgoing host after a swipe so the incoming host still slides in.
     var dockSwipeId by androidx.compose.runtime.mutableIntStateOf(0)
         private set
 
+    var undockSwipeId by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
     fun swipeDock() {
-        dockSwipeId++
+        if (docked) undockSwipeId++ else dockSwipeId++
         toggleDock()
     }
 

@@ -34,7 +34,7 @@ internal fun MusicTrack.folderTarget(): LocalHistoryTarget = when (val location 
 
 internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
     val target = folderTarget()
-    val tags = if (streamUrl == null) copy(entry = null, playlist = null).readTags() else MusicTags()
+    val tags = if (streamUrl == null) copy(entry = null, playlist = null).readTags(ProbePriority.Playback) else MusicTags()
     val artwork = tags.art ?: when (val image = cover) {
         is BrowseCover.Local -> image.path.toString()
         is BrowseCover.Smb -> HistoryThumbKey.smb(image.sourceId, image.remoteRelativeFile)
@@ -154,7 +154,7 @@ internal object MusicHistory {
         }
         if (isPlaylist(name)) return file.copy(cover = cover).loadPlaylist(songs).tracks
         songs.firstOrNull { it.name == name && it.name.endsWith(".flac", true) }?.let { track ->
-            track.embeddedAlbum(track.readTags())?.let { return it.tracks }
+            track.embeddedAlbum(track.readTags(ProbePriority.Playback))?.let { return it.tracks }
         }
         val matches = songs.filter { it.albumInfo().gid == info.gid }
         val tags = matches.associateWith { it.readTags() }

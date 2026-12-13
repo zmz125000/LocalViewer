@@ -496,7 +496,7 @@ fun ExplorerSidePanelHost(
                     )
                 }
                 if (panelOpen || offset < slidePx) {
-                    androidx.compose.runtime.key(player.dockSwipeId) {
+                    androidx.compose.runtime.key(player.undockSwipeId) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = docked,
                             enter = androidx.compose.animation.slideInVertically { it },
