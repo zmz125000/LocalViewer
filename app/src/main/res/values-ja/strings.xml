@@ -79,6 +79,7 @@
     <string name="video_dialogue_stereo">ステレオ · 会話強調</string>
     <string name="video_night_stereo">ステレオ · 夜間</string>
     <string name="video_mono">モノラル</string>
+    <string name="video_audio_and_video">音声と映像</string>
     <string name="video_deinterlace">インターレース解除 · %1$s</string>
     <string name="video_field_single">等倍</string>
     <string name="video_field_auto">倍レート · 自動</string>

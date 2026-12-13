@@ -399,7 +399,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         findViewById<ImageButton>(R.id.video_audio_output).apply {
             tooltipText = contentDescription
-            setOnClickListener(::showAudioOutputMenu)
+            setOnClickListener(::showAudioVideoMenu)
         }
         findViewById<ImageButton>(R.id.video_volume).apply {
             tooltipText = contentDescription
@@ -493,15 +493,25 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun showAudioOutputMenu(anchor: View) {
+    private fun showAudioVideoMenu(anchor: View) {
+        val labels = listOf(
+            getString(com.ehviewer.core.i18n.R.string.settings_media3_audio_downmixing),
+            getString(R.string.video_deinterlace, getString(deinterlace.label)),
+            getString(R.string.video_field_order, getString(fieldOrder.label)),
+        )
+        playerView?.showControlMenu(anchor, labels, -1, wrapText = true) { index ->
+            when (index) {
+                0 -> showDownmixingMenu(anchor)
+                1 -> showDeinterlaceMenu(anchor)
+                2 -> showFieldOrderMenu(anchor)
+            }
+        }
+    }
+
+    private fun showDownmixingMenu(anchor: View) {
         val labels = resources.getStringArray(R.array.media3_audio_downmixing_entries)
         val modes = resources.getIntArray(R.array.media3_audio_downmixing_values)
-        val action = getString(R.string.video_deinterlace, getString(deinterlace.label))
-        playerView?.showControlMenu(anchor, labels.asList(), modes.indexOf(playerAudioMode), actionLabel = action, wrapText = true) { index ->
-            if (index == labels.size) {
-                showDeinterlaceMenu(anchor)
-                return@showControlMenu
-            }
+        playerView?.showControlMenu(anchor, labels.asList(), modes.indexOf(playerAudioMode), wrapText = true) { index ->
             val mode = modes[index]
             if (mode == playerAudioMode || restartCurrentMediaItem(playerHdrMode, mode)) {
                 Settings.media3AudioDownmixing.value = mode
@@ -511,12 +521,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showDeinterlaceMenu(anchor: View) {
         val choices = DeinterlaceMode.entries
-        val action = getString(R.string.video_field_order, getString(fieldOrder.label))
-        playerView?.showControlMenu(anchor, choices.map { getString(it.label) }, deinterlace.ordinal, actionLabel = action, wrapText = true) { index ->
-            if (index == choices.size) {
-                showFieldOrderMenu(anchor)
-                return@showControlMenu
-            }
+        playerView?.showControlMenu(anchor, choices.map { getString(it.label) }, deinterlace.ordinal, wrapText = true) { index ->
             val previous = deinterlace
             deinterlace = choices[index]
             if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) deinterlace = previous
@@ -666,7 +671,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 androidx.media3.ui.R.id.exo_audio_track -> view.showTrackMenu(anchor, C.TRACK_TYPE_AUDIO)
                 R.id.video_subtitle -> view.showTrackMenu(anchor, C.TRACK_TYPE_TEXT)
                 R.id.video_audio_boost -> showAudioBoostMenu(anchor)
-                R.id.video_audio_output -> showAudioOutputMenu(anchor)
+                R.id.video_audio_output -> showAudioVideoMenu(anchor)
                 R.id.video_playback_speed -> view.showPlaybackSpeedMenu(anchor)
                 R.id.video_hdr -> showHdrMenu(anchor)
                 R.id.video_playlist -> showPlaylist(anchor)
