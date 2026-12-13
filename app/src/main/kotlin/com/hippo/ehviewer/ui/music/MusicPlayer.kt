@@ -23,6 +23,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ClippingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
@@ -419,7 +421,13 @@ internal class MusicPlayer(private val context: Application) {
         } else {
             val remote = if (local) null else MusicPlaybackSource { track.playbackSource() }
             remoteSource = remote
-            val source = ProgressiveMediaSource.Factory(StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource() })
+            val defaults = DefaultExtractorsFactory()
+            val extractors = when (track.name.substringAfterLast('.').lowercase()) {
+                "dts", "dtshd" -> ExtractorsFactory { arrayOf(RawDtsExtractor(), *defaults.createExtractors()) }
+                else -> defaults
+            }
+            val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource() }
+            val source = ProgressiveMediaSource.Factory(data, extractors)
                 .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
             val entry = track.entry
             if (entry != null && (entry.startUs > 0 || entry.endUs != null)) {

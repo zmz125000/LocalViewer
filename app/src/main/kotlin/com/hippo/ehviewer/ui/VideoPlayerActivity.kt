@@ -1475,9 +1475,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         val icon = Icon.createWithResource(
             this,
             if (playing) {
-                androidx.media3.ui.R.drawable.exo_icon_pause
+                R.drawable.ic_video_pause
             } else {
-                androidx.media3.ui.R.drawable.exo_icon_play
+                R.drawable.ic_video_play
             },
         )
         val pending = PendingIntent.getBroadcast(

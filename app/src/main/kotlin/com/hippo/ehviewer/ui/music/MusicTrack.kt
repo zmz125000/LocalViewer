@@ -30,7 +30,6 @@ internal data class MusicTrack(
     val playlist: MusicTrack? = null,
     val folderKey: com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey? = null,
 ) {
-    val dsf get() = name.endsWith(".dsf", true)
 
     fun open(sticky: Boolean = false): ArchiveByteSource = when (source) {
         is BrowseCover.Local -> openLocalArchiveByteSource(source.path) ?: throw IOException(name)
@@ -59,9 +58,12 @@ internal data class MusicTrack(
 
     fun playbackSource(sticky: Boolean = true): ArchiveByteSource {
         val raw = open(sticky)
-        if (!dsf) return raw
         try {
-            return DsfPcmSource(raw)
+            return when (name.substringAfterLast('.').lowercase()) {
+                "dsf" -> DsfPcmSource(raw)
+                "aif", "aiff", "aifc", "au", "snd", "w64" -> PcmWaveSource(raw)
+                else -> raw
+            }
         } catch (e: Exception) {
             raw.close()
             throw e
