@@ -17,6 +17,9 @@
     <string name="music_player">Music player</string>
     <string name="music_auto_dock">Auto-dock on main screens</string>
     <string name="music_pause_video">Pause music during videos</string>
+    <string name="music_resume_progress">Resume from saved progress</string>
+    <string name="music_play_history">Play history after playlist ends</string>
+    <string name="music_play_folder">Add all audio files in folder to playlist</string>
     <string name="music_seamless">Seamless playback</string>
     <string name="music_background">Play in background</string>
     <string name="music_albums">Recently played albums</string>
