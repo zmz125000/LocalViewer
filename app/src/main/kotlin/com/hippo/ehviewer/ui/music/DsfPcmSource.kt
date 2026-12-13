@@ -7,7 +7,8 @@ import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
 /** Seekable DSF to 88.2 kHz stereo PCM. Each block includes the filter history for independent seeks. */
-internal class DsfPcmSource(private val raw: ArchiveByteSource) : ArchiveByteSource {
+internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop: Boolean = false) : ArchiveByteSource {
+    private val reverseBits: Boolean
     private val metadataOffset: Long
     private val bytesPerSample: Int
     private val header: ByteArray
@@ -25,7 +26,11 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource) : ArchiveByteSou
         require(rate in listOf(2822400, 5644800, 11289600))
         val bits = info.getInt(60)
         require(bits == 1 || bits == 8)
-        bytesPerSample = rate / OUTPUT_RATE / 8
+        reverseBits = bits == 1
+        // The private USB sink adds alternating DoP markers after seeks and buffering.
+        // This intermediate 16-bit payload must never reach a system AudioTrack.
+        val outputRate = if (dop) rate / 16 else OUTPUT_RATE
+        bytesPerSample = rate / outputRate / 8
         val count = info.getLong(64)
         require(count in 1..(raw.size - 92) * 4)
         val length = count / (bytesPerSample * 8) * 4
@@ -39,8 +44,8 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource) : ArchiveByteSou
             putInt(16)
             putShort(1)
             putShort(2)
-            putInt(OUTPUT_RATE)
-            putInt(OUTPUT_RATE * 4)
+            putInt(outputRate)
+            putInt(outputRate * 4)
             putShort(4)
             putShort(16)
             put("data".toByteArray())
@@ -56,15 +61,19 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource) : ArchiveByteSou
             }
             weights = next
         }
-        filter = List(bytesPerSample * 4) { i ->
-            IntArray(256) { byte ->
-                var sum = 0.0
-                for (j in 0..7) {
-                    val bit = if (bits == 1) j else 7 - j
-                    val weight = weights.getOrNull(i * 8 + j) ?: 0.0
-                    sum += if (byte and (1 shl bit) == 0) -weight else weight
+        filter = if (dop) {
+            emptyList()
+        } else {
+            List(bytesPerSample * 4) { i ->
+                IntArray(256) { byte ->
+                    var sum = 0.0
+                    for (j in 0..7) {
+                        val bit = if (bits == 1) j else 7 - j
+                        val weight = weights.getOrNull(i * 8 + j) ?: 0.0
+                        sum += if (byte and (1 shl bit) == 0) -weight else weight
+                    }
+                    (sum * 32767 * 256).roundToInt()
                 }
-                (sum * 32767 * 256).roundToInt()
             }
         }
     }
@@ -88,9 +97,20 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource) : ArchiveByteSou
     }
 
     private fun decode(index: Long) {
-        val history = filter.size - bytesPerSample
         val start = 92 + index * BLOCK * 2
         val input = readFully(start, BLOCK * 2)
+        if (dop) {
+            for (channel in 0..1) {
+                for (i in 0 until BLOCK) {
+                    val byte = input[channel * BLOCK + i]
+                    samples[(i / 2) * 4 + channel * 2 + 1 - i % 2] =
+                        if (reverseBits) (Integer.reverse(byte.toInt()) ushr 24).toByte() else byte
+                }
+            }
+            cachedIndex = index
+            return
+        }
+        val history = filter.size - bytesPerSample
         for (channel in 0..1) {
             val data = ByteArray(BLOCK + history) { 0x69 }
             if (index > 0) readFully(start - (1 - channel) * BLOCK - history, history).copyInto(data)

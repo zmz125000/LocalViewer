@@ -56,11 +56,11 @@ internal data class MusicTrack(
         else -> throw IOException(name)
     }
 
-    fun playbackSource(sticky: Boolean = true): ArchiveByteSource {
+    fun playbackSource(sticky: Boolean = true, dop: Boolean = false): ArchiveByteSource {
         val raw = open(sticky)
         try {
             return when (name.substringAfterLast('.').lowercase()) {
-                "dsf" -> DsfPcmSource(raw)
+                "dsf" -> DsfPcmSource(raw, dop)
                 "ape", "wv", "tak" -> LosslessSource(raw)
                 "aif", "aiff", "aifc", "au", "snd", "w64" -> PcmWaveSource(raw)
                 else -> raw

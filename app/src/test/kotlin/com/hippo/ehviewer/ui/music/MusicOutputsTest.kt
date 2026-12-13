@@ -6,7 +6,7 @@ import org.junit.Test
 class MusicOutputsTest {
     @Test
     fun reconnectRestoresEitherUsbModeAfterRestart() {
-        for (mode in listOf(MusicOutput.Usb, MusicOutput.UsbDirect)) {
+        for (mode in listOf(MusicOutput.Usb, MusicOutput.UsbDirect, MusicOutput.UsbHost)) {
             val selected = MusicOutputs.restore("FloatPcm", "System").choose(mode, connected = true)
             val restored = MusicOutputs.restore(selected.preferred.name, selected.fallback.name)
             assertEquals(MusicOutput.FloatPcm, restored.active(false))

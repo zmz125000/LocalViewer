@@ -398,6 +398,7 @@ private fun AlbumButton(player: MusicPlayer) {
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
     var options by remember { mutableStateOf(false) }
+    var confirmHost by remember { mutableStateOf(false) }
     var choosingMode by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
@@ -405,6 +406,21 @@ private fun PlayerSettings(player: MusicPlayer) {
         val wasDocked = player.docked
         change()
         if (wasDocked && !player.docked) panel.close()
+    }
+    if (confirmHost) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmHost = false },
+            text = { Text(stringResource(R.string.music_usb_host_warning)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirmHost = false
+                    player.changeOutput(MusicOutput.UsbHost)
+                }) { Text(stringResource(android.R.string.ok)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmHost = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
     }
     if (confirm) {
         androidx.compose.material3.AlertDialog(
@@ -468,7 +484,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_clear, false) { confirm = true }
             MusicOutput.entries.forEach { value ->
                 option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
-                    player.changeOutput(value)
+                    if (value == MusicOutput.UsbHost) confirmHost = true else player.changeOutput(value)
                 }
             }
         }

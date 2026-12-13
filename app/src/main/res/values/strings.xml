@@ -31,6 +31,9 @@
     <string name="music_system">System audio</string>
     <string name="music_float">High resolution · Float PCM</string>
     <string name="music_usb">USB DAC · Prefer float PCM</string>
+    <string name="music_usb_host">USB Host driver · PCM / DoP (experimental)</string>
+    <string name="music_usb_host_warning">Turn down the DAC or amplifier first. This mode bypasses Android volume controls and takes exclusive access to the USB audio interface. Play DSF files only on a DoP-capable DAC to avoid noise.</string>
+    <string name="music_usb_host_failed">USB audio unavailable. Check permission and DAC format support.</string>
     <string name="music_direct">USB Direct · Bit-perfect PCM</string>
     <string name="music_no_usb">USB preference saved. It will apply when a DAC is connected.</string>
     <string name="music_no_direct_device">Android offers no bit-perfect mode for this USB device. Using mixed USB audio.</string>
