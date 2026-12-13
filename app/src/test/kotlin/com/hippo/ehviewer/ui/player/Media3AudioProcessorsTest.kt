@@ -16,6 +16,66 @@ import org.junit.Test
 @UnstableApi
 class Media3AudioProcessorsTest {
     @Test
+    fun stereoPcm32RoundsAndSaturatesForNarrowDacs() {
+        for (width in 2..3) {
+            val input = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            val step = 1 shl (8 * (4 - width))
+            input.putInt(Int.MAX_VALUE).putInt(Int.MIN_VALUE).putInt(step - 1).putInt(1 - step)
+            input.flip()
+            val output = StereoMix(2, 4, width).convert(input)
+            assertEquals(width * 4, output.remaining())
+            assertEquals(127, output.get(width - 1).toInt())
+            assertEquals(-128, output.get(width * 2 - 1).toInt())
+            assertEquals(1, output.get(width * 2).toInt())
+            assertEquals(-1, output.get(width * 3).toInt())
+        }
+    }
+
+    @Test
+    fun usbMixPreservesDepthAndStereoPlacement() {
+        for (channels in 1..8) {
+            for (width in 2..4) {
+                val input = ByteBuffer.allocate(channels * width)
+                input.put(width - 1, -64)
+                val output = StereoMix(channels, width).convert(input)
+                assertEquals(0, input.position())
+                assertEquals(2 * width, output.remaining())
+                assertTrue(output.get(width - 1) < 0)
+                assertEquals(if (channels == 1) -64 else 0, output.get(width * 2 - 1).toInt())
+            }
+        }
+    }
+
+    @Test
+    fun dialogueFavorsCenterAndPreservesHeadroom() {
+        for (channels in listOf(3, 5, 6, 7, 8)) {
+            val mix = stereoWeights(channels, dialogue = true)
+            assertTrue(mix[4] > mix[0])
+            assertEquals(mix[4], mix[5])
+            for (side in 0..1) assertEquals(1f, (side until mix.size step 2).map { mix[it] }.sum(), 0.00001f)
+        }
+    }
+
+    @Test
+    fun nightModeLinksChannelsAndResetsOnSeek() {
+        val processor = NightAudioProcessor()
+        processor.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+        repeat(2) {
+            processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+            val input = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder())
+            input.putShort(500).putShort(-500).putShort(32000).putShort(-16000)
+            input.flip()
+            processor.queueInput(input)
+            val output = processor.output
+            assertEquals(1000, output.short.toInt())
+            assertEquals(-1000, output.short.toInt())
+            val peak = output.short.toInt()
+            assertTrue(peak in 10000..16000)
+            assertEquals(-peak / 2, output.short.toInt())
+        }
+    }
+
+    @Test
     fun channelMixerDoesNotSpinOnUnalignedBufferInPipeline() {
         val mixer = Media3ChannelMixingAudioProcessor().apply {
             putChannelMixingMatrix(ChannelMixingMatrix.createForConstantPower(6, 2))

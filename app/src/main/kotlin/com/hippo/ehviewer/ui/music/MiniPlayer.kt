@@ -406,7 +406,12 @@ internal fun UsbHostWarning(player: MusicPlayer) {
         onDismissRequest = { player.answerHostWarning(false) },
         text = {
             Column {
-                Text(stringResource(if (output == MusicOutput.UsbHost) R.string.music_usb_host_warning else R.string.music_usb_pcm_warning))
+                val warning = when (output) {
+                    MusicOutput.UsbNative -> R.string.music_usb_native_warning
+                    MusicOutput.UsbHost -> R.string.music_usb_host_warning
+                    else -> R.string.music_usb_pcm_warning
+                }
+                Text(stringResource(warning))
                 Row(Modifier.clickable { skip = !skip }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(checked = skip, onCheckedChange = null)
                     Text(stringResource(R.string.music_skip_usb_warning), Modifier.padding(start = 8.dp))

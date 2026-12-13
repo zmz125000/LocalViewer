@@ -20,6 +20,16 @@ class UsbAudioProfileTest {
     }
 
     @Test
+    fun separatesRawDsdAndPcmAlternates() {
+        val raw = descriptors(false)
+        val header = 9 + 17 + 9
+        assertTrue(!usbAudioProfiles(raw).single().rawDsd)
+        raw[header + 6] = 0
+        raw[header + 9] = -128
+        assertTrue(usbAudioProfiles(raw).single().rawDsd)
+    }
+
+    @Test
     fun basicUac3StereoHeadphones() {
         val profile = usbAudioProfiles(
             byteArrayOf(

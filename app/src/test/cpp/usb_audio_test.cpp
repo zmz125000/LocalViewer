@@ -17,6 +17,18 @@ int main() {
         assert(s.step == (uint64_t(value) << 16));
         s.worker = std::thread([&s] { s.loop(); });
     }
+    {
+        Stream s(-1, 705600, 4, 4, 1024, 8000, false, true);
+        auto& t = s.transfers[0];
+        t.init(1, 16, 1024);
+        s.running = true;
+        uint8_t payload[] = {1,2,3,4,5,6,7,8};
+        assert(s.push(payload, sizeof(payload)) == 8);
+        s.fill(t);
+        assert(t.frames == 1);
+        assert(memcmp(t.bytes.data(), payload, 8) == 0);
+        for (int i = 8; i < 16; ++i) assert(t.bytes[i] == 0x69);
+    }
     for (int slot : {3, 4}) {
         Stream s(-1, 176400, 2, slot, 512, 8000, true);
         auto& t = s.transfers[0];
