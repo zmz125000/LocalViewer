@@ -37,6 +37,9 @@ import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.IndexedMusic
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.main.BrowseCoverThumb
 import com.hippo.ehviewer.ui.main.BrowseFileGridItem
@@ -60,12 +63,20 @@ internal fun cachedMusicArt(source: BrowseCover): String? = cache.snapshot().ent
 private val probes = Dispatchers.IO.limitedParallelism(2)
 
 internal suspend fun MusicTrack.readTags(): MusicTags = withContext(probes) {
-    cache.get(this@readTags)?.let { cached ->
-        if (cached.art == null || File(cached.art).isFile) return@withContext cached
+    val cached = cache.get(this@readTags) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
+        ?.takeIf { it.size == size && it.modified == modified }?.tags
+    if (cached != null && (cached.art == null || File(cached.art).isFile)) {
+        cache.put(this@readTags, cached)
+        return@withContext cached
     }
     val result = runCatching { tags() }.getOrNull()
     currentCoroutineContext().ensureActive()
-    if (result != null) cache.put(this@readTags, result)
+    if (result != null) {
+        cache.put(this@readTags, result)
+        if (folderKey != null) {
+            NetworkFolderIndexCache.musicTags(folderKey, name, IndexedMusic(size, modified, result))
+        }
+    }
     result ?: MusicTags()
 }
 
@@ -130,6 +141,7 @@ internal class MusicFolder<T>(
 
 @Composable
 internal fun <T> rememberMusicFolder(
+    folderKey: MusicFolderKey?,
     files: List<T>,
     group: Boolean,
     covers: List<T>,
@@ -139,12 +151,12 @@ internal fun <T> rememberMusicFolder(
     size: (T) -> Long,
     modified: (T) -> Long,
 ): MusicFolder<T> {
-    val tracks = remember(files, source, covers) {
+    val tracks = remember(files, source, covers, folderKey) {
         val cover = musicCover(covers.associateBy(name))?.let(source)
         files.filter { isMusic(name(it)) || isPlaylist(name(it)) }.mapNotNull {
             val location = source(it)
             if (location is BrowseCover.Local || location is BrowseCover.Smb || location is BrowseCover.WebDav) {
-                it to MusicTrack(name(it), location, size(it), modified(it), cover)
+                it to MusicTrack(name(it), location, size(it), modified(it), cover, folderKey = folderKey)
             } else {
                 null
             }

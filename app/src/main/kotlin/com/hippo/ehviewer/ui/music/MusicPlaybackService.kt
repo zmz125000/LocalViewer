@@ -176,7 +176,7 @@ class MusicPlaybackService : Service() {
         }
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) = music.close()
+    override fun onTaskRemoved(rootIntent: Intent?) = music.close(dismiss = false)
 
     override fun onDestroy() {
         scope.cancel()

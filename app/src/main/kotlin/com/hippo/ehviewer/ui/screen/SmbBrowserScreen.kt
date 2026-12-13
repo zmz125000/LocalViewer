@@ -2900,6 +2900,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             }
                         }
                         val music = rememberMusicFolder(
+                            folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
                             files = files,
                             group = autoMode && !folderSelect.selecting,
                             covers = filteredEntries.filterIsInstance<BrowseEntryRemote.RegularFile>(),

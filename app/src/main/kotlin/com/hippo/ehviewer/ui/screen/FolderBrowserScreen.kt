@@ -3288,6 +3288,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             }
                         }
                         val music = rememberMusicFolder(
+                            folderKey = stack.lastOrNull()?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("local", it.rootId, it.relativePath) },
                             files = if (stack.lastOrNull()?.isZipBrowse == true) emptyList() else files,
                             group = autoMode && !folderSelect.selecting,
                             covers = filteredEntries.filterIsInstance<BrowseEntry.RegularFile>(),

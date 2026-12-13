@@ -60,11 +60,19 @@ internal class MusicPlayer(private val context: Application) {
     var visible by mutableStateOf(false)
         private set
     var showAlbums by mutableStateOf(false)
+    fun restoreIfOpen() {
+        if (visible || !preferences.getBoolean("visible", false)) return
+        visible = true
+        showAlbums = false
+        loadAlbum(null)
+    }
+
     fun show() {
         visible = true
+        preferences.edit().putBoolean("visible", true).apply()
         hiddenByScroll = false
         expanded = true
-        showAlbums = true
+        showAlbums = queue.isEmpty()
         if (queue.isEmpty() && !loadingAlbum) loadAlbum(null)
     }
 
@@ -92,8 +100,9 @@ internal class MusicPlayer(private val context: Application) {
                     }
                     else -> {
                         albumJob = null
+                        val keepHistory = album == null && showAlbums
                         play(tracks, 0, resumeAlbum = !append, autoplay = album != null && !append)
-                        showAlbums = album == null
+                        showAlbums = keepHistory
                     }
                 }
             } finally {
@@ -218,6 +227,7 @@ internal class MusicPlayer(private val context: Application) {
         release()
         hiddenByScroll = false
         visible = true
+        preferences.edit().putBoolean("visible", true).apply()
         queue = tracks
         index = start
         if (autoplay) ensureService()
@@ -421,7 +431,8 @@ internal class MusicPlayer(private val context: Application) {
         clearMixer = null
     }
 
-    fun close() {
+    fun close(dismiss: Boolean = true) {
+        if (dismiss) preferences.edit().putBoolean("visible", false).apply()
         cancelAlbumLoad()
         serviceStarted = false
         opening?.cancel()

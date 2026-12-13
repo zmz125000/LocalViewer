@@ -519,6 +519,7 @@ class MainActivity : AppCompatActivity() {
         installSplashScreen().setKeepOnScreenCondition { !initialized }
         super.onCreate(savedInstanceState)
         currentRef = WeakReference(this)
+        musicPlayer.restoreIfOpen()
         // Manifest colorMode=wideColorGamut makes the surface capable of WCG; start in DEFAULT
         // so browse/settings do not pay whole-app WCG cost. Reader requests HDR/WCG on demand.
         setReaderColorMode(hdr = false, wideColor = false)

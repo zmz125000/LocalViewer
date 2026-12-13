@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -103,7 +102,6 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val track = queue.getOrNull(player.index)
     val expanded = player.expanded
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
-    val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
     val engine = player.engine
     val tags = key(track) { if (track == null) MusicTags() else rememberTags(track) }
     var position by remember(engine) { mutableStateOf(0L) }
@@ -152,8 +150,8 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         scope.launch {
             try {
                 animate(drag, target, animationSpec = tween(200)) { value, _ -> drag = value }
-                if (target > 0f) player.close()
-                if (target < 0f) {
+                if (target < 0f) player.close()
+                if (target > 0f) {
                     player.toggleDock()
                     if (!player.docked) panel.close()
                 }
@@ -210,21 +208,22 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f).clickable(interactionSource = null, indication = null) { player.expanded = !expanded },
+                    Modifier.weight(1f).clickable(interactionSource = null, indication = null) {
+                        player.showAlbums = false
+                        player.expanded = !expanded
+                    },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MusicArt(tags.art, Modifier.size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
+                    MusicArt(tags.art, Modifier.size(60.dp).clip(MaterialTheme.shapes.small), track.cover)
                     Column(Modifier.padding(start = 8.dp)) {
                         Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(
                             player.failure ?: listOfNotNull(tags.artist, tags.album).joinToString(" · ").ifBlank { track.name },
-                            maxLines = if (player.failure == null) 1 else 3,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        AnimatedVisibility(visible = expanded) {
-                            Text(listOfNotNull(format, tags.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                        }
+                        Text(listOfNotNull(format.takeIf { it.isNotBlank() }, tags.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 IconButton(enabled = !player.configuring, onClick = {
@@ -384,14 +383,12 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_background, player.background, action = player::toggleBackground)
-            androidx.compose.material3.HorizontalDivider()
+            option(R.string.music_clear, false) { confirm = true }
             MusicOutput.entries.forEach { value ->
                 option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
                     if (value != player.output) player.changeOutput(value)
                 }
             }
-            androidx.compose.material3.HorizontalDivider()
-            option(R.string.music_clear, false) { confirm = true }
         }
     }
 }

@@ -149,7 +149,7 @@ internal fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
         } else {
             null
         }
-        val base = sibling ?: converted ?: copy(name = leaf, source = resolveSong(path) ?: return@mapIndexedNotNull null)
+        val base = sibling ?: converted ?: copy(name = leaf, source = resolveSong(path) ?: return@mapIndexedNotNull null, folderKey = null, size = 0, modified = 0)
         base.copy(entry = entry.copy(ordinal = i))
     }
     require(tracks.isNotEmpty())

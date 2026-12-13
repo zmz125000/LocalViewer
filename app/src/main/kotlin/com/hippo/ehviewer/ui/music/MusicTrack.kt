@@ -19,7 +19,17 @@ import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 
-internal data class MusicTrack(val name: String, val source: BrowseCover, val size: Long, val modified: Long, val cover: BrowseCover? = null, val entry: PlaylistEntry? = null, val streamUrl: String? = null, val playlist: MusicTrack? = null) {
+internal data class MusicTrack(
+    val name: String,
+    val source: BrowseCover,
+    val size: Long,
+    val modified: Long,
+    val cover: BrowseCover? = null,
+    val entry: PlaylistEntry? = null,
+    val streamUrl: String? = null,
+    val playlist: MusicTrack? = null,
+    val folderKey: com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey? = null,
+) {
     val dsf get() = name.endsWith(".dsf", true)
 
     fun open(sticky: Boolean = false): ArchiveByteSource = when (source) {
@@ -104,6 +114,7 @@ internal data class MusicTrack(val name: String, val source: BrowseCover, val si
 
 internal fun isMusic(name: String) = SidecarAudioTracks.isAudioFileName(name) || name.endsWith(".dsf", true)
 
+@kotlinx.serialization.Serializable
 internal data class MusicTags(
     val title: String? = null,
     val artist: String? = null,

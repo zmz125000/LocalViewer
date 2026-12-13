@@ -2788,6 +2788,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             }
                         }
                         val music = rememberMusicFolder(
+                            folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
                             files = files,
                             group = autoMode && !folderSelect.selecting,
                             covers = filteredEntries.filterIsInstance<BrowseEntryRemote.RegularFile>(),
