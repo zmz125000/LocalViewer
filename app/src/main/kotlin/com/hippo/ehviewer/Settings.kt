@@ -1169,6 +1169,28 @@ object Settings : DataStorePreferences(null) {
     internal val media3PlayerCrop = boolPref("media3_player_crop", false)
     internal val media3VideoLoopMode = intPref("media3_video_end_mode", 3)
 
+    internal val musicDock = boolPref("music_dock", false)
+    internal val musicAutoDock = boolPref("music_auto_dock", true)
+    internal val musicBackground = boolPref("music_background", true)
+    internal val musicPauseForVideo = boolPref("music_pause_for_video", true)
+    internal val musicSeamless = boolPref("music_seamless", true)
+    internal val musicResumeProgress = boolPref("music_resume_progress", true)
+    internal val musicPlayHistory = boolPref("music_play_history", false)
+    internal val musicPlayFolder = boolPref("music_play_folder", false)
+    internal val musicOutput = stringPref("music_output", "System")
+    internal val musicPlayerVisible = boolPref("music_player_visible", false)
+    internal val musicQueueCleared = boolPref("music_queue_cleared", false)
+
+    internal fun saveMusicDock(auto: Boolean, dock: Boolean) = edit { prefs ->
+        prefs[musicAutoDock] = auto
+        prefs[musicDock] = dock
+    }
+
+    internal fun saveMusicSession(visible: Boolean, cleared: Boolean) = edit { prefs ->
+        prefs[musicPlayerVisible] = visible
+        prefs[musicQueueCleared] = cleared
+    }
+
     /**
      * Coil decode size vs shorter screen edge:
      * 0=1.5x, 1=2x, 2=2.5x, 3=3x, 4=original

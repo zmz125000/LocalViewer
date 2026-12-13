@@ -28,7 +28,9 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import com.ehviewer.core.model.BaseGalleryInfo
+import com.ehviewer.core.preferences.Snapshot
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 internal val LocalOpenMusicFolder = androidx.compose.runtime.compositionLocalOf<(com.hippo.ehviewer.library.LocalHistoryTarget) -> Unit> { error("Missing folder navigation") }
@@ -51,7 +54,10 @@ internal enum class MusicOutput(val label: Int) {
 }
 
 @UnstableApi
-internal class MusicPlayer(private val context: Application) {
+internal class MusicPlayer(
+    private val context: Application,
+    initial: Snapshot = runBlocking { Settings.snapshot() },
+) {
     private val scope = kotlinx.coroutines.MainScope()
     var bounds = androidx.compose.ui.geometry.Rect.Zero
     private var mainScreen by mutableStateOf(false)
@@ -68,20 +74,29 @@ internal class MusicPlayer(private val context: Application) {
     var visible by mutableStateOf(false)
         private set
     var showAlbums by mutableStateOf(false)
+    private var restoreVisible = initial[Settings.musicPlayerVisible]
+    private var queueCleared = initial[Settings.musicQueueCleared]
+
+    private fun saveSession(show: Boolean, cleared: Boolean) {
+        restoreVisible = show
+        queueCleared = cleared
+        Settings.saveMusicSession(show, cleared)
+    }
+
     fun restoreIfOpen() {
-        if (visible || !preferences.getBoolean("visible", false)) return
+        if (visible || !restoreVisible) return
         visible = true
         showAlbums = false
-        if (!preferences.getBoolean("queueCleared", false)) loadAlbum(null)
+        if (!queueCleared) loadAlbum(null)
     }
 
     fun show() {
         visible = true
-        preferences.edit().putBoolean("visible", true).apply()
+        saveSession(show = true, cleared = queueCleared)
         hiddenByScroll = false
         expanded = true
         showAlbums = queue.isEmpty()
-        if (queue.isEmpty() && !loadingAlbum && !preferences.getBoolean("queueCleared", false)) loadAlbum(null)
+        if (queue.isEmpty() && !loadingAlbum && !queueCleared) loadAlbum(null)
     }
 
     private var albumJob: Job? = null
@@ -134,52 +149,51 @@ internal class MusicPlayer(private val context: Application) {
     val pinnedHeight get() = if (docked) 0.dp else height
     private val manager = context.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-    private val preferences = context.getSharedPreferences("music", 0)
-    private var preferDock by mutableStateOf(preferences.getBoolean("dock", false))
+    private var preferDock by mutableStateOf(initial[Settings.musicDock])
 
-    var autoDock by mutableStateOf(preferences.getBoolean("autoDock", true))
+    var autoDock by mutableStateOf(initial[Settings.musicAutoDock])
         private set
-    var background by mutableStateOf(preferences.getBoolean("background", true))
+    var background by mutableStateOf(initial[Settings.musicBackground])
         private set
-    var pauseForVideo by mutableStateOf(preferences.getBoolean("pauseForVideo", true))
-        private set
-
-    var seamless by mutableStateOf(preferences.getBoolean("seamless", true))
+    var pauseForVideo by mutableStateOf(initial[Settings.musicPauseForVideo])
         private set
 
-    var resumeProgress by mutableStateOf(preferences.getBoolean("resumeProgress", true))
+    var seamless by mutableStateOf(initial[Settings.musicSeamless])
+        private set
+
+    var resumeProgress by mutableStateOf(initial[Settings.musicResumeProgress])
         private set
 
     fun toggleResumeProgress() {
         resumeProgress = !resumeProgress
-        preferences.edit().putBoolean("resumeProgress", resumeProgress).apply()
+        Settings.musicResumeProgress.value = resumeProgress
     }
 
-    var playHistory by mutableStateOf(preferences.getBoolean("playHistory", false))
+    var playHistory by mutableStateOf(initial[Settings.musicPlayHistory])
         private set
     private var continuation: Job? = null
     private var remainingHistory: Set<Long>? = null
 
     fun togglePlayHistory() {
         playHistory = !playHistory
-        preferences.edit().putBoolean("playHistory", playHistory).apply()
+        Settings.musicPlayHistory.value = playHistory
         if (!playHistory) {
             continuation?.cancel()
             remainingHistory = null
         }
     }
 
-    var playFolder by mutableStateOf(preferences.getBoolean("playFolder", false))
+    var playFolder by mutableStateOf(initial[Settings.musicPlayFolder])
         private set
 
     fun togglePlayFolder() {
         playFolder = !playFolder
-        preferences.edit().putBoolean("playFolder", playFolder).apply()
+        Settings.musicPlayFolder.value = playFolder
     }
 
     fun toggleSeamless() {
         seamless = !seamless
-        preferences.edit().putBoolean("seamless", seamless).apply()
+        Settings.musicSeamless.value = seamless
         engine?.let(::updateNextTrack)
     }
 
@@ -199,7 +213,7 @@ internal class MusicPlayer(private val context: Application) {
         expanded = false
         preferDock = !docked
         undockedHere = !preferDock && forceDock
-        preferences.edit().putBoolean("dock", preferDock).apply()
+        Settings.musicDock.value = preferDock
         hiddenByScroll = false
     }
 
@@ -209,18 +223,18 @@ internal class MusicPlayer(private val context: Application) {
         undockedHere = false
         if (autoDock) preferDock = false
         if (previous != docked) expanded = false
-        preferences.edit().putBoolean("autoDock", autoDock).putBoolean("dock", preferDock).apply()
+        Settings.saveMusicDock(autoDock, preferDock)
     }
 
     fun toggleBackground() {
         background = !background
-        preferences.edit().putBoolean("background", background).apply()
+        Settings.musicBackground.value = background
         updateInterruption()
     }
 
     fun toggleVideo() {
         pauseForVideo = !pauseForVideo
-        preferences.edit().putBoolean("pauseForVideo", pauseForVideo).apply()
+        Settings.musicPauseForVideo.value = pauseForVideo
         updateInterruption()
     }
 
@@ -306,7 +320,7 @@ internal class MusicPlayer(private val context: Application) {
     var configuring by mutableStateOf(false)
         private set
     private var clearMixer: (() -> Unit)? = null
-    var output by mutableStateOf(MusicOutput.entries.firstOrNull { it.name == preferences.getString("output", null) } ?: MusicOutput.System)
+    var output by mutableStateOf(MusicOutput.entries.firstOrNull { it.name == initial[Settings.musicOutput] } ?: MusicOutput.System)
         private set
     var queue by mutableStateOf(emptyList<MusicTrack>())
         private set
@@ -343,7 +357,7 @@ internal class MusicPlayer(private val context: Application) {
         release()
         hiddenByScroll = false
         visible = true
-        preferences.edit().putBoolean("visible", true).remove("queueCleared").apply()
+        saveSession(show = true, cleared = false)
         queue = tracks
         index = start
         if (autoplay) ensureService()
@@ -413,7 +427,7 @@ internal class MusicPlayer(private val context: Application) {
         val position = engine?.currentPosition ?: 0L
         val play = failure != null || configuring || (!pausing && engine?.playWhenReady != false)
         output = value
-        preferences.edit().putString("output", value.name).apply()
+        Settings.musicOutput.value = value.name
         select(index, position, play)
     }
 
@@ -678,7 +692,7 @@ internal class MusicPlayer(private val context: Application) {
     }
 
     fun clearPlaylist() {
-        preferences.edit().putBoolean("queueCleared", true).apply()
+        saveSession(show = visible, cleared = true)
         stopQueue()
         showAlbums = true
     }
@@ -696,7 +710,7 @@ internal class MusicPlayer(private val context: Application) {
     }
 
     fun close(dismiss: Boolean = true) {
-        if (dismiss) preferences.edit().putBoolean("visible", false).remove("queueCleared").apply()
+        if (dismiss) saveSession(show = false, cleared = false)
         stopQueue()
         expanded = false
         height = 0.dp
