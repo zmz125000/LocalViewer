@@ -19,6 +19,8 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+internal class UnsupportedUsbRate(val rate: Int) : IllegalStateException("No compatible USB Audio profile for $rate Hz")
+
 @Keep
 internal object UsbIso {
     external fun speed(fd: Int): Int
@@ -168,7 +170,7 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
                 return
             }
         }
-        error("No compatible USB Audio profile for ${format.sampleRate} Hz")
+        throw UnsupportedUsbRate(format.sampleRate)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {

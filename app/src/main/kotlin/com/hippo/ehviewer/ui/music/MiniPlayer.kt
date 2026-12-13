@@ -141,7 +141,10 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             val audio = engine.audioFormat
             format = listOfNotNull(
                 track.name.substringAfterLast('.').uppercase(),
-                (audio?.sampleRate ?: tags.rate)?.takeIf { it > 0 }?.let { "$it Hz" },
+                (audio?.sampleRate ?: tags.rate)?.takeIf { it > 0 }?.let { rate ->
+                    val khz = (rate / 1000.0).toString().removeSuffix(".0")
+                    "$khz kHz"
+                },
                 audio?.channelCount?.takeIf { it > 0 }?.let { "$it ch" },
                 audio?.bitrate?.takeIf { it > 0 }?.let { "${it / 1000} kbps" },
             ).joinToString(" · ")
@@ -240,7 +243,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MusicArt(tags.art, Modifier.size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
+                    MusicArt(tags.art, Modifier.padding(start = 2.dp).size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
                     Column(Modifier.padding(start = 8.dp)) {
                         Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(

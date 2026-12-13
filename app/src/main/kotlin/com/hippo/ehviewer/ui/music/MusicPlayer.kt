@@ -647,20 +647,29 @@ internal class MusicPlayer(
         }
     }
 
-    private fun fileSource(at: Int): MediaSource {
+    private fun fileSource(at: Int, hostRateLimit: Int = 352800): MediaSource {
         val track = queue[at]
         val dop = activeOutput.usesDop(track)
+        val pcmRates = when {
+            !track.isDsd || dop -> emptyList()
+            activeOutput == MusicOutput.UsbHostPcm -> DsfPcmSource.DSD_PCM_RATES.filter { it <= hostRateLimit }
+            activeOutput.usesUsb -> {
+                val supported = usbDevice()?.sampleRates
+                DsfPcmSource.DSD_PCM_RATES.filter { supported != null && it in supported }
+            }
+            else -> emptyList()
+        }
         val remote = if (track.source is com.hippo.ehviewer.ui.main.BrowseCover.Local) {
             null
         } else {
-            MusicPlaybackSource { track.playbackSource(dop = dop) }.also { remoteSources[at] = it }
+            MusicPlaybackSource { track.playbackSource(dop = dop, pcmRates = pcmRates) }.also { remoteSources[at] = it }
         }
         val defaults = DefaultExtractorsFactory()
         val extractors = when (track.name.substringAfterLast('.').lowercase()) {
             "dts", "dtshd" -> ExtractorsFactory { arrayOf(RawDtsExtractor(), *defaults.createExtractors()) }
             else -> defaults
         }
-        val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource(dop = dop) }
+        val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource(dop = dop, pcmRates = pcmRates) }
         val source = ProgressiveMediaSource.Factory(data, extractors)
             .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
         val entry = track.entry ?: return source
@@ -689,7 +698,7 @@ internal class MusicPlayer(
 
     private var usbStartup: Job? = null
 
-    private fun startPlayer(next: Int, position: Long, play: Boolean, retryUsb: Boolean = true) {
+    private fun startPlayer(next: Int, position: Long, play: Boolean, retryUsb: Boolean = true, hostRateLimit: Int = 352800) {
         val track = queue.getOrNull(next) ?: return
         if (play) ensureService()
         release()
@@ -819,13 +828,26 @@ internal class MusicPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (engine !== player) return
+                if (activeOutput == MusicOutput.UsbHostPcm && track.isDsd && !audioStarted) {
+                    val rejected = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<UnsupportedUsbRate>().firstOrNull()
+                    if (rejected != null && rejected.rate in 44101..hostRateLimit) {
+                        // Rebuild the WAV source and filter only after all USB profiles rejected this rate.
+                        android.os.Handler(player.applicationLooper).post {
+                            if (engine === player && player.playWhenReady && usbManager?.audioDevice() == host) {
+                                startPlayer(next, position, true, hostRateLimit = rejected.rate / 2)
+                            }
+                        }
+                        return
+                    }
+                }
                 failure = if (host != null && error.errorCode in 5000..5999) context.getString(R.string.music_usb_host_failed) else error.errorCodeName
             }
         })
         if (track.streamUrl != null) {
             player.setMediaItem(MediaItem.fromUri(track.streamUrl), position)
         } else {
-            player.setMediaSource(fileSource(index), position)
+            player.setMediaSource(fileSource(index, hostRateLimit), position)
             updateNextTrack(player)
         }
         player.playWhenReady = play

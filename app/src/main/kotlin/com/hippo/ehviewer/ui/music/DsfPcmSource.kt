@@ -5,8 +5,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
-/** Seekable stereo DSD to 88.2 kHz PCM or a private payload for the USB DoP sink. */
-internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop: Boolean = false, private val layout: StereoDsd? = null) : ArchiveByteSource {
+/** Seekable stereo DSD to PCM or a private payload for the USB DoP sink. */
+internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop: Boolean = false, private val layout: StereoDsd? = null, pcmRates: List<Int> = emptyList()) : ArchiveByteSource {
     private val reverseBits: Boolean
     private val metadataOffset: Long
     private val bytesPerSample: Int
@@ -39,7 +39,8 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
         require(rate in listOf(2822400, 5644800, 11289600))
         // The private USB sink adds alternating DoP markers after seeks and buffering.
         // This intermediate 16-bit payload must never reach a system AudioTrack.
-        val outputRate = if (dop) rate / 16 else OUTPUT_RATE
+        // Preserve at least 32 DSD samples per PCM frame. Stay in the 44.1 kHz family.
+        val outputRate = if (dop) rate / 16 else pcmRates.firstOrNull { it <= rate / 32 && it in DSD_PCM_RATES } ?: OUTPUT_RATE
         bytesPerSample = rate / outputRate / 8
         val length = count / (bytesPerSample * 8) * 4
         require(length in 1..(Int.MAX_VALUE - 44).toLong())
@@ -165,6 +166,7 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
     override fun close() = raw.close()
 
     companion object {
+        val DSD_PCM_RATES = listOf(352800, 176400, 88200, 44100)
         private const val BLOCK = 4096
         private const val OUTPUT_RATE = 88200
     }
