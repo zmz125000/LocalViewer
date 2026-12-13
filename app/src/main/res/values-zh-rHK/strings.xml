@@ -4,8 +4,11 @@
     <string name="music_system">系統音訊輸出</string>
     <string name="music_float">高解像度 · 浮點 PCM</string>
     <string name="music_usb">USB DAC · 優先使用浮點 PCM</string>
-    <string name="music_usb_host">USB 主機驅動程式 · PCM / DoP（實驗性）</string>
-    <string name="music_usb_host_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。DSF 檔案需要支援 DoP 的 DAC，否則可能產生噪音。</string>
+    <string name="music_audio_output">音訊輸出</string>
+    <string name="music_usb_host_pcm">USB 主機驅動程式 · PCM</string>
+    <string name="music_usb_host">USB 主機驅動程式 · PCM / DoP</string>
+    <string name="music_usb_pcm_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。</string>
+    <string name="music_usb_host_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。DSD 檔案需要支援 DoP 的 DAC，否則可能產生噪音。</string>
     <string name="music_usb_host_failed">無法啟動 USB 音訊，請檢查權限和 DAC 支援的格式。</string>
     <string name="music_direct">USB 直通 · 位元完美 PCM</string>
     <string name="music_no_usb">已儲存 USB 偏好設定，連接 DAC 後將自動套用。</string>

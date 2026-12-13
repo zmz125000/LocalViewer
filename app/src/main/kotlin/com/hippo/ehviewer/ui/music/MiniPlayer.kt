@@ -395,11 +395,13 @@ private fun AlbumButton(player: MusicPlayer) {
     }
 }
 
+private enum class PlayerMenu { Settings, Audio, File }
+
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
     var options by remember { mutableStateOf(false) }
-    var confirmHost by remember { mutableStateOf(false) }
-    var choosingMode by remember { mutableStateOf(false) }
+    var confirmHost by remember { mutableStateOf<MusicOutput?>(null) }
+    var menu by remember { mutableStateOf(PlayerMenu.Settings) }
     var confirm by remember { mutableStateOf(false) }
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     fun toggleDocking(change: () -> Unit) {
@@ -407,18 +409,18 @@ private fun PlayerSettings(player: MusicPlayer) {
         change()
         if (wasDocked && !player.docked) panel.close()
     }
-    if (confirmHost) {
+    confirmHost?.let { output ->
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmHost = false },
-            text = { Text(stringResource(R.string.music_usb_host_warning)) },
+            onDismissRequest = { confirmHost = null },
+            text = { Text(stringResource(if (output == MusicOutput.UsbHost) R.string.music_usb_host_warning else R.string.music_usb_pcm_warning)) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
-                    confirmHost = false
-                    player.changeOutput(MusicOutput.UsbHost)
+                    confirmHost = null
+                    player.changeOutput(output)
                 }) { Text(stringResource(android.R.string.ok)) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { confirmHost = false }) { Text(stringResource(android.R.string.cancel)) }
+                androidx.compose.material3.TextButton(onClick = { confirmHost = null }) { Text(stringResource(android.R.string.cancel)) }
             },
         )
     }
@@ -438,7 +440,7 @@ private fun PlayerSettings(player: MusicPlayer) {
         )
     }
     IconButton(onClick = {
-        choosingMode = false
+        menu = PlayerMenu.Settings
         options = true
     }) {
         Icon(Icons.Default.Tune, stringResource(R.string.music_settings))
@@ -455,38 +457,46 @@ private fun PlayerSettings(player: MusicPlayer) {
                     },
                 )
             }
-            if (choosingMode) {
+            if (menu == PlayerMenu.Audio) {
+                MusicOutput.entries.forEach { value ->
+                    option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
+                        if (value.usesHost) confirmHost = value else player.changeOutput(value)
+                    }
+                }
+                return@DropdownMenu
+            }
+            if (menu == PlayerMenu.File) {
                 MusicOpenMode.entries.forEach { mode ->
                     option(mode.label, player.openMode == mode) { player.changeOpenMode(mode) }
                 }
                 return@DropdownMenu
             }
+            @Composable
+            fun selector(label: Int, selected: Int, destination: PlayerMenu) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(label))
+                            Text(stringResource(selected), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    onClick = { menu = destination },
+                )
+            }
+            selector(R.string.music_audio_output, player.output.label, PlayerMenu.Audio)
+            selector(R.string.music_open_mode, player.openMode.label, PlayerMenu.File)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
             option(R.string.music_play_history, player.playHistory, action = player::togglePlayHistory)
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(stringResource(R.string.music_open_mode))
-                        Text(stringResource(player.openMode.label), style = MaterialTheme.typography.bodySmall)
-                    }
-                },
-                onClick = { choosingMode = true },
-            )
             option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             option(R.string.music_background, player.background, action = player::toggleBackground)
             option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
             option(R.string.music_close, false) { player.close() }
             option(R.string.music_clear, false) { confirm = true }
-            MusicOutput.entries.forEach { value ->
-                option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
-                    if (value == MusicOutput.UsbHost) confirmHost = true else player.changeOutput(value)
-                }
-            }
         }
     }
 }

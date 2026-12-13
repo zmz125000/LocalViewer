@@ -42,7 +42,7 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
         else -> null
     }
     if (playlist == null && !tags.cue.isNullOrEmpty()) {
-        return LocalHistory.musicAlbumInfo(target, tags.albumTitle(name, tags.cue.first()) + " (cue)", "embedded:$name")
+        return LocalHistory.musicAlbumInfo(target, tags.albumTitle(name, tags.cue.first()) + if (isDisc) " (SACD)" else " (cue)", "embedded:$name")
             .apply { thumbKey = artwork }
     }
     if (playlist != null) {
@@ -138,6 +138,7 @@ internal object MusicHistory {
             else -> null
         }
         val file = MusicTrack(name, origin, 0, 0)
+        if (file.isDisc) return file.embeddedAlbum(file.readTags(ProbePriority.Playback))?.tracks.orEmpty()
         val files = when (origin) {
             is BrowseCover.Local -> LocalFolderListing.listDirectorySync(requireNotNull(origin.path.parent))
                 .filterIsInstance<BrowseEntry.RegularFile>().associate { it.name to BrowseCover.Local(it.path) }

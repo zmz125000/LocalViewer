@@ -63,10 +63,14 @@ internal enum class MusicOutput(val label: Int) {
     FloatPcm(R.string.music_float),
     Usb(R.string.music_usb),
     UsbDirect(R.string.music_direct),
+    UsbHostPcm(R.string.music_usb_host_pcm),
     UsbHost(R.string.music_usb_host),
     ;
 
-    val usesUsb get() = this == Usb || this == UsbDirect || this == UsbHost
+    val usesHost get() = this == UsbHost || this == UsbHostPcm
+    val usesUsb get() = this == Usb || this == UsbDirect || usesHost
+
+    fun usesDop(track: MusicTrack) = this == UsbHost && track.isDsd
 }
 
 internal data class MusicOutputs(val preferred: MusicOutput, val fallback: MusicOutput) {
@@ -317,7 +321,7 @@ internal class MusicPlayer(
     private fun fadePlayback(player: ExoPlayer, play: Boolean) {
         fade?.cancel()
         pausing = !play
-        if (activeOutput == MusicOutput.UsbDirect || activeOutput == MusicOutput.UsbHost || (!play && !player.isPlaying)) {
+        if (activeOutput == MusicOutput.UsbDirect || activeOutput.usesHost || (!play && !player.isPlaying)) {
             pausing = false
             player.playWhenReady = play
             return
@@ -543,7 +547,7 @@ internal class MusicPlayer(
     }
 
     fun changeOutput(value: MusicOutput) {
-        val connected = if (value == MusicOutput.UsbHost || outputs.preferred == MusicOutput.UsbHost) usbManager?.audioDevice() != null else usbDevice() != null
+        val connected = if (value.usesHost || outputs.preferred.usesHost) usbManager?.audioDevice() != null else usbDevice() != null
         val previous = outputs
         val selected = outputs.choose(value, connected)
         if (selected == previous && value == output) return
@@ -645,7 +649,7 @@ internal class MusicPlayer(
 
     private fun fileSource(at: Int): MediaSource {
         val track = queue[at]
-        val dop = activeOutput == MusicOutput.UsbHost && track.name.endsWith(".dsf", true)
+        val dop = activeOutput.usesDop(track)
         val remote = if (track.source is com.hippo.ehviewer.ui.main.BrowseCover.Local) {
             null
         } else {
@@ -691,8 +695,8 @@ internal class MusicPlayer(
         release()
         index = next
         failure = null
-        val host = if (outputs.preferred == MusicOutput.UsbHost) usbManager?.audioDevice() else null
-        val usb = if (outputs.preferred.usesUsb && outputs.preferred != MusicOutput.UsbHost) usbDevice() else null
+        val host = if (outputs.preferred.usesHost) usbManager?.audioDevice() else null
+        val usb = if (outputs.preferred.usesUsb && !outputs.preferred.usesHost) usbDevice() else null
         activeOutput = outputs.active(usb != null || host != null)
         usbDirectRequested = activeOutput == MusicOutput.UsbDirect || host != null
         if (activeOutput == MusicOutput.UsbDirect && usb != null) {
@@ -708,7 +712,7 @@ internal class MusicPlayer(
         }
         val factory = (
             if (host != null) {
-                UsbHostFactory(context, host, track.streamUrl == null && track.name.endsWith(".dsf", true))
+                UsbHostFactory(context, host, activeOutput.usesDop(track))
             } else {
                 directProcessor?.factory(context) ?: DefaultRenderersFactory(context)
             }
@@ -731,7 +735,7 @@ internal class MusicPlayer(
         // detachment instead for the exclusive USB sink.
         player.setHandleAudioBecomingNoisy(host == null)
         if (usb != null) player.setPreferredAudioDevice(usb)
-        if (outputs.preferred.usesUsb && outputs.preferred != MusicOutput.UsbHost) watchUsb(player, usb)
+        if (outputs.preferred.usesUsb && !outputs.preferred.usesHost) watchUsb(player, usb)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         var audioStarted = false

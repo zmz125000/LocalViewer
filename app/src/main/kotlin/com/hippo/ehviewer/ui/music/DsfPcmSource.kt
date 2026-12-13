@@ -1,13 +1,12 @@
 package com.hippo.ehviewer.ui.music
 
 import com.hippo.ehviewer.library.ArchiveByteSource
-import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
-/** Seekable DSF to 88.2 kHz stereo PCM. Each block includes the filter history for independent seeks. */
-internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop: Boolean = false) : ArchiveByteSource {
+/** Seekable stereo DSD to 88.2 kHz PCM or a private payload for the USB DoP sink. */
+internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop: Boolean = false, private val layout: StereoDsd? = null) : ArchiveByteSource {
     private val reverseBits: Boolean
     private val metadataOffset: Long
     private val bytesPerSample: Int
@@ -18,21 +17,30 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
     private val filter: List<IntArray>
 
     init {
-        val info = ByteBuffer.wrap(readFully(0, 92)).order(ByteOrder.LITTLE_ENDIAN)
-        require(String(info.array(), 0, 4) == "DSD " && String(info.array(), 80, 4) == "data")
-        require(info.getInt(40) == 0 && info.getInt(52) == 2 && info.getInt(72) == BLOCK)
-        metadataOffset = info.getLong(20)
-        val rate = info.getInt(56)
+        val rate: Int
+        val count: Long
+        if (layout != null) {
+            rate = layout.rate
+            count = layout.length * 4
+            metadataOffset = layout.id3
+            reverseBits = false
+        } else {
+            val info = ByteBuffer.wrap(raw.dsdBytes(0, 92)).order(ByteOrder.LITTLE_ENDIAN)
+            require(String(info.array(), 0, 4) == "DSD " && String(info.array(), 80, 4) == "data")
+            require(info.getInt(40) == 0 && info.getInt(52) == 2 && info.getInt(72) == BLOCK)
+            metadataOffset = info.getLong(20)
+            rate = info.getInt(56)
+            val bits = info.getInt(60)
+            require(bits == 1 || bits == 8)
+            reverseBits = bits == 1
+            count = info.getLong(64)
+            require(count in 1..(raw.size - 92) * 4)
+        }
         require(rate in listOf(2822400, 5644800, 11289600))
-        val bits = info.getInt(60)
-        require(bits == 1 || bits == 8)
-        reverseBits = bits == 1
         // The private USB sink adds alternating DoP markers after seeks and buffering.
         // This intermediate 16-bit payload must never reach a system AudioTrack.
         val outputRate = if (dop) rate / 16 else OUTPUT_RATE
         bytesPerSample = rate / outputRate / 8
-        val count = info.getLong(64)
-        require(count in 1..(raw.size - 92) * 4)
         val length = count / (bytesPerSample * 8) * 4
         require(length in 1..(Int.MAX_VALUE - 44).toLong())
         size = length + 44
@@ -68,7 +76,7 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
                 IntArray(256) { byte ->
                     var sum = 0.0
                     for (j in 0..7) {
-                        val bit = if (bits == 1) j else 7 - j
+                        val bit = if (reverseBits) j else 7 - j
                         val weight = weights.getOrNull(i * 8 + j) ?: 0.0
                         sum += if (byte and (1 shl bit) == 0) -weight else weight
                     }
@@ -80,25 +88,30 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
 
     fun id3(): ByteArray? {
         if (metadataOffset !in 92..raw.size - 10) return null
-        val length = raw.size - metadataOffset
+        val length = layout?.id3Size?.toLong() ?: (raw.size - metadataOffset)
         if (length > 16 * 1024 * 1024) return null
-        return readFully(metadataOffset, length.toInt())
-    }
-
-    private fun readFully(offset: Long, length: Int): ByteArray {
-        val result = ByteArray(length)
-        var done = 0
-        while (done < length) {
-            val n = raw.readAt(offset + done, result, done, length - done)
-            if (n <= 0) throw EOFException()
-            done += n
-        }
-        return result
+        return raw.dsdBytes(metadataOffset, length.toInt())
     }
 
     private fun decode(index: Long) {
-        val start = 92 + index * BLOCK * 2
-        val input = readFully(start, BLOCK * 2)
+        val offset = index * BLOCK * 2
+        val start = 92 + offset
+        val history = if (dop || index == 0L) 0 else filter.size - bytesPerSample
+        val input = if (layout == null) {
+            raw.dsdBytes(start, BLOCK * 2)
+        } else {
+            // Read the preceding filter window with this block, including after random seeks.
+            val length = minOf(BLOCK * 2L, layout.length - offset).toInt()
+            val bytes = layout.read(raw, offset - history * 2, length + history * 2)
+            val planar = ByteArray(BLOCK * 2 + history * 2) { 0x69 }
+            for (i in bytes.indices) {
+                val sample = i / 2 - history
+                val channel = i and 1
+                val pos = if (sample >= 0) channel * BLOCK + sample else BLOCK * 2 + (channel + 1) * history + sample
+                planar[pos] = bytes[i]
+            }
+            planar
+        }
         if (dop) {
             for (channel in 0..1) {
                 for (i in 0 until BLOCK) {
@@ -110,11 +123,18 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
             cachedIndex = index
             return
         }
-        val history = filter.size - bytesPerSample
+        val window = filter.size - bytesPerSample
         for (channel in 0..1) {
-            val data = ByteArray(BLOCK + history) { 0x69 }
-            if (index > 0) readFully(start - (1 - channel) * BLOCK - history, history).copyInto(data)
-            input.copyInto(data, history, channel * BLOCK, (channel + 1) * BLOCK)
+            val data = ByteArray(BLOCK + window) { 0x69 }
+            if (history > 0) {
+                if (layout == null) {
+                    raw.dsdBytes(start - (1 - channel) * BLOCK - history, history).copyInto(data)
+                } else {
+                    val pos = BLOCK * 2 + channel * history
+                    input.copyInto(data, 0, pos, pos + history)
+                }
+            }
+            input.copyInto(data, window, channel * BLOCK, (channel + 1) * BLOCK)
             for (frame in 0 until BLOCK / bytesPerSample) {
                 var sample = 0
                 for (i in filter.indices) sample += filter[i][data[frame * bytesPerSample + i].toInt() and 255]
