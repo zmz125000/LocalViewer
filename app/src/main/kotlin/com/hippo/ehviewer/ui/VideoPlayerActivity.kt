@@ -66,6 +66,8 @@ import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
+import com.hippo.ehviewer.ui.player.DeinterlaceMode
+import com.hippo.ehviewer.ui.player.FieldOrder
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.Media3AudioBoostProcessor
@@ -119,6 +121,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var trackSupportsHdrToneMapping: Boolean? = null
     private var wideColorOutputFailed = false
     private var hdrToneMappingFailed = false
+    private var deinterlace = DeinterlaceMode.OFF
+    private var fieldOrder = FieldOrder.AUTO
     private var playerAudioMode = Settings.MEDIA3_AUDIO_DEVICE
     private var defaultTrackSelection = TrackSelectionParameters.DEFAULT
     private var audioBoostDb = 0
@@ -395,7 +399,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         findViewById<ImageButton>(R.id.video_audio_output).apply {
             tooltipText = contentDescription
-            setOnClickListener(::showAudioOutputMenu)
+            setOnClickListener(::showAudioVideoMenu)
         }
         findViewById<ImageButton>(R.id.video_volume).apply {
             tooltipText = contentDescription
@@ -489,13 +493,48 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun showAudioOutputMenu(anchor: View) {
+    private fun showAudioVideoMenu(anchor: View) {
+        val labels = listOf(
+            getString(com.ehviewer.core.i18n.R.string.settings_media3_audio_downmixing),
+            getString(R.string.video_deinterlace, getString(deinterlace.label)),
+            getString(R.string.video_field_order, getString(fieldOrder.label)),
+        )
+        playerView?.showControlMenu(anchor, labels, -1, wrapText = true) { index ->
+            when (index) {
+                0 -> showDownmixingMenu(anchor)
+                1 -> showDeinterlaceMenu(anchor)
+                2 -> showFieldOrderMenu(anchor)
+            }
+        }
+    }
+
+    private fun showDownmixingMenu(anchor: View) {
         val labels = resources.getStringArray(R.array.media3_audio_downmixing_entries)
         val modes = resources.getIntArray(R.array.media3_audio_downmixing_values)
-        playerView?.showControlMenu(anchor, labels.asList(), modes.indexOf(playerAudioMode)) { index ->
+        playerView?.showControlMenu(anchor, labels.asList(), modes.indexOf(playerAudioMode), wrapText = true) { index ->
             val mode = modes[index]
             if (mode == playerAudioMode || restartCurrentMediaItem(playerHdrMode, mode)) {
                 Settings.media3AudioDownmixing.value = mode
+            }
+        }
+    }
+
+    private fun showDeinterlaceMenu(anchor: View) {
+        val choices = DeinterlaceMode.entries
+        playerView?.showControlMenu(anchor, choices.map { getString(it.label) }, deinterlace.ordinal, wrapText = true) { index ->
+            val previous = deinterlace
+            deinterlace = choices[index]
+            if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) deinterlace = previous
+        }
+    }
+
+    private fun showFieldOrderMenu(anchor: View) {
+        val choices = FieldOrder.entries
+        playerView?.showControlMenu(anchor, choices.map { getString(it.label) }, fieldOrder.ordinal) { index ->
+            val previous = fieldOrder
+            fieldOrder = choices[index]
+            if (previous != fieldOrder && deinterlace != DeinterlaceMode.OFF && !restartCurrentMediaItem(playerHdrMode)) {
+                fieldOrder = previous
             }
         }
     }
@@ -632,7 +671,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 androidx.media3.ui.R.id.exo_audio_track -> view.showTrackMenu(anchor, C.TRACK_TYPE_AUDIO)
                 R.id.video_subtitle -> view.showTrackMenu(anchor, C.TRACK_TYPE_TEXT)
                 R.id.video_audio_boost -> showAudioBoostMenu(anchor)
-                R.id.video_audio_output -> showAudioOutputMenu(anchor)
+                R.id.video_audio_output -> showAudioVideoMenu(anchor)
                 R.id.video_playback_speed -> view.showPlaybackSpeedMenu(anchor)
                 R.id.video_hdr -> showHdrMenu(anchor)
                 R.id.video_playlist -> showPlaylist(anchor)
@@ -1114,7 +1153,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             audioOutputMode
         }
         val boost = if (boostDb > 0) Media3AudioBoostProcessor(boostDb) else null
-        val renderersFactory = Media3AudioRenderersFactory(this, audioMode, hdrMode, boost)
+        val renderersFactory = Media3AudioRenderersFactory(this, audioMode, hdrMode, deinterlace, fieldOrder, boost)
         val builder = ExoPlayer.Builder(this, renderersFactory)
             .setPlaybackLooper(playbackThread.value.looper)
             .setAudioAttributes(
@@ -1208,7 +1247,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                         Log.w("VideoPlayer", "Playback thread at $timeoutReason (HDR mode $hdrMode, network=$network)", trace)
                     }
                     Log.e("VideoPlayer", "Media3 playback failed", error)
-                    if (player === exo && hdrMode != Settings.MEDIA3_HDR &&
+                    if (player === exo && (hdrMode != Settings.MEDIA3_HDR || deinterlace != DeinterlaceMode.OFF) &&
                         (
                             error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED ||
                                 error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED ||
@@ -1217,6 +1256,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                     ) {
                         playerView?.post {
                             if (player !== exo) return@post
+                            if (deinterlace != DeinterlaceMode.OFF) {
+                                deinterlace = DeinterlaceMode.OFF
+                                if (restartCurrentMediaItem(hdrMode)) return@post
+                            }
                             val sdrMode = Settings.media3SdrFallback(hdrMode)
                             if (sdrMode != hdrMode && error.errorCode != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED) {
                                 wideColorOutputFailed = true
@@ -1237,9 +1280,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             previous?.let { exo.playbackParameters = it.playbackParameters }
             exo.repeatMode = videoRepeatMode()
             exo.setMediaItem(mediaItem, positionMs)
-            if (hdrMode != Settings.MEDIA3_HDR) {
-                // An empty effect list still enables the shader graph.
-                exo.setVideoEffects(emptyList())
+            val effects = deinterlace.effects(previous?.videoFormat?.frameRate ?: -1f, fieldOrder)
+            if (hdrMode != Settings.MEDIA3_HDR || effects.isNotEmpty()) {
+                // An empty effect list still enables the HDR shader graph.
+                exo.setVideoEffects(effects)
             }
             releasePlayer()
             player = exo

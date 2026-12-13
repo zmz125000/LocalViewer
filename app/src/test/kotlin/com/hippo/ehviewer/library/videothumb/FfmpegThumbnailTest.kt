@@ -62,7 +62,7 @@ class FfmpegThumbnailTest {
         assumeTrue(library != null && directory != null)
         System.load(requireNotNull(library))
         runBlocking {
-            for (ext in listOf("avi", "wmv", "flv", "vob", "mpg", "ogv", "mixed.mkv", "mkv", "mp4")) {
+            for (ext in listOf("dv.mov", "ts", "mjpg.avi", "mov", "avi", "wmv", "flv", "vob", "mpg", "ogv", "mixed.mkv", "mkv", "mp4")) {
                 val file = File(directory, "test.$ext")
                 var bytes = 0L
                 val source = object : ArchiveByteSource {
@@ -77,7 +77,7 @@ class FfmpegThumbnailTest {
                 }
                 source.use {
                     ByteBudget(8L shl 20).withLease(6L shl 20) { lease ->
-                        val indexed = ext == "mkv" || ext == "mp4"
+                        val indexed = ext == "mov" || ext == "mkv" || ext == "mp4"
                         val cache = BlockCache(ArchiveRangeSource(source, lease, 4 shl 20), if (indexed || ext == "mixed.mkv") BlockCache.DEFAULT_BLOCK else 65536)
                         FfmpegThumbnail(cache).use { ffmpeg ->
                             val index = if (indexed) VideoContainers.open(cache) else null
@@ -86,17 +86,17 @@ class FfmpegThumbnailTest {
                             for (attempt in times.indices.take(3)) {
                                 val pixels = if (index != null) {
                                     val frame = requireNotNull(index.keyframeNear(times[attempt]))
-                                    assertTrue(isHigh10Avc(null, frame.track.csd))
+                                    assertEquals(ext != "mov", isHigh10Avc(null, frame.track.csd))
                                     ffmpeg.decode(frame, 160)
                                 } else {
-                                    if (attempt == 0) assertTrue(runCatching { VideoContainers.open(cache) }.exceptionOrNull() is UnsupportedVideoException)
+                                    if (attempt == 0 && ext != "ts") assertTrue(runCatching { VideoContainers.open(cache) }.exceptionOrNull() is UnsupportedVideoException)
                                     assertTrue(ext, withTimeout(5000) { ffmpeg.fetch(lease) })
                                     ffmpeg.decode(160)
                                 }
                                 requireNotNull(pixels) { ext }
                                 assertEquals(ext, 160, pixels[0])
                                 assertEquals(ext, 120, pixels[1])
-                                score = frameScore(160, 120) { x, y -> pixels[2 + y * 160 + x] }
+                                score = frameScore(160, 120) { x, y -> pixels[3 + y * pixels[2] + x] }
                                 if (score >= MIN_VISIBLE_SAMPLES) {
                                     assertTrue(ext, pixels.toSet().size > 100)
                                     break

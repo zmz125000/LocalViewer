@@ -48,6 +48,7 @@ add_library(ffmpegJNI
 
 target_link_libraries(ffmpegJNI
                       PRIVATE android
+                      PRIVATE nativewindow
                       PRIVATE avformat
                       PRIVATE swresample
                       PRIVATE swscale
