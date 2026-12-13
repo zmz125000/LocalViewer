@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ClippingMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
@@ -103,6 +104,7 @@ internal class MusicPlayer(private val context: Application) {
                     tracks.isNullOrEmpty() -> albumUnavailable = true
                     append && queue.isNotEmpty() -> {
                         queue = queue + tracks
+                        engine?.let(::updateNextTrack)
                         showAlbums = false
                     }
                     else -> {
@@ -140,6 +142,15 @@ internal class MusicPlayer(private val context: Application) {
         private set
     var pauseForVideo by mutableStateOf(preferences.getBoolean("pauseForVideo", true))
         private set
+
+    var seamless by mutableStateOf(preferences.getBoolean("seamless", true))
+        private set
+
+    fun toggleSeamless() {
+        seamless = !seamless
+        preferences.edit().putBoolean("seamless", seamless).apply()
+        engine?.let(::updateNextTrack)
+    }
 
     fun toggleDock() {
         expanded = false
@@ -257,7 +268,7 @@ internal class MusicPlayer(private val context: Application) {
     var failure by mutableStateOf<String?>(null)
         private set
 
-    private var remoteSource: MusicPlaybackSource? = null
+    private val remoteSources = mutableMapOf<Int, MusicPlaybackSource>()
     private var opening: Job? = null
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
@@ -286,11 +297,11 @@ internal class MusicPlayer(private val context: Application) {
         }
     }
 
-    private fun saveProgress() {
+    private fun saveProgress(completed: Boolean = false) {
         val album = currentAlbum ?: return
         val player = engine ?: return
         val key = queue[index].progressKey
-        val position = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
+        val position = if (completed || player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 runCatching { MusicHistory.save(album, key, position) }
@@ -298,8 +309,15 @@ internal class MusicPlayer(private val context: Application) {
         }
     }
 
-    private fun recordPlayback(player: ExoPlayer, track: MusicTrack) {
+    private fun recordPlayback(player: ExoPlayer, track: MusicTrack, transition: Boolean = false) {
         progressJob = scope.launch {
+            // A continuous AudioTrack may not emit another audio-position-advancing event.
+            if (transition) {
+                while (!player.isPlaying || player.currentPosition <= 0) {
+                    if (player.playerError != null || player.playbackState == Player.STATE_ENDED) return@launch
+                    delay(if (player.isPlaying) 50L else 1000L)
+                }
+            }
             val info = withContext(Dispatchers.IO) { track.albumInfo() }
             if (!runCatching { MusicHistory.record(info) }.getOrDefault(false) || engine !== player) return@launch
             currentAlbum = info
@@ -343,6 +361,45 @@ internal class MusicPlayer(private val context: Application) {
         if (next !in queue.indices) return
         opening?.cancel()
         startPlayer(next, position, play)
+    }
+
+    private fun fileSource(at: Int): MediaSource {
+        val track = queue[at]
+        val remote = if (track.source is com.hippo.ehviewer.ui.main.BrowseCover.Local) {
+            null
+        } else {
+            MusicPlaybackSource { track.playbackSource() }.also { remoteSources[at] = it }
+        }
+        val defaults = DefaultExtractorsFactory()
+        val extractors = when (track.name.substringAfterLast('.').lowercase()) {
+            "dts", "dtshd" -> ExtractorsFactory { arrayOf(RawDtsExtractor(), *defaults.createExtractors()) }
+            else -> defaults
+        }
+        val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource() }
+        val source = ProgressiveMediaSource.Factory(data, extractors)
+            .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
+        val entry = track.entry ?: return source
+        if (entry.startUs == 0L && entry.endUs == null) return source
+        val clip = ClippingMediaSource.Builder(source).setStartPositionUs(entry.startUs)
+        entry.endUs?.let { clip.setEndPositionUs(it) }
+        return clip.build()
+    }
+
+    // Keep only the current file and one successor in Media3. USB Direct must
+    // negotiate mixer attributes per track, and URL streams may be live.
+    private fun updateNextTrack(player: ExoPlayer) {
+        if (player.mediaItemCount == 0 || player.playbackState == Player.STATE_ENDED) return
+        val next = index + 1
+        val preload = seamless && output != MusicOutput.UsbDirect && next in queue.indices &&
+            queue[index].streamUrl == null && queue[next].streamUrl == null
+        val network = remoteSources.containsKey(index) || (preload && queue[next].source !is com.hippo.ehviewer.ui.main.BrowseCover.Local)
+        player.setWakeMode(if (network || queue[index].streamUrl != null) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
+        if (preload && !player.hasNextMediaItem()) {
+            player.addMediaSource(fileSource(next))
+        } else if (!preload && player.hasNextMediaItem()) {
+            player.removeMediaItem(player.currentMediaItemIndex + 1)
+            remoteSources.remove(next)?.close()
+        }
     }
 
     private fun startPlayer(next: Int, position: Long, play: Boolean) {
@@ -395,12 +452,29 @@ internal class MusicPlayer(private val context: Application) {
         // isPlaying can turn true before a playlist entry produces any audio.
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
-                if (engine === player && player.playerError == null && progressJob == null) recordPlayback(player, track)
+                if (engine === player && player.playerError == null && progressJob == null) recordPlayback(player, queue[index])
             }
         })
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (engine !== player || reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+                saveProgress(completed = true)
+                progressJob?.cancel()
+                currentAlbum = null
+                val previous = index
+                index++
+                recordPlayback(player, queue[index], transition = true)
+                // Finish dispatching the transition before editing the timeline.
+                android.os.Handler(player.applicationLooper).post {
+                    if (engine !== player) return@post
+                    player.removeMediaItem(0)
+                    remoteSources.remove(previous)?.close()
+                    updateNextTrack(player)
+                }
+            }
+
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (engine === player) remoteSource?.holder?.touch()
+                if (engine === player) remoteSources.values.forEach { it.holder.touch() }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -425,24 +499,8 @@ internal class MusicPlayer(private val context: Application) {
         if (track.streamUrl != null) {
             player.setMediaItem(MediaItem.fromUri(track.streamUrl), position)
         } else {
-            val remote = if (local) null else MusicPlaybackSource { track.playbackSource() }
-            remoteSource = remote
-            val defaults = DefaultExtractorsFactory()
-            val extractors = when (track.name.substringAfterLast('.').lowercase()) {
-                "dts", "dtshd" -> ExtractorsFactory { arrayOf(RawDtsExtractor(), *defaults.createExtractors()) }
-                else -> defaults
-            }
-            val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource() }
-            val source = ProgressiveMediaSource.Factory(data, extractors)
-                .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
-            val entry = track.entry
-            if (entry != null && (entry.startUs > 0 || entry.endUs != null)) {
-                val clip = ClippingMediaSource.Builder(source).setStartPositionUs(entry.startUs)
-                entry.endUs?.let { clip.setEndPositionUs(it) }
-                player.setMediaSource(clip.build(), position)
-            } else {
-                player.setMediaSource(source, position)
-            }
+            player.setMediaSource(fileSource(index), position)
+            updateNextTrack(player)
         }
         if (output == MusicOutput.UsbDirect && usb != null) {
             configuring = true
@@ -496,8 +554,8 @@ internal class MusicPlayer(private val context: Application) {
         fade = null
         pausing = false
         engine?.release()
-        remoteSource?.close()
-        remoteSource = null
+        remoteSources.values.forEach { it.close() }
+        remoteSources.clear()
         engine = null
         runCatching { clearMixer?.invoke() }
         clearMixer = null

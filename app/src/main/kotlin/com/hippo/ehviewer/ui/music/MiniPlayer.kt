@@ -129,9 +129,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         engine?.addListener(listener)
         onDispose { engine?.removeListener(listener) }
     }
-    var seek by remember(engine) { mutableStateOf<Float?>(null) }
+    var seek by remember(engine, track) { mutableStateOf<Float?>(null) }
     var format by remember(engine) { mutableStateOf("") }
-    LaunchedEffect(engine, tags.rate) {
+    LaunchedEffect(engine, track, tags.rate) {
         if (engine == null || track == null) return@LaunchedEffect
         while (true) {
             position = engine.currentPosition
@@ -416,6 +416,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
+            option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             option(R.string.music_background, player.background, action = player::toggleBackground)
             option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
             option(R.string.music_close, false) { player.close() }
