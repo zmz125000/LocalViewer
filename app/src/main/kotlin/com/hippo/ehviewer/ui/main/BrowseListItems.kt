@@ -1020,6 +1020,7 @@ fun BrowseFileRow(
     lastModifiedMs: Long = 0L,
     overflow: BrowseOverflowActions? = null,
     musicDetails: String? = null,
+    showFileMetadata: Boolean = true,
     artwork: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val longClick = onLongClick ?: onClick
@@ -1029,13 +1030,17 @@ fun BrowseFileRow(
     BrowseFolderListItem(
         headlineContent = { Text(name) },
         supportingContent = {
-            Text(
-                musicDetails ?: browseListSupportingLine(
-                    typeLabel = browseFileExtensionLabel(fileName),
-                    sizeBytes = sizeBytes,
-                    lastModifiedMs = lastModifiedMs,
-                ),
-            )
+            if (!musicDetails.isNullOrBlank()) Text(musicDetails)
+            if (showFileMetadata) {
+                if (musicDetails != null && fileName != name) Text(fileName)
+                Text(
+                    browseListSupportingLine(
+                        typeLabel = browseFileExtensionLabel(fileName),
+                        sizeBytes = sizeBytes,
+                        lastModifiedMs = lastModifiedMs,
+                    ),
+                )
+            }
         },
         leadingContent = {
             if (artwork != null) {

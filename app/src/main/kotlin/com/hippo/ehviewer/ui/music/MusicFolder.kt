@@ -266,6 +266,7 @@ internal fun MusicCell(
             onLongClick = longClick,
             overflow = overflow,
             fileName = track.name,
+            showFileMetadata = open == null,
             sizeBytes = track.size,
             lastModifiedMs = track.modified,
             musicDetails = details,

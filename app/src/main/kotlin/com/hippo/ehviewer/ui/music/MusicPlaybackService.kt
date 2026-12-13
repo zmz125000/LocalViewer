@@ -87,17 +87,8 @@ class MusicPlaybackService : Service() {
                     publish()
                     if (engine != null) {
                         tags = track.displayTags()
-                        val path = tags.art ?: (track.cover as? BrowseCover.Local)?.path?.toString()
-                        artwork = withContext(Dispatchers.IO) {
-                            if (path == null) return@withContext null
-                            runCatching {
-                                ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.io.File(path))) { decoder, info, _ ->
-                                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                                    val size = maxOf(info.size.width, info.size.height)
-                                    if (size > 384) decoder.setTargetSampleSize((size + 383) / 384)
-                                }
-                            }.getOrNull()
-                        }
+                        publish()
+                        artwork = track.systemArtwork(tags)
                         publish()
                     }
                     kotlinx.coroutines.awaitCancellation()
@@ -138,7 +129,11 @@ class MusicPlaybackService : Service() {
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, tags.artist)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, tags.album)
-            .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
+        artwork?.let {
+            metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it)
+            metadata.putBitmap(MediaMetadata.METADATA_KEY_ART, it)
+            metadata.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, it)
+        }
         if (engine != null && engine.duration > 0) metadata.putLong(MediaMetadata.METADATA_KEY_DURATION, engine.duration)
         session.setMetadata(metadata.build())
         var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP

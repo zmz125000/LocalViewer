@@ -2,10 +2,13 @@ package com.hippo.ehviewer.ui.music
 
 import android.os.Build
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -29,11 +32,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,7 +49,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -97,12 +102,23 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     val track = queue.getOrNull(player.index)
     val expanded = player.expanded
+    val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
     val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
     val engine = player.engine
     val tags = key(track) { if (track == null) MusicTags() else rememberTags(track) }
     var position by remember(engine) { mutableStateOf(0L) }
     var duration by remember(engine) { mutableStateOf(0L) }
-    var playing by remember(engine) { mutableStateOf(false) }
+    fun wantsPlayback() = engine?.playWhenReady == true && engine.playbackState != Player.STATE_ENDED && engine.playerError == null
+    var playing by remember(engine) { mutableStateOf(wantsPlayback()) }
+    DisposableEffect(engine) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                playing = wantsPlayback()
+            }
+        }
+        engine?.addListener(listener)
+        onDispose { engine?.removeListener(listener) }
+    }
     var seek by remember(engine) { mutableStateOf<Float?>(null) }
     var format by remember(engine) { mutableStateOf("") }
     LaunchedEffect(engine, tags.rate) {
@@ -110,7 +126,6 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         while (true) {
             position = engine.currentPosition
             duration = engine.duration.coerceAtLeast(0)
-            playing = engine.playWhenReady && engine.playbackState != Player.STATE_ENDED
             val audio = engine.audioFormat
             format = listOfNotNull(
                 track.name.substringAfterLast('.').uppercase(),
@@ -179,7 +194,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
             if (track == null) {
-                if (expanded && player.showAlbums) AlbumHistoryList(player)
+                if (expanded && player.showAlbums) {
+                    if (albums == null) {
+                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else {
+                        AlbumHistoryList(player, requireNotNull(albums))
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     AlbumButton(player)
                     Text(stringResource(R.string.music_player), style = MaterialTheme.typography.titleSmall)
@@ -207,9 +228,11 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     }
                 }
                 IconButton(enabled = !player.configuring, onClick = {
-                    if (playing && player.failure == null) player.pause() else player.resume()
+                    playing = !playing
+                    if (playing) player.resume() else player.pause()
+                    if (engine === player.engine) playing = wantsPlayback()
                 }) {
-                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(R.string.music_toggle))
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(R.string.music_toggle))
                 }
             }
             AnimatedVisibility(visible = expanded, modifier = Modifier.weight(1f, fill = false)) {
@@ -245,32 +268,41 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
-                    if (player.showAlbums) {
-                        AlbumHistoryList(player)
-                    } else {
-                        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
-                            val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
-                            val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 2).coerceAtLeast(0))
-                            LaunchedEffect(player.index, queue, centerOffset) {
-                                state.animateScrollToItem(player.index, -centerOffset)
-                            }
-                            LazyColumn(state = state) {
-                                itemsIndexed(queue) { i, song ->
-                                    val info = rememberTags(song)
-                                    val current = player.index == i
-                                    Row(
-                                        Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
-                                            .background(if (current) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                                            .clickable { player.select(i) }.padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            "${i + 1}.  " + listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
-                                            color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                    AnimatedContent(
+                        targetState = player.showAlbums && albums != null,
+                        transitionSpec = {
+                            val direction = if (targetState) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
+                            slideIntoContainer(direction, tween(256)) togetherWith slideOutOfContainer(direction, tween(256))
+                        },
+                        label = "Music queue and history",
+                    ) { history ->
+                        if (history) {
+                            AlbumHistoryList(player, requireNotNull(albums))
+                        } else {
+                            BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+                                val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
+                                val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 2).coerceAtLeast(0))
+                                LaunchedEffect(player.index, queue, centerOffset) {
+                                    state.animateScrollToItem(player.index, -centerOffset)
+                                }
+                                LazyColumn(state = state) {
+                                    itemsIndexed(queue) { i, song ->
+                                        val info = rememberTags(song)
+                                        val current = player.index == i
+                                        Row(
+                                            Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
+                                                .background(if (current) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                                .clickable { player.select(i) }.padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                "${i + 1}.  " + listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
+                                                color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -281,11 +313,11 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 AlbumButton(player)
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
-                    Icon(Icons.Default.SkipPrevious, stringResource(R.string.music_previous))
+                    Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
                 }
                 Text("${player.index + 1} / ${queue.size}", style = MaterialTheme.typography.labelMedium)
                 IconButton(onClick = { player.select(player.index + 1) }, enabled = player.index < queue.lastIndex) {
-                    Icon(Icons.Default.SkipNext, stringResource(R.string.music_next))
+                    Icon(Icons.Rounded.SkipNext, stringResource(R.string.music_next))
                 }
                 PlayerSettings(player)
             }

@@ -39,7 +39,7 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
         else -> null
     }
     if (playlist != null) {
-        return LocalHistory.musicAlbumInfo(target, entry?.album ?: playlist.name.substringBeforeLast('.'), "playlist:${playlist.name}")
+        return LocalHistory.musicAlbumInfo(target, playlist.name, "playlist:${playlist.name}")
             .apply { thumbKey = artwork }
     }
     val parent = when (target) {
