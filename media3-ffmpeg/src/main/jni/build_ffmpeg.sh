@@ -39,8 +39,8 @@ COMMON_OPTIONS="
     --disable-avdevice
     --enable-avformat
     --disable-network
-    --enable-demuxer=wv,ape,tak
-    --enable-parser=tak
+    --enable-demuxer=wv,ape,tak,mp3,aac,mov,ogg,wav,w64,aiff,au,asf,matroska,amr,ac3,eac3,dts
+    --enable-parser=tak,mpegaudio,aac,ac3,dca,vorbis
     --disable-swscale
     --disable-postproc
     --disable-avfilter

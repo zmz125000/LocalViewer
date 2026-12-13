@@ -10,7 +10,6 @@ import java.io.IOException
 internal class LosslessSource(private val raw: ArchiveByteSource) : ArchiveByteSource {
     private external fun openNative(size: Long, info: LongArray): Long
     private external fun readNative(handle: Long, offset: Long, dst: ByteArray, start: Int, len: Int): Int
-    private external fun metadataNative(handle: Long, key: String?): ByteArray?
     private external fun closeNative(handle: Long)
 
     // Called synchronously by the FFmpeg AVIO callbacks.
@@ -32,12 +31,6 @@ internal class LosslessSource(private val raw: ArchiveByteSource) : ArchiveByteS
         header = waveHeader(info[0], info[2].toInt(), rate, info[3].toInt())
         size = header.size + info[0]
     }
-
-    @Synchronized
-    fun tag(key: String) = metadataNative(handle, key)?.decodeToString()?.trim()?.takeIf(String::isNotEmpty)
-
-    @Synchronized
-    fun cover() = metadataNative(handle, null)
 
     @Synchronized
     override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {

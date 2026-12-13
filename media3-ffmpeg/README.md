@@ -22,8 +22,18 @@ renderer is unfinished and does not support any video format. Video continues
 to use the Android platform decoders.
 
 The music player also uses a small libavformat build for standalone WavPack
-(.wv), Monkey's Audio (.ape) and TAK (.tak) files. Only these three demuxers
-and the TAK parser are enabled. FFmpeg network access is disabled. The app
+(.wv), Monkey's Audio (.ape) and TAK (.tak) files. FFmpeg network access is disabled. The app
 provides seekable input through LosslessSource and exposes decoded PCM to
 Media3 as WAV or RF64. The input must declare a sample count. Hybrid WavPack
 correction files (.wvc) are not loaded.
+
+AudioTagProbe uses the demuxers listed in src/main/jni/build_ffmpeg.sh for
+metadata and artwork through a bounded, seekable input. It reads container
+headers first. When timing is missing it samples up to another 128 KiB for
+stream parameters, within a total limit of 12 MiB and 192 read callbacks.
+Durations derived from the sampled bitrate are estimates.
+
+Run `./media3-ffmpeg/test-metadata.sh /path/to/clean/FFmpeg` on Linux to build
+the host JNI probe and generate temporary tagged fixtures. Set `JAVA_HOME`
+to the JDK and `FFMPEG` to an FFmpeg executable with libmp3lame, libvorbis
+and libopus enabled. The script uses the configured Android SDK for Gradle.

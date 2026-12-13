@@ -37,17 +37,7 @@ internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? {
     val fields = vorbisComments(ByteBuffer.wrap(bytes, 8, bytes.size - 8).order(ByteOrder.LITTLE_ENDIAN))
     val picture = runCatching {
         fields["METADATA_BLOCK_PICTURE"]?.let {
-            val block = ByteBuffer.wrap(Base64.getDecoder().decode(it))
-            block.position(4) // Skip picture type
-            repeat(2) {
-                val n = block.int
-                require(n in 0..block.remaining())
-                block.position(block.position() + n)
-            }
-            block.position(block.position() + 16)
-            val length = block.int
-            require(length in 1..block.remaining())
-            ByteArray(length).also { block.get(it) }
+            flacPicture(Base64.getDecoder().decode(it))
         } ?: fields["COVERART"]?.let { Base64.getDecoder().decode(it) }
     }.getOrNull()
     val tail = dsdBytes(maxOf(offset, size - MAX_PAGE), minOf(size - offset, MAX_PAGE.toLong()).toInt())
@@ -63,15 +53,5 @@ internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? {
         if (granule >= skip) duration = (granule - skip) / 48
         break
     }
-    return MusicTags(
-        title = fields["TITLE"],
-        artist = fields["ARTIST"] ?: fields["PERFORMER"],
-        album = fields["ALBUM"],
-        albumArtist = fields["ALBUMARTIST"] ?: fields["ALBUM ARTIST"],
-        number = fields["TRACKNUMBER"]?.substringBefore('/')?.toIntOrNull(),
-        disc = fields["DISCNUMBER"]?.substringBefore('/')?.toIntOrNull(),
-        year = fields["DATE"]?.substringBefore('-') ?: fields["YEAR"],
-        rate = 48000,
-        durationMs = duration,
-    ) to picture
+    return fields.commentTags().copy(rate = 48000, durationMs = duration) to picture
 }

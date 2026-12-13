@@ -1,8 +1,7 @@
 package com.hippo.ehviewer.ui.music
 
-import android.media.MediaDataSource
-import android.media.MediaMetadataRetriever
 import androidx.media3.common.MediaMetadata
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.metadata.id3.Id3Decoder
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.ArchiveCoverCache
@@ -75,80 +74,42 @@ internal data class MusicTrack(
 
     suspend fun tags(): MusicTags {
         if (isDisc) return open().use { requireNotNull(it.sacdLayout().album) }
-        return audioTags()
+        if (isDsd) return dsdTags()
+        val extension = name.substringAfterLast('.').lowercase()
+        return open().use { file ->
+            val result = when (extension) {
+                "flac" -> file.flacMetadata().tags()
+                "amr" -> return@use file.amrTags()
+                "opus", "ogg", "oga" -> file.opusMetadata()
+                else -> null
+            } ?: run {
+                check(FfmpegLibrary.isAvailable())
+                requireNotNull(AudioTagProbe(file).read(extension))
+            }
+            result.first.copy(art = result.second?.let { cacheArt(it) })
+        }
     }
 
-    private suspend fun audioTags(): MusicTags = playbackSource(sticky = false).use { file ->
-        if (name.substringAfterLast('.').lowercase() in setOf("opus", "ogg", "oga")) {
-            file.opusMetadata()?.let { (tags, picture) ->
-                return@use tags.copy(art = picture?.let { cacheArt(it) })
-            }
-        }
-        if (file is LosslessSource) {
-            return@use MusicTags(
-                title = file.tag("title"),
-                artist = file.tag("artist"),
-                album = file.tag("album"),
-                albumArtist = file.tag("album artist") ?: file.tag("albumartist"),
-                number = file.tag("track")?.substringBefore('/')?.toIntOrNull(),
-                disc = file.tag("disc")?.substringBefore('/')?.toIntOrNull(),
-                year = file.tag("year") ?: file.tag("date"),
-                rate = file.rate,
-                durationMs = file.durationMs,
-                art = file.cover()?.let { cacheArt(it) },
-            )
-        }
-        if (file is DsfPcmSource) {
-            val duration = file.durationMs
-            val bytes = file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
-            val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200, durationMs = duration)
-            val metadata = MediaMetadata.Builder()
-            for (i in 0 until frames.length()) frames[i].populateMediaMetadata(metadata)
-            val tags = metadata.build()
-            return@use MusicTags(
-                title = tags.title?.toString(),
-                artist = tags.artist?.toString(),
-                album = tags.albumTitle?.toString(),
-                albumArtist = tags.albumArtist?.toString(),
-                number = tags.trackNumber,
-                disc = tags.discNumber,
-                year = tags.recordingYear?.toString(),
-                rate = 88200,
-                durationMs = duration,
-                art = tags.artworkData?.let { cacheArt(it) },
-            )
-        }
-        val flac = if (name.endsWith(".flac", true)) {
-            runCatching { file.flacMetadata() }.getOrDefault(FlacMetadata())
-        } else {
-            null
-        }
-        val comments = flac?.comments.orEmpty()
-        val data = object : MediaDataSource() {
-            override fun getSize() = file.size
-            override fun close() = Unit
-            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                if (position >= file.size) return -1
-                return file.readAt(position, buffer, offset, size)
-            }
-        }
-        MediaMetadataRetriever().use { reader ->
-            reader.setDataSource(data)
-            fun field(key: Int) = reader.extractMetadata(key)?.trim()?.takeIf(String::isNotEmpty)
-            MusicTags(
-                title = comments["TITLE"] ?: field(MediaMetadataRetriever.METADATA_KEY_TITLE),
-                artist = comments["ARTIST"] ?: field(MediaMetadataRetriever.METADATA_KEY_ARTIST),
-                album = comments["ALBUM"] ?: field(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-                albumArtist = comments["ALBUMARTIST"] ?: field(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
-                number = (comments["TRACKNUMBER"] ?: field(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER))?.substringBefore('/')?.toIntOrNull(),
-                disc = field(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')?.toIntOrNull(),
-                year = field(MediaMetadataRetriever.METADATA_KEY_YEAR),
-                rate = field(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull(),
-                durationMs = field(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
-                cue = flac?.cue,
-                art = reader.embeddedPicture?.let { cacheArt(it) },
-            )
-        }
+    private suspend fun dsdTags(): MusicTags = playbackSource(sticky = false).use { file ->
+        require(file is DsfPcmSource)
+        val duration = file.durationMs
+        val bytes = file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
+        val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200, durationMs = duration)
+        val metadata = MediaMetadata.Builder()
+        for (i in 0 until frames.length()) frames[i].populateMediaMetadata(metadata)
+        val tags = metadata.build()
+        return@use MusicTags(
+            title = tags.title?.toString(),
+            artist = tags.artist?.toString(),
+            album = tags.albumTitle?.toString(),
+            albumArtist = tags.albumArtist?.toString(),
+            number = tags.trackNumber,
+            disc = tags.discNumber,
+            year = tags.recordingYear?.toString(),
+            rate = 88200,
+            durationMs = duration,
+            art = tags.artworkData?.let { cacheArt(it) },
+        )
     }
 }
 
