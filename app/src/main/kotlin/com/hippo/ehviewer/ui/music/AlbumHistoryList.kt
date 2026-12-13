@@ -41,7 +41,7 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.
                         modifier = Modifier.weight(1f).combinedClickable(
                             onClick = { player.loadAlbum(album) },
                             onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
-                            onLongClick = { openFolder(LocalHistory.parse(album)) },
+                            onLongClick = openFolder?.let { open -> { open(LocalHistory.parse(album)) } },
                         ).padding(vertical = 8.dp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

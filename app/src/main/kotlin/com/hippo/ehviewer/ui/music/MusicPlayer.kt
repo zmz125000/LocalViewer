@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
-internal val LocalOpenMusicFolder = androidx.compose.runtime.compositionLocalOf<(com.hippo.ehviewer.library.LocalHistoryTarget) -> Unit> { error("Missing folder navigation") }
+internal val LocalOpenMusicFolder = androidx.compose.runtime.compositionLocalOf<((com.hippo.ehviewer.library.LocalHistoryTarget) -> Unit)?> { null }
 internal val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> { error("Missing music player") }
 
 internal enum class MusicOutput(val label: Int) {
@@ -215,6 +215,14 @@ internal class MusicPlayer(
         undockedHere = !preferDock && forceDock
         Settings.musicDock.value = preferDock
         hiddenByScroll = false
+    }
+
+    var showInReader by mutableStateOf(initial[Settings.musicShowInReader])
+        private set
+
+    fun toggleShowInReader() {
+        showInReader = !showInReader
+        Settings.musicShowInReader.value = showInReader
     }
 
     fun toggleAutoDock() {
