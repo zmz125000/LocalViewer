@@ -83,6 +83,6 @@ private fun nativeCue(bytes: ByteArray, rate: Int): List<PlaylistEntry> = buildL
             require(time > last().startUs)
             if (last().endUs == null) this[lastIndex] = last().copy(endUs = time)
         }
-        if (audio && index < count - 1) add(PlaylistEntry("embedded", "Track $number", startUs = time, trackNumber = number))
+        if (audio && index < count - 1) add(PlaylistEntry("embedded", startUs = time, trackNumber = number))
     }
 }

@@ -121,7 +121,8 @@ internal fun rememberTags(track: MusicTrack, enabled: Boolean = true, priority: 
             value = if (enabled) track.displayTags(priority) else MusicTags()
         }
     }
-    return tags
+    val untitled = track.untitledCueNumber() ?: return tags
+    return tags.copy(title = stringResource(R.string.music_track_number, untitled), number = null)
 }
 
 @Composable

@@ -451,7 +451,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_clear, false) { confirm = true }
             MusicOutput.entries.forEach { value ->
                 option(value.label, value == player.output, value != MusicOutput.UsbDirect || Build.VERSION.SDK_INT >= 34) {
-                    if (value != player.output) player.changeOutput(value)
+                    player.changeOutput(value)
                 }
             }
         }

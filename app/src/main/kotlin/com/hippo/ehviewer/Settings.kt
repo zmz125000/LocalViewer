@@ -1179,6 +1179,12 @@ object Settings : DataStorePreferences(null) {
     internal val musicPlayHistory = boolPref("music_play_history", false)
     internal val musicPlayFolder = boolPref("music_play_folder", false)
     internal val musicOutput = stringPref("music_output", "System")
+    internal val musicFallbackOutput = stringPref("music_fallback_output", "System")
+
+    internal fun saveMusicOutput(preferred: String, fallback: String) = edit { prefs ->
+        prefs[musicOutput] = preferred
+        prefs[musicFallbackOutput] = fallback
+    }
     internal val musicPlayerVisible = boolPref("music_player_visible", false)
     internal val musicQueueCleared = boolPref("music_queue_cleared", false)
 

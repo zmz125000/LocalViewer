@@ -124,7 +124,7 @@ class MusicPlaybackService : Service() {
         networkPlayback = playing && (track.source is BrowseCover.Smb || track.source is BrowseCover.WebDav)
         val previous = music.index > 0
         val next = music.index < music.queue.lastIndex
-        val title = tags.title ?: track.name
+        val title = track.untitledCueNumber()?.let { getString(R.string.music_track_number, it) } ?: tags.title ?: track.name
         val metadata = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, tags.artist)
