@@ -23,7 +23,7 @@ mkdir "$LV_THUMB_SAMPLES"
 )
 fixture() {
     "${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i testsrc2=size=320x240:rate=25 \
-        -f lavfi -i sine=frequency=440:sample_rate=48000 -t 25 -g 25 -c:v "$2" -c:a "$3" \
+        -f lavfi -i sine=frequency=440:sample_rate=48000 -vf 'drawbox=color=black:t=fill:enable=lt(t\,6)' -t 25 -g 25 -c:v "$2" -c:a "$3" \
         "${@:4}" "$LV_THUMB_SAMPLES/test.$1"
 }
 fixture wmv wmv2 wmav2

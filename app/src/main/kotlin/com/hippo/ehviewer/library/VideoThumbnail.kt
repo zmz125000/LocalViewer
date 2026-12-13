@@ -12,6 +12,8 @@ import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.videothumb.FetchGate
 import com.hippo.ehviewer.library.videothumb.KeyframeThumbnailer
+import com.hippo.ehviewer.library.videothumb.MIN_VISIBLE_SAMPLES
+import com.hippo.ehviewer.library.videothumb.frameScore
 import com.hippo.ehviewer.smb.SmbArchiveByteSource
 import com.hippo.ehviewer.smb.SmbCache
 import com.hippo.ehviewer.smb.SmbPasswordStore
@@ -196,10 +198,6 @@ object VideoThumbnail {
 
     /** Lazy-scan size threshold: large files try 2:00 → 30s → 2s. */
     private const val LARGE_FILE_BYTES = 100L * 1024L * 1024L
-
-    private const val SAMPLE_GRID = 12
-    private const val BLACK_LUMA = 24
-    private const val MIN_VISIBLE_SAMPLES = SAMPLE_GRID * SAMPLE_GRID * 15 / 100
 
     private val extractSemaphore = Semaphore(MAX_CONCURRENT_EXTRACTIONS)
     private val composeExtractSemaphore = Semaphore(MAX_COMPOSE_EXTRACT_JOBS)
@@ -1061,19 +1059,7 @@ object VideoThumbnail {
     }
 
     private fun visibleSampleCount(bitmap: Bitmap): Int = runCatching {
-        var visible = 0
-        for (sampleY in 0 until SAMPLE_GRID) {
-            val y = (sampleY * bitmap.height / SAMPLE_GRID).coerceAtMost(bitmap.height - 1)
-            for (sampleX in 0 until SAMPLE_GRID) {
-                val x = (sampleX * bitmap.width / SAMPLE_GRID).coerceAtMost(bitmap.width - 1)
-                val color = bitmap.getPixel(x, y)
-                val luma = 77 * android.graphics.Color.red(color) +
-                    150 * android.graphics.Color.green(color) +
-                    29 * android.graphics.Color.blue(color) shr 8
-                if (luma >= BLACK_LUMA) visible++
-            }
-        }
-        visible
+        frameScore(bitmap.width, bitmap.height) { x, y -> bitmap.getPixel(x, y) }
     }.getOrDefault(MIN_VISIBLE_SAMPLES)
 
     /**

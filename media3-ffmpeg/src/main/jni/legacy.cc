@@ -17,6 +17,8 @@ struct Legacy {
   jmethodID readAt, track, sample;
   int64_t size, offset = 0, start = 0;
   std::vector<int64_t> next;
+  int thumbnailStream = -1, attempts = 0;
+  int64_t firstPts = AV_NOPTS_VALUE;
   ~Legacy() {
     av_packet_free(&pkt);
     avformat_close_input(&format);
@@ -205,18 +207,58 @@ THUMB(jint, nextPacket)(JNIEnv *env, jobject source, jlong handle) {
   l.env = env;
   l.source = source;
   av_packet_unref(l.pkt);
-  // Walk forward for another sync sample only if the previous image was dark.
+  // Keep the first probe cheap. On a poor frame, spread retries across the
+  // movie. Avoid generic binary seeks on unindexed streams over the network.
+  int64_t target = AV_NOPTS_VALUE;
+  if (l.thumbnailStream >= 0 && l.firstPts != AV_NOPTS_VALUE) {
+    auto st = l.format->streams[l.thumbnailStream];
+    auto name = l.format->iformat->name;
+    bool indexed = !strcmp(name, "avi") || !strcmp(name, "asf") ||
+                   !strncmp(name, "matroska", 8) || !strncmp(name, "mov,", 4);
+    int seconds = indexed ? (l.attempts == 1 ? 30 : 120) : (l.attempts == 1 ? 2 : 8);
+    int64_t delta = av_rescale_q(seconds, AVRational{1, 1}, st->time_base);
+    int64_t duration = st->duration;
+    if (duration <= 0 && l.format->duration > 0)
+      duration = av_rescale_q(l.format->duration, AV_TIME_BASE_Q, st->time_base);
+    if (duration > 0)
+      delta = std::min(delta, av_rescale(duration, l.attempts == 1 ? 4 : 8, 10));
+    target = av_sat_add64(l.firstPts, delta);
+    if (indexed) {
+      av_seek_frame(l.format, l.thumbnailStream, target, AVSEEK_FLAG_BACKWARD);
+      if (env->ExceptionCheck()) return 0;
+    }
+  }
+  ++l.attempts;
+  // Retain a usable sync packet even if the target exceeds EOF or the read cap.
+  AVPacket *previous = nullptr;
   for (int n = 0; n < 512; ++n) {
     if (av_read_frame(l.format, l.pkt) < 0 || env->ExceptionCheck()) break;
     auto st = l.format->streams[l.pkt->stream_index];
     auto p = st->codecpar;
     if (p->codec_type == AVMEDIA_TYPE_VIDEO && !(st->disposition & AV_DISPOSITION_ATTACHED_PIC) &&
         (l.pkt->flags & AV_PKT_FLAG_KEY) && l.pkt->size > 0 &&
-        p->extradata_size >= 0 && p->extradata_size <= 4194304 && avcodec_find_decoder(p->codec_id))
-      return l.pkt->size;
+        p->extradata_size >= 0 && p->extradata_size <= 4194304 && avcodec_find_decoder(p->codec_id)) {
+      int64_t pts = l.pkt->pts == AV_NOPTS_VALUE ? l.pkt->dts : l.pkt->pts;
+      if (l.thumbnailStream < 0) {
+        l.thumbnailStream = st->index;
+        l.firstPts = pts;
+      }
+      if (pts == AV_NOPTS_VALUE || pts >= target) {
+        av_packet_free(&previous);
+        return l.pkt->size;
+      }
+      if (!previous) previous = av_packet_alloc();
+      if (!previous) return l.pkt->size;
+      av_packet_unref(previous);
+      av_packet_move_ref(previous, l.pkt);
+    }
     av_packet_unref(l.pkt);
   }
-  return 0;
+  if (!previous) return 0;
+  av_packet_unref(l.pkt);
+  av_packet_move_ref(l.pkt, previous);
+  av_packet_free(&previous);
+  return l.pkt->size;
 }
 
 THUMB(jintArray, decodePacket)(JNIEnv *env, jobject, jlong handle, jint edge) {
