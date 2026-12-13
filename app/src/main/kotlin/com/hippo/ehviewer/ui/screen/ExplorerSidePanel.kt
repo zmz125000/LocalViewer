@@ -187,6 +187,8 @@ private val LocalExplorerActionColor = compositionLocalOf<Color?> { null }
 private val PanelMargin = 16.dp
 private val PlayerGap = 12.dp
 
+internal fun phonePanelWidth(screenWidth: Dp) = screenWidth * 0.85f
+
 /**
  * Jetpack [FoldingFeature] is only in the current window while the fold is open
  * (flat or half-open). A closed cover screen has none, so it keeps the phone size.
@@ -215,7 +217,7 @@ internal fun explorerSidePanelSize(
 ): Pair<Dp, Dp> {
     val width = when {
         foldOpen -> screenWidth * 3f / 5f
-        phonePortrait -> screenWidth * 0.85f
+        phonePortrait -> phonePanelWidth(screenWidth)
         phoneLandscape -> screenWidth * 0.5f
         listColumns == 3 -> screenWidth * 2f / 5f
         else -> screenWidth * 0.5f

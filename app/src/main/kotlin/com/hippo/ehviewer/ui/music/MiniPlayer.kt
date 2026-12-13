@@ -81,6 +81,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.Player
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.screen.phonePanelWidth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,6 +95,13 @@ internal fun BindMusicScroll(visible: Boolean) {
         player.hiddenByScroll = hide
         onPauseOrDispose { player.hiddenByScroll = false }
     }
+}
+
+@Composable
+internal fun phonePlayerMargin(): androidx.compose.ui.unit.Dp {
+    if (GalleryGridDefaults.listLayout().columns != 1) return 0.dp
+    val width = LocalConfiguration.current.screenWidthDp.dp
+    return (width - phonePanelWidth(width)) / 2
 }
 
 @Composable
@@ -168,9 +176,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val placement = if (docked) {
         modifier
     } else {
-        modifier
-            .onSizeChanged { player.height = with(density) { it.height.toDp() } }
-            .padding(if (wide) 20.dp else 8.dp).widthIn(max = 348.dp)
+        val margin = phonePlayerMargin()
+        val measured = modifier.onSizeChanged { player.height = with(density) { it.height.toDp() } }
+        if (margin > 0.dp) {
+            measured.fillMaxWidth().padding(start = margin, end = margin, top = 8.dp, bottom = 24.dp)
+        } else {
+            measured.padding(if (wide) 20.dp else 8.dp).widthIn(max = 348.dp)
+        }
     }
     ElevatedCard(
         placement.absoluteOffset { IntOffset(drag.roundToInt(), 0) }

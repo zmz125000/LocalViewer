@@ -1,7 +1,6 @@
 package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -64,7 +63,6 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
-import com.ehviewer.core.ui.util.LocalSnackBarFabPadding
 import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
@@ -191,7 +189,6 @@ import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
 import com.hippo.ehviewer.ui.main.selectable
 import com.hippo.ehviewer.ui.main.toPick
 import com.hippo.ehviewer.ui.music.BindMusicScroll
-import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumGrid
 import com.hippo.ehviewer.ui.music.MusicCell
@@ -2703,16 +2700,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
             // Settings → Hide Back-to FAB: hide and map top-bar back to the same jump.
             // Visibility follows enterAlways top-bar scroll (same collapsedFraction).
             if (LocalShowNavShortcutFab.current && !hideBackToFab) {
-                val bottom by androidx.compose.animation.core.animateDpAsState(
-                    maxOf(LocalSnackBarFabPadding.current.value, LocalMusicPlayer.current.pinnedHeight),
-                )
-                val clearance = with(androidx.compose.ui.platform.LocalDensity.current) { (bottom + 16.dp).roundToPx() }
-                AnimatedVisibility(
-                    modifier = Modifier.padding(bottom = bottom),
-                    visible = showScrollFab,
-                    enter = androidx.compose.animation.slideInVertically { it + clearance },
-                    exit = androidx.compose.animation.slideOutVertically { it + clearance },
-                ) {
+                FolderBackFab(showScrollFab) {
                     when {
                         fromHistory -> ExtendedFloatingActionButton(
                             onClick = { jumpBackToOrigin() },

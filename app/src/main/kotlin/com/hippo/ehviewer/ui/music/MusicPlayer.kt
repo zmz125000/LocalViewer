@@ -21,6 +21,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ClippingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -391,6 +392,12 @@ internal class MusicPlayer(private val context: Application) {
         }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        // isPlaying can turn true before a playlist entry produces any audio.
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+                if (engine === player && player.playerError == null && progressJob == null) recordPlayback(player, track)
+            }
+        })
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (engine === player) remoteSource?.holder?.touch()
@@ -399,7 +406,6 @@ internal class MusicPlayer(private val context: Application) {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (engine !== player) return
                 if (isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)
-                if (isPlaying && progressJob == null) recordPlayback(player, track)
                 if (!isPlaying) saveProgress()
             }
 
