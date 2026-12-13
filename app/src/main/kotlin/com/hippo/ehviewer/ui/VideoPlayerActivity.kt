@@ -316,7 +316,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.removeCallbacks(progressSaveRunnable)
         savePlaybackProgress()
         // PiP stays started. Pausing here would freeze the small window.
-        if (!isInPictureInPictureMode) player?.playWhenReady = false
+        if (!isInPictureInPictureMode) {
+            PlaybackFocus.cancel(player)
+            player?.playWhenReady = false
+        }
         if (!isInPictureInPictureMode || isFinishing) restoreSystemMediaVolume()
         super.onStop()
     }
@@ -938,6 +941,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val source = session.items.getOrNull(target) ?: return
         changingItem = true
+        PlaybackFocus.cancel(player)
         updatePlaylistButtons()
         savePlaybackProgress()
         lifecycleScope.launch {
@@ -1166,7 +1170,11 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                    if (player === exo && network) CurrentNetworkVideoPlay.touch()
+                    if (player !== exo) return
+                    if (network) CurrentNetworkVideoPlay.touch()
+                    PlaybackFocus.changed(application, exo, playWhenReady, reason) {
+                        if (player === exo && !isFinishing && !changingItem) exo.play()
+                    }
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1509,6 +1517,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun releasePlayer() {
         val previous = player
+        PlaybackFocus.cancel(previous)
         player = null
         runCatching { previous?.release() }
             .onFailure { Log.e("VideoPlayer", "Unable to release player", it) }

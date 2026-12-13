@@ -70,7 +70,12 @@ import okio.Path.Companion.toPath
  * [filterQuery] records a device search when the list was filtered.
  */
 context(_: DestinationsNavigator, _: CoroutineScope, _: SnackbarHostState, activity: MainActivity)
-fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String = "") {
+fun openHistoryRecord(
+    context: Context,
+    info: GalleryEntity,
+    filterQuery: String = "",
+    appendMusic: Boolean = false,
+) {
     if (filterQuery.isNotEmpty()) {
         launch { withIOContext { recordDeviceSearchHistory(filterQuery) } }
     }
@@ -79,6 +84,8 @@ fun openHistoryRecord(context: Context, info: GalleryEntity, filterQuery: String
             val tracks = withIOContext { runCatching { com.hippo.ehviewer.ui.music.MusicHistory.reopen(info) }.getOrNull() }
             if (tracks.isNullOrEmpty()) {
                 snackbar(string(R.string.history_unavailable))
+            } else if (appendMusic) {
+                activity.musicPlayer.appendTracks(tracks)
             } else {
                 activity.musicPlayer.play(tracks, 0, resumeAlbum = true)
             }
