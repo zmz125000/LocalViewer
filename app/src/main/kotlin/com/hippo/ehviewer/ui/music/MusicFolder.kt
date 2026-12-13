@@ -154,6 +154,13 @@ internal class MusicFolder<T>(
 ) {
     val playlists = tracks.keys.filter { isPlaylist(tracks.getValue(it).name) }
     val queue = (albums.singleOrNull() ?: albums.flatten()).map { tracks.getValue(it) }
+
+    // When grouped, only single-song albums and playlist files use the file renderer.
+    fun queueFor(track: MusicTrack) = if (grouped && !isPlaylist(track.name)) listOf(track) else queue
+
+    private val entriesBySource by lazy { tracks.entries.associate { it.value.source to it.key } }
+
+    fun fileFor(track: MusicTrack): T? = if (track.streamUrl == null) entriesBySource[track.source] else null
 }
 
 @Composable
@@ -223,8 +230,12 @@ internal fun <T> LazyGridScope.musicAlbums(
         items(folder.albums.flatten()) { render(it, grid, false, Modifier) }
     } else {
         items(folder.albums) { entries ->
-            val tracks = entries.map { folder.tracks.getValue(it) }
-            MusicCell(tracks.first(), tracks, grid, open = open, folderTracks = folder.queue)
+            if (entries.size == 1) {
+                render(entries.single(), grid, false, Modifier)
+            } else {
+                val tracks = entries.map { folder.tracks.getValue(it) }
+                MusicCell(tracks.first(), tracks, grid, open = open, folderTracks = folder.queue)
+            }
         }
     }
 }
@@ -363,7 +374,7 @@ internal fun MusicCell(
 }
 
 @Composable
-internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, fileOverflow: (MusicTrack) -> BrowseOverflowActions, onBack: () -> Unit) {
+internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, fileOverflow: (MusicTrack) -> BrowseOverflowActions?, onBack: () -> Unit) {
     FastScrollLazyVerticalGrid(
         columns = GalleryGridDefaults.listColumns(),
         state = state,
@@ -375,7 +386,7 @@ internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: M
                 song,
                 album.tracks,
                 false,
-                overflow = if (song.entry == null) fileOverflow(song) else null,
+                overflow = fileOverflow(song),
                 external = onBack,
                 folderTracks = album.folderTracks,
             )

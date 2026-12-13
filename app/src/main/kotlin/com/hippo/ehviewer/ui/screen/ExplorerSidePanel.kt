@@ -8,8 +8,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -471,37 +473,41 @@ fun ExplorerSidePanelHost(
                         if (phoneLandscape && !foldOpen) {
                             Modifier.requiredWidth(windowWidth).fillMaxHeight()
                         } else {
-                            Modifier.width(windowWidth).heightIn(max = if (docked) heightCap else windowHeight)
+                            Modifier.width(windowWidth).heightIn(max = heightCap)
                         },
                     )
                     .offset { IntOffset(offset.roundToInt(), 0) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Surface(
-                    modifier = Modifier.weight(1f, fill = false).animateContentSize().heightIn(max = if (phoneLandscape && !foldOpen) heightCap else windowHeight),
+                    modifier = Modifier.weight(1f, fill = false),
                     shape = shape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shadowElevation = 3.dp,
                     tonalElevation = 0.dp,
                 ) {
-                    ExplorerPanel(
-                        navigator = navigator,
-                        currentDestination = currentDestination,
-                        browserSourceId = browserSourceId,
-                        activeFromHistory = activeFromHistory,
-                        activeFromLibrary = activeFromLibrary,
-                        navTab = navTab,
-                        tablet = tablet,
-                        panelOpen = panelOpen,
-                        onNavigated = { closePanel() },
-                    )
+                    // Animate inside the surface so its background and corners follow the height.
+                    val panelHeight = if (phoneLandscape && !foldOpen) heightCap else windowHeight
+                    Box(Modifier.animateContentSize().heightIn(max = panelHeight)) {
+                        ExplorerPanel(
+                            navigator = navigator,
+                            currentDestination = currentDestination,
+                            browserSourceId = browserSourceId,
+                            activeFromHistory = activeFromHistory,
+                            activeFromLibrary = activeFromLibrary,
+                            navTab = navTab,
+                            tablet = tablet,
+                            panelOpen = panelOpen,
+                            onNavigated = { closePanel() },
+                        )
+                    }
                 }
                 if (panelOpen || offset < slidePx) {
                     androidx.compose.runtime.key(player.undockSwipeId) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = docked,
-                            enter = androidx.compose.animation.slideInVertically { it },
-                            exit = androidx.compose.animation.slideOutVertically { it },
+                            enter = androidx.compose.animation.slideInVertically { it } + expandVertically(expandFrom = Alignment.Top, clip = false),
+                            exit = androidx.compose.animation.slideOutVertically { it } + shrinkVertically(shrinkTowards = Alignment.Top, clip = false),
                         ) {
                             MiniPlayer(player, Modifier.fillMaxWidth().padding(top = PlayerGap).heightIn(max = heightCap * 0.65f), docked = true)
                         }
