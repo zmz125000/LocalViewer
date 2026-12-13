@@ -105,7 +105,7 @@ internal fun phonePlayerMargin(): androidx.compose.ui.unit.Dp {
 }
 
 @Composable
-internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false) {
+internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false, inReader: Boolean = false) {
     val openFolder = LocalOpenMusicFolder.current
     val queue = player.queue
     if (!player.visible) return
@@ -173,7 +173,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             }
         }
     }
-    val placement = if (docked) {
+    val placement = if (docked || inReader) {
         modifier
     } else {
         val margin = phonePlayerMargin()
@@ -188,7 +188,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     }
     ElevatedCard(
         placement.absoluteOffset { IntOffset(drag.roundToInt(), 0) }
-            .onGloballyPositioned { if (player.docked == docked) player.bounds = it.boundsInRoot() }
+            .onGloballyPositioned { if (inReader || player.docked == docked) player.bounds = it.boundsInRoot() }
             .semantics {
                 dismiss {
                     player.close()
@@ -201,7 +201,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     onDragEnd = { settle(kotlin.math.abs(drag) > size.width * 0.3f) },
                 ) { change, delta ->
                     change.consume()
-                    if (!settling) drag += delta
+                    if (!settling) drag = if (inReader) (drag + delta).coerceAtMost(0f) else drag + delta
                 }
             },
         shape = MaterialTheme.shapes.medium,
@@ -230,7 +230,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         interactionSource = null,
                         indication = null,
                         onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
-                        onLongClick = { openFolder(track.folderTarget()) },
+                        onLongClick = openFolder?.let { open -> { open(track.folderTarget()) } },
                         onClick = {
                             player.showAlbums = false
                             player.expanded = !expanded
@@ -437,6 +437,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
+            option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
             option(R.string.music_play_history, player.playHistory, action = player::togglePlayHistory)

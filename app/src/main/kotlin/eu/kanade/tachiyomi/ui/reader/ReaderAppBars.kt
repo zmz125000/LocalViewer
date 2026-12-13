@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -25,9 +27,14 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.ehviewer.core.ui.util.LocalWindowSizeClass
+import com.ehviewer.core.ui.util.isExpanded
+import com.hippo.ehviewer.EhApplication
+import com.hippo.ehviewer.ui.music.MiniPlayer
 
 private val animationSpec = tween<IntOffset>(200)
 
@@ -83,6 +90,17 @@ fun BoxScope.ReaderAppBars(
         exit = slideOutVertically(targetOffsetY = { it }, animationSpec = animationSpec),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // PDF runs in its own activity. Both readers share the application player.
+            val player = (LocalContext.current.applicationContext as EhApplication).musicPlayer
+            if (player.visible && player.showInReader) {
+                val inset = if (LocalWindowSizeClass.current.isExpanded) 24.dp else 16.dp
+                MiniPlayer(
+                    player,
+                    Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally)
+                        .padding(horizontal = inset).widthIn(max = 420.dp),
+                    inReader = true,
+                )
+            }
             if (showSeekBar && totalPages > 1) {
                 ChapterNavigator(
                     isRtl = isRtl,

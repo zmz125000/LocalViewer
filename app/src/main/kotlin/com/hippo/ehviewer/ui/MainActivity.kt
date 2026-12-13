@@ -1024,14 +1024,16 @@ class MainActivity : AppCompatActivity() {
                                             )
                                         }
                                     }
-                                    androidx.compose.runtime.key(musicPlayer.dockSwipeId) {
-                                        androidx.compose.animation.AnimatedVisibility(
-                                            visible = !musicPlayer.docked && !musicPlayer.hiddenByScroll,
-                                            modifier = Modifier.align(Alignment.BottomEnd),
-                                            enter = androidx.compose.animation.slideInVertically { it },
-                                            exit = androidx.compose.animation.slideOutVertically { it },
-                                        ) {
-                                            MiniPlayer(musicPlayer, Modifier, wide = useRail)
+                                    if (currentDestination != ReaderScreenDestination) {
+                                        androidx.compose.runtime.key(musicPlayer.dockSwipeId) {
+                                            androidx.compose.animation.AnimatedVisibility(
+                                                visible = !musicPlayer.docked && !musicPlayer.hiddenByScroll,
+                                                modifier = Modifier.align(Alignment.BottomEnd),
+                                                enter = androidx.compose.animation.slideInVertically { it },
+                                                exit = androidx.compose.animation.slideOutVertically { it },
+                                            ) {
+                                                MiniPlayer(musicPlayer, Modifier, wide = useRail)
+                                            }
                                         }
                                     }
                                 }
