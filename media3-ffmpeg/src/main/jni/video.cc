@@ -93,16 +93,21 @@ VIDEO(jint, receive)(JNIEnv *env, jclass, jlong handle, jlongArray info) {
   if (result == AVERROR(EAGAIN)) return 0;
   if (result == AVERROR_EOF) return 2;
   if (result < 0) return result;
-  jlong values[] = {v.frame->best_effort_timestamp, v.frame->width, v.frame->height};
-  env->SetLongArrayRegion(info, 0, 3, values);
+  jlong values[] = {v.frame->best_effort_timestamp, v.frame->width, v.frame->height,
+                    v.frame->interlaced_frame ? (v.frame->top_field_first ? 1 : 2) : 0};
+  env->SetLongArrayRegion(info, 0, 4, values);
   return 1;
 }
 
 #ifdef __ANDROID__
-VIDEO(jboolean, render)(JNIEnv *env, jclass, jlong handle, jobject surface) {
+VIDEO(jboolean, render)(JNIEnv *env, jclass, jlong handle, jobject surface, jint rotation, jint deinterlaceMode) {
   auto &v = *reinterpret_cast<Video *>(handle);
   auto window = ANativeWindow_fromSurface(env, surface);
   if (!window) return false;
+  int transform = rotation == 90 ? ANATIVEWINDOW_TRANSFORM_ROTATE_90 :
+                  rotation == 180 ? ANATIVEWINDOW_TRANSFORM_ROTATE_180 :
+                  rotation == 270 ? ANATIVEWINDOW_TRANSFORM_ROTATE_270 : 0;
+  ANativeWindow_setBuffersTransform(window, transform);
   int w = v.frame->width, h = v.frame->height;
   ANativeWindow_Buffer buffer;
   bool ok = false;
@@ -112,6 +117,17 @@ VIDEO(jboolean, render)(JNIEnv *env, jclass, jlong handle, jobject surface) {
     if (!ANativeWindow_lock(window, &buffer, nullptr)) {
       ok = buffer.width == w && buffer.height == h && buffer.format == WINDOW_FORMAT_RGBA_8888 &&
            v.draw(static_cast<uint8_t *>(buffer.bits), buffer.stride * 4, w, h, AV_PIX_FMT_RGBA);
+      // Reconstruct missing lines from the retained field before surface rotation.
+      if (ok && deinterlaceMode && h > 1) {
+        auto *pixels = static_cast<uint8_t *>(buffer.bits);
+        const int pitch = buffer.stride * 4;
+        for (int y = deinterlaceMode == 1 ? 1 : 0; y < h; y += 2) {
+          auto *row = pixels + y * pitch;
+          const auto *above = y ? row - pitch : row + pitch;
+          const auto *below = y + 1 < h ? row + pitch : above;
+          for (int x = 0; x < w * 4; ++x) row[x] = (above[x] + below[x] + 1) >> 1;
+        }
+      }
       ok = !ANativeWindow_unlockAndPost(window) && ok;
     }
   }

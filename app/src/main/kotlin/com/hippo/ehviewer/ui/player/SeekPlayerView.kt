@@ -901,9 +901,10 @@ class SeekPlayerView @JvmOverloads constructor(
         val gap = (8 * density).toInt()
         val frame = Rect()
         anchor.getWindowVisibleDisplayFrame(frame)
-        if (frame.width() <= 2 * gap) return null
+        frame.inset(gap, gap)
+        if (frame.isEmpty) return null
 
-        val popupWidth = contentWidth.coerceAtMost(minOf(frame.width() - 2 * gap, (360 * density).toInt()))
+        val popupWidth = contentWidth.coerceAtMost(minOf(frame.width(), (360 * density).toInt()))
         val location = IntArray(2)
         anchor.getLocationOnScreen(location)
         val above = location[1] - frame.top - gap
@@ -916,7 +917,7 @@ class SeekPlayerView @JvmOverloads constructor(
         )
         val popupHeight = content.measuredHeight
         val showAbove = popupHeight <= above
-        val left = location[0].coerceIn(frame.left + gap, frame.right - gap - popupWidth)
+        val left = location[0].coerceIn(frame.left, frame.right - popupWidth)
         val top = if (showAbove) location[1] - popupHeight - gap else location[1] + anchor.height + gap
         content.background = controlMenuBackground()
         content.clipToOutline = true

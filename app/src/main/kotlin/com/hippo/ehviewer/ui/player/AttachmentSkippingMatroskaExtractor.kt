@@ -33,7 +33,7 @@ internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly
         val defaults = configureExtractors(super.createExtractors(uri, responseHeaders))
         if (sources == null || videoOnly || !FfmpegLibrary.isAvailable()) return defaults
         return Array(defaults.size + 1) { index ->
-            if (index == 0) LegacyVideoExtractor(uri, sources) else SoftwareAvcExtractor(defaults[index - 1])
+            if (index == 0) LegacyVideoExtractor(uri, sources) else SoftwareVideoExtractor(defaults[index - 1])
         }
     }
 
@@ -46,8 +46,12 @@ internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly
     }
 }
 
+// Media3 can derive codecs from the SPS, hiding a conflicting QuickTime avcC header.
+internal fun legacyCameraAvc(codecs: String?, width: Int, height: Int, rotation: Int): Boolean = (codecs?.startsWith("avc1.64", true) == true && codecs.takeLast(2).equals("0d", true)) ||
+    (rotation != 0 && width in 1..720 && height in 1..576)
+
 @UnstableApi
-private class SoftwareAvcExtractor(extractor: Extractor) : ForwardingExtractor(extractor) {
+private class SoftwareVideoExtractor(extractor: Extractor) : ForwardingExtractor(extractor) {
     override fun init(output: ExtractorOutput) {
         super.init(object : ForwardingExtractorOutput(output) {
             override fun track(id: Int, type: Int): TrackOutput {
@@ -55,11 +59,16 @@ private class SoftwareAvcExtractor(extractor: Extractor) : ForwardingExtractor(e
                 if (type != C.TRACK_TYPE_VIDEO) return track
                 return object : ForwardingTrackOutput(track) {
                     override fun format(format: Format) {
-                        if (format.sampleMimeType == MimeTypes.VIDEO_H264 && isHigh10Avc(format.codecs, format.initializationData)) {
-                            super.format(format.buildUpon().setSampleMimeType("video/x-lv-h264").build())
-                        } else {
-                            super.format(format)
+                        val mime = format.sampleMimeType
+                        val softwareMime = when {
+                            mime == MimeTypes.VIDEO_MP4V -> "video/x-lv-mpeg4"
+                            mime == MimeTypes.VIDEO_H264 && (
+                                isHigh10Avc(format.codecs, format.initializationData) ||
+                                    legacyCameraAvc(format.codecs, format.width, format.height, format.rotationDegrees)
+                                ) -> "video/x-lv-h264"
+                            else -> null
                         }
+                        super.format(if (softwareMime == null) format else format.buildUpon().setSampleMimeType(softwareMime).build())
                     }
                 }
             }

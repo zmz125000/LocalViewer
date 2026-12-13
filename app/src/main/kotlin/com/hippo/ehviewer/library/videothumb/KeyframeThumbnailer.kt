@@ -60,6 +60,7 @@ object KeyframeThumbnailer {
         score: (Bitmap) -> Int,
         goodScore: Int,
         softwareOnly: Boolean = false,
+        quickTime: Boolean = false,
     ): Result {
         if (raw.size <= 0L) return Result.Unsupported
         return budget.withLease(JOB_QUOTA_BYTES) { lease ->
@@ -82,7 +83,9 @@ object KeyframeThumbnailer {
                 // packet. Never re-demux after a successful indexed decode.
                 val times = index?.let { VideoContainers.candidateTimesUs(it.durationUs, raw.size) }.orEmpty().iterator()
                 while (decodes < MAX_DECODES && bestScore < goodScore) {
-                    val indexed = times.hasNext()
+                    // Reserve a QuickTime or TS demux attempt if the sample table yielded no decodable frame.
+                    val retryDemux = (quickTime || index is TsIndex) && best == null && decodes == MAX_DECODES - 1 && FfmpegLibrary.isAvailable()
+                    val indexed = times.hasNext() && !retryDemux
                     if (!indexed && ((best != null && index != null) || !FfmpegLibrary.isAvailable())) break
                     val mark = lease.mark()
                     try {
@@ -98,7 +101,8 @@ object KeyframeThumbnailer {
                             if (keyframe.track.mime == VideoMime.AVC && isHigh10Avc(null, keyframe.track.csd)) avoidPlatform = true
                         }
                         decodes++
-                        val bitmap = KeyframeDecoder.decode(keyframe, maxEdge, DECODE_TIMEOUT_MS, ffmpeg, avoidPlatform) ?: continue
+                        val cameraAvc = keyframe?.track?.let { it.mime == VideoMime.AVC && (quickTime || it.rotationDegrees != 0) } == true
+                        val bitmap = KeyframeDecoder.decode(keyframe, maxEdge, DECODE_TIMEOUT_MS, ffmpeg, avoidPlatform || cameraAvc && FfmpegLibrary.isAvailable()) ?: continue
                         val s = score(bitmap)
                         if (s > bestScore) {
                             best?.recycle()
