@@ -56,11 +56,13 @@ internal data class MusicTrack(
         else -> throw IOException(name)
     }
 
-    fun playbackSource(sticky: Boolean = true): ArchiveByteSource {
+    fun playbackSource(sticky: Boolean = true, dop: Boolean = false, pcmRates: List<Int> = emptyList()): ArchiveByteSource {
         val raw = open(sticky)
         try {
             return when (name.substringAfterLast('.').lowercase()) {
-                "dsf" -> DsfPcmSource(raw)
+                "dsf" -> DsfPcmSource(raw, dop, pcmRates = pcmRates)
+                "dff" -> DsfPcmSource(raw, dop, raw.dffLayout(), pcmRates)
+                "iso" -> DsfPcmSource(raw, dop, raw.sacdLayout(), pcmRates)
                 "ape", "wv", "tak" -> LosslessSource(raw)
                 "aif", "aiff", "aifc", "au", "snd", "w64" -> PcmWaveSource(raw)
                 else -> raw
@@ -71,7 +73,12 @@ internal data class MusicTrack(
         }
     }
 
-    suspend fun tags(): MusicTags = playbackSource(sticky = false).use { file ->
+    suspend fun tags(): MusicTags {
+        if (isDisc) return open().use { requireNotNull(it.sacdLayout().album) }
+        return audioTags()
+    }
+
+    private suspend fun audioTags(): MusicTags = playbackSource(sticky = false).use { file ->
         if (file is LosslessSource) {
             return@use MusicTags(
                 title = file.tag("title"),
@@ -140,7 +147,9 @@ internal data class MusicTrack(
     }
 }
 
-internal fun isMusic(name: String) = SidecarAudioTracks.isAudioFileName(name) || name.endsWith(".dsf", true)
+internal val MusicTrack.isDisc get() = name.endsWith(".iso", true)
+internal val MusicTrack.isDsd get() = streamUrl == null && (isDisc || name.endsWith(".dsf", true) || name.endsWith(".dff", true))
+internal fun isMusic(name: String) = SidecarAudioTracks.isAudioFileName(name) || name.endsWith(".dsf", true) || name.endsWith(".dff", true)
 
 @kotlinx.serialization.Serializable
 internal data class MusicTags(

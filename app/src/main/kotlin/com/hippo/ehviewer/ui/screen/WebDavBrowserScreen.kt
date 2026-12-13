@@ -3059,11 +3059,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     if (song != null) {
                                         MusicCell(
                                             song,
-                                            music.queue,
+                                            music.queueFor(song),
                                             grid,
                                             itemMod,
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
+                                            folderTracks = music.queue,
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
                                             external = { openExternalFile(entry.fileName) },
@@ -3295,6 +3296,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.fileName, it.size, it.lastModifiedMs) } },
                                 onBack = { musicAlbum = null },
                             )
                         } else if (useGrid) {

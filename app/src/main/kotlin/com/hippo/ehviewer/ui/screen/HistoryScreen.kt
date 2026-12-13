@@ -357,7 +357,13 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         openPhotoGrid = { openPhotoGridFromHistory(info) },
         openFolder = { openFolderFromHistory(context, info, filterQuery) },
         imageReader = { imageReaderFromHistory(info) },
-    )
+    ).let { actions ->
+        if (info.category != com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) return@let actions
+        actions.copy(
+            onPlay = { openEntry(info) },
+            onAddAlbum = { openHistoryRecord(context, info, filterQuery, appendMusic = true) },
+        )
+    }
 
     SearchBarScreen(
         onFilterChange = { keyword = it },
