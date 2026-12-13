@@ -34,6 +34,7 @@ import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -209,6 +210,7 @@ internal fun CoverImage(
      */
     archiveContentPath: String? = null,
     placeholderSize: Dp = BrowseListLeadingIconSize,
+    loaded: MutableState<Boolean>? = null,
 ) {
     // Do not paint a DB/history path until IO verifies it still exists — stale
     // archive_thumb keys cause CoverPathFetcher ENOENT spam. Logical HistoryThumbKey
@@ -253,12 +255,14 @@ internal fun CoverImage(
         }
     }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Icon(
-            imageVector = placeholder,
-            contentDescription = null,
-            modifier = Modifier.size(placeholderSize),
-            tint = MaterialTheme.colorScheme.primary,
-        )
+        if (loaded == null) {
+            Icon(
+                imageVector = placeholder,
+                contentDescription = null,
+                modifier = Modifier.size(placeholderSize),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
         val cover = resolvedCover
         if (progressGid != 0L && !cover.isNullOrBlank()) {
             com.hippo.ehviewer.library.LandscapeCoverMarks.bindPath(cover, progressGid)
@@ -269,6 +273,8 @@ internal fun CoverImage(
             val missingCover = remember { ColorPainter(Color.Transparent) }
             AsyncImage(
                 model = request,
+                onSuccess = { loaded?.value = true },
+                onError = { loaded?.value = false },
                 error = missingCover,
                 fallback = missingCover,
                 contentDescription = null,
@@ -736,11 +742,7 @@ fun HistoryGridItem(
     }
 }
 
-/**
- * Library Recents grid cell — same square card as folder [BrowseDirectoryGridItem]
- * and library favourite galleries: the cover fills the cell and the name sits on a
- * bottom scrim. History keeps [HistoryGridItem] (square cover plus a name band).
- */
+/** Library Recents uses a full-bleed caption only after a cover decodes. */
 @Composable
 fun HistorySquareGridItem(
     info: GalleryInfo,
@@ -754,6 +756,7 @@ fun HistorySquareGridItem(
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val coverKey = rememberHistoryCoverKey(info)
+    val loaded = remember(info.gid, coverKey) { mutableStateOf(false) }
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     ElevatedCard(
         onClick = onClick,
@@ -764,6 +767,7 @@ fun HistorySquareGridItem(
         Box(Modifier.fillMaxSize().clip(ShapeDefaults.Medium)) {
             CoverImage(
                 coverPath = coverKey,
+                loaded = loaded,
                 progressGid = info.gid,
                 sizePx = GalleryGridDefaults.gridDecodePx(),
                 placeholder = placeholderIcon,
@@ -788,20 +792,31 @@ fun HistorySquareGridItem(
                     )
                 }
             }
-            Text(
-                text = info.title.orEmpty(),
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio),
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Start,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .coverCaptionScrim()
-                    .padding(horizontal = namePadH)
-                    .padding(top = 4.dp, bottom = namePadBottom),
-            )
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                if (!loaded.value) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = placeholderIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(BrowseGridPlaceholderIconSize),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                Text(
+                    text = info.title.orEmpty(),
+                    color = if (loaded.value) Color.White else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio),
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (loaded.value) Modifier.coverCaptionScrim().padding(top = 4.dp) else Modifier)
+                        .padding(horizontal = namePadH)
+                        .padding(bottom = namePadBottom),
+                )
+            }
         }
     }
 }

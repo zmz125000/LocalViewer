@@ -21,6 +21,7 @@ import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mkv.EbmlProcessor
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.extractor.ts.TsExtractor
 import com.hippo.ehviewer.library.videothumb.isHigh10Avc
 import java.io.IOException
 
@@ -39,6 +40,7 @@ internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly
     private fun configureExtractors(extractors: Array<Extractor>): Array<Extractor> = Array(extractors.size) { index ->
         when (val extractor = extractors[index]) {
             is MatroskaExtractor -> AttachmentSkippingMatroskaExtractor(subtitles, videoOnly)
+            is TsExtractor -> PacketizedTsExtractor(extractor).let { if (videoOnly) VideoTrackExtractor(it) else it }
             else -> if (videoOnly) VideoTrackExtractor(extractor) else extractor
         }
     }

@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -1101,8 +1102,9 @@ fun BrowseDirectoryGridItem(
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val displayCover = cover.folderThumbDisplayCover()
-    // Style is per-item: only folders with a real cover use the gallery-thumb layout.
-    val useThumbStyle = showFolderThumb && displayCover != null
+    // A candidate (especially an ebook page) may never produce a drawable.
+    val coverLoaded = remember(displayCover, showFolderThumb) { mutableStateOf(false) }
+    val useThumbStyle = coverLoaded.value
     val tap = folderSelectTap(overflow)
     val useCardStyle by Settings.gridCards.collectAsState()
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = false)
@@ -1117,7 +1119,7 @@ fun BrowseDirectoryGridItem(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
-            if (useThumbStyle) {
+            if (showFolderThumb && displayCover != null) {
                 // Same as Library [FavoriteSourceGridCell] gallery: cover fills cell; label on scrim.
                 Box(Modifier.fillMaxSize().clip(ShapeDefaults.Medium)) {
                     val videoSource = displayCover.folderVideoThumbSource()
@@ -1125,6 +1127,7 @@ fun BrowseDirectoryGridItem(
                         BrowseVideoThumbnail(
                             source = videoSource,
                             modifier = Modifier.fillMaxSize(),
+                            loaded = coverLoaded,
                             iconSize = BrowseGridPlaceholderIconSize,
                             allowRemoteFetch = allowRemoteFetch,
                             decodeSizePx = GalleryGridDefaults.gridDecodePx(),
@@ -1133,6 +1136,7 @@ fun BrowseDirectoryGridItem(
                         BrowseCoverThumb(
                             cover = displayCover,
                             modifier = Modifier.fillMaxSize(),
+                            loaded = coverLoaded,
                             placeholderSize = BrowseGridPlaceholderIconSize,
                             decodeSizePx = GalleryGridDefaults.gridDecodePx(),
                             retryKey = thumbRetryKey,
@@ -1140,39 +1144,41 @@ fun BrowseDirectoryGridItem(
                             placeholderIcon = Icons.Default.Folder,
                         )
                     }
-                    val selected = tap?.selected == true && useCardStyle
-                    val captionColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else Color.White
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .then(
-                                if (selected) {
-                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
-                                } else {
-                                    Modifier.coverCaptionScrim()
-                                },
-                            )
-                            .padding(horizontal = namePadH)
-                            .padding(top = 4.dp, bottom = namePadBottom),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = name,
-                            color = captionColor,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Start,
-                            modifier = Modifier.weight(1f),
+                }
+            }
+            if (useThumbStyle) {
+                val selected = tap?.selected == true && useCardStyle
+                val captionColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else Color.White
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .then(
+                            if (selected) {
+                                Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
+                            } else {
+                                Modifier.coverCaptionScrim()
+                            },
                         )
-                        overflow?.let { actions ->
-                            BrowseItemOverflowButton(
-                                actions = actions,
-                                placement = BrowseOverflowPlacement.GridBottomEnd,
-                                iconTint = captionColor,
-                            )
-                        }
+                        .padding(horizontal = namePadH)
+                        .padding(top = 4.dp, bottom = namePadBottom),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = name,
+                        color = captionColor,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.weight(1f),
+                    )
+                    overflow?.let { actions ->
+                        BrowseItemOverflowButton(
+                            actions = actions,
+                            placement = BrowseOverflowPlacement.GridBottomEnd,
+                            iconTint = captionColor,
+                        )
                     }
                 }
             } else {
@@ -1405,6 +1411,7 @@ internal fun BrowseVideoThumbnail(
     iconSize: Dp,
     allowRemoteFetch: Boolean = true,
     decodeSizePx: Int? = null,
+    loaded: MutableState<Boolean>? = null,
 ) {
     val context = LocalContext.current
     val downloadNetworkVideoThumbs by Settings.downloadNetworkVideoThumbs.collectAsState()
@@ -1454,19 +1461,25 @@ internal fun BrowseVideoThumbnail(
         }
     }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Icon(
-            Icons.Default.Movie,
-            contentDescription = null,
-            modifier = Modifier.size(iconSize),
-            // Match [BrowseCoverThumb] list placeholder tint.
-            tint = MaterialTheme.colorScheme.secondary,
-        )
+        if (loaded == null) {
+            Icon(
+                Icons.Default.Movie,
+                contentDescription = null,
+                modifier = Modifier.size(iconSize),
+                // Match [BrowseCoverThumb] list placeholder tint.
+                tint = MaterialTheme.colorScheme.secondary,
+            )
+        } else if (request == null) {
+            LaunchedEffect(loaded) { loaded.value = false }
+        }
         if (request != null) {
             AsyncImage(
                 model = request,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+                onSuccess = { loaded?.value = true },
+                onError = { loaded?.value = false },
             )
         }
     }
@@ -1614,6 +1627,7 @@ fun BrowseCoverThumb(
     placeholderIcon: ImageVector = Icons.Default.PhotoLibrary,
     /** Read-progress gid for this cover. 0 = derive from an archive cover, or skip. */
     progressGid: Long = 0L,
+    loaded: MutableState<Boolean>? = null,
 ) {
     // Also reject SVG covers from cached listings, before disk/network probes or Coil.
     val cover = cover?.takeUnless { it.isSvgThumbnail() }
@@ -2195,19 +2209,25 @@ fun BrowseCoverThumb(
         modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            placeholderIcon,
-            contentDescription = null,
-            modifier = Modifier.size(placeholderSize),
-            tint = MaterialTheme.colorScheme.secondary,
-        )
+        if (loaded == null) {
+            Icon(
+                placeholderIcon,
+                contentDescription = null,
+                modifier = Modifier.size(placeholderSize),
+                tint = MaterialTheme.colorScheme.secondary,
+            )
+        } else if (request == null) {
+            LaunchedEffect(loaded) { loaded.value = false }
+        }
         if (request != null) {
             AsyncImage(
                 model = request,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+                onSuccess = { loaded?.value = true },
                 onError = { state ->
+                    loaded?.value = false
                     // The file can also be trimmed between the disk probe and Coil opening it.
                     if (requestPath != null && localPath == requestPath &&
                         ReaderPageThumb.isThumbPath(requestPath) &&
