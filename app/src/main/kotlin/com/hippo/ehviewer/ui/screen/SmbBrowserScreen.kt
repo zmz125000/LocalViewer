@@ -113,7 +113,6 @@ import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.isMobiContainerFileName
 import com.hippo.ehviewer.library.isPdfFileName
 import com.hippo.ehviewer.library.isPdfOrEbookFileName
-import com.hippo.ehviewer.library.isPlatformVideoThumbFileName
 import com.hippo.ehviewer.library.isShallowIncompleteListing
 import com.hippo.ehviewer.library.isSolidArchiveFileName
 import com.hippo.ehviewer.library.isStreamableArchiveFileName
@@ -2963,8 +2962,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 return BrowseCover.SmbArchive(sourceId, remote)
                             }
                             if (isVideoFileName(leaf)) {
-                                // Blocked containers are not thumbs. Zip-as-dir members are not either.
-                                if (!isPlatformVideoThumbFileName(leaf)) return null
                                 if (zipMemberCover(dir.relativeName, fileName) != null) return null
                                 return BrowseCover.Smb(sourceId, remote)
                             }
@@ -3180,7 +3177,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             folderTracks = music.queue,
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
-                                            external = { openExternalFile(entry.fileName) },
                                         )
                                     } else if (grid) {
                                         if (isImage) {
@@ -3411,7 +3407,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.fileName, it.size, it.lastModifiedMs) } },
-                                onBack = { musicAlbum = null },
                             )
                         } else if (useGrid) {
                             val gridState = rememberSmbBrowseGridState(sourceId, dirKey, scrollLayoutKey)

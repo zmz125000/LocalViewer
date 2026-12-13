@@ -3464,7 +3464,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             folderTracks = music.queue,
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.path, entry.name, entry.size, entry.lastModifiedMs),
-                                            external = { openExternalFile(entry.path) },
                                         )
                                     } else if (grid) {
                                         if (isImage) {
@@ -3731,7 +3730,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.path, it.name, it.size, it.lastModifiedMs) } },
-                                onBack = { musicAlbum = null },
                             )
                         } else if (useGrid) {
                             val gridState = rememberBrowseGridState(pathKey, scrollLayoutKey)

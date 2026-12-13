@@ -15,122 +15,158 @@
  */
 package androidx.media3.decoder.ffmpeg;
 
-import static androidx.media3.exoplayer.DecoderReuseEvaluation.DISCARD_REASON_MIME_TYPE_CHANGED;
-import static androidx.media3.exoplayer.DecoderReuseEvaluation.REUSE_RESULT_NO;
-import static androidx.media3.exoplayer.DecoderReuseEvaluation.REUSE_RESULT_YES_WITHOUT_RECONFIGURATION;
-
 import android.os.Handler;
 import android.view.Surface;
 import androidx.annotation.Nullable;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
-import androidx.media3.common.util.ExperimentalApi;
-import androidx.media3.common.util.TraceUtil;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.decoder.CryptoConfig;
 import androidx.media3.decoder.Decoder;
 import androidx.media3.decoder.DecoderInputBuffer;
 import androidx.media3.decoder.VideoDecoderOutputBuffer;
-import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.RendererCapabilities;
 import androidx.media3.exoplayer.video.DecoderVideoRenderer;
 import androidx.media3.exoplayer.video.VideoRendererEventListener;
-import java.util.Objects;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 
-// TODO: Merge actual implementation in https://github.com/androidx/media/pull/1591.
-/**
- * <b>NOTE: This class if under development and is not yet functional.</b>
- *
- * <p>Decodes and renders video using FFmpeg.
- */
-@ExperimentalApi // TODO: b/470357054 - Merge pull request and publish FfmpegVideoRenderer.
+/** Surface-only software fallback, loaded after the platform renderer by Media3. */
+@UnstableApi
 public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer {
-
-  private static final String TAG = "ExperimentalFfmpegVideoRenderer";
-
-  /**
-   * Creates a new instance.
-   *
-   * @param allowedJoiningTimeMs The maximum duration in milliseconds for which this video renderer
-   *     can attempt to seamlessly join an ongoing playback.
-   * @param eventHandler A handler to use when delivering events to {@code eventListener}. May be
-   *     null if delivery of events is not required.
-   * @param eventListener A listener of events. May be null if delivery of events is not required.
-   * @param maxDroppedFramesToNotify The maximum number of frames that can be dropped between
-   *     invocations of {@link VideoRendererEventListener#onDroppedFrames(int, long)}.
-   */
-  public ExperimentalFfmpegVideoRenderer(
-      long allowedJoiningTimeMs,
-      @Nullable Handler eventHandler,
-      @Nullable VideoRendererEventListener eventListener,
-      int maxDroppedFramesToNotify) {
-    super(allowedJoiningTimeMs, eventHandler, eventListener, maxDroppedFramesToNotify);
-    // TODO: Implement.
+  public ExperimentalFfmpegVideoRenderer(long joiningMs, @Nullable Handler handler,
+      @Nullable VideoRendererEventListener listener, int maxDropped) {
+    super(joiningMs, handler, listener, maxDropped);
   }
 
-  @Override
-  public String getName() {
-    return TAG;
-  }
+  @Override public String getName() { return "FfmpegVideoRenderer"; }
 
-  @Override
-  public final @RendererCapabilities.Capabilities int supportsFormat(Format format) {
-    // TODO: Remove this line and uncomment the implementation below.
-    return RendererCapabilities.create(C.FORMAT_UNSUPPORTED_TYPE);
-    /*
-    String mimeType = Assertions.checkNotNull(format.sampleMimeType);
-    if (!FfmpegLibrary.isAvailable() || !MimeTypes.isVideo(mimeType)) {
-      return FORMAT_UNSUPPORTED_TYPE;
-    } else if (!FfmpegLibrary.supportsFormat(format.sampleMimeType)) {
-      return RendererCapabilities.create(FORMAT_UNSUPPORTED_SUBTYPE);
-    } else if (format.exoMediaCryptoType != null) {
-      return RendererCapabilities.create(FORMAT_UNSUPPORTED_DRM);
-    } else {
-      return RendererCapabilities.create(
-          FORMAT_HANDLED,
-          ADAPTIVE_SEAMLESS,
-          TUNNELING_NOT_SUPPORTED);
+  @Nullable
+  private static String codec(Format format) {
+    if (format.sampleMimeType == null) return null;
+    switch (format.sampleMimeType) {
+      case MimeTypes.VIDEO_H264: return "h264";
+      case MimeTypes.VIDEO_MPEG2: return "mpeg2video";
+      case MimeTypes.VIDEO_MP4V: return "mpeg4";
+      default:
+        String prefix = "video/x-lv-";
+        return format.sampleMimeType.startsWith(prefix)
+            ? format.sampleMimeType.substring(prefix.length()) : null;
     }
-    */
   }
 
-  @SuppressWarnings("nullness:return")
-  @Override
-  protected Decoder<DecoderInputBuffer, VideoDecoderOutputBuffer, FfmpegDecoderException>
-      createDecoder(Format format, @Nullable CryptoConfig cryptoConfig)
-          throws FfmpegDecoderException {
-    TraceUtil.beginSection("createFfmpegVideoDecoder");
-    // TODO: Implement, remove the SuppressWarnings annotation, and update the return type to use
-    // the concrete type of the decoder (probably FfmepgVideoDecoder).
-    TraceUtil.endSection();
-    return null;
+  @Override public int supportsFormat(Format format) {
+    if (!MimeTypes.isVideo(format.sampleMimeType)) {
+      return RendererCapabilities.create(C.FORMAT_UNSUPPORTED_TYPE);
+    }
+    return RendererCapabilities.create(codec(format) != null && FfmpegLibrary.isAvailable()
+        && format.cryptoType == C.CRYPTO_TYPE_NONE ? C.FORMAT_HANDLED : C.FORMAT_UNSUPPORTED_SUBTYPE);
   }
 
-  @Override
-  protected void renderOutputBufferToSurface(VideoDecoderOutputBuffer outputBuffer, Surface surface)
+  @Override protected VideoDecoder createDecoder(Format format, @Nullable CryptoConfig crypto)
       throws FfmpegDecoderException {
-    // TODO: Implement.
+    return new VideoDecoder(format);
   }
 
-  @Override
-  protected void setDecoderOutputMode(@C.VideoOutputMode int outputMode) {
-    // TODO: Uncomment the implementation below.
-    /*
-    if (decoder != null) {
-      decoder.setOutputMode(outputMode);
+  @Override protected void renderOutputBufferToSurface(VideoDecoderOutputBuffer buffer, Surface surface)
+      throws FfmpegDecoderException {
+    try {
+      if (surface.isValid() && !render(buffer.decoderPrivate, surface) && surface.isValid()) {
+        throw new FfmpegDecoderException("FFmpeg surface output failed");
+      }
+    } finally {
+      buffer.release();
     }
-    */
   }
 
-  @Override
-  protected DecoderReuseEvaluation canReuseDecoder(
-      String decoderName, Format oldFormat, Format newFormat) {
-    boolean sameMimeType = Objects.equals(oldFormat.sampleMimeType, newFormat.sampleMimeType);
-    // TODO: Ability to reuse the decoder may be MIME type dependent.
-    return new DecoderReuseEvaluation(
-        decoderName,
-        oldFormat,
-        newFormat,
-        sameMimeType ? REUSE_RESULT_YES_WITHOUT_RECONFIGURATION : REUSE_RESULT_NO,
-        sameMimeType ? 0 : DISCARD_REASON_MIME_TYPE_CHANGED);
+  @Override protected void setDecoderOutputMode(int mode) {
+    // The app only uses Surface output.
   }
+
+  // FFmpeg frame threads decode ahead. Hold a single unsent packet on EAGAIN and drain
+  // reordered pictures (including those delayed past the last packet) before reporting EOS.
+  private static final class VideoDecoder
+      implements Decoder<DecoderInputBuffer, VideoDecoderOutputBuffer, FfmpegDecoderException> {
+    private final DecoderInputBuffer input =
+        new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_DIRECT);
+    private final VideoDecoderOutputBuffer output = new VideoDecoderOutputBuffer(b -> b.clear());
+    private final long[] info = new long[3];
+    private final long handle;
+    private final Format format;
+    private boolean pending;
+    private int skipped;
+    private long startUs = Long.MIN_VALUE;
+
+    VideoDecoder(Format format) throws FfmpegDecoderException {
+      this.format = format;
+      ByteArrayOutputStream csd = new ByteArrayOutputStream();
+      for (byte[] bytes : format.initializationData) csd.write(bytes, 0, bytes.length);
+      handle = open(codec(format), format.width, format.height, csd.toByteArray());
+      if (handle == 0) throw new FfmpegDecoderException("Cannot open " + codec(format));
+    }
+
+    @Override public String getName() { return "ffmpeg-" + codec(format); }
+    @Override public void setOutputStartTimeUs(long timeUs) { startUs = timeUs; }
+    @Override public void release() { close(handle); }
+    @Override public void flush() {
+      reset(handle);
+      pending = false;
+      skipped = 0;
+      startUs = Long.MIN_VALUE;
+    }
+
+    @Override public DecoderInputBuffer dequeueInputBuffer() {
+      if (pending) return null;
+      input.clear();
+      return input;
+    }
+
+    @Override public void queueInputBuffer(DecoderInputBuffer buffer) throws FfmpegDecoderException {
+      pending = true;
+      sendPending();
+    }
+
+    private void sendPending() throws FfmpegDecoderException {
+      if (!pending) return;
+      boolean end = input.isEndOfStream();
+      int size = end || input.data == null ? 0 : input.data.limit();
+      int status = !end && size == 0 ? 1 : send(handle, input.data, size, input.timeUs);
+      if (status < 0) throw new FfmpegDecoderException("FFmpeg packet error " + status);
+      pending = status == 0;
+    }
+
+    @Override public VideoDecoderOutputBuffer dequeueOutputBuffer() throws FfmpegDecoderException {
+      while (true) {
+        sendPending();
+        int status = receive(handle, info);
+        if (status < 0) throw new FfmpegDecoderException("FFmpeg frame error " + status);
+        if (status == 0) return null;
+        if (status == 2) {
+          output.addFlag(C.BUFFER_FLAG_END_OF_STREAM);
+        } else {
+          if (info[0] < startUs) {
+            skipped++;
+            continue;
+          }
+          output.init(info[0], C.VIDEO_OUTPUT_MODE_SURFACE_YUV, null);
+          // DecoderVideoRenderer reports square pixels. Account for anamorphic DVD video.
+          int displayWidth = Math.round(info[1] * format.pixelWidthHeightRatio);
+          output.initForPrivateFrame(displayWidth > 0 ? displayWidth : (int) info[1], (int) info[2]);
+          output.decoderPrivate = handle;
+          output.format = format;
+        }
+        output.skippedOutputBufferCount = skipped;
+        skipped = 0;
+        return output;
+      }
+    }
+  }
+
+  private static native long open(String codec, int width, int height, byte[] extra);
+  private static native int send(long handle, ByteBuffer data, int length, long timeUs);
+  private static native int receive(long handle, long[] info);
+  private static native boolean render(long handle, Surface surface);
+  private static native void reset(long handle);
+  private static native void close(long handle);
 }

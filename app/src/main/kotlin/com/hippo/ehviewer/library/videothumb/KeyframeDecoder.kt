@@ -8,6 +8,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import com.ehviewer.core.util.logcat
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
@@ -34,21 +35,32 @@ object KeyframeDecoder {
 
     private val codecList by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS) }
 
-    suspend fun decode(frame: EncodedKeyframe, maxEdge: Int, timeoutMs: Long): Bitmap? = slots.withPermit {
+    internal suspend fun decode(frame: EncodedKeyframe?, maxEdge: Int, timeoutMs: Long, ffmpeg: FfmpegThumbnail, softwareOnly: Boolean): Bitmap? = slots.withPermit {
         withContext(decodeDispatcher) {
-            val format = inputFormat(frame)
-            val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-            for (name in decoderNames(format).take(MAX_DECODER_ATTEMPTS)) {
-                ensureActive()
-                if (System.nanoTime() >= deadline) break
-                val bitmap = runCatching { decodeWith(name, format, frame, maxEdge, deadline) }
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                    .onFailure { e -> logcat("VideoThumb") { "decoder $name failed: ${e.javaClass.simpleName} ${e.message}" } }
-                    .getOrNull()
-                if (bitmap != null) return@withContext bitmap
+            if (frame != null && !softwareOnly) {
+                decodePlatform(frame, maxEdge, timeoutMs)?.let { return@withContext it }
             }
-            null
+            ensureActive()
+            if (!FfmpegLibrary.isAvailable()) return@withContext null
+            val pixels = (if (frame == null) ffmpeg.decode(maxEdge) else ffmpeg.decode(frame, maxEdge)) ?: return@withContext null
+            val bitmap = Bitmap.createBitmap(pixels, 3, pixels[2], pixels[0], pixels[1], Bitmap.Config.ARGB_8888)
+            rotate(bitmap, frame?.track?.rotationDegrees ?: 0)
         }
+    }
+
+    private suspend fun decodePlatform(frame: EncodedKeyframe, maxEdge: Int, timeoutMs: Long): Bitmap? {
+        val format = inputFormat(frame)
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        for (name in decoderNames(format).take(MAX_DECODER_ATTEMPTS)) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (System.nanoTime() >= deadline) break
+            val bitmap = runCatching { decodeWith(name, format, frame, maxEdge, deadline) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                .onFailure { e -> logcat("VideoThumb") { "decoder $name failed: ${e.javaClass.simpleName} ${e.message}" } }
+                .getOrNull()
+            if (bitmap != null) return bitmap
+        }
+        return null
     }
 
     private fun inputFormat(frame: EncodedKeyframe): MediaFormat {
@@ -174,8 +186,12 @@ object KeyframeDecoder {
             buffer.limit(info.offset + info.size)
             YuvPlanes.from(buffer.slice(), format)?.toBitmap(maxEdge, pixelAspect, matrix)
         } ?: return null
-        if (track.rotationDegrees == 0) return bitmap
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(track.rotationDegrees.toFloat()) }, true)
+        return rotate(bitmap, track.rotationDegrees)
+    }
+
+    private fun rotate(bitmap: Bitmap, degrees: Int): Bitmap {
+        if (degrees == 0) return bitmap
+        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
         if (rotated !== bitmap) bitmap.recycle()
         return rotated
     }

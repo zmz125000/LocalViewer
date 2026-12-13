@@ -28,6 +28,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/error.h>
+#include <libavutil/intreadwrite.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
 }
@@ -286,7 +287,7 @@ AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
     jsize size = env->GetArrayLength(extraData);
     context->extradata_size = size;
     context->extradata =
-        (uint8_t*)av_malloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
+        (uint8_t*)av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
     if (!context->extradata) {
       LOGE("Failed to allocate extradata.");
       releaseContext(context);
@@ -294,7 +295,21 @@ AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
     }
     env->GetByteArrayRegion(extraData, 0, size, (jbyte*)context->extradata);
   }
-  if (context->codec_id == AV_CODEC_ID_PCM_MULAW ||
+  bool wma = codec->id == AV_CODEC_ID_WMAV1 || codec->id == AV_CODEC_ID_WMAV2 ||
+             codec->id == AV_CODEC_ID_WMAPRO || codec->id == AV_CODEC_ID_WMALOSSLESS;
+  if (wma) {
+    // LegacyVideoExtractor prefixes the codec private bytes with ASF stream parameters.
+    if (context->extradata_size < 8) {
+      releaseContext(context);
+      return nullptr;
+    }
+    context->block_align = AV_RL32(context->extradata);
+    context->bit_rate = AV_RL32(context->extradata + 4);
+    context->extradata_size -= 8;
+    memmove(context->extradata, context->extradata + 8, context->extradata_size);
+    memset(context->extradata + context->extradata_size, 0, 8);
+  }
+  if (wma || context->codec_id == AV_CODEC_ID_PCM_MULAW ||
       context->codec_id == AV_CODEC_ID_PCM_ALAW) {
     context->sample_rate = rawSampleRate;
     av_channel_layout_default(&context->ch_layout, rawChannelCount);

@@ -16,6 +16,19 @@ class MusicOutputsTest {
     }
 
     @Test
+    fun directDsdDisplaysBitRateFamilyInsteadOfPackedWordRate() {
+        val track = MusicTrack("song.dsf", BrowseCover.Smb(1, "song.dsf"), 0, 0)
+        for (rate in dsdRates) {
+            val family = "DSD${rate / 44100}"
+            assertEquals(family, MusicOutput.UsbNative.rateLabel(track, rate / 32, 88200))
+            assertEquals(family, MusicOutput.UsbHost.rateLabel(track, rate / 16, 88200))
+        }
+        assertEquals(null, MusicOutput.UsbNative.rateLabel(track, null, 88200))
+        assertEquals("88.2 kHz", MusicOutput.UsbHostPcm.rateLabel(track, 88200, 2822400))
+        assertEquals("192 kHz", MusicOutput.UsbNative.rateLabel(track.copy(name = "song.flac"), 192000, null))
+    }
+
+    @Test
     fun onlyDopModeSendsDsdPayloads() {
         for (name in listOf("album.iso", "song.DSF", "track.dff", "track.flac")) {
             val track = MusicTrack(name, BrowseCover.Smb(1, name), 0, 0)
