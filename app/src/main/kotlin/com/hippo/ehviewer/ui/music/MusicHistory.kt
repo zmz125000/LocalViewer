@@ -156,8 +156,10 @@ internal object MusicHistory {
         songs.firstOrNull { it.name == name && it.name.endsWith(".flac", true) }?.let { track ->
             track.embeddedAlbum(track.readTags(ProbePriority.Playback))?.let { return it.tracks }
         }
-        val matches = songs.filter { it.albumInfo().gid == info.gid }
-        val tags = matches.associateWith { it.readTags() }
-        return matches.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
+        // Prefer the recorded file. If it moved, locate another member of the album.
+        val selected = songs.firstOrNull { it.name == name }?.takeIf { it.albumInfo().gid == info.gid }
+            ?: songs.firstOrNull { it.albumInfo().gid == info.gid }
+            ?: return emptyList()
+        return adjacentAlbum(songs, selected)
     }
 }

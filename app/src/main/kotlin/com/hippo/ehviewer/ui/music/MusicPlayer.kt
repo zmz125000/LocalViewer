@@ -103,6 +103,7 @@ internal class MusicPlayer(private val context: Application) {
                 when {
                     tracks.isNullOrEmpty() -> albumUnavailable = true
                     append && queue.isNotEmpty() -> {
+                        opening?.join()
                         queue = queue + tracks
                         engine?.let(::updateNextTrack)
                         showAlbums = false
@@ -289,7 +290,7 @@ internal class MusicPlayer(private val context: Application) {
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
 
-    fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true) {
+    fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true, folder: List<MusicTrack>? = null) {
         val track = tracks.getOrNull(start) ?: return
         cancelAlbumLoad()
         showAlbums = false
@@ -310,6 +311,20 @@ internal class MusicPlayer(private val context: Application) {
             val next = if (resumeAlbum && previous >= 0) previous else start
             val position = if (previous == next) saved?.page?.toLong() ?: 0L else 0L
             startPlayer(next, position, autoplay)
+            if (folder != null) {
+                val player = engine ?: return@launch
+                val album = withContext(Dispatchers.IO) { adjacentAlbum(folder, track) }
+                if (engine !== player || album.size == 1) return@launch
+                // The selected file is already playing. Move its handle with it.
+                queue = album
+                index = album.indexOf(track)
+                remoteSources.remove(0)?.let { remoteSources[index] = it }
+                if (player.playbackState == Player.STATE_ENDED && player.playWhenReady && index < queue.lastIndex) {
+                    startPlayer(index + 1, 0L, true)
+                } else {
+                    updateNextTrack(player)
+                }
+            }
         }
     }
 

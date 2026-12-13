@@ -146,6 +146,7 @@ internal class MusicFolder<T>(
     val albums: List<List<T>>,
     val enabled: Boolean,
     val grouped: Boolean,
+    val scanOnPlay: Boolean,
 ) {
     val playlists = tracks.keys.filter { isPlaylist(tracks.getValue(it).name) }
     val queue = (albums.singleOrNull() ?: albums.flatten()).map { tracks.getValue(it) }
@@ -188,7 +189,7 @@ internal fun <T> rememberMusicFolder(
                 }
             }
         }
-        remember(result) { MusicFolder(tracks, result ?: initial, enabled, (result?.size ?: 0) > 1) }
+        remember(result) { MusicFolder(tracks, result ?: initial, enabled, (result?.size ?: 0) > 1, result == null && songs.size > 1) }
     }
 }
 
@@ -235,6 +236,7 @@ internal fun MusicCell(
     overflow: BrowseOverflowActions? = null,
     external: (() -> Unit)? = null,
     openPlaylist: ((MusicAlbum) -> Unit)? = null,
+    scanOnPlay: Boolean = false,
 ) {
     val player = LocalMusicPlayer.current
     val tags = rememberTags(track, enabled)
@@ -274,6 +276,8 @@ internal fun MusicCell(
                 }
                 if (album != null) {
                     player.play(album.tracks, 0, resumeAlbum = true)
+                } else if (scanOnPlay) {
+                    player.play(listOf(track), 0, folder = queue)
                 } else {
                     player.play(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
                 }
