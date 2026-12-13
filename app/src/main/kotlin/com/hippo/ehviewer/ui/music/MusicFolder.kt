@@ -345,6 +345,7 @@ internal fun MusicCell(
                     if (playlist || embedded != null) {
                         Icon(
                             Icons.AutoMirrored.Filled.QueueMusic,
+                            tint = androidx.compose.ui.graphics.Color.White,
                             contentDescription = null,
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
                         )
