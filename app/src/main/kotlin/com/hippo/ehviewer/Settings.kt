@@ -1170,6 +1170,7 @@ object Settings : DataStorePreferences(null) {
     internal val media3VideoLoopMode = intPref("media3_video_end_mode", 3)
 
     internal val musicDock = boolPref("music_dock", false)
+    internal val musicShowInReader = boolPref("music_show_in_reader", true)
     internal val musicAutoDock = boolPref("music_auto_dock", true)
     internal val musicBackground = boolPref("music_background", true)
     internal val musicPauseForVideo = boolPref("music_pause_for_video", true)

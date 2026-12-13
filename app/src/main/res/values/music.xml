@@ -15,6 +15,7 @@
     <string name="music_invalid_playlist">Could not read any playable tracks from this playlist</string>
     <string name="music_dock">Dock to side panel</string>
     <string name="music_player">Music player</string>
+    <string name="music_show_in_reader">Show in reader</string>
     <string name="music_auto_dock">Auto-dock on main screens</string>
     <string name="music_pause_video">Pause music during videos</string>
     <string name="music_resume_progress">Resume from saved progress</string>
