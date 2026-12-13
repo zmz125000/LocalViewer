@@ -169,9 +169,9 @@ class DirectoryListingDocumentTagTest {
                 ),
             ),
         )
-        // Blocked containers are not the thumb; the next eligible video is.
+        // FFmpeg-backed videos participate in natural cover order.
         assertEquals(
-            "c.mkv",
+            "a.avi",
             cover(
                 listOf(
                     RemoteChild(name = "a.avi", isDirectory = false),
@@ -182,7 +182,7 @@ class DirectoryListingDocumentTagTest {
             ),
         )
         assertEquals(
-            "b.pdf",
+            "a.avi",
             cover(
                 listOf(
                     RemoteChild(name = "a.avi", isDirectory = false),

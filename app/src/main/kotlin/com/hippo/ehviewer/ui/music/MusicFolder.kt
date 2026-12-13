@@ -248,7 +248,6 @@ internal fun MusicCell(
     open: ((MusicAlbum) -> Unit)? = null,
     enabled: Boolean = true,
     overflow: BrowseOverflowActions? = null,
-    external: (() -> Unit)? = null,
     openPlaylist: ((MusicAlbum) -> Unit)? = null,
     scanOnPlay: Boolean = false,
     folderTracks: List<MusicTrack> = queue,
@@ -327,8 +326,9 @@ internal fun MusicCell(
         when {
             embedded != null -> (openPlaylist ?: open)?.invoke(embedded)
             playlist -> load(null)
-            external != null -> external()
-            else -> open?.invoke(MusicAlbum(title, queue, folderTracks))
+            open != null -> open(MusicAlbum(title, queue, folderTracks))
+            player.openMode == MusicOpenMode.PlayAlbum -> openMusic(MusicOpenMode.AddTrack)
+            else -> openMusic(MusicOpenMode.PlayAlbum)
         }
     }
     if (grid) {
@@ -373,7 +373,7 @@ internal fun MusicCell(
 }
 
 @Composable
-internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, fileOverflow: (MusicTrack) -> BrowseOverflowActions?, onBack: () -> Unit) {
+internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, fileOverflow: (MusicTrack) -> BrowseOverflowActions?) {
     FastScrollLazyVerticalGrid(
         columns = GalleryGridDefaults.listColumns(),
         state = state,
@@ -386,7 +386,6 @@ internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: M
                 album.tracks,
                 false,
                 overflow = fileOverflow(song),
-                external = onBack,
                 folderTracks = album.folderTracks,
             )
         }

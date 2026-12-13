@@ -1129,11 +1129,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setDeviceVolumeControlEnabled(true)
 
         val subtitles = Media3SubtitleParserFactory()
-        val mediaSourceFactory = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles))
+        val sources = if (network) DefaultDataSource.Factory(this, StreamDocDataSource.Factory()) else DefaultDataSource.Factory(this)
+        val mediaSourceFactory = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = sources))
+            .setDataSourceFactory(sources)
             .setSubtitleParserFactory(subtitles)
-        if (network) {
-            mediaSourceFactory.setDataSourceFactory(DefaultDataSource.Factory(this, StreamDocDataSource.Factory()))
-        }
         val exo = builder.setMediaSourceFactory(mediaSourceFactory).build()
         val defaultTracks = exo.trackSelectionParameters
         exo.addListener(

@@ -26,7 +26,7 @@ project(libffmpegJNI C CXX)
 set(ffmpeg_location "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg")
 set(ffmpeg_binaries "${ffmpeg_location}/android-libs/${ANDROID_ABI}")
 
-foreach(ffmpeg_lib avutil swresample avcodec avformat)
+foreach(ffmpeg_lib avutil swresample swscale avcodec avformat)
     set(ffmpeg_lib_filename lib${ffmpeg_lib}.a)
     set(ffmpeg_lib_file_path ${ffmpeg_binaries}/${ffmpeg_lib_filename})
     add_library(
@@ -44,12 +44,13 @@ find_library(android_log_lib log)
 
 add_library(ffmpegJNI
             SHARED
-            ffmpeg_jni.cc lossless.cc)
+            ffmpeg_jni.cc lossless.cc video.cc legacy.cc)
 
 target_link_libraries(ffmpegJNI
                       PRIVATE android
                       PRIVATE avformat
                       PRIVATE swresample
+                      PRIVATE swscale
                       PRIVATE avcodec
                       PRIVATE avutil
                       PRIVATE z

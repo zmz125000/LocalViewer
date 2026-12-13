@@ -73,6 +73,19 @@ internal enum class MusicOutput(val label: Int) {
 
     fun usesNative(track: MusicTrack) = this == UsbNative && track.isDsd
     fun usesDop(track: MusicTrack) = this == UsbHost && track.isDsd
+
+    fun rateLabel(track: MusicTrack, sampleRate: Int?, tagRate: Int?): String? {
+        // Media3 sees packed words on the exclusive DSD paths. Tags may contain a PCM preview rate.
+        val native = usesNative(track)
+        if (native || usesDop(track)) {
+            val bits = if (native) 32 else 16
+            val rate = sampleRate?.times(bits)?.takeIf { it in dsdRates } ?: return null
+            return "DSD${rate / 44100}"
+        }
+        val rate = sampleRate?.takeIf { it > 0 } ?: tagRate?.takeIf { it > 0 } ?: return null
+        val khz = (rate / 1000.0).toString().removeSuffix(".0")
+        return "$khz kHz"
+    }
 }
 
 internal data class MusicOutputs(val preferred: MusicOutput, val fallback: MusicOutput) {

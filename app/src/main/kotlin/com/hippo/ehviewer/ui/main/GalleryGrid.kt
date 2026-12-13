@@ -30,6 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -347,4 +352,19 @@ internal fun windowListLayout(smallestWidthDp: Int, landscape: Boolean): WindowL
         landscape -> WindowListLayout(columns = 2, capReaderSheet = false)
         else -> WindowListLayout(columns = 1, capReaderSheet = true)
     }
+}
+
+// Fade above the measured caption so even the first line sits on a dark backdrop.
+// The surrounding card clips the gradient to its rounded corners.
+internal fun Modifier.coverCaptionScrim() = drawWithCache {
+    val fade = 8.dp.toPx()
+    val height = fade + size.height
+    val brush = Brush.verticalGradient(
+        0f to Color.Transparent,
+        fade / height to Color.Black.copy(alpha = 0.32f),
+        1f to Color.Black.copy(alpha = 0.48f),
+        startY = -fade,
+        endY = size.height,
+    )
+    onDrawBehind { drawRect(brush, topLeft = Offset(0f, -fade), size = Size(size.width, height)) }
 }

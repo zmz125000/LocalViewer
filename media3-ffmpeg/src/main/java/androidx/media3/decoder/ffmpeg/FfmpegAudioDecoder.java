@@ -202,6 +202,9 @@ public final class FfmpegAudioDecoder
    */
   @Nullable
   private static byte[] getExtraData(String mimeType, List<byte[]> initializationData) {
+    if (mimeType.startsWith("audio/x-lv-")) {
+      return initializationData.isEmpty() ? null : initializationData.get(0);
+    }
     switch (mimeType) {
       case MimeTypes.AUDIO_AAC:
       case MimeTypes.AUDIO_OPUS:

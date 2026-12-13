@@ -19,6 +19,8 @@ struct Reader {
   jobject source;
   jmethodID readAt;
   int64_t size, offset = 0;
+  int64_t budget = INT64_MAX;
+  int readsLeft = -1;
   AVIOContext *io = nullptr;
   AVFormatContext *format = nullptr;
   AVCodecContext *codec = nullptr;
@@ -46,7 +48,9 @@ struct Reader {
     JNIEnv *env = r.env;
     if (env->ExceptionCheck()) return AVERROR(EIO);
     if (r.offset >= r.size) return AVERROR_EOF;
-    length = std::min<int64_t>(length, r.size - r.offset);
+    if (!r.readsLeft || !r.budget) return AVERROR_EOF;
+    if (r.readsLeft > 0) --r.readsLeft;
+    length = std::min<int64_t>(length, std::min(r.budget, r.size - r.offset));
     auto bytes = env->NewByteArray(length);
     if (!bytes) return AVERROR(ENOMEM);
     int n = env->CallIntMethod(r.source, r.readAt, r.offset, bytes);
@@ -54,6 +58,7 @@ struct Reader {
       env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(dst));
     env->DeleteLocalRef(bytes);
     if (env->ExceptionCheck() || n <= 0 || n > length) return AVERROR(EIO);
+    r.budget -= n;
     r.offset += n;
     return n;
   }
@@ -65,7 +70,7 @@ struct Reader {
     return r.offset = pos;
   }
 
-  bool open() {
+  bool open(const AVInputFormat *demuxer = nullptr) {
     constexpr int capacity = 65536;
     auto buffer = static_cast<uint8_t *>(av_malloc(capacity));
     if (!buffer) return false;
@@ -78,9 +83,21 @@ struct Reader {
     if (!format || !packet || !frame) return false;
     format->pb = io;
     format->flags |= AVFMT_FLAG_CUSTOM_IO;
-    if (avformat_open_input(&format, nullptr, nullptr, nullptr) < 0 ||
+    if (demuxer) {
+      budget = 12 * 1024 * 1024;  // Includes embedded artwork and container tables.
+      readsLeft = 192;
+      format->probesize = 32768;
+      format->max_analyze_duration = 250000;
+      format->max_streams = 64;
+    }
+    if (avformat_open_input(&format, nullptr, demuxer, nullptr) < 0 ||
         !format->nb_streams || env->ExceptionCheck()) return false;
+    if (demuxer) return true;
+    // Playback wraps only these codecs as PCM. Keep the larger tag demuxer set out of decoding.
     auto stream = format->streams[0];
+    auto id = stream->codecpar->codec_id;
+    if (id != AV_CODEC_ID_APE && id != AV_CODEC_ID_WAVPACK && id != AV_CODEC_ID_TAK)
+      return false;
     auto params = stream->codecpar;
     int channels = params->ch_layout.nb_channels;
     if (stream->duration <= 0 || stream->duration > INT64_MAX / 64 ||
@@ -178,32 +195,69 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(closeNative)(JNIEnv *, jobject, jlo
   delete reinterpret_cast<Reader *>(handle);
 }
 
-extern "C" JNIEXPORT jbyteArray JNICALL JNI_METHOD(metadataNative)(
-    JNIEnv *env, jobject, jlong handle, jstring key) {
-  if (!handle) return nullptr;
-  auto format = reinterpret_cast<Reader *>(handle)->format;
-  const uint8_t *data = nullptr;
-  size_t length = 0;
-  if (key) {
-    auto name = env->GetStringUTFChars(key, nullptr);
-    if (!name) return nullptr;
-    auto entry = av_dict_get(format->metadata, name, nullptr, 0);
-    env->ReleaseStringUTFChars(key, name);
-    if (!entry) return nullptr;
-    data = reinterpret_cast<const uint8_t *>(entry->value);
-    length = strlen(entry->value);
-  } else {
-    for (unsigned i = 0; i < format->nb_streams; ++i) {
-      auto &pic = format->streams[i]->attached_pic;
-      if (pic.size > 0) {
-        data = pic.data;
-        length = pic.size;
-        break;
-      }
+// Metadata probes use the same readAt handle as playback, without opening a PCM decoder.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_hippo_ehviewer_ui_music_AudioTagProbe_probe(
+    JNIEnv *env, jobject source, jlong size, jstring name, jlongArray info) {
+  const char *id = env->GetStringUTFChars(name, nullptr);
+  if (!id) return nullptr;
+  auto demuxer = av_find_input_format(id);
+  env->ReleaseStringUTFChars(name, id);
+  if (!demuxer || size <= 0) return nullptr;
+  Reader reader;
+  reader.env = env;
+  reader.source = source;
+  reader.size = size;
+  reader.readAt = env->GetMethodID(env->GetObjectClass(source), "readRaw", "(J[B)I");
+  if (!reader.readAt || !reader.open(demuxer)) return nullptr;
+  auto format = reader.format;
+  AVStream *audio = nullptr;
+  for (unsigned i = 0; i < format->nb_streams; ++i) {
+    if (format->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+      audio = format->streams[i];
+      break;
     }
   }
-  if (!length || length > 16 * 1024 * 1024) return nullptr;
-  auto result = env->NewByteArray(length);
-  if (result) env->SetByteArrayRegion(result, 0, length, reinterpret_cast<const jbyte *>(data));
-  return result;
+  if (!audio) return nullptr;
+  // Elementary streams can require frame headers for rate and bitrate estimates.
+  if (!audio->codecpar->sample_rate || (audio->duration <= 0 && format->duration <= 0)) {
+    reader.budget = std::min<int64_t>(reader.budget, 131072);
+    avformat_find_stream_info(format, nullptr);
+    if (env->ExceptionCheck()) return nullptr;
+  }
+  int64_t ms = 0;
+  if (audio->duration > 0 && audio->time_base.den > 0)
+    ms = av_rescale_q(audio->duration, audio->time_base, AVRational{1, 1000});
+  else if (format->duration > 0)
+    ms = format->duration / 1000;
+  else if (audio->codecpar->bit_rate > 0)
+    ms = av_rescale(size, 8000, audio->codecpar->bit_rate);
+  jlong values[] = {audio->codecpar->sample_rate, ms};
+  env->SetLongArrayRegion(info, 0, 2, values);
+  const char *keys[] = {"title", "artist", "album", "album_artist", "track", "disc", "date",
+                        "albumartist", "year", "tracknumber", "discnumber", "album artist"};
+  constexpr int count = sizeof(keys) / sizeof(keys[0]);
+  auto fields = env->NewObjectArray(count + 1, env->FindClass("[B"), nullptr);
+  if (!fields) return nullptr;
+  auto put = [&](int index, const uint8_t *data, int length) {
+    if (!data || length <= 0 || length > 12 * 1024 * 1024 || env->ExceptionCheck()) return;
+    auto bytes = env->NewByteArray(length);
+    if (!bytes) return;
+    env->SetByteArrayRegion(bytes, 0, length, reinterpret_cast<const jbyte *>(data));
+    env->SetObjectArrayElement(fields, index, bytes);
+    env->DeleteLocalRef(bytes);
+  };
+  for (int i = 0; i < count; ++i) {
+    auto tag = av_dict_get(format->metadata, keys[i], nullptr, 0);
+    if (!tag) tag = av_dict_get(audio->metadata, keys[i], nullptr, 0);
+    if (tag) put(i, reinterpret_cast<const uint8_t *>(tag->value), strlen(tag->value));
+  }
+  for (unsigned i = 0; i < format->nb_streams; ++i) {
+    auto stream = format->streams[i];
+    if (stream->attached_pic.size > 0) {
+      put(count, stream->attached_pic.data, stream->attached_pic.size);
+      break;
+    }
+  }
+  return fields;
 }
