@@ -29,6 +29,8 @@ internal class ContainerPicture(
 internal fun ArchiveByteSource.containerPicture(extension: String): ContainerPicture? {
     if (!isRandomAccess) return null
     return when (extension) {
+        "mka", "weba" -> matroskaPicture()
+        "wma" -> asfPicture()
         "wv", "tak", "ape" -> apePicture()
         "m4a", "m4b" -> mp4Picture()
         "wav", "aif", "aiff", "aifc" -> chunkPicture()

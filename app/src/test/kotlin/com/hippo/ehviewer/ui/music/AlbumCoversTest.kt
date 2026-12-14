@@ -144,6 +144,67 @@ class AlbumCoversTest {
         assertTrue(source.readPicture)
     }
 
+    private fun apeTag(image: ByteArray, header: Boolean, id3: Boolean): ByteArray {
+        fun item(key: String, data: ByteArray, flags: Int = 0) = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(data.size).putInt(flags).array() + key.encodeToByteArray() + 0.toByte() + data
+        val fields = item("Title", "Track".encodeToByteArray()) +
+            item("Cover Art (Front)", "front.jpg\u0000".encodeToByteArray() + image, 2) +
+            item("Album", "Record".encodeToByteArray())
+        fun block(flags: Int) = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
+            .put("APETAGEX".encodeToByteArray()).putInt(2000).putInt(fields.size + 32).putInt(3).putInt(flags).array()
+        val prefix = if (header) block(0xa0000000.toInt()) else byteArrayOf()
+        val suffix = if (id3) "TAG".encodeToByteArray() + ByteArray(125) else byteArrayOf()
+        return prefix + fields + block(if (header) Int.MIN_VALUE else 0) + suffix
+    }
+
+    @Test
+    fun losslessProbesSkipBinaryFieldsAndKeepTextOnBothSides() {
+        val audio = ByteArray(8192) { 7 }
+        val image = ByteArray(1024 * 1024) { 42 }
+        for (extension in listOf("wv", "tak", "ape")) {
+            val bytes = audio + apeTag(image, extension != "tak", extension == "ape")
+            val source = Source(bytes, 16384..1000000)
+            source.musicTagSource().use { file ->
+                val compact = requireNotNull(file.containerPicture(extension))
+                val result = compact.dsdBytes(0, compact.size.toInt())
+                assertTrue(result.decodeToString().contains("Track"))
+                assertTrue(result.decodeToString().contains("Record"))
+                assertEquals(2, ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN).getInt(result.size - 16))
+                val playback = file.losslessAudio()
+                assertEquals(audio.size.toLong(), playback.size)
+                assertTrue(audio.contentEquals(playback.dsdBytes(0, audio.size)))
+                assertFalse(source.readPicture)
+                assertTrue(source.transferred < 32768)
+                assertTrue(image.contentEquals(compact.picture()))
+                assertTrue(source.readPicture)
+            }
+        }
+        val malformed = audio + apeTag(image, false, false)
+        ByteBuffer.wrap(malformed).order(ByteOrder.LITTLE_ENDIAN).putInt(audio.size, Int.MAX_VALUE)
+        assertNull(Source(malformed, IntRange.EMPTY).containerPicture("ape"))
+    }
+
+    @Test
+    fun wavPackCompactTagThroughFfmpeg() {
+        val library = System.getenv("LV_TAG_LIBRARY")
+        val path = "samples/usbdac/native/wavpack/corpus/i16-pure.wv"
+        val file = listOf(java.io.File(path), java.io.File("../$path")).firstOrNull { it.isFile }
+        org.junit.Assume.assumeTrue(library != null && file != null)
+        System.load(requireNotNull(library))
+        val audio = requireNotNull(file).readBytes()
+        val data = audio + apeTag(ByteArray(1024 * 1024), true, false)
+        val source = Source(data, audio.size + 8192 until data.size - 8192)
+        source.musicTagSource().use { raw ->
+            val compact = requireNotNull(raw.containerPicture("wv"))
+            val (tags, picture) = requireNotNull(AudioTagProbe(compact).read("wv"))
+            assertEquals("Track", tags.title)
+            assertEquals("Record", tags.album)
+            assertEquals(AudioTagProbe(raw.losslessAudio()).read("wv")?.first?.durationMs, tags.durationMs)
+            assertNull(picture)
+            assertFalse(source.readPicture)
+        }
+    }
+
     @Test
     fun mp4SkipsArtworkAndPreservesFollowingAtoms() {
         fun atom(type: String, body: ByteArray) = ByteBuffer.allocate(body.size + 8)

@@ -1,7 +1,6 @@
 package com.hippo.ehviewer.ui.music
 
 import com.hippo.ehviewer.library.ArchiveByteSource
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
@@ -9,31 +8,60 @@ import java.util.Base64
 private const val MAX_PAGE = 27 + 255 + 255 * 255
 private const val MAX_TAGS = 12 * 1024 * 1024
 
-// When the last comment is a large picture, all text is already on the first page.
-// Avoid walking the continuation pages unless this track supplies the album cover.
-private fun textBeforePicture(bytes: ByteArray, prefix: Int): Map<String, String>? {
-    if (bytes.size < prefix + 8) return null
-    val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-    val vendorLength = data.getInt(prefix)
-    if (vendorLength !in 0..bytes.size - prefix - 8) return null
-    val countOffset = prefix + 4 + vendorLength
-    data.position(countOffset)
-    val count = data.int
-    if (count !in 1..4096) return null
-    repeat(count - 1) {
-        if (data.remaining() < 4) return null
-        val n = data.int
-        if (n !in 0..data.remaining()) return null
-        data.position(data.position() + n)
+// Cursor within one Ogg packet. Skipping a comment reads only the lacing
+// tables of intervening pages, even when more text follows the artwork.
+private data class CommentPacket(
+    val raw: ArchiveByteSource,
+    val serial: Int,
+    var at: Long,
+    var available: Int = 0,
+    var continued: Boolean = true,
+    var sequence: Int = 1,
+    var consumed: Int = 0,
+) {
+    private fun nextPage() {
+        require(continued && sequence <= 1024)
+        val header = raw.dsdBytes(at, 27)
+        val page = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        require(header.ascii(0, 4) == "OggS" && page.getInt(14) == serial && page.getInt(18) == sequence)
+        sequence++
+        val segments = header.u8(26)
+        require(segments > 0)
+        val lengths = raw.dsdBytes(at + 27, segments)
+        val last = lengths.indexOfFirst { it != (-1).toByte() }
+        continued = last < 0
+        available = if (continued) segments * 255 else last * 255 + lengths.u8(last)
+        at += 27 + segments
+        require(available <= raw.size - at)
     }
-    if (data.remaining() < 4) return null
-    val n = data.int
-    if (n <= data.remaining() || n > MAX_TAGS) return null
-    val key = bytes.ascii(data.position(), minOf(data.remaining(), 23)).uppercase()
-    if (!key.startsWith("METADATA_BLOCK_PICTURE=") && !key.startsWith("COVERART=")) return null
-    data.putInt(countOffset, count - 1)
-    data.position(prefix)
-    return vorbisComments(data)
+
+    fun advance(length: Int, dst: ByteArray? = null) {
+        require(length in 0..MAX_TAGS - consumed)
+        consumed += length
+        var done = 0
+        while (done < length) {
+            if (available == 0) nextPage()
+            val n = minOf(available, length - done)
+            if (dst != null) {
+                var copied = 0
+                while (copied < n) {
+                    val read = raw.readAt(at + copied, dst, done + copied, n - copied)
+                    require(read > 0)
+                    copied += read
+                }
+            }
+            at += n
+            available -= n
+            done += n
+        }
+    }
+
+    fun read(length: Int): ByteArray {
+        require(length in 0..MAX_TAGS - consumed)
+        return ByteArray(length).also { advance(length, it) }
+    }
+
+    fun int() = ByteBuffer.wrap(read(4)).order(ByteOrder.LITTLE_ENDIAN).int
 }
 
 internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? = oggTags(false)?.let { it.first to it.second() }
@@ -57,51 +85,43 @@ private fun ArchiveByteSource.readOggTags(deferPicture: Boolean): Pair<MusicTags
     if (rate <= 0) return null
     val serial = head.getInt(14)
     val skip = if (opus) head.getShort(38).toInt() and 65535 else 0
-    var offset = 28L + head.array().u8(27)
-    val packet = ByteArrayOutputStream()
-    var sequence = 1
-    var text: Map<String, String>? = null
-    do {
-        val header = dsdBytes(offset, 27)
-        val page = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
-        require(header.ascii(0, 4) == "OggS" && page.getInt(14) == serial && page.getInt(18) == sequence++)
-        val segments = header.u8(26)
-        require(segments > 0)
-        val lengths = dsdBytes(offset + 27, segments)
-        // Vorbis may pack its setup packet after the comment on the same page.
-        val last = lengths.indexOfFirst { it != (-1).toByte() }
-        val length = if (last < 0) segments * 255 else last * 255 + lengths.u8(last)
-        require(packet.size() + length <= MAX_TAGS)
-        offset += 27 + segments
-        val probe = if (deferPicture && sequence == 2) minOf(length, 4096) else length
-        packet.write(dsdBytes(offset, probe))
-        if (deferPicture && sequence == 2 && (probe < length || last < 0)) {
-            val first = packet.toByteArray()
-            if (first.size >= prefix.length && first.ascii(0, prefix.length) == prefix) {
-                text = textBeforePicture(first, prefix.length)
-                if (text != null) {
-                    offset += length
-                    break
+    val packet = CommentPacket(this, serial, 28L + head.array().u8(27))
+    if (packet.read(prefix.length).ascii(0, prefix.length) != prefix) return null
+    packet.advance(packet.int())
+    val fields = mutableMapOf<String, String>()
+    val count = packet.int()
+    require(count in 0..4096)
+    var art: (() -> ByteArray?)? = null
+    var skippedTail = 0
+    repeat(count) { index ->
+        val length = packet.int()
+        require(length in 0..MAX_TAGS - packet.consumed)
+        val start = packet.copy()
+        val probe = packet.read(minOf(23, length))
+        val key = probe.ascii(0, probe.size).uppercase()
+        val block = key.startsWith("METADATA_BLOCK_PICTURE=")
+        if (block || key.startsWith("COVERART=")) {
+            if (art == null || block) {
+                art = {
+                    val entry = start.copy().read(length).decodeToString()
+                    val bytes = Base64.getDecoder().decode(entry.substringAfter('=').trim())
+                    if (block) flacPicture(bytes) else bytes
                 }
             }
-        }
-        if (probe < length) packet.write(dsdBytes(offset + probe, length - probe))
-        offset += length
-    } while (last < 0)
-    val bytes = packet.toByteArray()
-    if (bytes.size < prefix.length || bytes.ascii(0, prefix.length) != prefix) return null
-    val fields = text ?: vorbisComments(ByteBuffer.wrap(bytes, prefix.length, bytes.size - prefix.length).order(ByteOrder.LITTLE_ENDIAN))
-    val picture = {
-        runCatching {
-            if (text != null) {
-                opusMetadata()?.second
+            if (index == count - 1) {
+                skippedTail = length - probe.size
             } else {
-                fields["METADATA_BLOCK_PICTURE"]?.let {
-                    flacPicture(Base64.getDecoder().decode(it))
-                } ?: fields["COVERART"]?.let { Base64.getDecoder().decode(it) }
+                packet.advance(length - probe.size)
             }
-        }.getOrNull()
+        } else {
+            val entry = (probe + packet.read(length - probe.size)).decodeToString()
+            val value = entry.substringAfter('=', "").trim()
+            if (value.isNotEmpty()) fields.putIfAbsent(entry.substringBefore('=').uppercase(), value)
+        }
     }
+    val offset = packet.at + skippedTail
+    require(offset <= size)
+    val picture = { runCatching { art?.invoke() }.getOrNull() }
     val tail = dsdBytes(maxOf(offset, size - MAX_PAGE), minOf(size - offset, MAX_PAGE.toLong()).toInt())
     val page = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN)
     var duration = 0L
@@ -118,5 +138,8 @@ private fun ArchiveByteSource.readOggTags(deferPicture: Boolean): Pair<MusicTags
         }
         break
     }
-    return fields.commentTags().copy(rate = rate, durationMs = duration) to picture
+    val tags = fields.commentTags().copy(rate = rate, durationMs = duration)
+    if (deferPicture) return tags to picture
+    val bytes = picture()
+    return tags to { bytes }
 }

@@ -82,8 +82,10 @@ internal fun ArchiveByteSource.apePicture(): ContainerPicture? {
         offset = value + length
     }
     if (offset != tag.footer || picture == null) return null
-    text.write(ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
-        .put("APETAGEX".encodeToByteArray()).putInt(2000).putInt(text.size() + 32).putInt(count).array())
+    text.write(
+        ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
+            .put("APETAGEX".encodeToByteArray()).putInt(2000).putInt(text.size() + 32).putInt(count).array(),
+    )
     val end = tag.audioEnd + text.size()
     return ContainerPicture(this, tag.audioEnd, end, text.toByteArray(), size = end, picture = requireNotNull(picture))
 }

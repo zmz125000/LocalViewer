@@ -113,8 +113,8 @@ internal data class MusicTrack(
         }
     }
 
-    private suspend fun dsdTags(reuse: Boolean): MusicTags = playbackSource(sticky = false).use { file ->
-        require(file is DsfPcmSource)
+    private suspend fun dsdTags(reuse: Boolean): MusicTags = open(readahead = false).musicTagSource().use { raw ->
+        val file = DsfPcmSource(raw, layout = if (name.endsWith(".dff", true)) raw.dffLayout() else null)
         val duration = file.durationMs
         val id3 = if (reuse) file.deferredId3() else null
         val bytes = id3?.text ?: file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
