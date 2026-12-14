@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -62,10 +63,8 @@ private val cache = LruCache<MusicTrack, MusicTags>(2048)
 internal fun cachedMusicArt(source: BrowseCover): String? = cache.snapshot().entries
     .lastOrNull { it.key.source == source }?.value?.art?.takeIf { File(it).isFile }
 
-private val probes = MusicProbeQueue<BrowseCover>()
-
 internal suspend fun MusicTrack.readTags(priority: ProbePriority = ProbePriority.Visible): MusicTags = withContext(Dispatchers.IO) {
-    cachedTags() ?: probes.run(source, priority) {
+    cachedTags() ?: withMusicProbe(priority) {
         cachedTags() ?: probeTags()
     }
 }
@@ -191,6 +190,7 @@ internal class MusicFolder<T>(
 
 @Composable
 internal fun <T> rememberMusicFolder(
+    onScanning: (Boolean) -> Unit,
     folderKey: MusicFolderKey?,
     files: List<T>,
     group: Boolean,
@@ -217,11 +217,13 @@ internal fun <T> rememberMusicFolder(
             }
         }.toMap()
     }
-    val cueSheets by androidx.compose.runtime.key(tracks, enabled) {
-        produceState<Map<T, MusicAlbum>>(emptyMap()) {
-            if (!enabled || tracks.values.none { it.name.endsWith(".cue", true) }) return@produceState
+    return androidx.compose.runtime.key(folderKey, files, tracks, enabled) {
+        val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
+        val hasCues = remember { enabled && tracks.values.any { it.name.endsWith(".cue", true) } }
+        val cueSheets by produceState<Map<T, MusicAlbum>?>(null) {
+            if (!hasCues) return@produceState
             value = withContext(Dispatchers.IO) {
-                val siblings = tracks.filterValues { !isPlaylist(it.name) }.entries.groupBy({ promoted[it.key] }, { it.value })
+                val siblings = songs.entries.groupBy({ promoted[it.key] }, { it.value })
                 buildMap {
                     for ((file, track) in tracks) {
                         if (!track.name.endsWith(".cue", true)) continue
@@ -232,30 +234,36 @@ internal fun <T> rememberMusicFolder(
                 }
             }
         }
-    }
-    return androidx.compose.runtime.key(tracks, files, group, enabled) {
-        val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
+        val result by produceState<List<List<T>>?>(null) {
+            if (!enabled || songs.isEmpty()) return@produceState
+            value = withContext(Dispatchers.IO) {
+                val tags = songs.mapValues {
+                    currentCoroutineContext().ensureActive()
+                    it.value.readTags(ProbePriority.Grouping)
+                }
+                groupMusicTags(tags, promoted)
+            }
+        }
+        val scanning = (enabled && songs.isNotEmpty() && result == null) || (hasCues && cueSheets == null)
+        if (scanning) {
+            DisposableEffect(folderKey) {
+                onScanning(true)
+                onDispose { onScanning(false) }
+            }
+        }
         val preview = group && enabled && promoted.isNotEmpty()
-        val initial = remember {
+        val initial = remember(preview) {
             if (preview) {
                 songs.keys.groupBy { promoted[it] to it.takeUnless(promoted::containsKey) }.values.toList()
             } else {
                 songs.keys.map { listOf(it) }
             }
         }
-        val result by produceState<List<List<T>>?>(null) {
-            if (group && enabled && songs.size > 1) {
-                value = withContext(Dispatchers.IO) {
-                    val tags = songs.mapValues { it.value.readTags(ProbePriority.Grouping) }
-                    groupMusicTags(tags, promoted)
-                }
-            }
-        }
-        remember(result, cueSheets) {
-            val groups = result ?: initial
-            val ready = result != null || songs.size <= 1
+        remember(group, result, cueSheets) {
+            val groups = if (group) result ?: initial else initial
+            val ready = (group && result != null) || songs.size <= 1
             val grouped = preview || (group && ready && groups.size > 1)
-            MusicFolder(tracks, groups, enabled, grouped, !ready, promoted, cueSheets)
+            MusicFolder(tracks, groups, enabled, grouped, !ready, promoted, cueSheets.orEmpty())
         }
     }
 }

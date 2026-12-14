@@ -1,8 +1,23 @@
 package com.hippo.ehviewer.ui.music
 
+import com.hippo.ehviewer.smb.SmbCache
+import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.webdav.WebDavCache
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal enum class ProbePriority { Playback, Visible, Grouping }
+
+private val probes = MusicProbeQueue<BrowseCover>()
+
+internal suspend fun <T> MusicTrack.withMusicProbe(priority: ProbePriority, read: suspend () -> T): T = probes.run(source, priority) {
+    when (source) {
+        is BrowseCover.Smb -> SmbCache.withBrowseThumbFetchSlot(read)
+        is BrowseCover.WebDav -> WebDavCache.withBrowseThumbFetchSlot(read)
+        else -> read()
+    }
+}
 
 /** Reserve two file reads across suspensions. A second request for the same
  * source waits outside the slots and rechecks the cache when admitted. */
@@ -22,6 +37,7 @@ internal class MusicProbeQueue<K> {
                 dispatch()
             }
             request.ready.await()
+            currentCoroutineContext().ensureActive()
             return read()
         } finally {
             synchronized(this) {

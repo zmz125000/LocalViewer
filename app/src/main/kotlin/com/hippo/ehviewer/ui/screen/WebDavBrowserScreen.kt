@@ -2623,8 +2623,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         },
     ) { padding ->
         CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+            var scanningMusic by remember(folderId) { mutableStateOf(false) }
             PullToRefreshBox(
-                isRefreshing = refreshing || loading,
+                isRefreshing = refreshing || loading || scanningMusic,
                 onRefresh = {
                     refreshing = true
                     requestForceReload()
@@ -2779,6 +2780,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             }
                         }
                         val music = rememberMusicFolder(
+                            onScanning = { scanningMusic = it },
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
                             files = files,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,

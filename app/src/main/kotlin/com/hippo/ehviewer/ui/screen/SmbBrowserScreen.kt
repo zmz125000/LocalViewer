@@ -2733,8 +2733,9 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         },
     ) { padding ->
         CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+            var scanningMusic by remember(folderId) { mutableStateOf(false) }
             PullToRefreshBox(
-                isRefreshing = refreshing || loading,
+                isRefreshing = refreshing || loading || scanningMusic,
                 onRefresh = {
                     refreshing = true
                     source?.let { SmbGateway.prepareUserRefresh(it) }
@@ -2891,6 +2892,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             }
                         }
                         val music = rememberMusicFolder(
+                            onScanning = { scanningMusic = it },
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
                             files = files,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
