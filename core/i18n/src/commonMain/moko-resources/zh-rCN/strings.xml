@@ -225,6 +225,7 @@
     <string name="settings_virtual_gallery_on_top">虚拟图库置顶</string>
     <string name="settings_virtual_gallery_on_top_summary">开启时带 @ 前缀的提升项排在列表顶部；关闭时忽略 @ 前缀与普通项目混合排序。</string>
     <string name="settings_grid_caption_mode">网格标题模式</string>
+    <string name="settings_music_reuse_album_cover">音乐复用专辑封面</string>
     <string name="settings_music_caption_mode">音乐标题模式</string>
     <string name="settings_book_caption_mode">书籍标题模式</string>
     <string name="settings_caption_two">2 行</string>

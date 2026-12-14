@@ -77,7 +77,7 @@ class AudioTagProbeTest {
             }
             val (tags, art) = ReadAheadArchiveByteSource(source, pipeline = false).use {
                 when (ext) {
-                    "flac" -> it.flacMetadata().tags()
+                    "flac" -> it.flacMetadata().let { meta -> meta.tags() to meta.picture?.invoke() }
                     "opus" -> requireNotNull(it.opusMetadata())
                     else -> requireNotNull(AudioTagProbe(it).read(ext)) { ext }
                 }

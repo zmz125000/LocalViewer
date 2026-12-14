@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.music
 import androidx.media3.common.MediaMetadata
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.metadata.id3.Id3Decoder
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.ArchiveCoverCache
 import com.hippo.ehviewer.library.SidecarAudioTracks
@@ -75,32 +76,44 @@ internal data class MusicTrack(
 
     suspend fun tags(): MusicTags {
         if (isDisc) return open().use { requireNotNull(it.sacdLayout().album) }
-        if (isDsd) return dsdTags()
+        val reuse = Settings.musicReuseAlbumCover.value
+        if (isDsd) return dsdTags(reuse)
         val extension = name.substringAfterLast('.').lowercase()
         return open().use { file ->
+            val id3 = if (reuse && extension in listOf("mp3", "mp2", "mp1", "aac")) file.deferredId3() else null
             val result = when (extension) {
-                "flac" -> file.flacMetadata().tags()
+                "flac" -> {
+                    val metadata = file.flacMetadata()
+                    return@use albumCovers.resolve(this, metadata.tags(), reuse) {
+                        metadata.picture?.invoke()?.let { cacheArt(it) }
+                    }
+                }
                 "amr" -> return@use file.amrTags()
-                "opus", "ogg", "oga" -> file.opusMetadata()
+                "opus", "ogg", "oga" -> file.opusTags(reuse)?.let { (tags, picture) ->
+                    return@use albumCovers.resolve(this, tags, reuse) { picture()?.let { cacheArt(it) } }
+                }
                 else -> null
             } ?: run {
                 check(FfmpegLibrary.isAvailable())
-                val payload = if (extension == "wv") file.wavPackPayload() else file
+                val payload = if (extension == "wv") file.wavPackPayload() else id3?.audio() ?: file
                 requireNotNull(AudioTagProbe(payload).read(extension))
             }
-            result.first.copy(art = result.second?.let { cacheArt(it) })
+            albumCovers.resolve(this, result.first, reuse) {
+                (result.second ?: id3?.picture())?.let { cacheArt(it) }
+            }
         }
     }
 
-    private suspend fun dsdTags(): MusicTags = playbackSource(sticky = false).use { file ->
+    private suspend fun dsdTags(reuse: Boolean): MusicTags = playbackSource(sticky = false).use { file ->
         require(file is DsfPcmSource)
         val duration = file.durationMs
-        val bytes = file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
+        val id3 = if (reuse) file.deferredId3() else null
+        val bytes = id3?.text ?: file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
         val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200, durationMs = duration)
         val metadata = MediaMetadata.Builder()
         for (i in 0 until frames.length()) frames[i].populateMediaMetadata(metadata)
         val tags = metadata.build()
-        return@use MusicTags(
+        val text = MusicTags(
             title = tags.title?.toString(),
             artist = tags.artist?.toString(),
             album = tags.albumTitle?.toString(),
@@ -110,8 +123,8 @@ internal data class MusicTrack(
             year = tags.recordingYear?.toString(),
             rate = 88200,
             durationMs = duration,
-            art = tags.artworkData?.let { cacheArt(it) },
         )
+        albumCovers.resolve(this, text, reuse) { (tags.artworkData ?: id3?.picture())?.let { cacheArt(it) } }
     }
 }
 
@@ -130,6 +143,7 @@ internal data class MusicTags(
     val year: String? = null,
     val rate: Int? = null,
     val art: String? = null,
+    val reusedArt: Boolean = false,
     val cue: List<PlaylistEntry>? = null,
     // Null denotes a cache entry written before duration was collected. Zero means unknown.
     val durationMs: Long? = null,

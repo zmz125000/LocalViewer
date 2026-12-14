@@ -9,8 +9,36 @@ import java.util.Base64
 private const val MAX_PAGE = 27 + 255 + 255 * 255
 private const val MAX_TAGS = 12 * 1024 * 1024
 
-/** Read only the two header packets and the EOS page. Other Ogg codecs use the platform retriever. */
-internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? {
+// When the last comment is a large picture, all text is already on the first page.
+// Avoid walking the continuation pages unless this track supplies the album cover.
+private fun textBeforePicture(bytes: ByteArray): Map<String, String>? {
+    if (bytes.size < 16 || bytes.ascii(0, 8) != "OpusTags") return null
+    val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val vendorLength = data.getInt(8)
+    if (vendorLength !in 0..bytes.size - 16) return null
+    val countOffset = 12 + vendorLength
+    data.position(countOffset)
+    val count = data.int
+    if (count !in 1..4096) return null
+    repeat(count - 1) {
+        if (data.remaining() < 4) return null
+        val n = data.int
+        if (n !in 0..data.remaining()) return null
+        data.position(data.position() + n)
+    }
+    if (data.remaining() < 4) return null
+    val n = data.int
+    if (n <= data.remaining() || n > MAX_TAGS) return null
+    val key = bytes.ascii(data.position(), minOf(data.remaining(), 23)).uppercase()
+    if (!key.startsWith("METADATA_BLOCK_PICTURE=") && !key.startsWith("COVERART=")) return null
+    data.putInt(countOffset, count - 1)
+    data.position(8)
+    return vorbisComments(data)
+}
+
+internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? = opusTags(false)?.let { it.first to it.second() }
+
+internal fun ArchiveByteSource.opusTags(deferPicture: Boolean): Pair<MusicTags, () -> ByteArray?>? {
     if (size < 47 || !isRandomAccess) return null
     val head = ByteBuffer.wrap(dsdBytes(0, 47)).order(ByteOrder.LITTLE_ENDIAN)
     if (head.array().ascii(0, 4) != "OggS" || head.get(26).toInt() != 1 || head.array().ascii(28, 8) != "OpusHead") return null
@@ -19,6 +47,7 @@ internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? {
     var offset = 28L + head.array().u8(27)
     val packet = ByteArrayOutputStream()
     var sequence = 1
+    var text: Map<String, String>? = null
     do {
         val header = dsdBytes(offset, 27)
         val page = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
@@ -31,15 +60,25 @@ internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? {
         offset += 27 + segments
         packet.write(dsdBytes(offset, length))
         offset += length
+        if (deferPicture && sequence == 2 && lengths.last() == (-1).toByte()) {
+            text = textBeforePicture(packet.toByteArray())
+            if (text != null) break
+        }
     } while (lengths.last() == (-1).toByte())
     val bytes = packet.toByteArray()
     require(bytes.ascii(0, 8) == "OpusTags")
-    val fields = vorbisComments(ByteBuffer.wrap(bytes, 8, bytes.size - 8).order(ByteOrder.LITTLE_ENDIAN))
-    val picture = runCatching {
-        fields["METADATA_BLOCK_PICTURE"]?.let {
-            flacPicture(Base64.getDecoder().decode(it))
-        } ?: fields["COVERART"]?.let { Base64.getDecoder().decode(it) }
-    }.getOrNull()
+    val fields = text ?: vorbisComments(ByteBuffer.wrap(bytes, 8, bytes.size - 8).order(ByteOrder.LITTLE_ENDIAN))
+    val picture = {
+        runCatching {
+            if (text != null) {
+                opusMetadata()?.second
+            } else {
+                fields["METADATA_BLOCK_PICTURE"]?.let {
+                    flacPicture(Base64.getDecoder().decode(it))
+                } ?: fields["COVERART"]?.let { Base64.getDecoder().decode(it) }
+            }
+        }.getOrNull()
+    }
     val tail = dsdBytes(maxOf(offset, size - MAX_PAGE), minOf(size - offset, MAX_PAGE.toLong()).toInt())
     val page = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN)
     var duration = 0L

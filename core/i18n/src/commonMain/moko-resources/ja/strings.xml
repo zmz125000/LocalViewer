@@ -201,6 +201,7 @@
     <string name="settings_virtual_gallery_on_top">仮想ギャラリーを先頭に</string>
     <string name="settings_virtual_gallery_on_top_summary">オンのとき @ 付き昇格項目を先頭に並べます。オフのときは @ を無視して通常の名前順に並べます。</string>
     <string name="settings_grid_caption_mode">グリッドのキャプション</string>
+    <string name="settings_music_reuse_album_cover">音楽アルバムカバーを再利用</string>
     <string name="settings_music_caption_mode">音楽のキャプション</string>
     <string name="settings_book_caption_mode">書籍のキャプション</string>
     <string name="settings_caption_two">2行</string>

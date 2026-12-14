@@ -5,8 +5,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 // Vorbis comments are UTF-8. Android's retriever can apply legacy charset detection to them.
-internal data class FlacMetadata(val comments: Map<String, String> = emptyMap(), val cue: List<PlaylistEntry> = emptyList(), val rate: Int = 0, val duration: Long = 0, val art: ByteArray? = null) {
-    fun tags() = comments.commentTags().copy(rate = rate.takeIf { it > 0 }, durationMs = duration, cue = cue) to art
+internal data class FlacMetadata(val comments: Map<String, String> = emptyMap(), val cue: List<PlaylistEntry> = emptyList(), val rate: Int = 0, val duration: Long = 0, val picture: (() -> ByteArray?)? = null) {
+    fun tags() = comments.commentTags().copy(rate = rate.takeIf { it > 0 }, durationMs = duration, cue = cue)
 }
 
 internal fun ArchiveByteSource.flacMetadata(): FlacMetadata {
@@ -25,7 +25,7 @@ internal fun ArchiveByteSource.flacMetadata(): FlacMetadata {
     var cue = emptyList<PlaylistEntry>()
     var rate = 0
     var duration = 0L
-    var art: ByteArray? = null
+    var picture: (() -> ByteArray?)? = null
     var budget = 16 * 1024 * 1024
     var offset = 4L
     repeat(128) {
@@ -39,10 +39,10 @@ internal fun ArchiveByteSource.flacMetadata(): FlacMetadata {
             rate = (stream ushr 44).toInt()
             if (rate > 0) duration = (stream and 0xfffffffffL) * 1000 / rate
         }
-        if (type == 6 && length in 32..budget && art == null) {
-            budget -= length
-            val picture = read(offset, length)
-            art = runCatching { flacPicture(picture) }.getOrNull()
+        if (type == 6 && length in 32..budget && picture == null) {
+            // The picture can precede the album comments. Keep the offset until we know the album.
+            val start = offset
+            picture = { runCatching { flacPicture(read(start, length)) }.getOrNull() }
         }
         if (type == 5 && rate > 0 && length in 396..minOf(budget, 1_048_576) && cue.isEmpty()) {
             budget -= length
@@ -57,10 +57,10 @@ internal fun ArchiveByteSource.flacMetadata(): FlacMetadata {
                 if (!entries.isNullOrEmpty()) cue = entries
             }
         }
-        if (header < 0) return FlacMetadata(comments, cue, rate, duration, art)
+        if (header < 0) return FlacMetadata(comments, cue, rate, duration, picture)
         offset += length
     }
-    return FlacMetadata(comments, cue, rate, duration, art)
+    return FlacMetadata(comments, cue, rate, duration, picture)
 }
 
 // FLAC block 5 stores sample offsets relative to the track, including the pregap.

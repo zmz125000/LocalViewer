@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -32,8 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -77,7 +78,11 @@ internal suspend fun MusicTrack.readTags(priority: ProbePriority = ProbePriority
 private suspend fun MusicTrack.cachedTags(): MusicTags? {
     val cached = cache.get(this) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
         ?.takeIf { it.size == size && it.modified == modified }?.tags ?: return null
+    val reuse = Settings.musicReuseAlbumCover.value
+    if (reuse && cover != null) return cached.copy(art = null)
+    if (cached.reusedArt && (!reuse || cached.art == null)) return null
     if (cached.art != null && !File(cached.art).isFile) return null
+    if (reuse && cached.art != null && !cached.reusedArt) albumCovers.remember(this, cached)
     cache.put(this, cached)
     return cached
 }
@@ -117,7 +122,8 @@ private fun MusicTrack.withEntryTags(tags: MusicTags): MusicTags {
 
 @Composable
 internal fun rememberTags(track: MusicTrack, enabled: Boolean = true, priority: ProbePriority = ProbePriority.Visible): MusicTags {
-    val tags by androidx.compose.runtime.key(track, enabled, priority) {
+    val reuse by Settings.musicReuseAlbumCover.collectAsState()
+    val tags by androidx.compose.runtime.key(track, enabled, priority, reuse) {
         produceState(track.withEntryTags(if (enabled) cache.get(track) ?: MusicTags() else MusicTags())) {
             value = if (enabled) track.displayTags(priority) else MusicTags()
         }
@@ -486,7 +492,7 @@ internal fun MusicCell(
                         com.hippo.ehviewer.ui.main.GridCountBadge(badge.toString(), Modifier.align(Alignment.TopEnd))
                     } else if (playlist || embedded != null) {
                         Icon(
-                            if (embedded != null) Icons.Default.Album else Icons.AutoMirrored.Filled.QueueMusic,
+                            if (embedded != null) painterResource(R.drawable.ic_music_cd) else rememberVectorPainter(Icons.AutoMirrored.Filled.QueueMusic),
                             tint = GridCoverCaptionColor,
                             contentDescription = null,
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
