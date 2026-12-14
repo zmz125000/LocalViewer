@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,9 +26,9 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.library.LocalHistory
 
 @Composable
-internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.database.model.GalleryEntity>) {
+internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.database.model.GalleryEntity>, modifier: Modifier) {
     val openFolder = LocalOpenMusicFolder.current
-    Column(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+    Column(modifier) {
         if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (rows.isEmpty()) Text(stringResource(R.string.music_no_albums))
         LazyColumn(Modifier.fillMaxWidth()) {

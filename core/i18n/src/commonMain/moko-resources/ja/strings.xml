@@ -207,6 +207,8 @@
     <string name="settings_caption_two">2行</string>
     <string name="settings_caption_three">3行</string>
     <string name="settings_caption_full">全文表示</string>
+    <string name="settings_caption_full_artist">アーティスト名を全文表示、タイトルをスクロール</string>
+    <string name="settings_caption_full_title">タイトルを全文表示、アーティスト名をスクロール</string>
     <string name="settings_caption_rolling">2行（タイトルをスクロール）</string>
     <string name="settings_square_grid">正方形グリッド</string>
     <string name="browse_book_cover">本の表紙</string>

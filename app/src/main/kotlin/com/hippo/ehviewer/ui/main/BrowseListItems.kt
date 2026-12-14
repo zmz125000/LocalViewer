@@ -1555,7 +1555,6 @@ private fun BrowseGridCell(
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
-    val captionMaxLines = gridCaptionMaxLines(name, isGallery, aspectRatio, music = musicDetails != null)
     val nameHeight = captionBelowNameHeight()
     CaptionBelowGridFrame(
         onClick = tap?.toggle ?: onClick,
@@ -1596,11 +1595,11 @@ private fun BrowseGridCell(
                         null
                     },
                     triggerContent = { trigger ->
-                        GridCaption(name, musicDetails, captionMaxLines, TextAlign.Center, trigger.fillMaxWidth())
+                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth())
                     },
                 )
             } else {
-                GridCaption(name, musicDetails, captionMaxLines, TextAlign.Center, Modifier.fillMaxWidth())
+                GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, Modifier.fillMaxWidth())
             }
         }
     }
@@ -2510,7 +2509,6 @@ private fun BrowseGridCellCard(
     val tap = folderSelectTap(overflow)
     // Same caption metrics as Library grid (GalleryGridDefaults).
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
-    val captionMaxLines = gridCaptionMaxLines(name, isGallery, aspectRatio, music = musicDetails != null)
     val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -2553,7 +2551,7 @@ private fun BrowseGridCellCard(
                     } else {
                         Modifier.weight(1f)
                     }
-                    GridCaption(name, musicDetails, captionMaxLines, TextAlign.Start, caption)
+                    GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Start, caption)
                     overflow?.let { actions ->
                         BrowseItemOverflowButton(
                             actions = actions,
@@ -2567,35 +2565,34 @@ private fun BrowseGridCellCard(
 }
 
 @Composable
-private fun GridCaption(name: String, details: String?, lines: Int, align: TextAlign, modifier: Modifier) {
+private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspectRatio: Float, align: TextAlign, modifier: Modifier) {
+    val style = MaterialTheme.typography.labelMedium
     if (details == null) {
-        Text(name, modifier, style = MaterialTheme.typography.labelMedium, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
-    } else {
-        val titleLines = when (lines) {
-            2 -> 1
-            3 -> 2
-            else -> Int.MAX_VALUE
-        }
-        Column(modifier) {
+        Text(name, modifier, style = style, maxLines = gridCaptionMaxLines(name, isGallery, aspectRatio), overflow = TextOverflow.Ellipsis, textAlign = align)
+        return
+    }
+    val mode = MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value)
+    val fixed = Modifier.fillMaxWidth()
+    val scrolling = fixed.basicMarquee(iterations = Int.MAX_VALUE)
+    Column(modifier) {
+        Text(
+            name,
+            if (mode.titleLines == 1) scrolling else fixed,
+            style = style,
+            minLines = if (mode == MusicCaptionMode.ThreeLines) 2 else 1,
+            maxLines = mode.titleLines,
+            overflow = if (mode.titleLines == 1) TextOverflow.Clip else TextOverflow.Ellipsis,
+            textAlign = align,
+        )
+        if (details.isNotBlank()) {
             Text(
-                name,
-                if (lines == 2) Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE) else Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.labelMedium,
-                minLines = if (lines == 3) 2 else 1,
-                maxLines = titleLines,
-                overflow = if (lines == 2) TextOverflow.Clip else TextOverflow.Ellipsis,
+                details,
+                if (mode == MusicCaptionMode.FullTitle) scrolling else fixed,
+                style = style,
+                maxLines = mode.artistLines,
                 textAlign = align,
+                overflow = if (mode == MusicCaptionMode.FullTitle) TextOverflow.Clip else TextOverflow.Ellipsis,
             )
-            if (details.isNotBlank()) {
-                Text(
-                    details,
-                    Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = if (lines == Int.MAX_VALUE) Int.MAX_VALUE else 1,
-                    textAlign = align,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
     }
 }

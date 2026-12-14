@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -153,7 +154,22 @@ internal fun saveMusicFolder(context: Context, parent: BrowseFolderId, child: St
     Toast.makeText(context, R.string.music_saved, Toast.LENGTH_SHORT).show()
 }
 
-internal fun MusicBookmark.appendSongs(added: List<SavedSong>): MusicBookmark = if (songs != null) copy(songs = songs + added) else copy(extras = extras + added)
+// The same file can contain several cue or SACD tracks. Metadata and playlist order are not part of identity.
+private val SavedSong.pathKey get() = file to (entry?.startUs ?: 0L)
+private val MusicTrack.pathKey get() = source.location() to (entry?.startUs ?: 0L)
+
+internal fun MusicBookmark.appendSongs(added: List<SavedSong>, folderTracks: List<MusicTrack> = emptyList()): MusicBookmark {
+    val seen = (songs ?: extras).mapTo(mutableSetOf()) { it.pathKey }
+    folderTracks.mapNotNullTo(seen) { it.savedSong()?.pathKey }
+    val fresh = added.filter { seen.add(it.pathKey) }
+    if (fresh.isEmpty()) return this
+    return if (songs != null) copy(songs = songs + fresh) else copy(extras = extras + fresh)
+}
+
+internal fun List<MusicTrack>.newPlaylistTracks(existing: List<MusicTrack>): List<MusicTrack> {
+    val seen = existing.mapTo(mutableSetOf()) { it.pathKey }
+    return filter { it.streamUrl != null || seen.add(it.pathKey) }
+}
 
 internal fun suggestPlaylistName(tags: List<MusicTags>, existing: List<MusicBookmark>): String {
     val names = existing.filterNot { it.artist }.mapTo(mutableSetOf()) { it.name.lowercase() }
@@ -190,7 +206,10 @@ internal fun PlaylistNameField(initial: String, tracks: List<MusicTrack>, name: 
     )
 }
 
-internal suspend fun MusicBookmark.loadTracks(): List<MusicTrack> = loadAlbums().flatMap { it.tracks } + extras.map(SavedSong::track)
+internal suspend fun MusicBookmark.loadTracks(): List<MusicTrack> {
+    val tracks = loadAlbums().flatMap { it.tracks }
+    return if (extras.isEmpty()) tracks else tracks + extras.map(SavedSong::track).newPlaylistTracks(tracks)
+}
 
 private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(Dispatchers.IO) {
     songs?.let { return@withContext listOf(MusicAlbum(name, it.map(SavedSong::track))) }
@@ -242,6 +261,8 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val layout = GalleryGridDefaults.listLayout()
     val tablet = layout.capReaderSheet && layout.columns > 1
+    val itemStyle = explorerItemStyle(tablet)
+    val itemIcon = Modifier.size(with(LocalDensity.current) { itemStyle.fontSize.toDp() })
     LazyColumn(modifier) {
         if (player.loadingAlbum) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         for (artist in listOf(false, true)) {
@@ -273,16 +294,16 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
                             },
                             onLongClick = if (row.artist) ({ selected = row }) else null,
                         ).padding(horizontal = 8.dp, vertical = 10.dp),
-                        style = explorerItemStyle(tablet),
+                        style = itemStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!artist) {
                         IconButton({ player.loadBookmark(row, append = true) }, Modifier.size(40.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.music_add_playlist))
+                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.music_add_playlist), itemIcon)
                         }
                         IconButton({ selected = row }, Modifier.size(40.dp)) {
-                            Icon(Icons.Default.Edit, stringResource(R.string.music_edit_playlist), Modifier.size(20.dp))
+                            Icon(Icons.Default.Edit, stringResource(R.string.music_edit_playlist), itemIcon)
                         }
                     }
                 }
@@ -306,8 +327,9 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
     var name by remember { mutableStateOf(item.name) }
     var loaded by remember { mutableStateOf(creating) }
     // Stable row IDs keep repeated copies of the same track independently draggable.
-    var rows by remember { mutableStateOf(if (creating) queue.withIndex().toList() else emptyList()) }
+    var rows by remember { mutableStateOf(if (creating) queue.newPlaylistTracks(emptyList()).withIndex().toList() else emptyList()) }
     val tracks = remember(rows) { rows.map { it.value } }
+    val additions = remember(queue, tracks) { queue.newPlaylistTracks(tracks) }
     var edited by remember { mutableStateOf(creating) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(item) {
@@ -336,9 +358,9 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                     }
                     TextButton({
                         val nextId = (rows.maxOfOrNull { it.index } ?: -1) + 1
-                        rows = rows + queue.mapIndexed { i, track -> IndexedValue(nextId + i, track) }
+                        rows = rows + additions.mapIndexed { i, track -> IndexedValue(nextId + i, track) }
                         edited = true
-                    }, enabled = loaded && queue.isNotEmpty(), contentPadding = padding) {
+                    }, enabled = loaded && additions.isNotEmpty(), contentPadding = padding) {
                         Text(stringResource(R.string.music_append_queue))
                     }
                 }

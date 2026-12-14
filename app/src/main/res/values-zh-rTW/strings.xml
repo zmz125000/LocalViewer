@@ -28,6 +28,8 @@
 
     <string name="music_as_playlist">加入為播放清單</string>
     <string name="music_as_artist">加入為演出者</string>
+    <string name="music_added_to_playlist">已加入「%1$s」</string>
+    <string name="music_already_in_playlist">已在「%1$s」中</string>
     <string name="music_saved">已儲存至音樂</string>
     <string name="music_artists">演出者</string>
     <string name="music_reading_tags">正在讀取音樂標籤 · %1$d/%2$d</string>

@@ -519,7 +519,9 @@ fun ExplorerSidePanelHost(
                             enter = androidx.compose.animation.slideInVertically { it } + expandVertically(expandFrom = Alignment.Top, clip = false),
                             exit = androidx.compose.animation.slideOutVertically { it } + shrinkVertically(shrinkTowards = Alignment.Top, clip = false),
                         ) {
-                            MiniPlayer(player, Modifier.fillMaxWidth().padding(top = PlayerGap).heightIn(max = heightCap * 0.65f), docked = true)
+                            // Leave the explorer header and a path row accessible above the taller tablet queue.
+                            val playerCap = if (tablet) (heightCap - 144.dp).coerceAtLeast(0.dp) else heightCap * 0.65f
+                            MiniPlayer(player, Modifier.fillMaxWidth().padding(top = PlayerGap).heightIn(max = playerCap), docked = true)
                         }
                     }
                 }

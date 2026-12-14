@@ -60,6 +60,25 @@ internal fun captionBelowGridShape(aspectRatio: Float = SquareGridMode.SQUARE_AS
 
 internal val GridCoverCaptionColor = Color(0xFFF5F5F5)
 
+internal enum class MusicCaptionMode(val titleLines: Int, val artistLines: Int) {
+    TwoLines(1, 1),
+    ThreeLines(2, 1),
+    FullArtist(1, Int.MAX_VALUE),
+    FullTitle(Int.MAX_VALUE, 1),
+    FullText(Int.MAX_VALUE, Int.MAX_VALUE),
+    ;
+
+    val lineLimit get() = when (this) {
+        TwoLines -> 2
+        ThreeLines -> 3
+        else -> Int.MAX_VALUE
+    }
+
+    companion object {
+        fun fromPref(value: Int) = entries.getOrNull(value) ?: FullTitle
+    }
+}
+
 internal enum class CaptionKind { Grid, Book, Music }
 
 internal fun captionKind(isGallery: Boolean, aspectRatio: Float, book: Boolean, music: Boolean): CaptionKind = when {
@@ -75,17 +94,17 @@ internal fun captionLineLimit(mode: Int): Int = when (mode) {
 }
 
 @Composable
-internal fun gridCaptionMaxLines(name: String, isGallery: Boolean, aspectRatio: Float, music: Boolean = false): Int = gridCaptionMaxLines(
+internal fun gridCaptionMaxLines(name: String, isGallery: Boolean, aspectRatio: Float): Int = gridCaptionMaxLines(
     isGallery,
     aspectRatio,
-    book = !music && (isHistoryGalleryEbookFileName(name) || isEbookFileName(name)),
-    music = music,
+    book = isHistoryGalleryEbookFileName(name) || isEbookFileName(name),
+    music = false,
 )
 
 @Composable
 internal fun gridCaptionMaxLines(isGallery: Boolean, aspectRatio: Float, book: Boolean, music: Boolean): Int {
     val setting = when (captionKind(isGallery, aspectRatio, book, music)) {
-        CaptionKind.Music -> Settings.musicCaptionMode
+        CaptionKind.Music -> return MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value).lineLimit
         CaptionKind.Book -> Settings.bookCaptionMode
         CaptionKind.Grid -> Settings.gridCaptionMode
     }

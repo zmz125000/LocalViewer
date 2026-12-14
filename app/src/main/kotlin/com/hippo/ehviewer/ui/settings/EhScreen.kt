@@ -152,7 +152,7 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
             SimpleMenuPreferenceInt(
                 title = stringResource(R.string.settings_music_caption_mode),
                 entry = com.hippo.ehviewer.R.array.music_caption_mode_entries,
-                entryValueRes = com.hippo.ehviewer.R.array.caption_mode_values,
+                entryValueRes = com.hippo.ehviewer.R.array.music_caption_mode_values,
                 state = Settings.musicCaptionMode.asMutableState(),
             )
             SwitchPreference(

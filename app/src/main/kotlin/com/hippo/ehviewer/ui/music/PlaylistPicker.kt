@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -50,7 +52,8 @@ internal fun PlaylistPicker(load: suspend () -> List<MusicTrack>, tablet: Boolea
     var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var songs by remember { mutableStateOf<List<SavedSong>>(emptyList()) }
     var creating by remember { mutableStateOf(false) }
-    var saved by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     LaunchedEffect(load) {
         val files = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() }
         currentCoroutineContext().ensureActive()
@@ -65,11 +68,29 @@ internal fun PlaylistPicker(load: suspend () -> List<MusicTrack>, tablet: Boolea
     }
 
     fun save(item: MusicBookmark) {
-        if (saved) return
-        saved = true
-        updateShelf(item.appendSongs(songs))
-        Toast.makeText(context, R.string.music_saved, Toast.LENGTH_SHORT).show()
-        close()
+        if (saving) return
+        saving = true
+        scope.launch {
+            val updated = runCatching {
+                withContext(Dispatchers.IO) {
+                    val linked = if (item.songs == null) item.loadTracks() else emptyList()
+                    item.appendSongs(songs, linked)
+                }
+            }.getOrElse {
+                currentCoroutineContext().ensureActive()
+                saving = false
+                Toast.makeText(context, R.string.music_load_failed, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val message = if (updated === item) {
+                R.string.music_already_in_playlist
+            } else {
+                updateShelf(updated)
+                R.string.music_added_to_playlist
+            }
+            Toast.makeText(context, context.getString(message, item.name), Toast.LENGTH_SHORT).show()
+            close()
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -79,11 +100,11 @@ internal fun PlaylistPicker(load: suspend () -> List<MusicTrack>, tablet: Boolea
                 Modifier.weight(1f),
                 style = if (tablet) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
             )
-            IconButton({ creating = true }, enabled = songs.isNotEmpty()) {
+            IconButton({ creating = true }, enabled = songs.isNotEmpty() && !saving) {
                 Icon(Icons.Default.Add, stringResource(R.string.music_create_playlist))
             }
         }
-        if (songs.isEmpty()) {
+        if (songs.isEmpty() || saving) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = GalleryGridDefaults.margin())) {

@@ -231,6 +231,8 @@
     <string name="settings_caption_two">2 行</string>
     <string name="settings_caption_three">3 行</string>
     <string name="settings_caption_full">顯示全文</string>
+    <string name="settings_caption_full_artist">完整顯示歌手，標題捲動</string>
+    <string name="settings_caption_full_title">完整顯示標題，歌手捲動</string>
     <string name="settings_caption_rolling">2 行（標題捲動）</string>
     <string name="settings_square_grid">方形網格</string>
     <string name="browse_book_cover">書籍封面</string>

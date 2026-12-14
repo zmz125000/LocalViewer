@@ -109,6 +109,9 @@ internal fun phonePlayerMargin(): androidx.compose.ui.unit.Dp {
 @Composable
 internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean = false, wide: Boolean = false, readerBackground: Color? = null) {
     val inReader = readerBackground != null
+    val layout = GalleryGridDefaults.listLayout()
+    val listRows = if (layout.capReaderSheet && layout.columns > 1) 10 else 5
+    val listModifier = Modifier.fillMaxWidth().heightIn(max = 40.dp * listRows)
     val openFolder = LocalOpenMusicFolder.current
     val queue = player.queue
     if (!player.visible) return
@@ -246,13 +249,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 AnimatedVisibility(visible = expanded && (shelf || player.showAlbums), modifier = Modifier.weight(1f, fill = false)) {
                     AnimatedContent(shelf, label = "Empty player lists") { music ->
                         if (music) {
-                            MusicShelf(player, Modifier.fillMaxWidth().heightIn(max = 200.dp))
+                            MusicShelf(player, listModifier)
                         } else {
                             val rows = albums
                             if (rows == null) {
                                 androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                             } else {
-                                AlbumHistoryList(player, rows)
+                                AlbumHistoryList(player, rows, listModifier)
                             }
                         }
                     }
@@ -376,13 +379,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         label = "Music queue and history",
                     ) { list ->
                         if (list == PlayerList.Music) {
-                            MusicShelf(player, Modifier.fillMaxWidth().heightIn(max = 200.dp))
+                            MusicShelf(player, listModifier)
                         } else if (list == PlayerList.History) {
-                            AlbumHistoryList(player, requireNotNull(albums))
+                            AlbumHistoryList(player, requireNotNull(albums), listModifier)
                         } else {
-                            BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+                            BoxWithConstraints(listModifier) {
                                 val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
-                                val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - 2).coerceAtLeast(0))
+                                val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - listRows / 2).coerceAtLeast(0))
                                 LaunchedEffect(player.index, queue, centerOffset) {
                                     state.animateScrollToItem(player.index, -centerOffset)
                                 }

@@ -174,6 +174,16 @@ class SquareGridModeTest {
     }
 
     @Test
+    fun musicCaptionOptionsKeepFullTextLast() {
+        assertEquals(
+            listOf(1 to 1, 2 to 1, 1 to Int.MAX_VALUE, Int.MAX_VALUE to 1, Int.MAX_VALUE to Int.MAX_VALUE),
+            (0..4).map { MusicCaptionMode.fromPref(it).let { mode -> mode.titleLines to mode.artistLines } },
+        )
+        assertEquals(MusicCaptionMode.FullTitle, MusicCaptionMode.fromPref(3))
+        assertEquals(MusicCaptionMode.FullText, MusicCaptionMode.fromPref(4))
+    }
+
+    @Test
     fun documentModeSwitchesToGridWhenSquareGridLockedOff() {
         // Default Document mode forces list even when listMode == 1 (grid).
         assertFalse(browseUseGrid(listMode = 1, BrowseContentMode.Document, BrowseVirtualKind.None, squareGridLocked = false))

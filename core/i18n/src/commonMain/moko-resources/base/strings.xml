@@ -251,6 +251,8 @@
     <string name="settings_caption_two">2 lines</string>
     <string name="settings_caption_three">3 lines</string>
     <string name="settings_caption_full">Full text</string>
+    <string name="settings_caption_full_artist">Full artist, scrolling title</string>
+    <string name="settings_caption_full_title">Full title, scrolling artist</string>
     <string name="settings_caption_rolling">2 lines (scrolling title)</string>
     <string name="settings_square_grid">Square grid</string>
     <string name="browse_book_cover">Book cover</string>

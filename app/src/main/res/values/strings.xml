@@ -29,6 +29,8 @@
 
     <string name="music_as_playlist">Add as playlist</string>
     <string name="music_as_artist">Add as artist</string>
+    <string name="music_added_to_playlist">Added to %1$s</string>
+    <string name="music_already_in_playlist">Already in %1$s</string>
     <string name="music_saved">Saved to Music</string>
     <string name="music_artists">Artists</string>
     <string name="music_reading_tags">Reading music tags · %1$d/%2$d</string>

@@ -39,6 +39,24 @@ class MusicShelfTest {
     }
 
     @Test
+    fun duplicateChecksUseSourcePathAndTrackStartAcrossAllPlaylistInputs() {
+        val file = MusicLocation(BrowseFolderId.Kind.Smb, 5, "Artist/Record.flac")
+        val original = SavedSong(file, null, null, null)
+        val alternate = original.copy(entry = PlaylistEntry("Record.flac", title = "Renamed", ordinal = 5))
+        val next = alternate.copy(entry = PlaylistEntry("Record.flac", startUs = 5000))
+        val otherSource = original.copy(file = file.copy(id = 6))
+        val added = listOf(alternate, next, next, otherSource)
+        val playlist = MusicBookmark("1", "Favorites", songs = listOf(original))
+        assertEquals(listOf(original, next, otherSource), playlist.appendSongs(added).songs)
+        assertEquals(playlist, playlist.appendSongs(listOf(alternate)))
+        val linked = MusicBookmark("2", "Live", folder = file.copy(path = "Artist"))
+        assertEquals(listOf(next, otherSource), linked.appendSongs(added, listOf(original.track())).extras)
+        val queue = added.map(SavedSong::track)
+        assertEquals(listOf(next.track(), otherSource.track()), queue.newPlaylistTracks(listOf(original.track())))
+        assertEquals(3, queue.newPlaylistTracks(emptyList()).size)
+    }
+
+    @Test
     fun artistShortcutOpensTheSavedDirectoryEvenAfterRenaming() {
         val dir = "Music/Artist"
         fun shortcut(kind: BrowseFolderId.Kind) = MusicBookmark("key", "Alias", MusicLocation(kind, 7, "/root/$dir"), dir, artist = true).folderTarget()
