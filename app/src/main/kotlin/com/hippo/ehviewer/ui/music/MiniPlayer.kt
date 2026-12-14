@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -85,6 +87,7 @@ import androidx.media3.common.Player
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.screen.phonePanelWidth
 import kotlin.math.roundToInt
@@ -392,6 +395,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                                 LaunchedEffect(player.index, queue, centerOffset) {
                                     state.animateScrollToItem(player.index, -centerOffset)
                                 }
+                                val showHearts by Settings.musicShowFavoriteTracks.collectAsState()
+                                val favorites = if (showHearts) rememberMusicShelf().first { it.isFavorites } else null
+                                val favoriteKeys = remember(favorites) { favorites?.songs.orEmpty().mapTo(hashSetOf()) { it.pathKey } }
                                 LazyColumn(state = state) {
                                     itemsIndexed(queue) { i, song ->
                                         val info = rememberTags(song)
@@ -399,16 +405,30 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                                         Row(
                                             Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
                                                 .background(if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                                                .clickable { player.select(i) }.padding(horizontal = 8.dp),
+                                                .clickable { player.select(i) }.padding(start = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
                                                 "${i + 1}.  " + listOfNotNull(info.title ?: song.name, info.artist).joinToString(" · "),
+                                                modifier = Modifier.weight(1f),
                                                 color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
+                                            val saved = if (showHearts) remember(song) { song.savedSong() } else null
+                                            if (saved != null && favorites != null) {
+                                                val favorite = saved.pathKey in favoriteKeys
+                                                IconButton({ toggleFavorite(saved, favorites.name) }, MusicListActionSize) {
+                                                    Icon(
+                                                        if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                                        stringResource(
+                                                            if (favorite) com.ehviewer.core.i18n.R.string.remove_from_favourites else com.ehviewer.core.i18n.R.string.add_to_favourites,
+                                                        ),
+                                                        Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -422,7 +442,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
                     Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
                 }
-                Text("${player.index + 1} / ${queue.size}", modifier = musicTap, fontSize = 12.sp, style = MaterialTheme.typography.labelLarge)
+                Text("${player.index + 1} / ${queue.size}", modifier = musicTap, fontSize = 13.sp, style = MaterialTheme.typography.labelLarge)
                 IconButton(onClick = { player.select(player.index + 1) }, enabled = player.index < queue.lastIndex) {
                     Icon(Icons.Rounded.SkipNext, stringResource(R.string.music_next))
                 }
@@ -586,6 +606,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             selector(R.string.music_open_mode, stringResource(player.openMode.label), PlayerMenu.File)
             selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
+            var showHearts by Settings.musicShowFavoriteTracks.asMutableState()
+            option(R.string.music_show_favorite_tracks, showHearts) { showHearts = !showHearts }
             var showPlaylists by Settings.musicShowPlaylists.asMutableState()
             option(R.string.music_show_playlists, showPlaylists) { showPlaylists = !showPlaylists }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }

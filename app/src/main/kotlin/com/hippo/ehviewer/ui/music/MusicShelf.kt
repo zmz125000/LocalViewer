@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +57,6 @@ import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.filterRemoteByContentMode
-import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.resolveRelative
 import com.hippo.ehviewer.library.withManualHidden
 import com.hippo.ehviewer.smb.SmbGateway
@@ -123,6 +124,7 @@ internal data class MusicBookmark(
     val artist: Boolean = false,
     val songs: List<SavedSong>? = null,
     val extras: List<SavedSong> = emptyList(),
+    val lastTrackCount: Int? = null,
 )
 
 internal fun MusicBookmark.folderTarget(): LocalHistoryTarget {
@@ -173,15 +175,22 @@ internal fun saveMusicFolder(context: Context, parent: BrowseFolderId, child: St
 }
 
 // The same file can contain several cue or SACD tracks. Metadata and playlist order are not part of identity.
-private val SavedSong.pathKey get() = file to (entry?.startUs ?: 0L)
+internal val SavedSong.pathKey get() = file to (entry?.startUs ?: 0L)
 private val MusicTrack.pathKey get() = source.location() to (entry?.startUs ?: 0L)
+
+internal fun toggleFavorite(song: SavedSong, label: String) {
+    val favorites = bookmarks(Settings.musicShelf.value).withFavorites(label).first()
+    val songs = favorites.songs.orEmpty()
+    val remaining = songs.filterNot { it.pathKey == song.pathKey }
+    updateShelf(favorites.copy(songs = if (remaining.size == songs.size) songs + song else remaining))
+}
 
 internal fun MusicBookmark.appendSongs(added: List<SavedSong>, folderTracks: List<MusicTrack> = emptyList()): MusicBookmark {
     val seen = (songs ?: extras).mapTo(mutableSetOf()) { it.pathKey }
     folderTracks.mapNotNullTo(seen) { it.savedSong()?.pathKey }
     val fresh = added.filter { seen.add(it.pathKey) }
     if (fresh.isEmpty()) return this
-    return if (songs != null) copy(songs = songs + fresh) else copy(extras = extras + fresh)
+    return if (songs != null) copy(songs = songs + fresh) else copy(extras = extras + fresh, lastTrackCount = folderTracks.size + fresh.size)
 }
 
 internal fun List<MusicTrack>.newPlaylistTracks(existing: List<MusicTrack>): List<MusicTrack> {
@@ -229,7 +238,15 @@ internal fun PlaylistNameField(initial: String, tracks: List<MusicTrack>, name: 
 
 internal suspend fun MusicBookmark.loadTracks(): List<MusicTrack> {
     val tracks = loadAlbums().flatMap { it.tracks }
-    return if (extras.isEmpty()) tracks else tracks + extras.map(SavedSong::track).newPlaylistTracks(tracks)
+    val result = if (extras.isEmpty()) tracks else tracks + extras.map(SavedSong::track).newPlaylistTracks(tracks)
+    if (songs == null && !artist && result.size != lastTrackCount) {
+        withContext(Dispatchers.Main.immediate) {
+            if (this@loadTracks in bookmarks(Settings.musicShelf.value)) {
+                updateShelf(copy(lastTrackCount = result.size))
+            }
+        }
+    }
+    return result
 }
 
 private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(Dispatchers.IO) {
@@ -297,7 +314,7 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
         for (artist in listOf(false, true)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(if (artist) R.string.music_artists else R.string.music_playlists), Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(if (artist) R.string.music_artists else R.string.music_playlists), Modifier.weight(1f).padding(start = 12.dp, top = 8.dp, end = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     if (!artist) {
                         val icon = Modifier.size(20.dp)
                         IconButton({ player.playPlaylists(playlists, shuffle = false) }, MusicListActionSize, enabled = playable) {
@@ -316,8 +333,7 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
             if (section.isEmpty()) item { Text(stringResource(R.string.music_folder_hint), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall) }
             itemsIndexed(section, key = { _, row -> row.key }) { _, row ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        row.name,
+                    Column(
                         Modifier.weight(1f).combinedClickable(
                             onClick = {
                                 if (!row.artist) {
@@ -329,11 +345,20 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
                                 }
                             },
                             onLongClick = if (row.artist) ({ selected = row }) else null,
-                        ).padding(horizontal = 8.dp, vertical = 10.dp),
-                        style = itemStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                        ).padding(horizontal = 8.dp, vertical = if (artist) 10.dp else 4.dp),
+                    ) {
+                        Text(row.name, style = itemStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!artist) {
+                            val count = row.songs?.size ?: row.lastTrackCount
+                            Text(
+                                count?.let { stringResource(R.string.music_tracks, it) } ?: row.folder?.path.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     if (!artist) {
                         IconButton({ player.loadBookmark(row, append = true) }, MusicListActionSize) {
                             Icon(Icons.Default.Queue, stringResource(R.string.music_add_playlist), Modifier.size(itemIconSize * 1.15f))
@@ -354,18 +379,6 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
             selected = null
             scope.launch { player.appendTracks(tracks) }
         })
-    }
-}
-
-internal fun albumOrder(tracks: List<MusicTrack>, tags: List<MusicTags>): List<Int> {
-    val folders = tracks.indices.associateWith { i ->
-        if (tags[i].album.isNullOrBlank()) tracks[i].source.location()?.path?.substringBeforeLast('/', "").orEmpty() else ""
-    }
-    return groupMusicTags(tracks.indices.associateWith(tags::get), folders).flatMap { album ->
-        album.sortedWith(
-            compareBy<Int>({ tags[it].disc ?: 1 }, { tags[it].number ?: Int.MAX_VALUE })
-                .thenComparator { a, b -> naturalCompare(tracks[a].name, tracks[b].name) },
-        )
     }
 }
 
@@ -390,22 +403,7 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
             }
         }
     }
-    var resetting by remember { mutableStateOf(false) }
-    val resetRows = rows
-    LaunchedEffect(resetting, resetRows) {
-        if (!resetting) return@LaunchedEffect
-        val order = withContext(Dispatchers.IO) {
-            val tags = scanMusicTags(tracks.size) { tracks[it].displayTags(ProbePriority.Grouping) }
-            albumOrder(tracks, tags)
-        }
-        if (rows !== resetRows) return@LaunchedEffect
-        val sorted = order.map(resetRows::get)
-        if (sorted != rows) {
-            rows = sorted
-            edited = true
-        }
-        resetting = false
-    }
+    val context = LocalContext.current
     val canSave = !edited || tracks.all { it.streamUrl == null && it.source.location() != null }
     AlertDialog(onDismissRequest = close, text = {
         Column {
@@ -427,23 +425,24 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                         Text(stringResource(R.string.music_queue_action))
                     }
                     TextButton({
+                        val count = additions.size
                         val nextId = (rows.maxOfOrNull { it.index } ?: -1) + 1
                         rows = rows + additions.mapIndexed { i, track -> IndexedValue(nextId + i, track) }
                         edited = true
+                        val message = context.resources.getQuantityString(R.plurals.music_added_from_queue, count, count)
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                     }, enabled = loaded && additions.isNotEmpty(), contentPadding = padding) {
                         Text(stringResource(R.string.music_append_queue))
-                    }
-                    TextButton({ resetting = true }, enabled = !resetting && tracks.size > 1, contentPadding = padding) {
-                        Text(stringResource(R.string.music_reset))
                     }
                 }
                 when {
                     failed -> Text(stringResource(R.string.music_load_failed))
-                    !loaded || resetting -> LinearProgressIndicator()
+                    !loaded -> LinearProgressIndicator()
                     tracks.isEmpty() -> Text(stringResource(R.string.music_empty_folder))
                     !canSave -> Text(stringResource(R.string.music_stream_warning))
                 }
                 val listState = rememberLazyListState()
+                val rowAction = MusicListActionSize.offset(x = 7.dp)
                 val reorder = rememberReorderableLazyListState(listState) { from, to ->
                     rows = rows.toMutableList().apply { add(to.index, removeAt(from.index)) }
                     edited = true
@@ -470,12 +469,12 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                                 Icon(
                                     Icons.Default.DragHandle,
                                     stringResource(R.string.music_drag_track),
-                                    Modifier.size(48.dp).draggableHandle().padding(12.dp),
+                                    rowAction.draggableHandle().padding(horizontal = 7.dp, vertical = 11.dp),
                                 )
                                 IconButton({
                                     rows = rows.toMutableList().apply { removeAt(i) }
                                     edited = true
-                                }) { Icon(Icons.Default.Close, stringResource(R.string.music_remove)) }
+                                }, rowAction) { Icon(Icons.Default.Close, stringResource(R.string.music_remove), Modifier.size(18.dp)) }
                             }
                         }
                     }
@@ -484,7 +483,7 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
         }
     }, confirmButton = {
         TextButton({
-            val renamed = item.copy(name = name.trim())
+            val renamed = item.copy(name = name.trim(), lastTrackCount = if (loaded && !edited && item.songs == null) tracks.size else item.lastTrackCount)
             updateShelf(
                 if (edited) {
                     renamed.copy(songs = tracks.map { requireNotNull(it.savedSong()) }, extras = emptyList())
@@ -493,7 +492,7 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                 },
             )
             close()
-        }, enabled = name.isNotBlank() && canSave && !resetting) { Text(stringResource(R.string.music_save)) }
+        }, enabled = name.isNotBlank() && canSave) { Text(stringResource(R.string.music_save)) }
     }, dismissButton = {
         Row {
             if (!item.isFavorites) {

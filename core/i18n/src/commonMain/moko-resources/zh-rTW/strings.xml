@@ -93,7 +93,6 @@
     <string name="browse_mode_document">文件</string>
     <string name="browse_mode_folder">資料夾</string>
     <string name="browse_layout_list">列表</string>
-    <string name="browse_folder_mode_set">目前資料夾已設為%1$s模式</string>
     <string name="browse_lock">鎖定%1$s</string>
     <string name="browse_unlock">解除鎖定%1$s</string>
     <string name="browse_layout_grid">網格</string>

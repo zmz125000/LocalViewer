@@ -42,7 +42,9 @@
     <string name="music_queue_action">加入佇列</string>
     <string name="music_append_queue">加入</string>
     <string name="music_shuffle">隨機播放</string>
-    <string name="music_reset">重設</string>
+    <plurals name="music_added_from_queue">
+        <item quantity="other">已從播放佇列加入 %1$d 首歌曲</item>
+    </plurals>
     <string name="music_load_failed">無法開啟資料夾</string>
     <string name="music_empty_folder">沒有可播放的曲目</string>
     <string name="music_stream_warning">請先移除線上串流再儲存。</string>
@@ -84,6 +86,7 @@
     <string name="music_dock">停駐於側邊欄</string>
     <string name="music_player">音樂播放器</string>
     <string name="music_show_in_reader">在閱讀器中顯示</string>
+    <string name="music_show_favorite_tracks">收藏曲目</string>
     <string name="music_show_playlists">在側邊欄顯示播放清單</string>
     <string name="music_play_all">播放所有播放清單</string>
     <string name="music_shuffle_all">隨機播放所有播放清單</string>

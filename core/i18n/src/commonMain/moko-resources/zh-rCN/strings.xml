@@ -89,7 +89,6 @@
     <string name="browse_mode_document">文档</string>
     <string name="browse_mode_folder">文件夹</string>
     <string name="browse_layout_list">列表</string>
-    <string name="browse_folder_mode_set">当前文件夹已设为%1$s模式</string>
     <string name="browse_lock">锁定%1$s</string>
     <string name="browse_unlock">解锁%1$s</string>
     <string name="browse_layout_grid">网格</string>

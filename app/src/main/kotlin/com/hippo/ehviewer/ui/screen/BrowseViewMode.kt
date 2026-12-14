@@ -1,6 +1,5 @@
 package com.hippo.ehviewer.ui.screen
 
-import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -389,7 +386,6 @@ fun BrowseViewModeMenu(
             if (!hideContentModes) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
-                    val context = LocalContext.current
                     ContentModeItem(
                         label = stringResource(label),
                         mark = when {
@@ -406,10 +402,6 @@ fun BrowseViewModeMenu(
                             {
                                 tappedMode = mode
                                 BrowseModePersist.longPress(id, mode, skipAncestorKeys)
-                                if (match?.showLock != true || match.saved != mode) {
-                                    val message = context.getString(R.string.browse_folder_mode_set, context.getString(label))
-                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                }
                             }
                         },
                     )
@@ -579,6 +571,8 @@ private fun ContentModeItem(
             .fillMaxWidth()
             .sizeIn(minWidth = 112.dp, minHeight = 48.dp)
             .combinedClickable(
+                interactionSource = null,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick?.let { longClick ->
                     {
@@ -603,6 +597,8 @@ private fun ContentModeItem(
             val action = if (mark == ModeMark.Lock) R.string.browse_unlock else R.string.browse_lock
             Box(
                 modifier = Modifier.size(24.dp).combinedClickable(
+                    interactionSource = null,
+                    indication = null,
                     onClickLabel = stringResource(action, label),
                     onClick = onToggleLock,
                     onLongClick = onToggleLock,
@@ -658,11 +654,7 @@ private fun ToggleMenuItem(
     checked: Boolean,
     onClick: () -> Unit,
 ) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        onClick = onClick,
-        trailingIcon = { MenuMarkSlot(if (checked) ModeMark.Tick else ModeMark.None) },
-    )
+    ContentModeItem(label, if (checked) ModeMark.Tick else ModeMark.None, onClick)
 }
 
 /** Fixed-width trailing slot so menu width does not jump when the tick/lock appears. */
@@ -672,11 +664,12 @@ private fun MenuMarkSlot(mark: ModeMark) {
         modifier = Modifier.size(24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        when (mark) {
-            ModeMark.None -> Unit
-            ModeMark.Tick -> Icon(Icons.Default.Check, contentDescription = null)
-            ModeMark.OpenLock -> Icon(Icons.Default.LockOpen, contentDescription = null)
-            ModeMark.Lock -> Icon(Icons.Default.Lock, contentDescription = null)
+        val icon = when (mark) {
+            ModeMark.None -> return@Box
+            ModeMark.Tick -> Icons.Default.Check
+            ModeMark.OpenLock -> Icons.Default.LockOpen
+            ModeMark.Lock -> Icons.Default.Lock
         }
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
     }
 }

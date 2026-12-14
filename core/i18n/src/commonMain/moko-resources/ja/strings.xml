@@ -96,7 +96,6 @@
     <string name="browse_mode_document">ドキュメント</string>
     <string name="browse_mode_folder">フォルダ</string>
     <string name="browse_layout_list">リスト</string>
-    <string name="browse_folder_mode_set">現在のフォルダを%1$sモードに設定しました</string>
     <string name="browse_lock">%1$sをロック</string>
     <string name="browse_unlock">%1$sのロックを解除</string>
     <string name="browse_layout_grid">グリッド</string>
