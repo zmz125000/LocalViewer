@@ -326,6 +326,7 @@ fun BrowseViewModeMenu(
     val virtualMatch = remember(virtualGalleriesFolder, skipAncestorKeys, virtualRevision, virtualSaved, showVirtualGalleries) {
         virtualGalleriesFolder?.let { BrowseVirtualGalleryPersist.resolve(it, skipAncestorKeys) }
     }
+    var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
     var browseRecentOpen by Settings.browseRecentOpen.asMutableState()
@@ -499,6 +500,11 @@ fun BrowseViewModeMenu(
                 label = stringResource(R.string.browse_menu_zip_as_dir),
                 checked = browseZipAsDir,
                 onClick = { browseZipAsDir = !browseZipAsDir },
+            )
+            ToggleMenuItem(
+                label = stringResource(R.string.browse_menu_scrolling_names),
+                checked = scrollingNames,
+                onClick = { scrollingNames = !scrollingNames },
             )
             ToggleMenuItem(
                 label = stringResource(R.string.browse_menu_favorites_on_top),

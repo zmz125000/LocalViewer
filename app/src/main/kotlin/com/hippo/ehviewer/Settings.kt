@@ -331,6 +331,7 @@ object Settings : DataStorePreferences(null) {
      * of folder browsers (order within each group is unchanged). Top-bar view menu toggle.
      */
     val browseFavoritesOnTop = boolPref("browse_favorites_on_top", true)
+    val browseScrollingNames = boolPref("browse_scrolling_names", false)
 
     /**
      * Minimum image count for a folder gallery when [browseShowSmallGalleries] is off.
@@ -1188,11 +1189,12 @@ object Settings : DataStorePreferences(null) {
     internal val musicShelf = stringPref("music_shelf", "")
     internal val musicOpenMode = stringPref("music_open_mode", "PlayAlbum")
     internal val musicPlayFolder = boolPref("music_play_folder", false)
-    internal fun musicDacVolume(vendorId: Int, productId: Int) = intPref("music_dac_volume_${vendorId}_$productId", -10 * 256)
-    internal val musicSkipHostWarning = boolPref("music_skip_host_warning_v2", false)
-    internal val musicSkipNativeWarning = boolPref("music_skip_native_warning_v2", false)
+    val musicDacDefaultVolume = intPref("music_dac_default_volume", -10)
+    internal fun musicDacVolume(vendorId: Int, productId: Int) = intPref("music_dac_volume_${vendorId}_$productId", musicDacDefaultVolume.value * 256)
+    internal val musicSkipHostWarning = boolPref("music_skip_host_warning", false)
+    internal val musicSkipNativeWarning = boolPref("music_skip_native_warning", false)
     internal val musicSkipDirectDopWarning = boolPref("music_skip_direct_dop_warning", false)
-    internal val musicSkipDopWarning = boolPref("music_skip_dop_warning_v2", false)
+    internal val musicSkipDopWarning = boolPref("music_skip_dop_warning", false)
     internal val musicOutput = stringPref("music_output", "System")
     internal val musicFallbackOutput = stringPref("music_fallback_output", "System")
 

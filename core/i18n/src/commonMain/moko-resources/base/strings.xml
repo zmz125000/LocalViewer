@@ -231,6 +231,7 @@
     <string name="browse_saving_progress">%1$s  %2$s  %3$s/s</string>
     <string name="browse_save_cancelled">Cancelled</string>
     <string name="browse_menu_favorites_on_top">Favorites on top</string>
+    <string name="browse_menu_scrolling_names">Scrolling names</string>
     <string name="browse_menu_page_count">Page count</string>
     <string name="browse_menu_reading_progress">Reading progress</string>
     <string name="browse_menu_small_galleries">Small galleries</string>

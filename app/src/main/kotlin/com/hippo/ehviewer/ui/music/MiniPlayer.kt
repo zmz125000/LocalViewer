@@ -82,6 +82,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.Player
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.screen.phonePanelWidth
 import kotlin.math.roundToInt
@@ -477,7 +479,7 @@ internal fun UsbHostWarning(player: MusicPlayer) {
 
 private enum class PlayerList { Queue, History, Music }
 
-private enum class PlayerMenu { Settings, Audio, File }
+private enum class PlayerMenu { Settings, Audio, File, DacVolume }
 
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
@@ -537,13 +539,27 @@ private fun PlayerSettings(player: MusicPlayer) {
                 }
                 return@DropdownMenu
             }
+            var defaultVolume by Settings.musicDacDefaultVolume.asMutableState()
+            if (menu == PlayerMenu.DacVolume) {
+                for (db in 0 downTo -40 step 5) {
+                    DropdownMenuItem(
+                        text = { Text("$db dB") },
+                        trailingIcon = { if (db == defaultVolume) Icon(Icons.Default.Check, null) },
+                        onClick = {
+                            defaultVolume = db
+                            options = false
+                        },
+                    )
+                }
+                return@DropdownMenu
+            }
             @Composable
-            fun selector(label: Int, selected: Int, destination: PlayerMenu) {
+            fun selector(label: Int, selected: String, destination: PlayerMenu) {
                 DropdownMenuItem(
                     text = {
                         Column {
                             Text(stringResource(label))
-                            Text(stringResource(selected), style = MaterialTheme.typography.bodySmall)
+                            Text(selected, style = MaterialTheme.typography.bodySmall)
                         }
                     },
                     onClick = { menu = destination },
@@ -564,8 +580,9 @@ private fun PlayerSettings(player: MusicPlayer) {
                     }
                 }
             }
-            selector(R.string.music_audio_output, player.output.label, PlayerMenu.Audio)
-            selector(R.string.music_open_mode, player.openMode.label, PlayerMenu.File)
+            selector(R.string.music_audio_output, stringResource(player.output.label), PlayerMenu.Audio)
+            selector(R.string.music_open_mode, stringResource(player.openMode.label), PlayerMenu.File)
+            selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)

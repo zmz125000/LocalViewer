@@ -60,6 +60,7 @@
     <string name="music_resume_progress">從上次播放位置繼續</string>
     <string name="music_play_history">播放清單結束後播放歷史記錄</string>
     <string name="music_open_mode">開啟音樂檔案時</string>
+    <string name="music_dac_default_volume">USB DAC 預設音量</string>
     <string name="music_play_album">播放專輯</string>
     <string name="music_add_album">將專輯加入佇列</string>
     <string name="music_add_track">將曲目加入佇列</string>

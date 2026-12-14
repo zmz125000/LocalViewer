@@ -86,6 +86,7 @@
     <string name="music_resume_progress">前回の続きから再生</string>
     <string name="music_play_history">プレイリストの後に履歴を再生</string>
     <string name="music_open_mode">音楽ファイルを開くとき</string>
+    <string name="music_dac_default_volume">USB DAC のデフォルト音量</string>
     <string name="music_play_album">アルバムを再生</string>
     <string name="music_add_album">アルバムをキューに追加</string>
     <string name="music_add_track">曲をキューに追加</string>
