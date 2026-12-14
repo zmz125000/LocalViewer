@@ -402,7 +402,6 @@ internal class MusicPlayer(
         private set
 
     private val remoteSources = mutableMapOf<Int, MusicPlaybackSource>()
-    private var folderScan: Job? = null
     private var opening: Job? = null
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
@@ -432,15 +431,11 @@ internal class MusicPlayer(
         val start = files.indexOf(selected)
         if (start < 0) return
         play(files, start)
-        folderScan = scope.launch(Dispatchers.IO) {
-            for (track in files) track.readTags(ProbePriority.Grouping)
-        }
     }
 
     fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true, folder: List<MusicTrack>? = null) {
         val track = tracks.getOrNull(start) ?: return
         remainingHistory = null
-        folderScan?.cancel()
         cancelAlbumLoad()
         showAlbums = false
         opening?.cancel()
@@ -1032,7 +1027,6 @@ internal class MusicPlayer(
 
     private fun stopQueue() {
         confirmedHost = null
-        folderScan?.cancel()
         cancelAlbumLoad()
         serviceStarted = false
         opening?.cancel()

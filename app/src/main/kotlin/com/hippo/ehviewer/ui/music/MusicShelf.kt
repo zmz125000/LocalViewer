@@ -166,7 +166,7 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
             val artwork = if (dir.isEmpty()) cover else children.first().promotedMusic?.cover?.let { "$dir/$it" }
             val tracks = children.map { MusicTrack(it.name, source(it.fileName), it.size, it.lastModifiedMs, artwork?.let(::source), folderKey = key) }
             val (lists, audio) = tracks.partition { isPlaylist(it.name) }
-            val cueSheets = lists.filter { it.name.endsWith(".cue", true) }.mapNotNull { it.readCueSheet(audio) }
+            val cueSheets = lists.filter { it.name.endsWith(".cue", true) }.mapNotNull { it.readFolderPlaylist(audio) }
             val cueAlbums = cueSheets.filter { it.isSingleFileCue }
             addAll(if (audio.isEmpty()) cueSheets else cueAlbums)
             val ripSources = cueAlbums.mapTo(mutableSetOf()) { it.tracks.first().source }

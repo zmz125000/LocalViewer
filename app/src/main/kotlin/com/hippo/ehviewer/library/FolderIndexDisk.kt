@@ -42,6 +42,12 @@ internal class FolderIndexDisk(val sourceDir: File) {
         if (tags.isEmpty()) file.delete() else encodeFile(file, tags)
     }
 
+    private fun groupsFile(dir: String) = File(musicFile(dir).path + ".groups")
+
+    fun readGroups(dir: String): IndexedGroups? = decodeFile<IndexedGroups>(groupsFile(dir))
+
+    fun writeGroups(dir: String, groups: IndexedGroups) = encodeFile(groupsFile(dir), groups)
+
     fun readMeta(): Meta? {
         val file = metaFile(sourceDir)
         val parsed = decodeFile<FolderIndexMetaFile>(file) ?: return null
@@ -84,6 +90,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         if (prefix.isEmpty()) return
         listingFile(sourceDir, prefix).delete()
         musicFile(prefix).delete()
+        groupsFile(prefix).delete()
         val subtree = listingSubtree(sourceDir, prefix)
         if (subtree.isDirectory) subtree.deleteRecursively()
     }
@@ -517,7 +524,32 @@ private data class FolderIndexEntryFile(
 }
 
 @Serializable
-internal data class IndexedMusic(val size: Long, val modified: Long, val tags: com.hippo.ehviewer.ui.music.MusicTags)
+internal data class IndexedMusic(
+    val size: Long,
+    val modified: Long,
+    val tags: com.hippo.ehviewer.ui.music.MusicTags,
+    val entries: List<com.hippo.ehviewer.ui.music.PlaylistEntry>? = null,
+    val charset: Int? = null,
+)
+
+@Serializable
+internal data class MusicStamp(val name: String, val size: Long, val modified: Long)
+
+@Serializable
+internal data class IndexedGroups(val files: List<MusicStamp>, val groups: List<List<Int>>) {
+    fun matches(current: List<MusicStamp>): Boolean {
+        if (files != current) return false
+        val seen = BooleanArray(files.size)
+        for (group in groups) {
+            if (group.isEmpty()) return false
+            for (index in group) {
+                if (index !in seen.indices || seen[index]) return false
+                seen[index] = true
+            }
+        }
+        return seen.all { it }
+    }
+}
 
 internal fun MutableMap<String, IndexedMusic>.retainCurrentMusic(entries: List<BrowseEntryRemote>): Boolean {
     val valid = entries.asSequence().filterIsInstance<BrowseEntryRemote.RegularFile>().mapNotNull { file ->

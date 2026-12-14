@@ -20,6 +20,17 @@ class MusicFolderTest {
     private fun track(name: String) = MusicTrack(name, BrowseCover.Smb(1, "album/$name"), 0, 0)
     private val song = track("single.flac")
     private val playlist = track("list.m3u")
+
+    @Test
+    fun playlistUsesListedFilesAndChecksOutsideReferencesOnce() = runBlocking {
+        val entries = listOf("single.flac", "missing.flac", "sub/a.flac", "sub/a.flac", "https://example.com/live").map { PlaylistEntry(it) }
+        val probes = mutableListOf<BrowseCover>()
+        val album = requireNotNull(playlist.resolveCheckedPlaylist(listOf(song), entries) { probes.add(it) })
+        assertEquals(listOf("single.flac", "a.flac", "a.flac", "live"), album.tracks.map { it.name })
+        assertEquals(listOf<BrowseCover>(BrowseCover.Smb(1, "album/sub/a.flac")), probes)
+        assertNull(playlist.resolveCheckedPlaylist(emptyList(), entries.take(1)) { error("Missing sibling") })
+    }
+
     private val folder = MusicFolder(
         mapOf(1 to song, 2 to track("a.flac"), 3 to track("b.flac"), 4 to playlist),
         listOf(listOf(1), listOf(2, 3)),
@@ -66,7 +77,7 @@ class MusicFolderTest {
             enabled = true,
             grouped = false,
             scanOnPlay = false,
-            cueSheets = mapOf(2 to album),
+            resolvedPlaylists = mapOf(2 to album),
         )
         assertEquals(listOf(2), files.musicFiles)
         assertEquals(listOf(4), files.playlists)
@@ -87,7 +98,7 @@ class MusicFolderTest {
             grouped = true,
             scanOnPlay = false,
             promoted = mapOf(1 to "album", 2 to "album", 3 to "other"),
-            cueSheets = mapOf(2 to cue.resolvePlaylist(listOf(song), listOf(PlaylistEntry(song.name)))),
+            resolvedPlaylists = mapOf(2 to cue.resolvePlaylist(listOf(song), listOf(PlaylistEntry(song.name)))),
         )
         assertEquals(listOf(2, 3), files.musicFiles)
         assertEquals(listOf(listOf(3)), files.albums)
@@ -99,12 +110,12 @@ class MusicFolderTest {
     fun missingCueSourcesAreHiddenWithoutProbingSiblingFiles() = runBlocking {
         val cue = track("rip.cue")
         val entries = listOf(PlaylistEntry("single.wav"), PlaylistEntry("missing.flac"))
-        assertNull(cue.resolveCueSheet(listOf(song), entries) { error("Sibling probe") })
-        val converted = cue.resolveCueSheet(listOf(song), entries.take(1)) { error("Sibling probe") }
+        assertNull(cue.resolveCheckedPlaylist(listOf(song), entries) { error("Sibling probe") })
+        val converted = cue.resolveCheckedPlaylist(listOf(song), entries.take(1)) { error("Sibling probe") }
         assertEquals(song.source, converted?.tracks?.single()?.source)
-        val valid = cue.resolveCueSheet(listOf(song, track("missing.flac")), entries) { error("Sibling probe") }
+        val valid = cue.resolveCheckedPlaylist(listOf(song, track("missing.flac")), entries) { error("Sibling probe") }
         assertEquals(false, valid?.isSingleFileCue)
-        val files = MusicFolder(mapOf(1 to cue), emptyList(), true, false, false, cueSheets = mapOf(1 to requireNotNull(valid)))
+        val files = MusicFolder(mapOf(1 to cue), emptyList(), true, false, false, resolvedPlaylists = mapOf(1 to requireNotNull(valid)))
         assertEquals(listOf(1), files.playlists)
     }
 
@@ -113,10 +124,10 @@ class MusicFolderTest {
         val cue = track("rip.cue")
         val entries = listOf(PlaylistEntry("sub/audio.flac"), PlaylistEntry("sub/audio.flac", startUs = 500))
         val probes = mutableListOf<BrowseCover>()
-        val album = cue.resolveCueSheet(emptyList(), entries) { probes.add(it) }
+        val album = cue.resolveCheckedPlaylist(emptyList(), entries) { probes.add(it) }
         assertEquals(2, album?.tracks?.size)
         assertEquals(listOf(BrowseCover.Smb(1, "album/sub/audio.flac")), probes)
-        assertNull(cue.resolveCueSheet(emptyList(), entries) { false })
+        assertNull(cue.resolveCheckedPlaylist(emptyList(), entries) { false })
     }
 
     @Test

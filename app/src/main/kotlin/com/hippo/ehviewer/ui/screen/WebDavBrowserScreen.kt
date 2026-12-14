@@ -3073,7 +3073,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
                                             folderTracks = music.siblings(song),
-                                            cueSheet = music.cueSheets[entry],
+                                            resolvedPlaylist = music.resolvedPlaylists[entry],
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
                                         )

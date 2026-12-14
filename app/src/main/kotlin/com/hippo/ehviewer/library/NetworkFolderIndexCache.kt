@@ -64,6 +64,46 @@ object NetworkFolderIndexCache {
     private val musicWrites = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     private class MusicRows(val entries: MutableMap<String, IndexedMusic>) {
         var pending = false
+        var groups: IndexedGroups? = null
+    }
+
+    // Only out-of-folder playlist paths need a separate existence check. A changed
+    // listing anywhere in the source may affect these references.
+    internal suspend fun playlistTargetExists(folder: MusicFolderKey, path: String, probe: suspend () -> Boolean): Boolean {
+        if (!Settings.networkFolderIndexCache.value) return probe()
+        val targets = lock.withLock {
+            existingMemory(folder.protocol, folder.sourceId, "")?.playlistTargets?.also {
+                if (path in it) return true
+            }
+        }
+        val exists = probe()
+        if (exists && targets != null) lock.withLock { targets.add(path) }
+        return exists
+    }
+
+    internal suspend fun musicGroups(folder: MusicFolderKey, files: List<MusicStamp>, update: List<List<Int>>? = null): List<List<Int>>? {
+        if (!Settings.networkFolderIndexCache.value) return null
+        return lock.withLock {
+            val idx = existingMemory(folder.protocol, folder.sourceId, "") ?: return@withLock null
+            val dir = FolderIndexDisk.normalizeDir(folder.dir)
+            val rows = idx.music.getOrPut(dir) { MusicRows(idx.disk.readMusic(dir)) }
+            // Never save a provisional grouping after a failed or cancelled tag probe.
+            if (files.any { file ->
+                    val row = rows.entries[file.name]
+                    row == null || row.modified != file.modified || row.size != file.size
+                }
+            ) {
+                return@withLock null
+            }
+            if (update != null) {
+                val grouped = IndexedGroups(files, update)
+                rows.groups = grouped
+                idx.disk.writeGroups(dir, grouped)
+                return@withLock update
+            }
+            val saved = rows.groups ?: idx.disk.readGroups(dir)?.also { rows.groups = it }
+            saved?.takeIf { it.matches(files) }?.groups
+        }
     }
 
     // Called from the tag probe dispatcher. Coalesce the writes for tracks scanned together.
@@ -82,9 +122,8 @@ object NetworkFolderIndexCache {
                     lock.withLock {
                         rows.pending = false
                         if (memory[memoryKey(folder.protocol, folder.sourceId)] === idx && idx.music[dir] === rows) {
-                            val listing = idx.decoded[dir] ?: idx.disk.readListing(dir)
-                            // Promoted albums can be scanned before their own folder is opened.
-                            if (listing != null) rows.entries.retainCurrentMusic(listing)
+                            // A promoted file can be newer than its child directory's last listing.
+                            // Prune on listing writes, never against a stale snapshot here.
                             idx.disk.writeMusic(dir, rows.entries)
                         }
                     }
@@ -100,6 +139,7 @@ object NetworkFolderIndexCache {
         val decoded: HashMap<String, List<BrowseEntryRemote>> = HashMap(),
     ) {
         val music = HashMap<String, MusicRows>()
+        var playlistTargets = mutableSetOf<String>()
         fun dropDecodedUnder(prefix: String) {
             music.keys.removeAll { it == prefix || it.startsWith("$prefix/") }
             if (prefix.isEmpty()) return
@@ -470,6 +510,7 @@ object NetworkFolderIndexCache {
             }
         }
         if (!merge.unchanged) {
+            idx.playlistTargets = mutableSetOf()
             idx.music[key]?.entries?.retainCurrentMusic(merge.stored)
             if (!idx.disk.writeListing(key, merge.stored)) {
                 // Keep RAM so a large-folder write failure does not drop the listing
