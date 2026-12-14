@@ -42,6 +42,7 @@
     <string name="music_usb_underruns">緩衝區欠載 · %1$d</string>
     <string name="music_direct">USB 直通 · 位元完美 PCM</string>
     <string name="music_no_usb">已儲存 USB 偏好設定，連接 DAC 後將自動套用。</string>
+    <string name="music_mixed_usb">USB 混音輸出</string>
     <string name="music_no_direct_device">Android 未為此 USB 裝置提供位元完美模式，已改用 USB 混音輸出。</string>
     <string name="music_no_direct">無符合 %1$s 的位元完美模式。已改用 USB 混音輸出。</string>
     <string name="music_direct_rejected">Android 拒絕了 %1$s 的位元完美模式。已改用 USB 混音輸出。</string>

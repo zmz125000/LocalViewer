@@ -69,6 +69,7 @@
     <string name="music_usb_underruns">Underruns · %1$d</string>
     <string name="music_direct">USB Direct · Bit-perfect PCM</string>
     <string name="music_no_usb">USB preference saved. It will apply when a DAC is connected.</string>
+    <string name="music_mixed_usb">Mixed USB audio</string>
     <string name="music_no_direct_device">Android offers no bit-perfect mode for this USB device. Using mixed USB audio.</string>
     <string name="music_no_direct">No bit-perfect profile for %1$s. Using mixed USB audio.</string>
     <string name="music_direct_rejected">Android rejected bit-perfect %1$s. Using mixed USB audio.</string>

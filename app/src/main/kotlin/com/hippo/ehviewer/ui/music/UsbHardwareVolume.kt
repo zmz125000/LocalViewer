@@ -87,17 +87,21 @@ internal class UsbHardwareVolume private constructor(
             val current = usb.volumeValue(index, if (legacy) 0x81 else 1) ?: return null
             if (min == Short.MIN_VALUE.toInt() || min >= 0 || min >= max || current !in min..max || current == Short.MIN_VALUE.toInt() || step !in 1..(max - min)) return null
             val preference = Settings.musicDacVolume(device.vendorId, device.productId)
-            val ceiling = usbStartupVolume(min, max, step, 0)
-            val control = UsbHardwareVolume(usb, index, legacy, min, ceiling, step, current) { preference.value = it }
-            val start = usbStartupVolume(min, max, step, preference.value)
+            val levels = usbVolumeLevels(min, max, step)
+            if (levels.isEmpty()) return null
+            val control = UsbHardwareVolume(usb, index, legacy, levels.first, levels.last, step, current) { preference.value = it }
+            val start = levels.startupVolume(preference.value)
             if (start != current) check(control.write(start)) { "DAC volume readback failed" }
             return control
         }
     }
 }
 
-// Round down to a supported hardware step, never into positive gain.
-internal fun usbStartupVolume(min: Int, max: Int, step: Int, saved: Int): Int {
-    val target = saved.coerceIn(min, minOf(0, max))
-    return min + (target - min) / step * step
+// Keep the DAC's step alignment when clipping its range to -40..0 dB.
+internal fun usbVolumeLevels(min: Int, max: Int, step: Int): IntProgression {
+    val offset = (-40 * 256 - min).coerceAtLeast(0)
+    val first = min + (offset + step - 1) / step * step
+    return first..minOf(0, max) step step
 }
+
+internal fun IntProgression.startupVolume(saved: Int): Int = first + (saved.coerceIn(first, last) - first) / step * step

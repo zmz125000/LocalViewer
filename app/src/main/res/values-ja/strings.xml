@@ -68,6 +68,7 @@
     <string name="music_usb_underruns">アンダーラン · %1$d</string>
     <string name="music_direct">USB ダイレクト · ビットパーフェクト PCM</string>
     <string name="music_no_usb">USB 設定を保存しました。DAC の接続時に適用されます。</string>
+    <string name="music_mixed_usb">USB ミックス出力</string>
     <string name="music_no_direct_device">この USB 機器では Android のビットパーフェクトモードを利用できないため、通常の USB 音声出力を使用します。</string>
     <string name="music_no_direct">%1$s に合うビットパーフェクト設定がないため、通常の USB 出力を使用します。</string>
     <string name="music_direct_rejected">Android が %1$s のビットパーフェクト設定を拒否したため、通常の USB 出力を使用します。</string>

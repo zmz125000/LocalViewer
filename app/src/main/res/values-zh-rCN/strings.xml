@@ -68,6 +68,7 @@
     <string name="music_usb_underruns">缓冲欠载 · %1$d</string>
     <string name="music_direct">USB 直通 · 比特完美 PCM</string>
     <string name="music_no_usb">已保存 USB 偏好设置，连接 DAC 后将自动应用。</string>
+    <string name="music_mixed_usb">USB 混音输出</string>
     <string name="music_no_direct_device">Android 未为此 USB 设备提供比特完美模式，已改用 USB 混音输出。</string>
     <string name="music_no_direct">没有符合 %1$s 的比特完美模式。已改用 USB 混音输出。</string>
     <string name="music_direct_rejected">Android 拒绝了 %1$s 的比特完美模式。已改用 USB 混音输出。</string>

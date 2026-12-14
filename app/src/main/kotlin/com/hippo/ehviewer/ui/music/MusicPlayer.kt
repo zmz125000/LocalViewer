@@ -843,12 +843,12 @@ internal class MusicPlayer(
                 }
                 Unit
             }
-            processor = UsbDirectProcessor(manager, usb, attributes, directDop, status, stopDop) { message, detail ->
+            processor = UsbDirectProcessor(manager, usb, attributes, directDop, status, stopDop) { _, _ ->
                 scope.launch {
                     if (directProcessor !== processor || !activeOutput.usesDirect) return@launch
-                    status.description = context.getString(message, detail)
+                    status.description = context.getString(R.string.music_mixed_usb)
                     activeOutput = MusicOutput.Usb
-                    android.widget.Toast.makeText(context, context.getString(message, detail), android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(context, R.string.music_mixed_usb, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
             directProcessor = processor
@@ -889,7 +889,7 @@ internal class MusicPlayer(
                 failure = context.getString(R.string.music_dop_failed)
                 return
             }
-            android.widget.Toast.makeText(context, R.string.music_direct_stalled, android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, R.string.music_mixed_usb, android.widget.Toast.LENGTH_SHORT).show()
             // Keep the saved preference so the next track tries direct output again.
             startPlayer(index, start, play = player.playWhenReady, mixedUsb = true)
         }

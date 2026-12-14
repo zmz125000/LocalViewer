@@ -100,12 +100,19 @@ class UsbAudioProfileTest {
     }
 
     @Test
-    fun startupVolumeUsesSavedLevelWithinHardwareRange() {
-        assertEquals(-10 * 256, usbStartupVolume(-96 * 256, 0, 128, -10 * 256))
-        assertEquals(0, usbStartupVolume(-96 * 256, 6 * 256, 128, 0))
-        assertEquals(-55 * 256, usbStartupVolume(-96 * 256, 0, 128, -55 * 256))
-        assertEquals(-42 * 256, usbStartupVolume(-90 * 256, 0, 3 * 256, -40 * 256))
-        assertEquals(-6 * 256, usbStartupVolume(-90 * 256, -6 * 256, 256, 0))
-        assertEquals(-60 * 256, usbStartupVolume(-60 * 256, 0, 256, -80 * 256))
+    fun volumeControlAndSavedLevelsStayWithinAppAndDacLimits() {
+        val levels = usbVolumeLevels(-96 * 256, 6 * 256, 128)
+        assertEquals(-40 * 256, levels.first)
+        assertEquals(0, levels.last)
+        assertEquals(-10 * 256, levels.startupVolume(-10 * 256))
+        assertEquals(0, levels.startupVolume(6 * 256))
+        assertEquals(-40 * 256, levels.startupVolume(-55 * 256))
+        val coarse = usbVolumeLevels(-90 * 256, 0, 3 * 256)
+        assertEquals(-39 * 256, coarse.startupVolume(-40 * 256))
+        assertEquals(-12 * 256, coarse.startupVolume(-10 * 256))
+        val narrow = usbVolumeLevels(-30 * 256, -6 * 256, 256)
+        assertEquals(-6 * 256, narrow.startupVolume(0))
+        assertEquals(-30 * 256, narrow.startupVolume(-80 * 256))
+        assertTrue(usbVolumeLevels(-90 * 256, -45 * 256, 256).isEmpty())
     }
 }
