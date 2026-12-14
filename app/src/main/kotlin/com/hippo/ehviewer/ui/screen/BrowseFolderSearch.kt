@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -384,6 +385,7 @@ internal class BrowseScrollToTop(private val appBar: TopAppBarState) {
 /** Folder name in the folder-view top bar. Tap returns to the top of the listing. */
 @Composable
 fun BrowseTopBarFolderTitle(title: String, onClick: () -> Unit) {
+    val scrolling by Settings.browseScrollingNames.collectAsState()
     Text(
         title,
         maxLines = 1,
@@ -394,7 +396,8 @@ fun BrowseTopBarFolderTitle(title: String, onClick: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
-            ),
+            )
+            .then(if (scrolling) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
     )
 }
 

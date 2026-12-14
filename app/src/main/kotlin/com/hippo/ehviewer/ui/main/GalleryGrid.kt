@@ -49,6 +49,8 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.coil.CoverThumb
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.isEbookFileName
+import com.hippo.ehviewer.library.isHistoryGalleryEbookFileName
 
 internal fun captionBelowGridShape(aspectRatio: Float = SquareGridMode.SQUARE_ASPECT_RATIO) = if (aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) {
     ShapeDefaults.Medium
@@ -56,7 +58,66 @@ internal fun captionBelowGridShape(aspectRatio: Float = SquareGridMode.SQUARE_AS
     RoundedCornerShape(20.dp)
 }
 
-internal fun gridCaptionMaxLines(isGallery: Boolean, aspectRatio: Float): Int = if (isGallery && aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) 3 else 2
+internal val GridCoverCaptionColor = Color(0xFFF5F5F5)
+
+internal enum class MusicCaptionMode(val titleLines: Int, val artistLines: Int) {
+    TwoLines(1, 1),
+    ThreeLines(2, 1),
+    FullArtist(1, Int.MAX_VALUE),
+    FullTitle(Int.MAX_VALUE, 1),
+    FullText(Int.MAX_VALUE, Int.MAX_VALUE),
+    ;
+
+    val lineLimit get() = when (this) {
+        TwoLines -> 2
+        ThreeLines -> 3
+        else -> Int.MAX_VALUE
+    }
+
+    companion object {
+        fun fromPref(value: Int) = entries.getOrNull(value) ?: FullTitle
+    }
+}
+
+internal enum class CaptionKind { Grid, Book, Music }
+
+internal fun captionKind(isGallery: Boolean, aspectRatio: Float, book: Boolean, music: Boolean): CaptionKind = when {
+    music -> CaptionKind.Music
+    book || (isGallery && aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) -> CaptionKind.Book
+    else -> CaptionKind.Grid
+}
+
+internal fun captionLineLimit(mode: Int): Int = when (mode) {
+    0 -> Int.MAX_VALUE
+    3 -> 3
+    else -> 2
+}
+
+internal fun fixedCaptionLines(aspectRatio: Float) = if (aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) 3 else 2
+
+@Composable
+internal fun libraryCaptionOverride(aspectRatio: Float): Int? = if (Settings.folderOnlyCaptions.collectAsState().value) fixedCaptionLines(aspectRatio) else null
+
+@Composable
+internal fun libraryCaptionMaxLines(name: String, isGallery: Boolean, aspectRatio: Float) = libraryCaptionOverride(aspectRatio) ?: gridCaptionMaxLines(name, isGallery, aspectRatio)
+
+@Composable
+internal fun gridCaptionMaxLines(name: String, isGallery: Boolean, aspectRatio: Float): Int = gridCaptionMaxLines(
+    isGallery,
+    aspectRatio,
+    book = isHistoryGalleryEbookFileName(name) || isEbookFileName(name),
+    music = false,
+)
+
+@Composable
+internal fun gridCaptionMaxLines(isGallery: Boolean, aspectRatio: Float, book: Boolean, music: Boolean): Int {
+    val setting = when (captionKind(isGallery, aspectRatio, book, music)) {
+        CaptionKind.Music -> return MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value).lineLimit
+        CaptionKind.Book -> Settings.bookCaptionMode
+        CaptionKind.Grid -> Settings.gridCaptionMode
+    }
+    return captionLineLimit(setting.collectAsState().value)
+}
 
 @Composable
 internal fun captionBelowNameHeight(maxLines: Int = 2): Dp = with(LocalDensity.current) {

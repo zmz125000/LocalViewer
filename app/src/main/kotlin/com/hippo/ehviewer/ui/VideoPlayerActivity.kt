@@ -65,6 +65,8 @@ import com.hippo.ehviewer.image.hdr.StillExportTarget
 import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
+import com.hippo.ehviewer.ui.music.UsbDirectProcessor
+import com.hippo.ehviewer.ui.music.usbAudioDevice
 import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
 import com.hippo.ehviewer.ui.player.DeinterlaceMode
 import com.hippo.ehviewer.ui.player.FieldOrder
@@ -511,8 +513,9 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun showDownmixingMenu(anchor: View) {
         val labels = resources.getStringArray(R.array.media3_audio_downmixing_entries)
         val modes = resources.getIntArray(R.array.media3_audio_downmixing_values)
-        playerView?.showControlMenu(anchor, labels.asList(), modes.indexOf(playerAudioMode), wrapText = true) { index ->
-            val mode = modes[index]
+        val options = modes.indices.filter { Build.VERSION.SDK_INT >= 34 || modes[it] != Settings.MEDIA3_AUDIO_USB_DIRECT }
+        playerView?.showControlMenu(anchor, options.map { labels[it] }, options.indexOf(modes.indexOf(playerAudioMode)), wrapText = true) { index ->
+            val mode = modes[options[index]]
             if (mode == playerAudioMode || restartCurrentMediaItem(playerHdrMode, mode)) {
                 Settings.media3AudioDownmixing.value = mode
             }
@@ -1146,24 +1149,30 @@ class VideoPlayerActivity : AppCompatActivity() {
         boostDb: Int = audioBoostDb,
     ) {
         val previous = player
-        // Audio boost needs decoded PCM to control the audio samples.
-        val audioMode = if (audioOutputMode == Settings.MEDIA3_AUDIO_PASSTHROUGH && boostDb > 0) {
-            Settings.MEDIA3_AUDIO_DEVICE
+        val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+        val usb = if (audioOutputMode == Settings.MEDIA3_AUDIO_USB_DIRECT && Build.VERSION.SDK_INT >= 34 && boostDb == 0 &&
+            (previous?.playbackParameters?.speed ?: 1f) == 1f
+        ) {
+            audioManager.usbAudioDevice()
         } else {
-            audioOutputMode
+            null
+        }
+        val direct = usb?.let {
+            UsbDirectProcessor(audioManager, it, attributes) { message, detail ->
+                lifecycleScope.launch { showPlayerToast(getString(message, detail)) }
+            }
+        }
+        // Device downmixing is the fallback when USB Direct cannot be used.
+        val audioMode = when {
+            audioOutputMode == Settings.MEDIA3_AUDIO_USB_DIRECT -> Settings.MEDIA3_AUDIO_DEVICE
+            audioOutputMode == Settings.MEDIA3_AUDIO_PASSTHROUGH && boostDb > 0 -> Settings.MEDIA3_AUDIO_DEVICE
+            else -> audioOutputMode
         }
         val boost = if (boostDb > 0) Media3AudioBoostProcessor(boostDb) else null
-        val renderersFactory = Media3AudioRenderersFactory(this, audioMode, hdrMode, deinterlace, fieldOrder, boost)
+        val renderersFactory = Media3AudioRenderersFactory(this, audioMode, hdrMode, deinterlace, fieldOrder, boost, direct)
         val builder = ExoPlayer.Builder(this, renderersFactory)
             .setPlaybackLooper(playbackThread.value.looper)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                /* handleAudioFocus = */
-                true,
-            )
+            .setAudioAttributes(attributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setDeviceVolumeControlEnabled(true)
 
@@ -1173,6 +1182,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setDataSourceFactory(sources)
             .setSubtitleParserFactory(subtitles)
         val exo = builder.setMediaSourceFactory(mediaSourceFactory).build()
+        if (usb != null) exo.setPreferredAudioDevice(usb)
         val defaultTracks = exo.trackSelectionParameters
         exo.addListener(
             object : Player.Listener {
@@ -1233,7 +1243,24 @@ class VideoPlayerActivity : AppCompatActivity() {
                     updatePipParams()
                 }
 
+                override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+                    if (player !== exo || audioOutputMode != Settings.MEDIA3_AUDIO_USB_DIRECT || boostDb > 0) return
+                    if ((playbackParameters.speed == 1f && audioManager.usbAudioDevice() != null) != (direct != null)) {
+                        playerView?.post { if (player === exo) restartCurrentMediaItem(hdrMode) }
+                    }
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
+                    if (player === exo && direct?.isActive == true &&
+                        error.errorCode in listOf(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
+                    ) {
+                        playerView?.post {
+                            if (player === exo && restartCurrentMediaItem(hdrMode, Settings.MEDIA3_AUDIO_DEVICE)) {
+                                showPlayerToast(getString(R.string.music_direct_stalled))
+                            }
+                        }
+                        return
+                    }
                     val timeoutReason = when (val cause = error.cause) {
                         is StuckPlayerException -> "watchdog timeout (${cause.message})"
                         is ExoTimeoutException ->

@@ -209,8 +209,10 @@ while ($true) {
 - [MPCVR](https://github.com/Aleksoid1978/VideoRenderer/) for HDR tone mapper.
 - [alist](https://github.com/AlistGo/alist) for cloud storage connectors.
 - [OpenList](https://github.com/OpenListTeam/OpenList) for cloud storage connectors.
+- [johnneerdael/usbdac](https://github.com/johnneerdael/usbdac) for USB DAC implementation references.
+- [SACD Ripper](https://github.com/sacd-ripper/sacd-ripper) for SACD image format references.
 
-Here is the libraries
+**Libraries**
 
 - [Arrow](https://arrow-kt.io/)
 - [AOSP & AndroidX](https://source.android.com/)
@@ -241,6 +243,7 @@ Here is the libraries
 
 **Native codecs**
 
+- [FFmpeg](https://ffmpeg.org/) for demuxing and audio and video decoding, including the libavcodec decoders for [TAK](https://github.com/FFmpeg/FFmpeg/blob/release/6.0/libavcodec/takdec.c), [Monkey’s Audio (APE)](https://github.com/FFmpeg/FFmpeg/blob/release/6.0/libavcodec/apedec.c) and [WavPack (WV)](https://github.com/FFmpeg/FFmpeg/blob/release/6.0/libavcodec/wavpack.c).
 - [libwebp](https://github.com/webmproject/libwebp)
 - [jxl-rs](https://github.com/libjxl/jxl-rs) for JPEG XL decoding
 - [libjxl](https://github.com/libjxl/libjxl) for JPEG XL encoding

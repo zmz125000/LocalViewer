@@ -15,6 +15,10 @@ int main() {
         memset(fb.bytes.data(), 0, 4);
         s.feedback(fb);
         assert(s.step == (uint64_t(value) << 16));
+        value = 48 << 16;
+        memcpy(fb.bytes.data(), &value, 4);
+        s.feedback(fb);
+        assert(s.feedbackHz == 48000);
         s.worker = std::thread([&s] { s.loop(); });
     }
     {
@@ -28,6 +32,22 @@ int main() {
         assert(t.frames == 1);
         assert(memcmp(t.bytes.data(), payload, 8) == 0);
         for (int i = 8; i < 16; ++i) assert(t.bytes[i] == 0x69);
+    }
+    {
+        Stream s(-1, 48000, 2, 4, 512, 8000, false);
+        s.captureWidth = 4;
+        auto& t = s.transfers[8];
+        t.init(0x81, 16, 64);
+        memset(t.bytes.data(), 0xab, t.bytes.size());
+        for (int i = 0; i < 16; ++i) t.urb->iso_frame_desc[i].actual_length = 24;
+        for (int i = 0; i < 25; ++i) s.feedback(t);
+        assert(s.feedbackHz == 48000 && s.step == (uint64_t(6) << 32));
+        for (auto b : t.bytes) assert(b == 0);
+        auto& out = s.transfers[0];
+        out.init(1, 16, 512);
+        s.running = true;
+        for (int i = 0; i < 250; ++i) s.fill(out);
+        assert(s.feedbackHz == 0 && s.underruns == 1);
     }
     for (int slot : {3, 4}) {
         Stream s(-1, 176400, 2, slot, 512, 8000, true);

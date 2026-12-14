@@ -16,6 +16,21 @@ import org.junit.Test
 
 class EbookEngineTest {
     @Test
+    fun seamlessTextPageUsesOnlyOccupiedHeight() {
+        val style = EbookStyle(verticalMarginPercent = 12)
+        val page = EbookPage(
+            listOf(
+                EbookLine("Heading", heightEm = 2f),
+                EbookLine("", heightEm = 0.5f),
+                EbookLine("", imageKey = "inline", heightEm = 3f),
+                EbookLine("Body", heightEm = 1.5f),
+            ),
+        )
+        assertEquals(7f * style.fontFraction, 1f / EbookPaginator.textPageAspect(page, style, true), 0.00001f)
+        assertEquals(style.pageAspect, EbookPaginator.textPageAspect(page, style, false), 0f)
+    }
+
+    @Test
     fun plainTxtRecognizesTxtAutoTocVocabulary() {
         val headings = listOf(
             "序章", "楔子", "引子", "前言", "后记", "後記", "尾声", "尾聲",

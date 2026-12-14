@@ -3,8 +3,10 @@ package com.hippo.ehviewer.ui.music
 import androidx.media3.common.MediaMetadata
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.metadata.id3.Id3Decoder
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.ArchiveCoverCache
+import com.hippo.ehviewer.library.ReadAheadArchiveByteSource
 import com.hippo.ehviewer.library.SidecarAudioTracks
 import com.hippo.ehviewer.library.openLocalArchiveByteSource
 import com.hippo.ehviewer.smb.SmbArchiveByteSource
@@ -18,6 +20,10 @@ import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 
+// Coalesce nearby headers without pulling the default 64 KiB of embedded art
+// per track. Larger requests (comments or the selected picture) stay exact.
+internal fun ArchiveByteSource.musicTagSource() = ReadAheadArchiveByteSource(this, randomWindow = 4096, pipeline = false)
+
 internal data class MusicTrack(
     val name: String,
     val source: BrowseCover,
@@ -28,15 +34,18 @@ internal data class MusicTrack(
     val streamUrl: String? = null,
     val playlist: MusicTrack? = null,
     val folderKey: com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey? = null,
+    val preferEmbedded: Boolean = false,
 ) {
+    val useFolderCover get() = cover != null && !preferEmbedded
 
-    fun open(sticky: Boolean = false): ArchiveByteSource = when (source) {
+    fun open(sticky: Boolean = false, readahead: Boolean = true): ArchiveByteSource = when (source) {
         is BrowseCover.Local -> openLocalArchiveByteSource(source.path) ?: throw IOException(name)
         is BrowseCover.Smb -> SmbArchiveByteSource(
             runBlocking { SmbRepository.load(source.sourceId) } ?: throw IOException(name),
             SmbPasswordStore.get(source.sourceId),
             source.remoteRelativeFile,
             pipeline = false,
+            readahead = readahead,
             stickySession = sticky,
             knownSize = size.takeIf { it > 0 } ?: -1L,
             preferSequential = sticky,
@@ -47,6 +56,7 @@ internal data class MusicTrack(
             WebDavPasswordStore.get(source.sourceId),
             source.remoteRelativeFile,
             pipeline = false,
+            readahead = readahead,
             stickySession = sticky,
             knownSize = size.takeIf { it > 0 } ?: -1L,
             preferSequential = sticky,
@@ -62,7 +72,8 @@ internal data class MusicTrack(
                 "dsf" -> DsfPcmSource(raw, dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels)
                 "dff" -> DsfPcmSource(raw, dop, raw.dffLayout(), pcmRates, nativeDsd, pcmChannels)
                 "iso" -> DsfPcmSource(raw, dop, raw.sacdLayout(), pcmRates, nativeDsd, pcmChannels)
-                "ape", "wv", "tak" -> LosslessSource(raw)
+                "wv" -> LosslessSource(raw.wavPackPayload().losslessAudio())
+                "ape", "tak" -> LosslessSource(raw.losslessAudio())
                 "aif", "aiff", "aifc", "au", "snd", "w64" -> PcmWaveSource(raw)
                 else -> raw
             }
@@ -74,31 +85,46 @@ internal data class MusicTrack(
 
     suspend fun tags(): MusicTags {
         if (isDisc) return open().use { requireNotNull(it.sacdLayout().album) }
-        if (isDsd) return dsdTags()
+        val reuse = Settings.musicReuseAlbumCover.value
+        if (isDsd) return dsdTags(reuse)
         val extension = name.substringAfterLast('.').lowercase()
-        return open().use { file ->
+        return open(readahead = false).musicTagSource().use { file ->
+            if (extension == "flac") {
+                val metadata = file.flacMetadata()
+                return@use albumCovers.resolve(this, metadata.tags(), reuse) {
+                    metadata.picture?.invoke()?.let { cacheArt(it) }
+                }
+            }
+            val source = if (extension == "wv") file.wavPackPayload() else file
+            val container = if (reuse) source.containerPicture(extension) else null
+            val id3 = if (reuse && extension in listOf("mp3", "mp2", "mp1", "aac")) file.deferredId3() else null
             val result = when (extension) {
-                "flac" -> file.flacMetadata().tags()
                 "amr" -> return@use file.amrTags()
-                "opus", "ogg", "oga" -> file.opusMetadata()
+                "opus", "ogg", "oga" -> file.oggTags(reuse)?.let { (tags, picture) ->
+                    return@use albumCovers.resolve(this, tags, reuse) { picture()?.let { cacheArt(it) } }
+                }
                 else -> null
             } ?: run {
                 check(FfmpegLibrary.isAvailable())
-                requireNotNull(AudioTagProbe(file).read(extension))
+                val payload = container ?: id3?.audio() ?: source
+                requireNotNull(AudioTagProbe(payload).read(extension))
             }
-            result.first.copy(art = result.second?.let { cacheArt(it) })
+            albumCovers.resolve(this, result.first, reuse) {
+                (result.second ?: container?.picture?.invoke() ?: id3?.picture())?.let { cacheArt(it) }
+            }
         }
     }
 
-    private suspend fun dsdTags(): MusicTags = playbackSource(sticky = false).use { file ->
-        require(file is DsfPcmSource)
+    private suspend fun dsdTags(reuse: Boolean): MusicTags = open(readahead = false).musicTagSource().use { raw ->
+        val file = DsfPcmSource(raw, layout = if (name.endsWith(".dff", true)) raw.dffLayout() else null)
         val duration = file.durationMs
-        val bytes = file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
+        val id3 = if (reuse) file.deferredId3() else null
+        val bytes = id3?.text ?: file.id3() ?: return@use MusicTags(rate = 88200, durationMs = duration)
         val frames = Id3Decoder().decode(bytes, bytes.size) ?: return@use MusicTags(rate = 88200, durationMs = duration)
         val metadata = MediaMetadata.Builder()
         for (i in 0 until frames.length()) frames[i].populateMediaMetadata(metadata)
         val tags = metadata.build()
-        return@use MusicTags(
+        val text = MusicTags(
             title = tags.title?.toString(),
             artist = tags.artist?.toString(),
             album = tags.albumTitle?.toString(),
@@ -108,8 +134,8 @@ internal data class MusicTrack(
             year = tags.recordingYear?.toString(),
             rate = 88200,
             durationMs = duration,
-            art = tags.artworkData?.let { cacheArt(it) },
         )
+        albumCovers.resolve(this, text, reuse) { (tags.artworkData ?: id3?.picture())?.let { cacheArt(it) } }
     }
 }
 
@@ -128,10 +154,25 @@ internal data class MusicTags(
     val year: String? = null,
     val rate: Int? = null,
     val art: String? = null,
+    val reusedArt: Boolean = false,
     val cue: List<PlaylistEntry>? = null,
     // Null denotes a cache entry written before duration was collected. Zero means unknown.
     val durationMs: Long? = null,
 )
+
+internal fun MusicTags.albumGridCaption(fallback: String, cue: PlaylistEntry? = null): Pair<String, String> {
+    val performer = sequenceOf(cue?.albumArtist, albumArtist, cue?.artist, artist).firstOrNull { !it.isNullOrBlank() }.orEmpty()
+    val title = cue?.album?.takeIf { it.isNotBlank() } ?: album?.takeIf { it.isNotBlank() } ?: fallback
+    val name = when {
+        performer.isEmpty() -> title
+        title.endsWith(" · $performer", ignoreCase = true) -> title.dropLast(performer.length + 3)
+        title.startsWith("$performer - ", ignoreCase = true) -> title.drop(performer.length + 3)
+        else -> title
+    }
+    val date = sequenceOf(cue?.year, year).filterNotNull().map { it.trim().take(4) }
+        .firstOrNull { it.length == 4 && it.all(Char::isDigit) && it != "0000" }
+    return (if (date == null || name.endsWith("($date)")) name else "$name ($date)") to performer
+}
 
 internal fun MusicTags.albumTitle(fallback: String, cue: PlaylistEntry? = null): String {
     val performer = sequenceOf(cue?.albumArtist, albumArtist, cue?.artist, artist).firstOrNull { !it.isNullOrBlank() }
@@ -161,4 +202,20 @@ private suspend fun cacheArt(bytes: ByteArray): String? {
     val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
     val extension = if (bytes.firstOrNull() == 0x89.toByte()) "png" else "jpg"
     return ArchiveCoverCache.writeCoverFromPageBytes("music-art:$hash", bytes, extension)?.toString()
+}
+
+internal fun <T> musicCover(files: Map<String, T>): T? {
+    val byName = files.mapKeys { it.key.lowercase() }
+    return listOf("cover", "folder", "front", "album", "albumart", "artwork").firstNotNullOfOrNull { base ->
+        listOf("jpg", "jpeg", "png", "webp").firstNotNullOfOrNull { ext -> byName["$base.$ext"] }
+    }
+}
+
+internal fun <T> groupMusicTags(tags: Map<T, MusicTags>, folders: Map<T, String> = emptyMap()): List<List<T>> = tags.keys.groupBy {
+    val tag = tags.getValue(it)
+    val album = tag.album?.trim()?.lowercase()?.takeIf(String::isNotEmpty)
+    val artist = tag.albumArtist?.trim()?.lowercase()?.takeIf { album != null && it.isNotEmpty() }
+    folders[it] to Triple(album, artist, it.takeUnless { tag.cue.isNullOrEmpty() })
+}.values.map { album ->
+    album.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
 }

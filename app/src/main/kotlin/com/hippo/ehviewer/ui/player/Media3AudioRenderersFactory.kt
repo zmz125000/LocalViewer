@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.ui.music.UsbDirectProcessor
 
 /** PCM modes disable encoded passthrough so the mixer actually receives decoded samples. */
 @UnstableApi
@@ -26,6 +27,7 @@ internal class Media3AudioRenderersFactory(
     private val deinterlace: DeinterlaceMode,
     private val fieldOrder: FieldOrder,
     private val audioBoost: Media3AudioBoostProcessor?,
+    private val direct: UsbDirectProcessor? = null,
 ) : DefaultRenderersFactory(context) {
     init {
         setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON)
@@ -129,7 +131,8 @@ internal class Media3AudioRenderersFactory(
         }
         if (mode == Settings.MEDIA3_AUDIO_NIGHT) processors += NightAudioProcessor()
         if (audioBoost != null) processors += audioBoost
-        return builder.setAudioProcessors(processors.toTypedArray()).build()
+        val sink = builder.setAudioProcessors(processors.toTypedArray()).build()
+        return direct?.sink(context, sink) ?: sink
     }
 
     private fun surroundToStereo(channels: Int): ChannelMixingMatrix {

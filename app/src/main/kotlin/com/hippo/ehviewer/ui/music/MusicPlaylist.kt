@@ -2,9 +2,16 @@ package com.hippo.ehviewer.ui.music
 
 import android.util.Xml
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.library.ExplorerWindows
+import com.hippo.ehviewer.library.IndexedMusic
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.TransferFiles
+import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.library.document.TextCharset
 import com.hippo.ehviewer.ui.main.BrowseCover
 import java.net.URI
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okio.Path.Companion.toPath
 import org.xmlpull.v1.XmlPullParser
 
@@ -24,6 +31,7 @@ internal data class PlaylistEntry(
     val trackNumber: Int? = null,
     val albumArtist: String? = null,
     val durationMs: Long? = null,
+    val year: String? = null,
 ) {
     fun playingTimeMs(fileDurationMs: Long?): Long? {
         val end = endUs ?: fileDurationMs?.takeIf { it > 0 }?.times(1000)
@@ -37,6 +45,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
     val tracks = mutableListOf<PlaylistEntry>()
     var file = if (embedded) "embedded" else ""
     var album: String? = null
+    var year: String? = null
     var performer: String? = null
     var title: String? = null
     var artist: String? = null
@@ -50,6 +59,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
         val (key, raw) = command.matchEntire(line.trim())?.destructured ?: continue
         val value = raw.removeSurrounding("\"")
         when (key.uppercase()) {
+            "REM" -> if (!inTrack && raw.startsWith("DATE ", true)) year = raw.substringAfter(' ').trim().trim('"')
             "FILE" -> {
                 if (embedded && tracks.isNotEmpty()) return emptyList()
                 if (!embedded) file = raw.substringBeforeLast(' ').trim().removeSurrounding("\"")
@@ -75,7 +85,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
                     if (start <= previous.startUs) continue
                     if (previous.endUs == null) tracks[tracks.lastIndex] = previous.copy(endUs = start)
                 }
-                if (audio) tracks += PlaylistEntry(file, title, artist ?: performer, album, start, trackNumber = trackNumber ?: (tracks.size + 1), albumArtist = performer)
+                if (audio) tracks += PlaylistEntry(file, title, artist ?: performer, album, start, trackNumber = trackNumber ?: (tracks.size + 1), albumArtist = performer, year = year)
             }
         }
     }
@@ -139,6 +149,85 @@ internal fun parsePlaylist(extension: String, text: String): List<PlaylistEntry>
 
 internal suspend fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
     if (isDisc) return requireNotNull(embeddedAlbum(readTags(ProbePriority.Playback)))
+    return withMusicProbe(ProbePriority.Playback) {
+        requireNotNull(checkedAlbum(siblings, playlistEntries(Settings.ebookCharset.value)))
+    }
+}
+
+internal fun singleFileCue(entries: List<PlaylistEntry>): Boolean {
+    val path = entries.firstOrNull()?.path ?: return false
+    return path.isNotBlank() && entries.all { it.path == path }
+}
+
+private suspend fun MusicTrack.playlistEntries(charset: Int): List<PlaylistEntry> {
+    val key = folderKey
+    if (key != null) {
+        NetworkFolderIndexCache.musicTags(key, name)
+            ?.takeIf { it.size == size && it.modified == modified && it.charset == charset }
+            ?.entries?.let { return it }
+    }
+    val entries = readPlaylistEntries(if (name.endsWith(".cue", true)) charset else TextCharset.PREF_AUTO)
+    currentCoroutineContext().ensureActive()
+    if (key != null) NetworkFolderIndexCache.musicTags(key, name, IndexedMusic(size, modified, MusicTags(), entries, charset))
+    return entries
+}
+
+// A multi-file CUE stays visible as a playlist without opening its referenced files.
+internal data class CuePreview(val album: MusicAlbum?)
+
+internal suspend fun previewCue(entries: List<PlaylistEntry>, resolve: suspend () -> MusicAlbum?): CuePreview? = when {
+    entries.isEmpty() -> null
+    !singleFileCue(entries) -> CuePreview(null)
+    else -> resolve()?.let(::CuePreview)
+}
+
+internal suspend fun MusicTrack.scanCue(siblings: List<MusicTrack>, charset: Int = Settings.ebookCharset.value): CuePreview? = withMusicProbe(ProbePriority.Grouping) {
+    runCatching {
+        val entries = playlistEntries(charset)
+        previewCue(entries) { checkedAlbum(siblings, entries) }
+    }.onFailure { currentCoroutineContext().ensureActive() }.getOrNull()
+}
+
+private suspend fun MusicTrack.checkedAlbum(siblings: List<MusicTrack>, entries: List<PlaylistEntry>): MusicAlbum? = resolveCheckedPlaylist(siblings, entries) { source ->
+    val location = when (source) {
+        is BrowseCover.Local -> TransferLocation(ExplorerWindows.Kind.Local, 0, source.path.toString())
+        is BrowseCover.Smb -> TransferLocation(ExplorerWindows.Kind.Smb, source.sourceId, source.remoteRelativeFile)
+        is BrowseCover.WebDav -> TransferLocation(ExplorerWindows.Kind.WebDav, source.sourceId, source.remoteRelativeFile)
+        else -> return@resolveCheckedPlaylist false
+    }
+    if (folderKey == null) {
+        TransferFiles.exists(location)
+    } else {
+        NetworkFolderIndexCache.playlistTargetExists(folderKey, location.path) {
+            TransferFiles.exists(location)
+        }
+    }
+}
+
+internal suspend fun MusicTrack.resolveCheckedPlaylist(
+    siblings: List<MusicTrack>,
+    entries: List<PlaylistEntry>,
+    exists: suspend (BrowseCover) -> Boolean,
+): MusicAlbum? {
+    if (entries.isEmpty()) return null
+    val sheet = resolvePlaylist(siblings, entries)
+    val singleRip = name.endsWith(".cue", true) && singleFileCue(entries)
+    if (singleRip && sheet.tracks.size != entries.size) return null
+    // Resolve converted rips first. Only paths outside the sibling listing need extra I/O.
+    val available = siblings.associate { it.source to true }.toMutableMap()
+    val playable = sheet.tracks.filter { track ->
+        currentCoroutineContext().ensureActive()
+        if (track.streamUrl != null) return@filter true
+        available.getOrPut(track.source) {
+            val path = requireNotNull(track.entry).path.replace('\\', '/').removePrefix("./")
+            '/' in path && exists(track.source)
+        }
+    }
+    if (playable.isEmpty() || (singleRip && playable.size != sheet.tracks.size)) return null
+    return sheet.copy(tracks = playable, folderTracks = playable)
+}
+
+private fun MusicTrack.readPlaylistEntries(pref: Int): List<PlaylistEntry> {
     val bytes = open().use { file ->
         require(file.size in 1..4_194_304L)
         val data = ByteArray(file.size.toInt())
@@ -151,8 +240,11 @@ internal suspend fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicA
         data
     }
     val extension = name.substringAfterLast('.').lowercase()
-    val pref = if (extension == "cue") Settings.ebookCharset.value else TextCharset.PREF_AUTO
-    val entries = parsePlaylist(extension, TextCharset.decode(bytes, forced = TextCharset.forcedCharset(pref), pref = pref))
+    return parsePlaylist(extension, TextCharset.decode(bytes, forced = TextCharset.forcedCharset(pref), pref = pref))
+}
+
+internal fun MusicTrack.resolvePlaylist(siblings: List<MusicTrack>, entries: List<PlaylistEntry>): MusicAlbum {
+    val extension = name.substringAfterLast('.').lowercase()
     val byName = siblings.associateBy { it.name.lowercase() }
     val tracks = entries.mapIndexedNotNull { i, entry ->
         val ref = entry.path.replace('\\', '/')

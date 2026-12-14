@@ -400,7 +400,11 @@ private fun GalleryPagesBadge(
 ) {
     if (pageCount <= 0 && !pageCountCapped) return
     val readProgress = rememberGalleryReadProgress(if (pageCountCapped) 0L else progressGid)
-    val text = galleryPageBadgeText(pageCount, readProgress, pageCountCapped)
+    GridCountBadge(galleryPageBadgeText(pageCount, readProgress, pageCountCapped), modifier)
+}
+
+@Composable
+internal fun GridCountBadge(text: String, modifier: Modifier = Modifier) {
     val cards by Settings.gridCards.collectAsState()
     if (cards) {
         Badge(modifier = modifier.widthIn(min = 32.dp).height(24.dp)) {
@@ -1148,7 +1152,7 @@ fun BrowseDirectoryGridItem(
             }
             if (useThumbStyle) {
                 val selected = tap?.selected == true && useCardStyle
-                val captionColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else Color(0xFFF5F5F5)
+                val captionColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else GridCoverCaptionColor
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1501,10 +1505,12 @@ fun BrowseFileGridItem(
     highlighted: Boolean = false,
     artwork: (@Composable () -> Unit)? = null,
     musicDetails: String? = null,
+    onCaptionLongClick: (() -> Unit)? = null,
 ) {
     BrowseGridCell(
         name = name,
         musicDetails = musicDetails,
+        onCaptionLongClick = onCaptionLongClick,
         onClick = onClick,
         onLongClick = onLongClick ?: onClick,
         modifier = modifier,
@@ -1537,9 +1543,10 @@ private fun BrowseGridCell(
     highlighted: Boolean = false,
     isGallery: Boolean = false,
     musicDetails: String? = null,
+    onCaptionLongClick: (() -> Unit)? = null,
 ) {
     if (Settings.gridCards.collectAsState().value) {
-        BrowseGridCellCard(name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails)
+        BrowseGridCellCard(name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails, onCaptionLongClick)
         return
     }
     val longClick = onLongClick ?: onClick
@@ -1548,7 +1555,6 @@ private fun BrowseGridCell(
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
-    val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
     val nameHeight = captionBelowNameHeight()
     CaptionBelowGridFrame(
         onClick = tap?.toggle ?: onClick,
@@ -1583,17 +1589,17 @@ private fun BrowseGridCell(
                     actions = overflow,
                     placement = BrowseOverflowPlacement.GridBottomEnd,
                     modifier = Modifier.fillMaxWidth(),
-                    triggerLongClick = if (overflow.selectKey != null) {
+                    triggerLongClick = onCaptionLongClick ?: if (overflow.selectKey != null) {
                         { FolderSelectHost.current?.enter(overflow.toPick()) }
                     } else {
                         null
                     },
                     triggerContent = { trigger ->
-                        GridCaption(name, musicDetails, captionMaxLines, TextAlign.Center, trigger.fillMaxWidth())
+                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth())
                     },
                 )
             } else {
-                GridCaption(name, musicDetails, captionMaxLines, TextAlign.Center, Modifier.fillMaxWidth())
+                GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, Modifier.fillMaxWidth())
             }
         }
     }
@@ -2369,6 +2375,7 @@ enum class BrowseFolderSection {
     Videos,
     Music,
     Files,
+    Playlists,
 }
 
 /** Collapsed folder Recent strip: one grid row, two list rows. */
@@ -2496,12 +2503,12 @@ private fun BrowseGridCellCard(
     highlighted: Boolean = false,
     isGallery: Boolean = false,
     musicDetails: String? = null,
+    onCaptionLongClick: (() -> Unit)? = null,
 ) {
     val longClick = onLongClick ?: onClick
     val tap = folderSelectTap(overflow)
     // Same caption metrics as Library grid (GalleryGridDefaults).
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
-    val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
     val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -2534,7 +2541,17 @@ private fun BrowseGridCellCard(
                         .padding(vertical = namePadBottom),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GridCaption(name, musicDetails, captionMaxLines, TextAlign.Start, Modifier.weight(1f))
+                    val caption = if (tap == null && onCaptionLongClick != null) {
+                        Modifier.weight(1f).combinedClickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onClick,
+                            onLongClick = onCaptionLongClick,
+                        )
+                    } else {
+                        Modifier.weight(1f)
+                    }
+                    GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Start, caption)
                     overflow?.let { actions ->
                         BrowseItemOverflowButton(
                             actions = actions,
@@ -2548,13 +2565,34 @@ private fun BrowseGridCellCard(
 }
 
 @Composable
-private fun GridCaption(name: String, details: String?, lines: Int, align: TextAlign, modifier: Modifier) {
+private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspectRatio: Float, align: TextAlign, modifier: Modifier) {
+    val style = MaterialTheme.typography.labelMedium
     if (details == null) {
-        Text(name, modifier, style = MaterialTheme.typography.labelMedium, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
-    } else {
-        Column(modifier) {
-            Text(name, Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align)
-            Text(details, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align, overflow = TextOverflow.Ellipsis)
+        Text(name, modifier, style = style, maxLines = gridCaptionMaxLines(name, isGallery, aspectRatio), overflow = TextOverflow.Ellipsis, textAlign = align)
+        return
+    }
+    val mode = MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value)
+    val fixed = Modifier.fillMaxWidth()
+    val scrolling = fixed.basicMarquee(iterations = Int.MAX_VALUE)
+    Column(modifier) {
+        Text(
+            name,
+            if (mode.titleLines == 1) scrolling else fixed,
+            style = style,
+            minLines = if (mode == MusicCaptionMode.ThreeLines) 2 else 1,
+            maxLines = mode.titleLines,
+            overflow = if (mode.titleLines == 1) TextOverflow.Clip else TextOverflow.Ellipsis,
+            textAlign = align,
+        )
+        if (details.isNotBlank()) {
+            Text(
+                details,
+                if (mode == MusicCaptionMode.FullTitle) scrolling else fixed,
+                style = style,
+                maxLines = mode.artistLines,
+                textAlign = align,
+                overflow = if (mode == MusicCaptionMode.FullTitle) TextOverflow.Clip else TextOverflow.Ellipsis,
+            )
         }
     }
 }
