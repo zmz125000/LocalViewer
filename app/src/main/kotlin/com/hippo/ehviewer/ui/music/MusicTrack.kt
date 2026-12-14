@@ -70,8 +70,8 @@ internal data class MusicTrack(
                 "dsf" -> DsfPcmSource(raw, dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels)
                 "dff" -> DsfPcmSource(raw, dop, raw.dffLayout(), pcmRates, nativeDsd, pcmChannels)
                 "iso" -> DsfPcmSource(raw, dop, raw.sacdLayout(), pcmRates, nativeDsd, pcmChannels)
-                "wv" -> LosslessSource(raw.wavPackPayload())
-                "ape", "tak" -> LosslessSource(raw)
+                "wv" -> LosslessSource(raw.wavPackPayload().losslessAudio())
+                "ape", "tak" -> LosslessSource(raw.losslessAudio())
                 "aif", "aiff", "aifc", "au", "snd", "w64" -> PcmWaveSource(raw)
                 else -> raw
             }
@@ -93,7 +93,8 @@ internal data class MusicTrack(
                     metadata.picture?.invoke()?.let { cacheArt(it) }
                 }
             }
-            val container = if (reuse) file.containerPicture(extension) else null
+            val source = if (extension == "wv") file.wavPackPayload() else file
+            val container = if (reuse) source.containerPicture(extension) else null
             val id3 = if (reuse && extension in listOf("mp3", "mp2", "mp1", "aac")) file.deferredId3() else null
             val result = when (extension) {
                 "amr" -> return@use file.amrTags()
@@ -103,7 +104,7 @@ internal data class MusicTrack(
                 else -> null
             } ?: run {
                 check(FfmpegLibrary.isAvailable())
-                val payload = if (extension == "wv") file.wavPackPayload() else container ?: id3?.audio() ?: file
+                val payload = container ?: id3?.audio() ?: source
                 requireNotNull(AudioTagProbe(payload).read(extension))
             }
             albumCovers.resolve(this, result.first, reuse) {

@@ -10,9 +10,11 @@ internal class ContainerPicture(
     private val start: Long,
     private val end: Long,
     private val replacement: ByteArray,
+    override val size: Long = raw.size,
     val picture: () -> ByteArray?,
 ) : ArchiveByteSource by raw {
     override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
+        if (offset >= size) return 0
         if (offset >= end) return raw.readAt(offset, buf, off, len)
         if (offset < start) return raw.readAt(offset, buf, off, minOf(len.toLong(), start - offset).toInt())
         val count = minOf(len.toLong(), end - offset).toInt()
@@ -27,6 +29,7 @@ internal class ContainerPicture(
 internal fun ArchiveByteSource.containerPicture(extension: String): ContainerPicture? {
     if (!isRandomAccess) return null
     return when (extension) {
+        "wv", "tak", "ape" -> apePicture()
         "m4a", "m4b" -> mp4Picture()
         "wav", "aif", "aiff", "aifc" -> chunkPicture()
         else -> null
@@ -92,7 +95,7 @@ private fun ArchiveByteSource.chunkPicture(): ContainerPicture? {
         if (n > size - pos) return null
         if (chunk.ascii(0, 4).equals("ID3 ", ignoreCase = true)) {
             val id3 = deferredId3(pos, n) ?: return null
-            return ContainerPicture(this, pos, pos + n, id3.text, id3::picture)
+            return ContainerPicture(this, pos, pos + n, id3.text, picture = id3::picture)
         }
         pos += n + (n and 1L)
     }
