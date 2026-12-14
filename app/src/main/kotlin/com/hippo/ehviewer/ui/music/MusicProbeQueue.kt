@@ -1,8 +1,6 @@
 package com.hippo.ehviewer.ui.music
 
-import com.hippo.ehviewer.smb.SmbCache
 import com.hippo.ehviewer.ui.main.BrowseCover
-import com.hippo.ehviewer.webdav.WebDavCache
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
@@ -14,13 +12,7 @@ internal enum class ProbePriority { Playback, Visible, Grouping }
 
 private val probes = MusicProbeQueue<BrowseCover>()
 
-internal suspend fun <T> MusicTrack.withMusicProbe(priority: ProbePriority, read: suspend () -> T): T = probes.run(source, priority) {
-    when (source) {
-        is BrowseCover.Smb -> SmbCache.withBrowseThumbFetchSlot(read)
-        is BrowseCover.WebDav -> WebDavCache.withBrowseThumbFetchSlot(read)
-        else -> read()
-    }
-}
+internal suspend fun <T> MusicTrack.withMusicProbe(priority: ProbePriority, read: suspend () -> T): T = probes.run(source, priority, read)
 
 private const val MUSIC_READ_LIMIT = 4
 

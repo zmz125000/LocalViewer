@@ -17,11 +17,13 @@ import org.junit.Test
 
 class AlbumCoversTest {
     private class Source(private val bytes: ByteArray, private val picture: IntRange) : ArchiveByteSource {
+        var transferred = 0
         var readPicture = false
         override val size = bytes.size.toLong()
         override fun close() = Unit
         override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
             val n = minOf(len, bytes.size - offset.toInt())
+            transferred += n
             if (offset <= picture.last && offset + n > picture.first) readPicture = true
             bytes.copyInto(buf, off, offset.toInt(), offset.toInt() + n)
             return n
@@ -75,6 +77,47 @@ class AlbumCoversTest {
         assertFalse(source.readPicture)
         meta.picture?.invoke()
         assertTrue(source.readPicture)
+    }
+
+    @Test
+    fun sixteenFlacsReadOnePictureWithEitherBlockOrder() = runBlocking {
+        val field = "ALBUM=Record".encodeToByteArray()
+        val comments = ByteBuffer.allocate(12 + field.size).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0).putInt(1).putInt(field.size).put(field).array()
+        val length = 1024 * 1024
+        val picture = ByteArray(length)
+        ByteBuffer.wrap(picture).putInt(28, length - 32)
+        val image = createTempFile().toFile()
+        val covers = AlbumCovers()
+        var transferred = 0
+        var extractions = 0
+        try {
+            repeat(16) { index ->
+                val data = ByteBuffer.allocate(length + comments.size + 12).put("fLaC".encodeToByteArray())
+                val first = index % 2 == 0
+                if (!first) data.putInt((4 shl 24) or comments.size).put(comments)
+                data.putInt(((if (first) 6 else 134) shl 24) or length).put(picture)
+                if (first) data.putInt((132 shl 24) or comments.size).put(comments)
+                val raw = Source(data.array(), IntRange.EMPTY)
+                val track = MusicTrack("$index.flac", BrowseCover.Smb(1, "album/$index.flac"), raw.size, 0)
+                raw.flacTagSource().use { file ->
+                    val metadata = file.flacMetadata()
+                    assertEquals("Record", metadata.tags().album)
+                    assertTrue(raw.transferred <= 8192)
+                    val tags = covers.resolve(track, metadata.tags(), true) {
+                        assertEquals(length - 32, metadata.picture?.invoke()?.size)
+                        extractions++
+                        image.path
+                    }
+                    assertEquals(image.path, tags.art)
+                }
+                transferred += raw.transferred
+            }
+            assertEquals(1, extractions)
+            assertTrue(transferred <= length + 16 * 8192)
+        } finally {
+            image.delete()
+        }
     }
 
     @Test

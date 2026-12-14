@@ -31,13 +31,14 @@ internal data class MusicTrack(
     val folderKey: com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey? = null,
 ) {
 
-    fun open(sticky: Boolean = false): ArchiveByteSource = when (source) {
+    fun open(sticky: Boolean = false, readahead: Boolean = true): ArchiveByteSource = when (source) {
         is BrowseCover.Local -> openLocalArchiveByteSource(source.path) ?: throw IOException(name)
         is BrowseCover.Smb -> SmbArchiveByteSource(
             runBlocking { SmbRepository.load(source.sourceId) } ?: throw IOException(name),
             SmbPasswordStore.get(source.sourceId),
             source.remoteRelativeFile,
             pipeline = false,
+            readahead = readahead,
             stickySession = sticky,
             knownSize = size.takeIf { it > 0 } ?: -1L,
             preferSequential = sticky,
@@ -48,6 +49,7 @@ internal data class MusicTrack(
             WebDavPasswordStore.get(source.sourceId),
             source.remoteRelativeFile,
             pipeline = false,
+            readahead = readahead,
             stickySession = sticky,
             knownSize = size.takeIf { it > 0 } ?: -1L,
             preferSequential = sticky,
@@ -79,15 +81,17 @@ internal data class MusicTrack(
         val reuse = Settings.musicReuseAlbumCover.value
         if (isDsd) return dsdTags(reuse)
         val extension = name.substringAfterLast('.').lowercase()
+        if (extension == "flac") {
+            return open(readahead = false).flacTagSource().use { file ->
+                val metadata = file.flacMetadata()
+                albumCovers.resolve(this, metadata.tags(), reuse) {
+                    metadata.picture?.invoke()?.let { cacheArt(it) }
+                }
+            }
+        }
         return open().use { file ->
             val id3 = if (reuse && extension in listOf("mp3", "mp2", "mp1", "aac")) file.deferredId3() else null
             val result = when (extension) {
-                "flac" -> {
-                    val metadata = file.flacMetadata()
-                    return@use albumCovers.resolve(this, metadata.tags(), reuse) {
-                        metadata.picture?.invoke()?.let { cacheArt(it) }
-                    }
-                }
                 "amr" -> return@use file.amrTags()
                 "opus", "ogg", "oga" -> file.opusTags(reuse)?.let { (tags, picture) ->
                     return@use albumCovers.resolve(this, tags, reuse) { picture()?.let { cacheArt(it) } }
