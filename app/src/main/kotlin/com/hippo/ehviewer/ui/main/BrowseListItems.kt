@@ -1152,7 +1152,7 @@ fun BrowseDirectoryGridItem(
             }
             if (useThumbStyle) {
                 val selected = tap?.selected == true && useCardStyle
-                val captionColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else Color(0xFFF5F5F5)
+                val captionColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else GridCoverCaptionColor
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

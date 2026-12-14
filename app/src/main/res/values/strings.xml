@@ -31,6 +31,7 @@
     <string name="music_as_artist">Add as artist</string>
     <string name="music_saved">Saved to Music</string>
     <string name="music_artists">Artists</string>
+    <string name="music_reading_tags">Reading music tags · %1$d/%2$d</string>
     <string name="music_playlists">Playlists</string>
     <string name="music_new_playlist">New playlist from queue</string>
     <string name="music_folder_hint">Add folders from the folder menu.</string>

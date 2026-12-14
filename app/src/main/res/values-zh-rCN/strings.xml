@@ -30,6 +30,7 @@
     <string name="music_as_artist">添加为艺术家</string>
     <string name="music_saved">已保存到音乐</string>
     <string name="music_artists">艺术家</string>
+    <string name="music_reading_tags">正在读取音乐标签 · %1$d/%2$d</string>
     <string name="music_playlists">播放列表</string>
     <string name="music_new_playlist">从队列新建播放列表</string>
     <string name="music_folder_hint">从文件夹菜单添加文件夹。</string>

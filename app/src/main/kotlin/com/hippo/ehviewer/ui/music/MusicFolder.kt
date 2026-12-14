@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -53,6 +54,7 @@ import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.CoverImage
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.main.GridCoverCaptionColor
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -189,18 +191,21 @@ internal class MusicFolder<T>(
     fun fileFor(track: MusicTrack): T? = if (track.streamUrl == null) entriesBySource[track.source] else null
 }
 
-private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, String>): List<List<T>> = buildList {
+private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, String>, progress: MusicScanProgress): List<List<T>> = buildList {
     // The same physical album can appear in its own directory or promoted into its parent.
     for (entries in songs.entries.groupBy { promoted[it.key] }.values) {
         currentCoroutineContext().ensureActive()
         val key = entries.first().value.folderKey
         val files = entries.map { (_, track) -> MusicStamp(track.name, track.size, track.modified) }
-        val groups = key?.let { NetworkFolderIndexCache.musicGroups(it, files) } ?: run {
-            val tags = entries.indices.associateWith {
-                currentCoroutineContext().ensureActive()
-                entries[it].value.readTags(ProbePriority.Grouping)
+        val cached = key?.let { NetworkFolderIndexCache.musicGroups(it, files) }
+        val groups = if (cached != null) {
+            progress.advance(entries.size)
+            cached
+        } else {
+            val tags = scanMusicTags(entries.size) { index ->
+                entries[index].value.readTags(ProbePriority.Grouping).also { progress.advance() }
             }
-            groupMusicTags(tags).also { if (key != null) NetworkFolderIndexCache.musicGroups(key, files, it) }
+            groupMusicTags(entries.indices.associateWith(tags::get)).also { if (key != null) NetworkFolderIndexCache.musicGroups(key, files, it) }
         }
         for (group in groups) add(group.map { entries[it].key })
     }
@@ -238,17 +243,19 @@ internal fun <T> rememberMusicFolder(
     return androidx.compose.runtime.key(folderKey, files, tracks, enabled) {
         val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
         val charset by Settings.ebookCharset.collectAsState()
-        val hasCues = remember { enabled && tracks.values.any { it.name.endsWith(".cue", true) } }
+        val cues = remember { tracks.filterValues { it.name.endsWith(".cue", true) } }
+        val hasCues = enabled && cues.isNotEmpty()
+        val progress = remember { MusicScanProgress(songs.size + cues.size) }
         val cuePreviews by produceState<Map<T, CuePreview>?>(null, charset) {
             if (!hasCues) return@produceState
             value = withContext(Dispatchers.IO) {
                 val siblings = songs.entries.groupBy({ promoted[it.key] }, { it.value })
                 buildMap {
-                    for ((file, track) in tracks) {
-                        if (!track.name.endsWith(".cue", true)) continue
+                    for ((file, track) in cues) {
                         currentCoroutineContext().ensureActive()
                         val preview = track.scanCue(siblings[promoted[file]].orEmpty(), charset = charset)
                         if (preview != null) put(file, preview)
+                        progress.advance()
                     }
                 }
             }
@@ -256,7 +263,7 @@ internal fun <T> rememberMusicFolder(
         val result by produceState<List<List<T>>?>(null) {
             if (!enabled || songs.isEmpty()) return@produceState
             value = withContext(Dispatchers.IO) {
-                scanGroups(songs, promoted)
+                scanGroups(songs, promoted, progress)
             }
         }
         val scanning = (enabled && songs.isNotEmpty() && result == null) || (hasCues && cuePreviews == null)
@@ -266,8 +273,11 @@ internal fun <T> rememberMusicFolder(
                 delay(120)
                 onScanning(true)
                 try {
+                    delay(380)
+                    progress.show()
                     awaitCancellation()
                 } finally {
+                    progress.hide()
                     onScanning(false)
                 }
             }
@@ -465,8 +475,8 @@ internal fun MusicCell(
                         com.hippo.ehviewer.ui.main.GridCountBadge(badge.toString(), Modifier.align(Alignment.TopEnd))
                     } else if (playlist || embedded != null) {
                         Icon(
-                            Icons.AutoMirrored.Filled.QueueMusic,
-                            tint = androidx.compose.ui.graphics.Color.White,
+                            if (embedded != null) Icons.Default.Album else Icons.AutoMirrored.Filled.QueueMusic,
+                            tint = GridCoverCaptionColor,
                             contentDescription = null,
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
                         )

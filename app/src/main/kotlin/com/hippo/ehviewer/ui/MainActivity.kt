@@ -171,6 +171,7 @@ import com.hippo.ehviewer.ui.main.sharedUploadFiles
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.LocalOpenMusicFolder
 import com.hippo.ehviewer.ui.music.MiniPlayer
+import com.hippo.ehviewer.ui.music.MusicScanSnackbar
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
 import com.hippo.ehviewer.ui.screen.ExplorerPanelActions
@@ -879,6 +880,7 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 },
                             ) {
+                                MusicScanSnackbar()
                                 BrowseSaveSnackbars()
                                 UploadTransferBars()
                                 FolderSelectBars(

@@ -131,6 +131,7 @@ class MusicFolderTest {
         val files = MusicFolder(mapOf(1 to cue, 2 to playlist), emptyList(), true, false, false, cuePreviews = mapOf(1 to deferred))
         assertEquals(listOf(1, 2), files.playlists)
         assertTrue(files.cueAlbums.isEmpty())
+        assertTrue(files.musicFiles.isEmpty())
         assertNull(previewCue(entries.take(1)) { null })
         val single = listOf(PlaylistEntry(song.name), PlaylistEntry(song.name, startUs = 500))
         assertEquals(2, previewCue(single) { cue.resolvePlaylist(listOf(song), single) }?.album?.tracks?.size)

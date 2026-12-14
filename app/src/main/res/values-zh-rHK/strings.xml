@@ -4,6 +4,7 @@
     <string name="music_as_artist">加入為演出者</string>
     <string name="music_saved">已儲存至音樂</string>
     <string name="music_artists">演出者</string>
+    <string name="music_reading_tags">正在讀取音樂標籤 · %1$d/%2$d</string>
     <string name="music_playlists">播放清單</string>
     <string name="music_new_playlist">從佇列建立播放清單</string>
     <string name="music_folder_hint">從資料夾選單加入資料夾。</string>

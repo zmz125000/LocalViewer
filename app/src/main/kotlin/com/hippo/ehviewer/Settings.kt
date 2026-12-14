@@ -377,7 +377,7 @@ object Settings : DataStorePreferences(null) {
      */
     val squareGrid = intPref("square_grid", 2)
     val gridCaptionMode = intPref("grid_caption_mode", 2)
-    val musicCaptionMode = intPref("music_caption_mode", 2)
+    val musicCaptionMode = intPref("music_caption_mode", 0)
     val bookCaptionMode = intPref("book_caption_mode", 3)
 
     val enableFileDeletion = boolPref("enable_file_deletion", true)

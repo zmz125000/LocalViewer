@@ -58,6 +58,8 @@ internal fun captionBelowGridShape(aspectRatio: Float = SquareGridMode.SQUARE_AS
     RoundedCornerShape(20.dp)
 }
 
+internal val GridCoverCaptionColor = Color(0xFFF5F5F5)
+
 internal enum class CaptionKind { Grid, Book, Music }
 
 internal fun captionKind(isGallery: Boolean, aspectRatio: Float, book: Boolean, music: Boolean): CaptionKind = when {
