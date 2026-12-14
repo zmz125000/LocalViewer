@@ -16,11 +16,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,7 +65,6 @@ import com.hippo.ehviewer.ui.screen.explorerItemStyle
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -183,6 +182,10 @@ internal fun suggestPlaylistName(tags: List<MusicTags>, existing: List<MusicBook
     return generateSequence(1) { it + 1 }.map { "$base-${it.toString().padStart(2, '0')}" }.first { it.lowercase() !in names }
 }
 
+internal suspend fun playlistTags(tracks: List<MusicTrack>) = withContext(Dispatchers.IO) {
+    scanMusicTags(tracks.size) { tracks[it].displayTags(ProbePriority.Grouping) }
+}
+
 @Composable
 internal fun PlaylistNameField(initial: String, tracks: List<MusicTrack>, name: String, change: (String) -> Unit, artist: Boolean = false) {
     var touched by remember { mutableStateOf(false) }
@@ -190,9 +193,7 @@ internal fun PlaylistNameField(initial: String, tracks: List<MusicTrack>, name: 
         if (initial.isNotEmpty() || touched) return@LaunchedEffect
         val existing = bookmarks(Settings.musicShelf.value)
         change(suggestPlaylistName(emptyList(), existing))
-        val tags = withContext(Dispatchers.IO) {
-            scanMusicTags(tracks.size) { tracks[it].displayTags(ProbePriority.Grouping) }
-        }
+        val tags = playlistTags(tracks)
         if (!touched) change(suggestPlaylistName(tags, existing))
     }
     OutlinedTextField(
@@ -269,15 +270,15 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
     val layout = GalleryGridDefaults.listLayout()
     val tablet = layout.capReaderSheet && layout.columns > 1
     val itemStyle = explorerItemStyle(tablet)
-    val itemIcon = Modifier.size(with(LocalDensity.current) { itemStyle.fontSize.toDp() })
+    val itemIconSize = with(LocalDensity.current) { itemStyle.fontSize.toDp() }
     LazyColumn(modifier) {
-        if (player.loadingAlbum) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (player.loadingAlbum || player.savingQueue) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         for (artist in listOf(false, true)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(if (artist) R.string.music_artists else R.string.music_playlists), Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     if (!artist) {
-                        IconButton(onClick = { selected = MusicBookmark(UUID.randomUUID().toString(), "") }) {
+                        IconButton(onClick = player::saveQueueAsPlaylist, enabled = player.queue.isNotEmpty() && !player.savingQueue) {
                             Icon(Icons.Default.Add, stringResource(R.string.music_new_playlist))
                         }
                     }
@@ -307,10 +308,10 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
                     )
                     if (!artist) {
                         IconButton({ player.loadBookmark(row, append = true) }, Modifier.size(40.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.music_add_playlist), itemIcon)
+                            Icon(Icons.Default.Queue, stringResource(R.string.music_add_playlist), Modifier.size(itemIconSize * 1.15f))
                         }
                         IconButton({ selected = row }, Modifier.size(40.dp)) {
-                            Icon(Icons.Default.Edit, stringResource(R.string.music_edit_playlist), itemIcon)
+                            Icon(Icons.Default.Edit, stringResource(R.string.music_edit_playlist), Modifier.size(itemIconSize))
                         }
                     }
                 }
@@ -342,17 +343,16 @@ internal fun albumOrder(tracks: List<MusicTrack>, tags: List<MusicTags>): List<I
 
 @Composable
 private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, close: () -> Unit, play: (List<MusicTrack>, Int) -> Unit, append: (List<MusicTrack>) -> Unit) {
-    val creating = item.folder == null && item.songs == null
     var name by remember { mutableStateOf(item.name) }
-    var loaded by remember { mutableStateOf(creating) }
+    var loaded by remember { mutableStateOf(false) }
     // Stable row IDs keep repeated copies of the same track independently draggable.
-    var rows by remember { mutableStateOf(if (creating) queue.newPlaylistTracks(emptyList()).withIndex().toList() else emptyList()) }
+    var rows by remember { mutableStateOf(emptyList<IndexedValue<MusicTrack>>()) }
     val tracks = remember(rows) { rows.map { it.value } }
     val additions = remember(queue, tracks) { queue.newPlaylistTracks(tracks) }
-    var edited by remember { mutableStateOf(creating) }
+    var edited by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(item) {
-        if (!creating && !item.artist) {
+        if (!item.artist) {
             runCatching { item.loadTracks() }.onSuccess { result ->
                 loaded = true
                 rows = result.withIndex().toList()
@@ -464,12 +464,10 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
         }, enabled = name.isNotBlank() && canSave && !resetting) { Text(stringResource(R.string.music_save)) }
     }, dismissButton = {
         Row {
-            if (!creating) {
-                TextButton({
-                    updateShelf(item, remove = true)
-                    close()
-                }) { Text(stringResource(R.string.music_remove)) }
-            }
+            TextButton({
+                updateShelf(item, remove = true)
+                close()
+            }) { Text(stringResource(R.string.music_remove)) }
             TextButton(close) { Text(stringResource(android.R.string.cancel)) }
         }
     })

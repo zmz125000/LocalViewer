@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +46,7 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Icon(
-                        Icons.AutoMirrored.Filled.PlaylistAdd,
+                        Icons.Default.Queue,
                         stringResource(R.string.music_append_album),
                         Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).combinedClickable(
                             role = androidx.compose.ui.semantics.Role.Button,

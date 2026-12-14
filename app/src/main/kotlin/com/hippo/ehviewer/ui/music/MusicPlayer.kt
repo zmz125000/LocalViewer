@@ -430,6 +430,30 @@ internal class MusicPlayer(
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
 
+    var savingQueue by mutableStateOf(false)
+        private set
+
+    fun saveQueueAsPlaylist() {
+        if (savingQueue || queue.isEmpty()) return
+        val tracks = queue.newPlaylistTracks(emptyList())
+        val songs = tracks.mapNotNull(MusicTrack::savedSong)
+        if (songs.size != tracks.size) {
+            android.widget.Toast.makeText(context, R.string.music_stream_warning, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        savingQueue = true
+        scope.launch {
+            try {
+                val tags = playlistTags(tracks)
+                val name = suggestPlaylistName(tags, bookmarks(Settings.musicShelf.value))
+                updateShelf(MusicBookmark(java.util.UUID.randomUUID().toString(), name, songs = songs))
+                android.widget.Toast.makeText(context, context.getString(R.string.music_added_to_playlist, name), android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                savingQueue = false
+            }
+        }
+    }
+
     fun appendTrack(track: MusicTrack) {
         scope.launch { appendTracks(listOf(track)) }
     }
