@@ -149,7 +149,9 @@ internal fun parsePlaylist(extension: String, text: String): List<PlaylistEntry>
 
 internal suspend fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
     if (isDisc) return requireNotNull(embeddedAlbum(readTags(ProbePriority.Playback)))
-    return requireNotNull(readFolderPlaylist(siblings, ProbePriority.Playback))
+    return withMusicProbe(ProbePriority.Playback) {
+        requireNotNull(checkedAlbum(siblings, playlistEntries(Settings.ebookCharset.value)))
+    }
 }
 
 internal fun singleFileCue(entries: List<PlaylistEntry>): Boolean {
@@ -170,24 +172,36 @@ private suspend fun MusicTrack.playlistEntries(charset: Int): List<PlaylistEntry
     return entries
 }
 
-internal suspend fun MusicTrack.readFolderPlaylist(siblings: List<MusicTrack>, priority: ProbePriority = ProbePriority.Grouping, charset: Int = Settings.ebookCharset.value): MusicAlbum? = withMusicProbe(priority) {
+// A multi-file CUE stays visible as a playlist without opening its referenced files.
+internal data class CuePreview(val album: MusicAlbum?)
+
+internal suspend fun previewCue(entries: List<PlaylistEntry>, resolve: suspend () -> MusicAlbum?): CuePreview? = when {
+    entries.isEmpty() -> null
+    !singleFileCue(entries) -> CuePreview(null)
+    else -> resolve()?.let(::CuePreview)
+}
+
+internal suspend fun MusicTrack.scanCue(siblings: List<MusicTrack>, charset: Int = Settings.ebookCharset.value): CuePreview? = withMusicProbe(ProbePriority.Grouping) {
     runCatching {
-        resolveCheckedPlaylist(siblings, playlistEntries(charset)) { source ->
-            val location = when (source) {
-                is BrowseCover.Local -> TransferLocation(ExplorerWindows.Kind.Local, 0, source.path.toString())
-                is BrowseCover.Smb -> TransferLocation(ExplorerWindows.Kind.Smb, source.sourceId, source.remoteRelativeFile)
-                is BrowseCover.WebDav -> TransferLocation(ExplorerWindows.Kind.WebDav, source.sourceId, source.remoteRelativeFile)
-                else -> return@resolveCheckedPlaylist false
-            }
-            if (folderKey == null) {
-                TransferFiles.exists(location)
-            } else {
-                NetworkFolderIndexCache.playlistTargetExists(folderKey, location.path) {
-                    TransferFiles.exists(location)
-                }
-            }
-        }
+        val entries = playlistEntries(charset)
+        previewCue(entries) { checkedAlbum(siblings, entries) }
     }.onFailure { currentCoroutineContext().ensureActive() }.getOrNull()
+}
+
+private suspend fun MusicTrack.checkedAlbum(siblings: List<MusicTrack>, entries: List<PlaylistEntry>): MusicAlbum? = resolveCheckedPlaylist(siblings, entries) { source ->
+    val location = when (source) {
+        is BrowseCover.Local -> TransferLocation(ExplorerWindows.Kind.Local, 0, source.path.toString())
+        is BrowseCover.Smb -> TransferLocation(ExplorerWindows.Kind.Smb, source.sourceId, source.remoteRelativeFile)
+        is BrowseCover.WebDav -> TransferLocation(ExplorerWindows.Kind.WebDav, source.sourceId, source.remoteRelativeFile)
+        else -> return@resolveCheckedPlaylist false
+    }
+    if (folderKey == null) {
+        TransferFiles.exists(location)
+    } else {
+        NetworkFolderIndexCache.playlistTargetExists(folderKey, location.path) {
+            TransferFiles.exists(location)
+        }
+    }
 }
 
 internal suspend fun MusicTrack.resolveCheckedPlaylist(
@@ -197,8 +211,8 @@ internal suspend fun MusicTrack.resolveCheckedPlaylist(
 ): MusicAlbum? {
     if (entries.isEmpty()) return null
     val sheet = resolvePlaylist(siblings, entries)
-    val cue = name.endsWith(".cue", true)
-    if (cue && sheet.tracks.size != entries.size) return null
+    val singleRip = name.endsWith(".cue", true) && singleFileCue(entries)
+    if (singleRip && sheet.tracks.size != entries.size) return null
     // Resolve converted rips first. Only paths outside the sibling listing need extra I/O.
     val available = siblings.associate { it.source to true }.toMutableMap()
     val playable = sheet.tracks.filter { track ->
@@ -209,12 +223,9 @@ internal suspend fun MusicTrack.resolveCheckedPlaylist(
             '/' in path && exists(track.source)
         }
     }
-    if (playable.isEmpty() || (cue && playable.size != sheet.tracks.size)) return null
+    if (playable.isEmpty() || (singleRip && playable.size != sheet.tracks.size)) return null
     return sheet.copy(tracks = playable, folderTracks = playable)
 }
-
-internal val MusicAlbum.isSingleFileCue: Boolean
-    get() = singleFileCue(tracks.mapNotNull { it.entry })
 
 private fun MusicTrack.readPlaylistEntries(pref: Int): List<PlaylistEntry> {
     val bytes = open().use { file ->

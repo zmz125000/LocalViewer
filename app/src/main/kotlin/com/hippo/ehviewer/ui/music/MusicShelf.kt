@@ -166,9 +166,8 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
             val artwork = if (dir.isEmpty()) cover else children.first().promotedMusic?.cover?.let { "$dir/$it" }
             val tracks = children.map { MusicTrack(it.name, source(it.fileName), it.size, it.lastModifiedMs, artwork?.let(::source), folderKey = key) }
             val (lists, audio) = tracks.partition { isPlaylist(it.name) }
-            val cueSheets = lists.filter { it.name.endsWith(".cue", true) }.mapNotNull { it.readFolderPlaylist(audio) }
-            val cueAlbums = cueSheets.filter { it.isSingleFileCue }
-            addAll(if (audio.isEmpty()) cueSheets else cueAlbums)
+            val cueAlbums = if (audio.isEmpty()) emptyList() else lists.filter { it.name.endsWith(".cue", true) }.mapNotNull { it.scanCue(audio)?.album }
+            addAll(cueAlbums)
             val ripSources = cueAlbums.mapTo(mutableSetOf()) { it.tracks.first().source }
             val tags = audio.filterNot { it.source in ripSources }.associateWith { it.readTags(ProbePriority.Grouping) }
             for (album in groupMusicTags(tags)) {
@@ -177,7 +176,7 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
                 add(first.embeddedAlbum(tag) ?: MusicAlbum(tag.albumTitle(dir.ifEmpty { name }), album))
             }
             for (list in lists) {
-                if (list.name.endsWith(".cue", true) || (audio.isNotEmpty() && !list.isDisc)) continue
+                if (audio.isNotEmpty() && !list.isDisc) continue
                 runCatching { list.loadPlaylist(audio) }.onSuccess { add(it) }
                 currentCoroutineContext().ensureActive()
             }

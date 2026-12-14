@@ -3185,7 +3185,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
                                             folderTracks = music.siblings(song),
-                                            resolvedPlaylist = music.resolvedPlaylists[entry],
+                                            cue = music.cueAlbums[entry],
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
                                         )

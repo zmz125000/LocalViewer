@@ -4,6 +4,7 @@ import com.hippo.ehviewer.ui.main.BrowseCover
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicFolderTest {
@@ -77,7 +78,7 @@ class MusicFolderTest {
             enabled = true,
             grouped = false,
             scanOnPlay = false,
-            resolvedPlaylists = mapOf(2 to album),
+            cuePreviews = mapOf(2 to CuePreview(album)),
         )
         assertEquals(listOf(2), files.musicFiles)
         assertEquals(listOf(4), files.playlists)
@@ -98,7 +99,7 @@ class MusicFolderTest {
             grouped = true,
             scanOnPlay = false,
             promoted = mapOf(1 to "album", 2 to "album", 3 to "other"),
-            resolvedPlaylists = mapOf(2 to cue.resolvePlaylist(listOf(song), listOf(PlaylistEntry(song.name)))),
+            cuePreviews = mapOf(2 to CuePreview(cue.resolvePlaylist(listOf(song), listOf(PlaylistEntry(song.name))))),
         )
         assertEquals(listOf(2, 3), files.musicFiles)
         assertEquals(listOf(listOf(3)), files.albums)
@@ -107,16 +108,32 @@ class MusicFolderTest {
     }
 
     @Test
-    fun missingCueSourcesAreHiddenWithoutProbingSiblingFiles() = runBlocking {
+    fun multiFileCueSkipsMissingTracksAndResolvesConvertedRips() = runBlocking {
         val cue = track("rip.cue")
         val entries = listOf(PlaylistEntry("single.wav"), PlaylistEntry("missing.flac"))
-        assertNull(cue.resolveCheckedPlaylist(listOf(song), entries) { error("Sibling probe") })
+        val partial = cue.resolveCheckedPlaylist(listOf(song), entries) { error("Sibling probe") }
+        assertEquals(song.source, partial?.tracks?.single()?.source)
+        assertNull(cue.resolveCheckedPlaylist(emptyList(), entries) { error("Sibling probe") })
         val converted = cue.resolveCheckedPlaylist(listOf(song), entries.take(1)) { error("Sibling probe") }
         assertEquals(song.source, converted?.tracks?.single()?.source)
         val valid = cue.resolveCheckedPlaylist(listOf(song, track("missing.flac")), entries) { error("Sibling probe") }
-        assertEquals(false, valid?.isSingleFileCue)
-        val files = MusicFolder(mapOf(1 to cue), emptyList(), true, false, false, resolvedPlaylists = mapOf(1 to requireNotNull(valid)))
+        assertEquals(2, valid?.tracks?.size)
+        val files = MusicFolder(mapOf(1 to cue), emptyList(), true, false, false, cuePreviews = mapOf(1 to requireNotNull(previewCue(entries) { error("Probed multi-file CUE") })))
         assertEquals(listOf(1), files.playlists)
+    }
+
+    @Test
+    fun onlySingleFileCuesResolveWhileBrowsing() = runBlocking {
+        val entries = listOf(PlaylistEntry("one.flac"), PlaylistEntry("two.flac"))
+        val cue = track("mix.cue")
+        val deferred = requireNotNull(previewCue(entries) { error("Probed multi-file CUE") })
+        assertNull(deferred.album)
+        val files = MusicFolder(mapOf(1 to cue, 2 to playlist), emptyList(), true, false, false, cuePreviews = mapOf(1 to deferred))
+        assertEquals(listOf(1, 2), files.playlists)
+        assertTrue(files.cueAlbums.isEmpty())
+        assertNull(previewCue(entries.take(1)) { null })
+        val single = listOf(PlaylistEntry(song.name), PlaylistEntry(song.name, startUs = 500))
+        assertEquals(2, previewCue(single) { cue.resolvePlaylist(listOf(song), single) }?.album?.tracks?.size)
     }
 
     @Test
