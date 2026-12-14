@@ -24,6 +24,8 @@ internal class UsbHardwareVolume private constructor(
 ) {
     var current by mutableStateOf(original)
         private set
+    val maxLevel get() = (max - min) / step
+    val level get() = (current.coerceIn(min, max) - min) / step
     private val pending = AtomicInteger()
     private var adjusted = false
     private var lastPoll = 0L

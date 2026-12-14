@@ -8,10 +8,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.ImageDecoder
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.IBinder
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.media3.common.Player
 import com.hippo.ehviewer.EhApplication
@@ -31,6 +35,7 @@ class MusicPlaybackService : Service() {
     private val scope = MainScope()
     private lateinit var session: MediaSession
     private var idle: kotlinx.coroutines.Job? = null
+    private val playingMusic = mutableStateOf(false)
     private var tags = MusicTags()
     private var artwork: android.graphics.Bitmap? = null
     private val listener = object : Player.Listener {
@@ -73,6 +78,27 @@ class MusicPlaybackService : Service() {
             setCallback(controls)
             setSessionActivity(PendingIntent.getActivity(this@MusicPlaybackService, 0, Intent(this@MusicPlaybackService, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             isActive = true
+        }
+        scope.launch {
+            // A USB Host stream bypasses Android's mixer. Only claim volume keys
+            // while this session can actually apply them to a running DAC.
+            snapshotFlow { if (playingMusic.value) music.usbStatus.volume else null }.collectLatest { volume ->
+                if (volume == null || volume.maxLevel == 0) {
+                    session.setPlaybackToLocal(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    return@collectLatest
+                }
+                val provider = object : VolumeProvider(VOLUME_CONTROL_RELATIVE, volume.maxLevel, volume.level) {
+                    override fun onAdjustVolume(direction: Int) {
+                        if (!playingMusic.value || volume !== music.usbStatus.volume) return
+                        when (direction) {
+                            AudioManager.ADJUST_RAISE -> volume.adjust(true)
+                            AudioManager.ADJUST_LOWER -> volume.adjust(false)
+                        }
+                    }
+                }
+                session.setPlaybackToRemote(provider)
+                snapshotFlow { volume.level }.collect { provider.setCurrentVolume(it) }
+            }
         }
         scope.launch {
             // Appending to the last track enables Next without replacing the engine.
@@ -119,8 +145,9 @@ class MusicPlaybackService : Service() {
     private fun action(name: String) = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(name), PendingIntent.FLAG_IMMUTABLE)
 
     private fun publish() {
-        val track = music.queue.getOrNull(music.index) ?: return
         val engine = music.engine
+        playingMusic.value = engine?.isPlaying == true && music.failure == null
+        val track = music.queue.getOrNull(music.index) ?: return
         val playing = engine?.playWhenReady == true && engine.playbackState != Player.STATE_ENDED && music.failure == null
         networkPlayback = playing && (track.source is BrowseCover.Smb || track.source is BrowseCover.WebDav)
         val previous = music.index > 0
