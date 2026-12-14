@@ -162,11 +162,15 @@ class SquareGridModeTest {
     }
 
     @Test
-    fun galleryGridCaptionUsesThreeLinesOnlyInIsoBMode() {
-        assertEquals(3, gridCaptionMaxLines(isGallery = true, aspectRatio = SquareGridMode.ISO_B_ASPECT_RATIO))
-        assertEquals(2, gridCaptionMaxLines(isGallery = true, aspectRatio = SquareGridMode.SQUARE_ASPECT_RATIO))
-        assertEquals(2, gridCaptionMaxLines(isGallery = false, aspectRatio = SquareGridMode.ISO_B_ASPECT_RATIO))
-        assertEquals(2, gridCaptionMaxLines(isGallery = false, aspectRatio = SquareGridMode.SQUARE_ASPECT_RATIO))
+    fun captionModesAreIndependentOfSquareThumbnails() {
+        assertEquals(CaptionKind.Book, captionKind(true, SquareGridMode.ISO_B_ASPECT_RATIO, book = false, music = false))
+        assertEquals(CaptionKind.Grid, captionKind(true, SquareGridMode.SQUARE_ASPECT_RATIO, book = false, music = false))
+        assertEquals(CaptionKind.Grid, captionKind(false, SquareGridMode.ISO_B_ASPECT_RATIO, book = false, music = false))
+        assertEquals(CaptionKind.Book, captionKind(false, SquareGridMode.SQUARE_ASPECT_RATIO, book = true, music = false))
+        assertEquals(CaptionKind.Music, captionKind(false, SquareGridMode.ISO_B_ASPECT_RATIO, book = false, music = true))
+        assertEquals(2, captionLineLimit(2))
+        assertEquals(3, captionLineLimit(3))
+        assertEquals(Int.MAX_VALUE, captionLineLimit(0))
     }
 
     @Test

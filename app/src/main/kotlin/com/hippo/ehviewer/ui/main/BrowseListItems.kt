@@ -1555,7 +1555,7 @@ private fun BrowseGridCell(
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
-    val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
+    val captionMaxLines = gridCaptionMaxLines(name, isGallery, aspectRatio, music = musicDetails != null)
     val nameHeight = captionBelowNameHeight()
     CaptionBelowGridFrame(
         onClick = tap?.toggle ?: onClick,
@@ -2510,7 +2510,7 @@ private fun BrowseGridCellCard(
     val tap = folderSelectTap(overflow)
     // Same caption metrics as Library grid (GalleryGridDefaults).
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
-    val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
+    val captionMaxLines = gridCaptionMaxLines(name, isGallery, aspectRatio, music = musicDetails != null)
     val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -2571,9 +2571,31 @@ private fun GridCaption(name: String, details: String?, lines: Int, align: TextA
     if (details == null) {
         Text(name, modifier, style = MaterialTheme.typography.labelMedium, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
     } else {
+        val titleLines = when (lines) {
+            2 -> 1
+            3 -> 2
+            else -> Int.MAX_VALUE
+        }
         Column(modifier) {
-            Text(name, Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align)
-            Text(details, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = align, overflow = TextOverflow.Ellipsis)
+            Text(
+                name,
+                if (lines == 2) Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE) else Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.labelMedium,
+                minLines = if (lines == 3) 2 else 1,
+                maxLines = titleLines,
+                overflow = if (lines == 2) TextOverflow.Clip else TextOverflow.Ellipsis,
+                textAlign = align,
+            )
+            if (details.isNotBlank()) {
+                Text(
+                    details,
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = if (lines == Int.MAX_VALUE) Int.MAX_VALUE else 1,
+                    textAlign = align,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

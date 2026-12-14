@@ -224,6 +224,13 @@
     <string name="settings_virtual_gallery_max_subfolders_summary">文件夹视图中提升为虚拟图库或视频的最大子目录数（1–3）。超过时正常显示原文件夹。</string>
     <string name="settings_virtual_gallery_on_top">虚拟图库置顶</string>
     <string name="settings_virtual_gallery_on_top_summary">开启时带 @ 前缀的提升项排在列表顶部；关闭时忽略 @ 前缀与普通项目混合排序。</string>
+    <string name="settings_grid_caption_mode">网格标题模式</string>
+    <string name="settings_music_caption_mode">音乐标题模式</string>
+    <string name="settings_book_caption_mode">书籍标题模式</string>
+    <string name="settings_caption_two">2 行</string>
+    <string name="settings_caption_three">3 行</string>
+    <string name="settings_caption_full">显示全文</string>
+    <string name="settings_caption_rolling">2 行（标题滚动）</string>
     <string name="settings_square_grid">方形网格</string>
     <string name="browse_book_cover">书籍封面</string>
     <string name="settings_square_grid_off">关闭</string>

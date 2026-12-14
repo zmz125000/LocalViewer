@@ -90,6 +90,14 @@ import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.library.safFolderLabel
 import okio.Path.Companion.toPath
 
+@Composable
+private fun historyCaptionMaxLines(info: GalleryInfo, aspectRatio: Float) = gridCaptionMaxLines(
+    LocalHistory.isGallery(info),
+    aspectRatio,
+    book = LocalHistory.isHistoryGalleryEbook(info) || LocalHistory.isHistoryEbook(info),
+    music = info.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC,
+)
+
 internal fun historyIcon(info: GalleryInfo, kind: LocalHistory.KindLabel = LocalHistory.kindLabelKey(info)): ImageVector = when (kind) {
     LocalHistory.KindLabel.Archive -> Icons.Default.Inventory2
     LocalHistory.KindLabel.Smb -> Icons.Default.Lan
@@ -639,7 +647,7 @@ fun HistoryGridItem(
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
-    val captionMaxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio)
+    val captionMaxLines = historyCaptionMaxLines(info, aspectRatio)
     val nameHeight = captionBelowNameHeight()
     val breakableTitle = remember(info.title) { breakableHistoryTitle(info.title.orEmpty()) }
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
@@ -807,7 +815,7 @@ fun HistorySquareGridItem(
                     text = info.title.orEmpty(),
                     color = if (loaded.value) Color.White else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelMedium,
-                    maxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio),
+                    maxLines = if (LocalHistory.isGallery(info) && aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Start,
                     modifier = Modifier
@@ -999,7 +1007,7 @@ fun LocalGalleryGridItem(
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
     val isGallery = isLibraryGalleryKind(gallery.kind)
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
-    val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
+    val captionMaxLines = gridCaptionMaxLines(gallery.title, isGallery, aspectRatio)
     val nameHeight = captionBelowNameHeight()
     CaptionBelowGridFrame(
         onClick = onClick,
@@ -1115,7 +1123,7 @@ private fun HistoryGridItemCard(
 ) {
     val placeholderIcon = historyIcon(info)
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
-    val captionMaxLines = gridCaptionMaxLines(isGallery = LocalHistory.isGallery(info), aspectRatio = aspectRatio)
+    val captionMaxLines = historyCaptionMaxLines(info, aspectRatio)
     val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -1233,7 +1241,7 @@ private fun LocalGalleryGridItemCard(
     var captionMenuExpanded by remember { mutableStateOf(false) }
     val isGallery = isLibraryGalleryKind(gallery.kind)
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
-    val captionMaxLines = gridCaptionMaxLines(isGallery = isGallery, aspectRatio = aspectRatio)
+    val captionMaxLines = gridCaptionMaxLines(gallery.title, isGallery, aspectRatio)
     val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()

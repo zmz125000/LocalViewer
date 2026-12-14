@@ -49,6 +49,8 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.coil.CoverThumb
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.isEbookFileName
+import com.hippo.ehviewer.library.isHistoryGalleryEbookFileName
 
 internal fun captionBelowGridShape(aspectRatio: Float = SquareGridMode.SQUARE_ASPECT_RATIO) = if (aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) {
     ShapeDefaults.Medium
@@ -56,7 +58,37 @@ internal fun captionBelowGridShape(aspectRatio: Float = SquareGridMode.SQUARE_AS
     RoundedCornerShape(20.dp)
 }
 
-internal fun gridCaptionMaxLines(isGallery: Boolean, aspectRatio: Float): Int = if (isGallery && aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) 3 else 2
+internal enum class CaptionKind { Grid, Book, Music }
+
+internal fun captionKind(isGallery: Boolean, aspectRatio: Float, book: Boolean, music: Boolean): CaptionKind = when {
+    music -> CaptionKind.Music
+    book || (isGallery && aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) -> CaptionKind.Book
+    else -> CaptionKind.Grid
+}
+
+internal fun captionLineLimit(mode: Int): Int = when (mode) {
+    0 -> Int.MAX_VALUE
+    3 -> 3
+    else -> 2
+}
+
+@Composable
+internal fun gridCaptionMaxLines(name: String, isGallery: Boolean, aspectRatio: Float, music: Boolean = false): Int = gridCaptionMaxLines(
+    isGallery,
+    aspectRatio,
+    book = !music && (isHistoryGalleryEbookFileName(name) || isEbookFileName(name)),
+    music = music,
+)
+
+@Composable
+internal fun gridCaptionMaxLines(isGallery: Boolean, aspectRatio: Float, book: Boolean, music: Boolean): Int {
+    val setting = when (captionKind(isGallery, aspectRatio, book, music)) {
+        CaptionKind.Music -> Settings.musicCaptionMode
+        CaptionKind.Book -> Settings.bookCaptionMode
+        CaptionKind.Grid -> Settings.gridCaptionMode
+    }
+    return captionLineLimit(setting.collectAsState().value)
+}
 
 @Composable
 internal fun captionBelowNameHeight(maxLines: Int = 2): Dp = with(LocalDensity.current) {
