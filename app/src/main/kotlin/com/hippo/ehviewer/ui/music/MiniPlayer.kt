@@ -524,21 +524,6 @@ private fun PlayerSettings(player: MusicPlayer) {
                 )
             }
             if (menu == PlayerMenu.Audio) {
-                val status = player.usbStatus
-                if (status.description.isNotEmpty()) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        Text(status.description, style = MaterialTheme.typography.bodySmall)
-                        if (status.feedback.isNotEmpty()) Text(status.feedback, style = MaterialTheme.typography.bodySmall)
-                        Text(stringResource(R.string.music_usb_underruns, status.underruns), style = MaterialTheme.typography.bodySmall)
-                        status.volume?.let { volume ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                androidx.compose.material3.TextButton(onClick = { volume.adjust(false) }) { Text("−") }
-                                Text("DAC %.1f dB".format(volume.current / 256f))
-                                androidx.compose.material3.TextButton(onClick = { volume.adjust(true) }) { Text("+") }
-                            }
-                        }
-                    }
-                }
                 MusicOutput.entries.forEach { value ->
                     option(value.label, value == player.output, !value.usesDirect || Build.VERSION.SDK_INT >= 34) {
                         player.changeOutput(value)
@@ -563,6 +548,21 @@ private fun PlayerSettings(player: MusicPlayer) {
                     },
                     onClick = { menu = destination },
                 )
+            }
+            val status = player.usbStatus
+            if (status.description.isNotEmpty()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Text(status.description, style = MaterialTheme.typography.bodySmall)
+                    if (status.feedback.isNotEmpty()) Text(status.feedback, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.music_usb_underruns, status.underruns), style = MaterialTheme.typography.bodySmall)
+                    status.volume?.let { volume ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.TextButton(onClick = { volume.adjust(false) }) { Text("−") }
+                            Text("DAC %.1f dB".format(volume.current / 256f))
+                            androidx.compose.material3.TextButton(onClick = { volume.adjust(true) }) { Text("+") }
+                        }
+                    }
+                }
             }
             selector(R.string.music_audio_output, player.output.label, PlayerMenu.Audio)
             selector(R.string.music_open_mode, player.openMode.label, PlayerMenu.File)

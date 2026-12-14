@@ -241,7 +241,7 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
                     else -> "CLK #${profile.clock}"
                 }
                 status.description = "${device.productName} · $kind · ${format.sampleRate} Hz · $clock"
-                status.volume = UsbHardwareVolume.open(usb, profile)
+                status.volume = UsbHardwareVolume.open(usb, device, profile)
                 UsbIso.play(handle, playing)
                 return
             }

@@ -55,10 +55,10 @@
     <string name="music_usb_host_pcm">USB 主机驱动 · PCM</string>
     <string name="music_usb_host">USB 主机驱动 · PCM / DoP</string>
     <string name="music_usb_native">USB 主机驱动 · PCM / Native DSD</string>
-    <string name="music_usb_pcm_warning">请先调低 DAC 或功放的音量。此模式绕过 Android 音量控制并独占 USB 音频接口。</string>
+    <string name="music_usb_pcm_warning">请先调低功放或耳机音量。DAC 音量默认为 −10 dB，按型号保存。此模式绕过 Android 音量控制并独占 USB 音频接口。</string>
     <string name="music_skip_usb_warning">此模式下不再提示</string>
-    <string name="music_usb_host_warning">请先调低 DAC 或功放的音量。此模式绕过 Android 音量控制并独占 USB 音频接口。请仅在支持 DoP 的 DAC 上播放 DSD 文件，以免产生噪音。</string>
-    <string name="music_usb_native_warning">请先调低 DAC 或功放的音量。此模式绕过 Android 音量控制并独占 USB 音频接口。请仅在支持 Native DSD 的 DAC 上播放 DSD 文件，以免产生噪音。</string>
+    <string name="music_usb_host_warning">请先调低功放或耳机音量。DAC 音量默认为 −10 dB，按型号保存。此模式绕过 Android 音量控制并独占 USB 音频接口。请仅在支持 DoP 的 DAC 上播放 DSD 文件，以免产生噪音。</string>
+    <string name="music_usb_native_warning">请先调低功放或耳机音量。DAC 音量默认为 −10 dB，按型号保存。此模式绕过 Android 音量控制并独占 USB 音频接口。请仅在支持 Native DSD 的 DAC 上播放 DSD 文件，以免产生噪音。</string>
     <string name="music_usb_host_failed">无法启动 USB 音频，请检查权限和 DAC 支持的格式。</string>
     <string name="music_direct_dop">USB 直通 · PCM / DoP</string>
     <string name="music_direct_dop_warning">请先调低 DAC 或功放音量。仅限支持 DoP 的 DAC。Android 音量控制可能无效，切换输出设备可能产生强烈噪声。</string>

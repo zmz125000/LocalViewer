@@ -100,9 +100,12 @@ class UsbAudioProfileTest {
     }
 
     @Test
-    fun startupVolumeDoesNotIncreaseQuietOutputs() {
-        assertEquals(-40 * 256, usbStartupVolume(-96 * 256, 128, 0))
-        assertEquals(-55 * 256, usbStartupVolume(-96 * 256, 128, -55 * 256))
-        assertEquals(-42 * 256, usbStartupVolume(-90 * 256, 3 * 256, -3 * 256))
+    fun startupVolumeUsesSavedLevelWithinHardwareRange() {
+        assertEquals(-10 * 256, usbStartupVolume(-96 * 256, 0, 128, -10 * 256))
+        assertEquals(0, usbStartupVolume(-96 * 256, 6 * 256, 128, 0))
+        assertEquals(-55 * 256, usbStartupVolume(-96 * 256, 0, 128, -55 * 256))
+        assertEquals(-42 * 256, usbStartupVolume(-90 * 256, 0, 3 * 256, -40 * 256))
+        assertEquals(-6 * 256, usbStartupVolume(-90 * 256, -6 * 256, 256, 0))
+        assertEquals(-60 * 256, usbStartupVolume(-60 * 256, 0, 256, -80 * 256))
     }
 }

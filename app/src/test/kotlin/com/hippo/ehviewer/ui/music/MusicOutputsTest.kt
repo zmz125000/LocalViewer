@@ -20,8 +20,9 @@ class MusicOutputsTest {
         val track = MusicTrack("song.dsf", BrowseCover.Smb(1, "song.dsf"), 0, 0)
         for (rate in dsdRates) {
             val family = "DSD${rate / 44100}"
-            assertEquals(family, MusicOutput.UsbNative.rateLabel(track, rate / 32, 88200))
-            assertEquals(family, MusicOutput.UsbHost.rateLabel(track, rate / 16, 88200))
+            assertEquals("$family · Native", MusicOutput.UsbNative.rateLabel(track, rate / 32, 88200))
+            assertEquals("$family · DoP", MusicOutput.UsbDirectDop.rateLabel(track, rate / 16, 88200))
+            assertEquals("$family · DoP", MusicOutput.UsbHost.rateLabel(track, rate / 16, 88200))
         }
         assertEquals(null, MusicOutput.UsbNative.rateLabel(track, null, 88200))
         assertEquals("88.2 kHz", MusicOutput.UsbHostPcm.rateLabel(track, 88200, 2822400))

@@ -29,10 +29,10 @@
     <string name="music_usb_host_pcm">USB 主機驅動程式 · PCM</string>
     <string name="music_usb_host">USB 主機驅動程式 · PCM / DoP</string>
     <string name="music_usb_native">USB 主機驅動程式 · PCM / Native DSD</string>
-    <string name="music_usb_pcm_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。</string>
+    <string name="music_usb_pcm_warning">請先調低擴大機或耳機音量。DAC 音量預設為 −10 dB，依型號儲存。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。</string>
     <string name="music_skip_usb_warning">此模式下不再提示</string>
-    <string name="music_usb_host_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。DSD 檔案需要支援 DoP 的 DAC，否則可能產生噪音。</string>
-    <string name="music_usb_native_warning">請先調低 DAC 或擴大機的音量。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。DSD 檔案需要支援 Native DSD 的 DAC，否則可能產生噪音。</string>
+    <string name="music_usb_host_warning">請先調低擴大機或耳機音量。DAC 音量預設為 −10 dB，依型號儲存。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。DSD 檔案需要支援 DoP 的 DAC，否則可能產生噪音。</string>
+    <string name="music_usb_native_warning">請先調低擴大機或耳機音量。DAC 音量預設為 −10 dB，依型號儲存。此模式會略過 Android 音量控制，並獨佔 USB 音訊介面。DSD 檔案需要支援 Native DSD 的 DAC，否則可能產生噪音。</string>
     <string name="music_usb_host_failed">無法啟動 USB 音訊，請檢查權限和 DAC 支援的格式。</string>
     <string name="music_direct_dop">USB 直通 · PCM / DoP</string>
     <string name="music_direct_dop_warning">請先調低 DAC 或擴大機音量。僅限支援 DoP 的 DAC。Android 音量控制可能無效，切換輸出裝置可能產生強烈雜音。</string>

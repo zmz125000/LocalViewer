@@ -83,7 +83,7 @@ internal enum class MusicOutput(val label: Int) {
         if (native || usesDop(track)) {
             val bits = if (native) 32 else 16
             val rate = sampleRate?.times(bits)?.takeIf { it in dsdRates } ?: return null
-            return "DSD${rate / 44100}"
+            return "DSD${rate / 44100} · ${if (native) "Native" else "DoP"}"
         }
         val rate = sampleRate?.takeIf { it > 0 } ?: tagRate?.takeIf { it > 0 } ?: return null
         val khz = (rate / 1000.0).toString().removeSuffix(".0")

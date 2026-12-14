@@ -55,10 +55,10 @@
     <string name="music_usb_host_pcm">USB ホストドライバー · PCM</string>
     <string name="music_usb_host">USB ホストドライバー · PCM / DoP</string>
     <string name="music_usb_native">USB ホストドライバー · PCM / Native DSD</string>
-    <string name="music_usb_pcm_warning">先に DAC またはアンプの音量を下げてください。Android の音量調節は効かず、USB オーディオを占有します。</string>
+    <string name="music_usb_pcm_warning">先にアンプやヘッドホンの音量を下げてください。DAC の音量は初期値が −10 dB で、機種ごとに保存されます。Android の音量調節は効かず、USB オーディオを占有します。</string>
     <string name="music_skip_usb_warning">このモードでは次回から表示しない</string>
-    <string name="music_usb_host_warning">先に DAC またはアンプの音量を下げてください。Android の音量調節は効かず、USB オーディオを占有します。ノイズを避けるため、DSD ファイルは DoP 対応 DAC でのみ再生してください。</string>
-    <string name="music_usb_native_warning">先に DAC またはアンプの音量を下げてください。Android の音量調節は効かず、USB オーディオを占有します。ノイズを避けるため、DSD ファイルは Native DSD 対応 DAC でのみ再生してください。</string>
+    <string name="music_usb_host_warning">先にアンプやヘッドホンの音量を下げてください。DAC の音量は初期値が −10 dB で、機種ごとに保存されます。Android の音量調節は効かず、USB オーディオを占有します。ノイズを避けるため、DSD ファイルは DoP 対応 DAC でのみ再生してください。</string>
+    <string name="music_usb_native_warning">先にアンプやヘッドホンの音量を下げてください。DAC の音量は初期値が −10 dB で、機種ごとに保存されます。Android の音量調節は効かず、USB オーディオを占有します。ノイズを避けるため、DSD ファイルは Native DSD 対応 DAC でのみ再生してください。</string>
     <string name="music_usb_host_failed">USB オーディオを開始できません。権限と DAC の対応形式を確認してください。</string>
     <string name="music_direct_dop">USB ダイレクト · PCM / DoP</string>
     <string name="music_direct_dop_warning">先に DAC またはアンプの音量を下げてください。DoP 対応 DAC 専用です。Android の音量調整が効かず、出力先の変更で大きなノイズが出ることがあります。</string>

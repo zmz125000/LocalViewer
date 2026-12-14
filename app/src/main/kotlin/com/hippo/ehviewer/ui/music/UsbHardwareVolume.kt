@@ -1,9 +1,11 @@
 package com.hippo.ehviewer.ui.music
 
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.hippo.ehviewer.Settings
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
@@ -18,6 +20,7 @@ internal class UsbHardwareVolume private constructor(
     private val max: Int,
     private val step: Int,
     private val original: Int,
+    private val save: (Int) -> Unit,
 ) {
     var current by mutableStateOf(original)
         private set
@@ -48,8 +51,10 @@ internal class UsbHardwareVolume private constructor(
         val delta = clicks.coerceIn(-5, 5) * maxOf(1, 256 / step) * step
         val target = (actual + delta).coerceIn(min, max)
         if (target == Short.MIN_VALUE.toInt()) return
-        adjusted = true
-        write(target)
+        if (write(target)) {
+            adjusted = true
+            save(current)
+        }
     }
 
     fun restore() {
@@ -63,7 +68,7 @@ internal class UsbHardwareVolume private constructor(
             return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
         }
 
-        fun open(usb: UsbDeviceConnection, profile: UsbAudioProfile): UsbHardwareVolume? {
+        fun open(usb: UsbDeviceConnection, device: UsbDevice, profile: UsbAudioProfile): UsbHardwareVolume? {
             val unit = profile.volumeUnit ?: return null
             val index = (unit shl 8) or profile.control
             val legacy = profile.legacy != null
@@ -79,15 +84,18 @@ internal class UsbHardwareVolume private constructor(
             val (min, max, step) = limits
             val current = usb.volumeValue(index, if (legacy) 0x81 else 1) ?: return null
             if (min == Short.MIN_VALUE.toInt() || min >= 0 || min >= max || current !in min..max || current == Short.MIN_VALUE.toInt() || step !in 1..(max - min)) return null
-            val control = UsbHardwareVolume(usb, index, legacy, min, minOf(0, max), step, current)
-            val start = usbStartupVolume(min, step, current)
-            if (start < current) check(control.write(start)) { "DAC volume readback failed" }
+            val preference = Settings.musicDacVolume(device.vendorId, device.productId)
+            val ceiling = usbStartupVolume(min, max, step, 0)
+            val control = UsbHardwareVolume(usb, index, legacy, min, ceiling, step, current) { preference.value = it }
+            val start = usbStartupVolume(min, max, step, preference.value)
+            if (start != current) check(control.write(start)) { "DAC volume readback failed" }
             return control
         }
     }
 }
 
-internal fun usbStartupVolume(min: Int, step: Int, current: Int): Int {
-    val ceiling = maxOf(min, -40 * 256)
-    return minOf(current, min + (ceiling - min) / step * step)
+// Round down to a supported hardware step, never into positive gain.
+internal fun usbStartupVolume(min: Int, max: Int, step: Int, saved: Int): Int {
+    val target = saved.coerceIn(min, minOf(0, max))
+    return min + (target - min) / step * step
 }
