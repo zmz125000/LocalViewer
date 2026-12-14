@@ -41,7 +41,9 @@
     <string name="music_new_playlist">New playlist from queue</string>
     <string name="music_folder_hint">Add folders from the folder menu.</string>
     <string name="music_queue_action">Queue</string>
-    <string name="music_append_queue">Add current queue</string>
+    <string name="music_append_queue">Add</string>
+    <string name="music_shuffle">Shuffle</string>
+    <string name="music_reset">Reset</string>
     <string name="music_load_failed">Could not open folder</string>
     <string name="music_empty_folder">No tracks available</string>
     <string name="music_stream_warning">Remove online streams before saving.</string>

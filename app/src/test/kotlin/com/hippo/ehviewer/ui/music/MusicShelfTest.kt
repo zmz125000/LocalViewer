@@ -11,6 +11,22 @@ import org.junit.Test
 
 class MusicShelfTest {
     @Test
+    fun resetGroupsAlbumsByFirstAppearanceThenDiscTrackAndNaturalFilename() {
+        val tracks = listOf("a", "10", "b", "2", "c", "c").map {
+            MusicTrack(it, BrowseCover.Smb(1, "folder/$it"), 0, 0)
+        }
+        val tags = listOf(
+            MusicTags(album = "Z", disc = 2, number = 1),
+            MusicTags(),
+            MusicTags(album = "Z", number = 2),
+            MusicTags(),
+            MusicTags(album = "Z", number = 1),
+            MusicTags(album = "Z", number = 1),
+        )
+        assertEquals(listOf(4, 5, 2, 0, 3, 1), albumOrder(tracks, tags))
+    }
+
+    @Test
     fun suggestedNamesCombineUniqueArtistsInOrderAndAvoidUsedPlaylistNames() {
         val existing = listOf(MusicBookmark("1", "playlist-01"), MusicBookmark("2", "Artist", artist = true))
         val tags = listOf(

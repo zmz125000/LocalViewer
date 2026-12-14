@@ -53,6 +53,7 @@ import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.filterRemoteByContentMode
+import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.resolveRelative
 import com.hippo.ehviewer.library.withManualHidden
 import com.hippo.ehviewer.smb.SmbGateway
@@ -321,6 +322,18 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
     }
 }
 
+internal fun albumOrder(tracks: List<MusicTrack>, tags: List<MusicTags>): List<Int> {
+    val folders = tracks.indices.associateWith { i ->
+        if (tags[i].album.isNullOrBlank()) tracks[i].source.location()?.path?.substringBeforeLast('/', "").orEmpty() else ""
+    }
+    return groupMusicTags(tracks.indices.associateWith(tags::get), folders).flatMap { album ->
+        album.sortedWith(
+            compareBy<Int>({ tags[it].disc ?: 1 }, { tags[it].number ?: Int.MAX_VALUE })
+                .thenComparator { a, b -> naturalCompare(tracks[a].name, tracks[b].name) },
+        )
+    }
+}
+
 @Composable
 private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, close: () -> Unit, play: (List<MusicTrack>, Int) -> Unit, append: (List<MusicTrack>) -> Unit) {
     val creating = item.folder == null && item.songs == null
@@ -343,6 +356,22 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
             }
         }
     }
+    var resetting by remember { mutableStateOf(false) }
+    val resetRows = rows
+    LaunchedEffect(resetting, resetRows) {
+        if (!resetting) return@LaunchedEffect
+        val order = withContext(Dispatchers.IO) {
+            val tags = scanMusicTags(tracks.size) { tracks[it].displayTags(ProbePriority.Grouping) }
+            albumOrder(tracks, tags)
+        }
+        if (rows !== resetRows) return@LaunchedEffect
+        val sorted = order.map(resetRows::get)
+        if (sorted != rows) {
+            rows = sorted
+            edited = true
+        }
+        resetting = false
+    }
     val canSave = !edited || tracks.all { it.streamUrl == null && it.source.location() != null }
     AlertDialog(onDismissRequest = close, text = {
         Column {
@@ -352,6 +381,9 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                     val padding = PaddingValues(horizontal = 6.dp)
                     TextButton({ play(tracks, 0) }, enabled = tracks.isNotEmpty(), contentPadding = padding) {
                         Text(stringResource(com.ehviewer.core.i18n.R.string.browse_play))
+                    }
+                    TextButton({ play(tracks.shuffled(), 0) }, enabled = tracks.isNotEmpty(), contentPadding = padding) {
+                        Text(stringResource(R.string.music_shuffle))
                     }
                     TextButton({ append(tracks) }, enabled = tracks.isNotEmpty(), contentPadding = padding) {
                         Text(stringResource(R.string.music_queue_action))
@@ -363,10 +395,13 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                     }, enabled = loaded && additions.isNotEmpty(), contentPadding = padding) {
                         Text(stringResource(R.string.music_append_queue))
                     }
+                    TextButton({ resetting = true }, enabled = !resetting && tracks.size > 1, contentPadding = padding) {
+                        Text(stringResource(R.string.music_reset))
+                    }
                 }
                 when {
                     failed -> Text(stringResource(R.string.music_load_failed))
-                    !loaded -> LinearProgressIndicator()
+                    !loaded || resetting -> LinearProgressIndicator()
                     tracks.isEmpty() -> Text(stringResource(R.string.music_empty_folder))
                     !canSave -> Text(stringResource(R.string.music_stream_warning))
                 }
@@ -381,7 +416,19 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 val track = row.value
                                 val tags = rememberTags(track)
-                                Text(tags.title ?: track.name, Modifier.weight(1f).clickable { play(tracks, i) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Column(Modifier.weight(1f).clickable { play(tracks, i) }.padding(vertical = 4.dp)) {
+                                    Text(tags.caption(track.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val details = listOfNotNull(tags.artist ?: tags.albumArtist, tags.album).joinToString(" · ")
+                                    if (details.isNotBlank()) {
+                                        Text(
+                                            details,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                                 Icon(
                                     Icons.Default.DragHandle,
                                     stringResource(R.string.music_drag_track),
@@ -408,7 +455,7 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                 },
             )
             close()
-        }, enabled = name.isNotBlank() && canSave) { Text(stringResource(R.string.music_save)) }
+        }, enabled = name.isNotBlank() && canSave && !resetting) { Text(stringResource(R.string.music_save)) }
     }, dismissButton = {
         Row {
             if (!creating) {

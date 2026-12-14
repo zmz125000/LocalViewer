@@ -40,7 +40,9 @@
     <string name="music_new_playlist">キューからプレイリストを作成</string>
     <string name="music_folder_hint">フォルダのメニューから追加できます。</string>
     <string name="music_queue_action">キューに追加</string>
-    <string name="music_append_queue">現在のキューを追加</string>
+    <string name="music_append_queue">追加</string>
+    <string name="music_shuffle">シャッフル</string>
+    <string name="music_reset">リセット</string>
     <string name="music_load_failed">フォルダを開けませんでした</string>
     <string name="music_empty_folder">曲がありません</string>
     <string name="music_stream_warning">保存する前にオンラインストリームを削除してください。</string>

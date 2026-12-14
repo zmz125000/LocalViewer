@@ -40,7 +40,9 @@
     <string name="music_new_playlist">从队列新建播放列表</string>
     <string name="music_folder_hint">从文件夹菜单添加文件夹。</string>
     <string name="music_queue_action">加入队列</string>
-    <string name="music_append_queue">添加当前队列</string>
+    <string name="music_append_queue">添加</string>
+    <string name="music_shuffle">随机播放</string>
+    <string name="music_reset">重置</string>
     <string name="music_load_failed">无法打开文件夹</string>
     <string name="music_empty_folder">没有可用的曲目</string>
     <string name="music_stream_warning">请先移除在线流媒体再保存。</string>
