@@ -37,11 +37,12 @@
     <string name="music_edit_playlist">プレイリストを編集</string>
     <string name="music_new_playlist">キューからプレイリストを作成</string>
     <string name="music_folder_hint">フォルダのメニューから追加できます。</string>
-    <string name="music_append_queue">キューを追加</string>
+    <string name="music_queue_action">キューに追加</string>
+    <string name="music_append_queue">現在のキューを追加</string>
     <string name="music_load_failed">フォルダを開けませんでした</string>
     <string name="music_empty_folder">曲がありません</string>
     <string name="music_stream_warning">保存する前にオンラインストリームを削除してください。</string>
-    <string name="music_move_up">上へ移動</string>
+    <string name="music_drag_track">ドラッグして並べ替え</string>
     <string name="music_remove">削除</string>
     <string name="music_save">保存</string>
     <string name="music_title">音楽</string>

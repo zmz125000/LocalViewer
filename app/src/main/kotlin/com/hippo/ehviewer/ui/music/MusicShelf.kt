@@ -5,6 +5,8 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -12,13 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +73,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okio.Path.Companion.toPath
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Serializable
 internal data class MusicLocation(val kind: BrowseFolderId.Kind, val id: Long, val path: String) {
@@ -151,27 +155,39 @@ internal fun saveMusicFolder(context: Context, parent: BrowseFolderId, child: St
 
 internal fun MusicBookmark.appendSongs(added: List<SavedSong>): MusicBookmark = if (songs != null) copy(songs = songs + added) else copy(extras = extras + added)
 
-internal fun suggestPlaylistName(tags: MusicTags?, existing: List<MusicBookmark>): String {
+internal fun suggestPlaylistName(tags: List<MusicTags>, existing: List<MusicBookmark>): String {
     val names = existing.filterNot { it.artist }.mapTo(mutableSetOf()) { it.name.lowercase() }
-    val base = listOf(tags?.album, tags?.albumArtist, tags?.artist).firstOrNull { !it.isNullOrBlank() }?.trim()
-    if (base != null && base.lowercase() !in names) return base
-    return generateSequence(1) { it + 1 }.map { "${base ?: "playlist"}-${it.toString().padStart(2, '0')}" }.first { it.lowercase() !in names }
+    val artists = tags.mapNotNull { tag ->
+        listOf(tag.artist, tag.albumArtist).firstOrNull { !it.isNullOrBlank() }?.trim()
+    }.distinctBy { it.lowercase() }.joinToString(", ")
+    if (artists.isNotEmpty() && artists.lowercase() !in names) return artists
+    val base = artists.ifEmpty { "Playlist" }
+    return generateSequence(1) { it + 1 }.map { "$base-${it.toString().padStart(2, '0')}" }.first { it.lowercase() !in names }
 }
 
 @Composable
 internal fun PlaylistNameField(initial: String, tracks: List<MusicTrack>, name: String, change: (String) -> Unit, artist: Boolean = false) {
     var touched by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (initial.isNotEmpty()) return@LaunchedEffect
-        val rows = bookmarks(Settings.musicShelf.value)
-        change(suggestPlaylistName(null, rows))
-        val tags = tracks.firstOrNull()?.displayTags()
-        if (!touched) change(suggestPlaylistName(tags, rows))
+    LaunchedEffect(touched) {
+        if (initial.isNotEmpty() || touched) return@LaunchedEffect
+        val existing = bookmarks(Settings.musicShelf.value)
+        change(suggestPlaylistName(emptyList(), existing))
+        val tags = withContext(Dispatchers.IO) {
+            scanMusicTags(tracks.size) { tracks[it].displayTags(ProbePriority.Grouping) }
+        }
+        if (!touched) change(suggestPlaylistName(tags, existing))
     }
-    OutlinedTextField(name, {
-        touched = true
-        change(it)
-    }, singleLine = true, label = { Text(stringResource(if (artist) R.string.music_artists else R.string.music_playlists)) })
+    OutlinedTextField(
+        value = name,
+        onValueChange = {
+            touched = true
+            change(it)
+        },
+        label = { Text(stringResource(if (artist) R.string.music_artists else R.string.music_playlists)) },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    )
 }
 
 internal suspend fun MusicBookmark.loadTracks(): List<MusicTrack> = loadAlbums().flatMap { it.tracks } + extras.map(SavedSong::track)
@@ -289,14 +305,16 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
     val creating = item.folder == null && item.songs == null
     var name by remember { mutableStateOf(item.name) }
     var loaded by remember { mutableStateOf(creating) }
-    var tracks by remember { mutableStateOf(if (creating) queue else emptyList()) }
+    // Stable row IDs keep repeated copies of the same track independently draggable.
+    var rows by remember { mutableStateOf(if (creating) queue.withIndex().toList() else emptyList()) }
+    val tracks = remember(rows) { rows.map { it.value } }
     var edited by remember { mutableStateOf(creating) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(item) {
         if (!creating && !item.artist) {
             runCatching { item.loadTracks() }.onSuccess { result ->
                 loaded = true
-                tracks = result
+                rows = result.withIndex().toList()
             }.onFailure {
                 currentCoroutineContext().ensureActive()
                 failed = true
@@ -304,21 +322,24 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
         }
     }
     val canSave = !edited || tracks.all { it.streamUrl == null && it.source.location() != null }
-    AlertDialog(onDismissRequest = close, title = {
-        PlaylistNameField(item.name, tracks, name, { name = it }, item.artist)
-    }, text = {
-        if (!item.artist) {
-            Column {
-                if (tracks.isNotEmpty() || (loaded && queue.isNotEmpty())) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (tracks.isNotEmpty()) IconButton({ play(tracks, 0) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.music_play_album)) }
-                        if (tracks.isNotEmpty()) IconButton({ append(tracks) }) { Icon(Icons.Default.Add, stringResource(R.string.music_add_playlist)) }
-                        if (queue.isNotEmpty() && (!creating || tracks.isEmpty())) {
-                            TextButton({
-                                tracks = tracks + queue
-                                edited = true
-                            }) { Text(stringResource(R.string.music_append_queue)) }
-                        }
+    AlertDialog(onDismissRequest = close, text = {
+        Column {
+            PlaylistNameField(item.name, tracks, name, { name = it }, item.artist)
+            if (!item.artist) {
+                FlowRow(Modifier.fillMaxWidth()) {
+                    val padding = PaddingValues(horizontal = 6.dp)
+                    TextButton({ play(tracks, 0) }, enabled = tracks.isNotEmpty(), contentPadding = padding) {
+                        Text(stringResource(com.ehviewer.core.i18n.R.string.browse_play))
+                    }
+                    TextButton({ append(tracks) }, enabled = tracks.isNotEmpty(), contentPadding = padding) {
+                        Text(stringResource(R.string.music_queue_action))
+                    }
+                    TextButton({
+                        val nextId = (rows.maxOfOrNull { it.index } ?: -1) + 1
+                        rows = rows + queue.mapIndexed { i, track -> IndexedValue(nextId + i, track) }
+                        edited = true
+                    }, enabled = loaded && queue.isNotEmpty(), contentPadding = padding) {
+                        Text(stringResource(R.string.music_append_queue))
                     }
                 }
                 when {
@@ -327,19 +348,28 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
                     tracks.isEmpty() -> Text(stringResource(R.string.music_empty_folder))
                     !canSave -> Text(stringResource(R.string.music_stream_warning))
                 }
-                LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                    itemsIndexed(tracks) { i, track ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val tags = rememberTags(track)
-                            Text(tags.title ?: track.name, Modifier.weight(1f).clickable { play(tracks, i) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            IconButton({
-                                tracks = tracks.toMutableList().apply { add(i - 1, removeAt(i)) }
-                                edited = true
-                            }, enabled = i > 0) { Icon(Icons.Default.ArrowUpward, stringResource(R.string.music_move_up)) }
-                            IconButton({
-                                tracks = tracks.toMutableList().apply { removeAt(i) }
-                                edited = true
-                            }) { Icon(Icons.Default.Close, stringResource(R.string.music_remove)) }
+                val listState = rememberLazyListState()
+                val reorder = rememberReorderableLazyListState(listState) { from, to ->
+                    rows = rows.toMutableList().apply { add(to.index, removeAt(from.index)) }
+                    edited = true
+                }
+                LazyColumn(Modifier.heightIn(max = 300.dp), state = listState) {
+                    itemsIndexed(rows, key = { _, row -> row.index }) { i, row ->
+                        ReorderableItem(reorder, key = row.index) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val track = row.value
+                                val tags = rememberTags(track)
+                                Text(tags.title ?: track.name, Modifier.weight(1f).clickable { play(tracks, i) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Icon(
+                                    Icons.Default.DragHandle,
+                                    stringResource(R.string.music_drag_track),
+                                    Modifier.size(48.dp).draggableHandle().padding(12.dp),
+                                )
+                                IconButton({
+                                    rows = rows.toMutableList().apply { removeAt(i) }
+                                    edited = true
+                                }) { Icon(Icons.Default.Close, stringResource(R.string.music_remove)) }
+                            }
                         }
                     }
                 }

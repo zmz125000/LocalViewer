@@ -11,11 +11,12 @@
     <string name="music_edit_playlist">編輯播放清單</string>
     <string name="music_new_playlist">從佇列建立播放清單</string>
     <string name="music_folder_hint">從資料夾選單加入資料夾。</string>
-    <string name="music_append_queue">加入佇列</string>
+    <string name="music_queue_action">加入佇列</string>
+    <string name="music_append_queue">加入目前佇列</string>
     <string name="music_load_failed">無法開啟資料夾</string>
     <string name="music_empty_folder">沒有可播放的曲目</string>
     <string name="music_stream_warning">請先移除線上串流再儲存。</string>
-    <string name="music_move_up">上移</string>
+    <string name="music_drag_track">拖曳以排序</string>
     <string name="music_remove">移除</string>
     <string name="music_save">儲存</string>
     <string name="music_title">音樂</string>

@@ -38,11 +38,12 @@
     <string name="music_edit_playlist">Edit playlist</string>
     <string name="music_new_playlist">New playlist from queue</string>
     <string name="music_folder_hint">Add folders from the folder menu.</string>
-    <string name="music_append_queue">Add queue</string>
+    <string name="music_queue_action">Queue</string>
+    <string name="music_append_queue">Add current queue</string>
     <string name="music_load_failed">Could not open folder</string>
     <string name="music_empty_folder">No tracks available</string>
     <string name="music_stream_warning">Remove online streams before saving.</string>
-    <string name="music_move_up">Move up</string>
+    <string name="music_drag_track">Drag to reorder</string>
     <string name="music_remove">Remove</string>
     <string name="music_save">Save</string>
     <string name="music_title">Music</string>

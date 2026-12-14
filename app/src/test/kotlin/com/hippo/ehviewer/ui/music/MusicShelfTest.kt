@@ -11,12 +11,17 @@ import org.junit.Test
 
 class MusicShelfTest {
     @Test
-    fun suggestedNamesPreferAlbumThenArtistAndAvoidUsedPlaylistNames() {
-        val existing = listOf(MusicBookmark("1", "Playlist-01"), MusicBookmark("2", "Artist", artist = true))
-        assertEquals("Album", suggestPlaylistName(MusicTags(album = " Album ", artist = "Artist"), existing))
-        assertEquals("Artist", suggestPlaylistName(MusicTags(artist = "Artist"), existing))
-        assertEquals("playlist-02", suggestPlaylistName(null, existing))
-        assertEquals("playlist-01", suggestPlaylistName(MusicTags(album = "  "), emptyList()))
+    fun suggestedNamesCombineUniqueArtistsInOrderAndAvoidUsedPlaylistNames() {
+        val existing = listOf(MusicBookmark("1", "playlist-01"), MusicBookmark("2", "Artist", artist = true))
+        val tags = listOf(
+            MusicTags(album = "Abbey Road", artist = " The Beatles "),
+            MusicTags(artist = " ", albumArtist = "Beethoven"),
+            MusicTags(artist = "the beatles"),
+        )
+        assertEquals("The Beatles, Beethoven", suggestPlaylistName(tags, existing))
+        assertEquals("Artist", suggestPlaylistName(listOf(MusicTags(artist = "Artist")), existing))
+        assertEquals("Playlist-02", suggestPlaylistName(emptyList(), existing))
+        assertEquals("Playlist-01", suggestPlaylistName(listOf(MusicTags(artist = "  ")), emptyList()))
     }
 
     @Test
