@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.music
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,7 @@ import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.LocalFolderListing
+import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.filterRemoteByContentMode
 import com.hippo.ehviewer.library.resolveRelative
@@ -109,6 +111,15 @@ internal data class MusicBookmark(
     val songs: List<SavedSong>? = null,
 )
 
+internal fun MusicBookmark.folderTarget(): LocalHistoryTarget {
+    val location = requireNotNull(folder)
+    return when (location.kind) {
+        BrowseFolderId.Kind.Local -> LocalHistoryTarget.LocalBrowseFolder(location.id, relative)
+        BrowseFolderId.Kind.Smb -> LocalHistoryTarget.SmbBrowseFolder(location.id, relative)
+        BrowseFolderId.Kind.WebDav -> LocalHistoryTarget.WebDavBrowseFolder(location.id, relative)
+    }
+}
+
 private fun bookmarks(raw: String): List<MusicBookmark> = if (raw.isBlank()) emptyList() else runCatching { Json.decodeFromString<List<MusicBookmark>>(raw) }.getOrDefault(emptyList())
 
 private fun updateShelf(item: MusicBookmark, remove: Boolean = false) {
@@ -155,14 +166,18 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
             val artwork = if (dir.isEmpty()) cover else children.first().promotedMusic?.cover?.let { "$dir/$it" }
             val tracks = children.map { MusicTrack(it.name, source(it.fileName), it.size, it.lastModifiedMs, artwork?.let(::source), folderKey = key) }
             val (lists, audio) = tracks.partition { isPlaylist(it.name) }
-            val tags = audio.associateWith { it.readTags(ProbePriority.Grouping) }
+            val cueSheets = lists.filter { it.name.endsWith(".cue", true) }.mapNotNull { it.readCueSheet(audio) }
+            val cueAlbums = cueSheets.filter { it.isSingleFileCue }
+            addAll(if (audio.isEmpty()) cueSheets else cueAlbums)
+            val ripSources = cueAlbums.mapTo(mutableSetOf()) { it.tracks.first().source }
+            val tags = audio.filterNot { it.source in ripSources }.associateWith { it.readTags(ProbePriority.Grouping) }
             for (album in groupMusicTags(tags)) {
                 val first = album.first()
                 val tag = tags.getValue(first)
                 add(first.embeddedAlbum(tag) ?: MusicAlbum(tag.albumTitle(dir.ifEmpty { name }), album))
             }
             for (list in lists) {
-                if (audio.isNotEmpty() && !list.isDisc) continue
+                if (list.name.endsWith(".cue", true) || (audio.isNotEmpty() && !list.isDisc)) continue
                 runCatching { list.loadPlaylist(audio) }.onSuccess { add(it) }
                 currentCoroutineContext().ensureActive()
             }
@@ -172,6 +187,7 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
 
 @Composable
 internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
+    val openFolder = LocalOpenMusicFolder.current
     val raw by Settings.musicShelf.collectAsState()
     val rows = remember(raw) { bookmarks(raw) }
     var selected by remember { mutableStateOf<MusicBookmark?>(null) }
@@ -191,7 +207,17 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
             val section = rows.filter { it.artist == artist }
             if (section.isEmpty()) item { Text(stringResource(R.string.music_folder_hint), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall) }
             itemsIndexed(section, key = { _, row -> row.key }) { _, row ->
-                Text(row.name, Modifier.fillMaxWidth().clickable { selected = row }.padding(10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    row.name,
+                    Modifier.fillMaxWidth().combinedClickable(
+                        onClick = {
+                            if (row.artist && openFolder != null) openFolder(row.folderTarget()) else selected = row
+                        },
+                        onLongClick = if (row.artist) ({ selected = row }) else null,
+                    ).padding(10.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -215,7 +241,7 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
     var edited by remember { mutableStateOf(creating) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(item) {
-        if (!creating) {
+        if (!creating && !item.artist) {
             runCatching { item.loadAlbums() }.onSuccess { result ->
                 albums = result
                 tracks = result.flatMap { it.tracks }
@@ -229,34 +255,27 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
     AlertDialog(onDismissRequest = close, title = {
         OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(if (item.artist) R.string.music_artists else R.string.music_playlists)) })
     }, text = {
-        Column {
-            if (tracks.isNotEmpty() || (!item.artist && (creating || albums != null) && queue.isNotEmpty())) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (tracks.isNotEmpty()) IconButton({ play(tracks, 0) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.music_play_album)) }
-                    if (tracks.isNotEmpty()) IconButton({ append(tracks) }) { Icon(Icons.Default.Add, stringResource(R.string.music_add_playlist)) }
-                    if (!item.artist && queue.isNotEmpty() && (!creating || tracks.isEmpty())) {
-                        TextButton({
-                            tracks = tracks + queue
-                            edited = true
-                        }) { Text(stringResource(R.string.music_append_queue)) }
-                    }
-                }
-            }
-            when {
-                failed -> Text(stringResource(R.string.music_load_failed))
-                !creating && albums == null -> LinearProgressIndicator()
-                tracks.isEmpty() -> Text(stringResource(R.string.music_empty_folder))
-                !canSave -> Text(stringResource(R.string.music_stream_warning))
-            }
-            LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                if (item.artist) {
-                    itemsIndexed(albums.orEmpty()) { _, album ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(album.title, Modifier.weight(1f).clickable { play(album.tracks, 0) }.padding(vertical = 12.dp))
-                            IconButton({ append(album.tracks) }) { Icon(Icons.Default.Add, stringResource(R.string.music_add_album)) }
+        if (!item.artist) {
+            Column {
+                if (tracks.isNotEmpty() || ((creating || albums != null) && queue.isNotEmpty())) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (tracks.isNotEmpty()) IconButton({ play(tracks, 0) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.music_play_album)) }
+                        if (tracks.isNotEmpty()) IconButton({ append(tracks) }) { Icon(Icons.Default.Add, stringResource(R.string.music_add_playlist)) }
+                        if (queue.isNotEmpty() && (!creating || tracks.isEmpty())) {
+                            TextButton({
+                                tracks = tracks + queue
+                                edited = true
+                            }) { Text(stringResource(R.string.music_append_queue)) }
                         }
                     }
-                } else {
+                }
+                when {
+                    failed -> Text(stringResource(R.string.music_load_failed))
+                    !creating && albums == null -> LinearProgressIndicator()
+                    tracks.isEmpty() -> Text(stringResource(R.string.music_empty_folder))
+                    !canSave -> Text(stringResource(R.string.music_stream_warning))
+                }
+                LazyColumn(Modifier.heightIn(max = 300.dp)) {
                     itemsIndexed(tracks) { i, track ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val tags = rememberTags(track)

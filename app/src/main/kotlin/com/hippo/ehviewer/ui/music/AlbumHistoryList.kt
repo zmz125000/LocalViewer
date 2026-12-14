@@ -31,7 +31,6 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.
     val openFolder = LocalOpenMusicFolder.current
     Column(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
         if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (player.albumUnavailable) Text(stringResource(com.ehviewer.core.i18n.R.string.history_unavailable))
         if (rows.isEmpty()) Text(stringResource(R.string.music_no_albums))
         LazyColumn(Modifier.fillMaxWidth()) {
             items(rows, key = { it.gid }) { album ->

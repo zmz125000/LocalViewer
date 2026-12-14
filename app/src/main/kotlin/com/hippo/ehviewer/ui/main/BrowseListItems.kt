@@ -1505,10 +1505,12 @@ fun BrowseFileGridItem(
     highlighted: Boolean = false,
     artwork: (@Composable () -> Unit)? = null,
     musicDetails: String? = null,
+    onCaptionLongClick: (() -> Unit)? = null,
 ) {
     BrowseGridCell(
         name = name,
         musicDetails = musicDetails,
+        onCaptionLongClick = onCaptionLongClick,
         onClick = onClick,
         onLongClick = onLongClick ?: onClick,
         modifier = modifier,
@@ -1541,9 +1543,10 @@ private fun BrowseGridCell(
     highlighted: Boolean = false,
     isGallery: Boolean = false,
     musicDetails: String? = null,
+    onCaptionLongClick: (() -> Unit)? = null,
 ) {
     if (Settings.gridCards.collectAsState().value) {
-        BrowseGridCellCard(name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails)
+        BrowseGridCellCard(name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails, onCaptionLongClick)
         return
     }
     val longClick = onLongClick ?: onClick
@@ -1587,7 +1590,7 @@ private fun BrowseGridCell(
                     actions = overflow,
                     placement = BrowseOverflowPlacement.GridBottomEnd,
                     modifier = Modifier.fillMaxWidth(),
-                    triggerLongClick = if (overflow.selectKey != null) {
+                    triggerLongClick = onCaptionLongClick ?: if (overflow.selectKey != null) {
                         { FolderSelectHost.current?.enter(overflow.toPick()) }
                     } else {
                         null
@@ -2501,6 +2504,7 @@ private fun BrowseGridCellCard(
     highlighted: Boolean = false,
     isGallery: Boolean = false,
     musicDetails: String? = null,
+    onCaptionLongClick: (() -> Unit)? = null,
 ) {
     val longClick = onLongClick ?: onClick
     val tap = folderSelectTap(overflow)
@@ -2539,7 +2543,17 @@ private fun BrowseGridCellCard(
                         .padding(vertical = namePadBottom),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GridCaption(name, musicDetails, captionMaxLines, TextAlign.Start, Modifier.weight(1f))
+                    val caption = if (tap == null && onCaptionLongClick != null) {
+                        Modifier.weight(1f).combinedClickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onClick,
+                            onLongClick = onCaptionLongClick,
+                        )
+                    } else {
+                        Modifier.weight(1f)
+                    }
+                    GridCaption(name, musicDetails, captionMaxLines, TextAlign.Start, caption)
                     overflow?.let { actions ->
                         BrowseItemOverflowButton(
                             actions = actions,

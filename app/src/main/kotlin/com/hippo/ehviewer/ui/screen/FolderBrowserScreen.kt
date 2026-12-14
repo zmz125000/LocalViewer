@@ -3470,7 +3470,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
                                             folderTracks = music.siblings(song),
-                                            cueAlbum = music.cueAlbums[entry],
+                                            cueSheet = music.cueSheets[entry],
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.path, entry.relativeName, entry.size, entry.lastModifiedMs),
                                         )

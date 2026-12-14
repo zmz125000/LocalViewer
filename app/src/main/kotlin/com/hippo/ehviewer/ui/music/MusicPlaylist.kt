@@ -2,9 +2,14 @@ package com.hippo.ehviewer.ui.music
 
 import android.util.Xml
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.library.ExplorerWindows
+import com.hippo.ehviewer.library.TransferFiles
+import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.library.document.TextCharset
 import com.hippo.ehviewer.ui.main.BrowseCover
 import java.net.URI
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okio.Path.Companion.toPath
 import org.xmlpull.v1.XmlPullParser
 
@@ -139,6 +144,7 @@ internal fun parsePlaylist(extension: String, text: String): List<PlaylistEntry>
 
 internal suspend fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
     if (isDisc) return requireNotNull(embeddedAlbum(readTags(ProbePriority.Playback)))
+    if (name.endsWith(".cue", true)) return requireNotNull(readCueSheet(siblings))
     return resolvePlaylist(siblings, readPlaylistEntries())
 }
 
@@ -147,7 +153,40 @@ internal fun singleFileCue(entries: List<PlaylistEntry>): Boolean {
     return path.isNotBlank() && entries.all { it.path == path }
 }
 
-internal fun MusicTrack.readPlaylistEntries(): List<PlaylistEntry> {
+internal suspend fun MusicTrack.readCueSheet(siblings: List<MusicTrack>): MusicAlbum? = runCatching {
+    resolveCueSheet(siblings, readPlaylistEntries()) { source ->
+        val location = when (source) {
+            is BrowseCover.Local -> TransferLocation(ExplorerWindows.Kind.Local, 0, source.path.toString())
+            is BrowseCover.Smb -> TransferLocation(ExplorerWindows.Kind.Smb, source.sourceId, source.remoteRelativeFile)
+            is BrowseCover.WebDav -> TransferLocation(ExplorerWindows.Kind.WebDav, source.sourceId, source.remoteRelativeFile)
+            else -> return@resolveCueSheet false
+        }
+        TransferFiles.exists(location)
+    }
+}.onFailure { currentCoroutineContext().ensureActive() }.getOrNull()
+
+internal suspend fun MusicTrack.resolveCueSheet(
+    siblings: List<MusicTrack>,
+    entries: List<PlaylistEntry>,
+    exists: suspend (BrowseCover) -> Boolean,
+): MusicAlbum? {
+    if (entries.isEmpty()) return null
+    val sheet = resolvePlaylist(siblings, entries)
+    if (sheet.tracks.size != entries.size) return null
+    // Resolve converted rips first. Only paths outside the sibling listing need extra I/O.
+    val known = siblings.mapTo(mutableSetOf()) { it.source }
+    for (track in sheet.tracks) {
+        if (track.streamUrl != null || !known.add(track.source)) continue
+        val path = requireNotNull(track.entry).path.replace('\\', '/').removePrefix("./")
+        if ('/' !in path || !exists(track.source)) return null
+    }
+    return sheet
+}
+
+internal val MusicAlbum.isSingleFileCue: Boolean
+    get() = singleFileCue(tracks.mapNotNull { it.entry })
+
+private fun MusicTrack.readPlaylistEntries(): List<PlaylistEntry> {
     val bytes = open().use { file ->
         require(file.size in 1..4_194_304L)
         val data = ByteArray(file.size.toInt())

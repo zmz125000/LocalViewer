@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.ui.music
 
+import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.ui.main.BrowseCover
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -8,6 +10,15 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MusicShelfTest {
+    @Test
+    fun artistShortcutOpensTheSavedDirectoryEvenAfterRenaming() {
+        val dir = "Music/Artist"
+        fun shortcut(kind: BrowseFolderId.Kind) = MusicBookmark("key", "Alias", MusicLocation(kind, 7, "/root/$dir"), dir, artist = true).folderTarget()
+        assertEquals(LocalHistoryTarget.LocalBrowseFolder(7, dir), shortcut(BrowseFolderId.Kind.Local))
+        assertEquals(LocalHistoryTarget.SmbBrowseFolder(7, dir), shortcut(BrowseFolderId.Kind.Smb))
+        assertEquals(LocalHistoryTarget.WebDavBrowseFolder(7, dir), shortcut(BrowseFolderId.Kind.WebDav))
+    }
+
     @Test
     fun groupingUsesAlbumDiscTrackAndParentForUntaggedFiles() {
         val tags = linkedMapOf(

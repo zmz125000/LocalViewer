@@ -117,6 +117,11 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val expanded = player.expanded
     var shelf by remember(player) { mutableStateOf(false) }
     LaunchedEffect(expanded) { if (!expanded) shelf = false }
+    val musicTap = Modifier.clickable(interactionSource = null, indication = null) {
+        player.showAlbums = false
+        shelf = true
+        player.expanded = true
+    }.padding(vertical = 12.dp, horizontal = 6.dp)
     val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
     val engine = player.engine
@@ -208,7 +213,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     onDragEnd = {
                         if (distance < -36.dp.toPx()) {
                             shelf = !player.expanded || !shelf
-                            player.showAlbums = false
+                            player.showAlbums = !shelf && player.queue.isEmpty()
                             player.expanded = true
                         } else if (distance > 36.dp.toPx()) {
                             player.expanded = false
@@ -234,20 +239,23 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
             if (track == null) {
-                if (expanded && shelf) {
-                    MusicShelf(player, Modifier.fillMaxWidth().heightIn(max = 200.dp))
-                } else if (expanded && player.showAlbums) {
-                    if (albums == null) {
-                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                    } else {
-                        AlbumHistoryList(player, requireNotNull(albums))
+                AnimatedVisibility(visible = expanded && (shelf || player.showAlbums), modifier = Modifier.weight(1f, fill = false)) {
+                    AnimatedContent(shelf, label = "Empty player lists") { music ->
+                        if (music) {
+                            MusicShelf(player, Modifier.fillMaxWidth().heightIn(max = 200.dp))
+                        } else {
+                            val rows = albums
+                            if (rows == null) {
+                                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                            } else {
+                                AlbumHistoryList(player, rows)
+                            }
+                        }
                     }
-                } else if (expanded) {
-                    Text(stringResource(R.string.music_empty_folder), Modifier.padding(8.dp))
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     AlbumButton(player, shelf) { shelf = false }
-                    Text(stringResource(R.string.music_player), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.music_player), modifier = musicTap, style = MaterialTheme.typography.titleSmall)
                     PlayerSettings(player)
                 }
                 return@Column
@@ -404,7 +412,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
                     Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
                 }
-                Text("${player.index + 1} / ${queue.size}", style = MaterialTheme.typography.labelMedium)
+                Text("${player.index + 1} / ${queue.size}", modifier = musicTap, style = MaterialTheme.typography.labelMedium)
                 IconButton(onClick = { player.select(player.index + 1) }, enabled = player.index < queue.lastIndex) {
                     Icon(Icons.Rounded.SkipNext, stringResource(R.string.music_next))
                 }

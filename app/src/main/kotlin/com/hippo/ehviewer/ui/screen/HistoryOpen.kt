@@ -864,6 +864,31 @@ fun openHistoryRecord(
 }
 
 context(_: DestinationsNavigator)
+internal suspend fun openMusicFolder(
+    target: LocalHistoryTarget,
+    fromHistory: Boolean,
+    fromLibrary: Boolean,
+): Boolean {
+    when (target) {
+        is LocalHistoryTarget.LocalBrowseFolder -> {
+            val root = withIOContext { LocalLibrary.loadRoot(target.rootId) } ?: return false
+            val path = LocalLibrary.rootPath(root) ?: return false
+            openLocalBrowseDir(root.id, root.displayName, path, target.relativePath, root.prefersMediaStore, fromHistory, fromLibrary)
+        }
+        is LocalHistoryTarget.SmbBrowseFolder -> {
+            val source = withIOContext { SmbRepository.load(target.sourceId) } ?: return false
+            openSmbBrowseDir(source.id, target.relativePath, fromHistory, fromLibrary)
+        }
+        is LocalHistoryTarget.WebDavBrowseFolder -> {
+            val source = withIOContext { WebDavRepository.load(target.sourceId) } ?: return false
+            openWebDavBrowseDir(source.id, target.relativePath, fromHistory, fromLibrary)
+        }
+        else -> return openFileParent(target, fromHistory, fromLibrary)
+    }
+    return true
+}
+
+context(_: DestinationsNavigator)
 internal suspend fun openFileParent(
     target: LocalHistoryTarget,
     fromHistory: Boolean,

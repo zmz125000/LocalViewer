@@ -157,8 +157,6 @@ internal class MusicPlayer(
     private var albumJob: Job? = null
     var loadingAlbum by mutableStateOf(false)
         private set
-    var albumUnavailable by mutableStateOf(false)
-        private set
 
     // A menu open restores the latest visible album without starting playback.
     fun loadAlbum(album: com.ehviewer.core.model.GalleryInfo?, append: Boolean = false) {
@@ -171,7 +169,9 @@ internal class MusicPlayer(
                     runCatching { MusicHistory.reopen(row) }.getOrNull()
                 }
                 when {
-                    tracks.isNullOrEmpty() -> albumUnavailable = true
+                    tracks.isNullOrEmpty() -> if (album != null) {
+                        android.widget.Toast.makeText(context, com.ehviewer.core.i18n.R.string.history_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                    }
                     append && queue.isNotEmpty() -> appendTracks(tracks)
                     else -> {
                         albumJob = null
@@ -189,7 +189,6 @@ internal class MusicPlayer(
     private fun cancelAlbumLoad() {
         albumJob?.cancel()
         albumJob = null
-        albumUnavailable = false
         loadingAlbum = false
     }
 

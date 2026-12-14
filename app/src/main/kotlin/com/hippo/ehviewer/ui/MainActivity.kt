@@ -178,7 +178,7 @@ import com.hippo.ehviewer.ui.screen.ExplorerSidePanelHost
 import com.hippo.ehviewer.ui.screen.FolderExitHistoryActions
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import com.hippo.ehviewer.ui.screen.LocalFolderExitHistory
-import com.hippo.ehviewer.ui.screen.openFileParent
+import com.hippo.ehviewer.ui.screen.openMusicFolder
 import com.hippo.ehviewer.ui.screen.openSelectionPlace
 import com.hippo.ehviewer.ui.screen.toggleHistorySection
 import com.hippo.ehviewer.ui.screen.toggleLibraryFlattenMode
@@ -846,7 +846,7 @@ class MainActivity : AppCompatActivity() {
                     musicPlayer.expanded = false
                     scope.launch {
                         val opened = with(navigator) {
-                            openFileParent(
+                            openMusicFolder(
                                 target,
                                 fromHistory = selectedTab == HistoryScreenDestination,
                                 fromLibrary = selectedTab == LibraryScreenDestination,
