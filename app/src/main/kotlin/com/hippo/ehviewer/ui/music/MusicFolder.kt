@@ -76,11 +76,16 @@ internal suspend fun MusicTrack.readTags(priority: ProbePriority = ProbePriority
 }
 
 private suspend fun MusicTrack.cachedTags(): MusicTags? {
-    val cached = cache.get(this) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
+    val memory = cache.get(this) ?: if (preferEmbedded) cache.get(copy(preferEmbedded = false)) else null
+    val cached = memory ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
         ?.takeIf { it.size == size && it.modified == modified }?.tags ?: return null
     val reuse = Settings.musicReuseAlbumCover.value
-    if (reuse && cover != null) return cached.copy(art = null)
-    if (cached.reusedArt && (!reuse || cached.art == null)) return null
+    if (reuse && useFolderCover) return cached.copy(art = null)
+    if (reuse && cached.reusedArt && cached.art == null) {
+        val path = albumCovers.cachedArt(this, cached) ?: return null
+        return cached.copy(art = path).also { cache.put(this, it) }
+    }
+    if (cached.reusedArt && !reuse) return null
     if (cached.art != null && !File(cached.art).isFile) return null
     if (reuse && cached.art != null && !cached.reusedArt) albumCovers.remember(this, cached)
     cache.put(this, cached)
@@ -206,6 +211,20 @@ internal class MusicFolder<T>(
     fun fileFor(track: MusicTrack): T? = if (track.streamUrl == null) entriesBySource[track.source] else null
 }
 
+// Count actual tag groups per physical folder, even when the view lists individual files.
+internal fun <T> Map<T, MusicTrack>.withAlbumCovers(groups: List<List<T>>): Map<T, MusicTrack> {
+    val covers = mutableSetOf<BrowseCover>()
+    val mixed = mutableSetOf<BrowseCover>()
+    for (group in groups) {
+        val cover = get(group.firstOrNull())?.cover ?: continue
+        if (!covers.add(cover)) mixed.add(cover)
+    }
+    if (mixed.isEmpty()) return this
+    return mapValues { (_, track) ->
+        if (track.cover in mixed) track.copy(preferEmbedded = true) else track
+    }
+}
+
 private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, String>, progress: MusicScanProgress): List<List<T>> = buildList {
     // The same physical album can appear in its own directory or promoted into its parent.
     for (entries in songs.entries.groupBy { promoted[it.key] }.values) {
@@ -306,16 +325,27 @@ internal fun <T> rememberMusicFolder(
                 songs.keys.map { listOf(it) }
             }
         }
+        val resolved = remember(result) { result?.let { tracks.withAlbumCovers(it) } ?: tracks }
         remember(group, result, cuePreviews) {
             val groups = if (group) result ?: initial else initial
             val ready = (group && result != null) || songs.size <= 1
             val grouped = preview || (group && ready && groups.size > 1)
-            MusicFolder(tracks, groups, enabled, grouped, !ready, promoted, cuePreviews.orEmpty(), fileListing)
+            val previews = cuePreviews.orEmpty().mapValues { (file, preview) ->
+                val album = preview.album
+                if (album == null || resolved[file]?.preferEmbedded != true) return@mapValues preview
+                CuePreview(album.preferEmbeddedArt())
+            }
+            MusicFolder(resolved, groups, enabled, grouped, !ready, promoted, previews, fileListing)
         }
     }
 }
 
-internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>, val folderTracks: List<MusicTrack> = tracks)
+internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>, val folderTracks: List<MusicTrack> = tracks) {
+    fun preferEmbeddedArt(): MusicAlbum {
+        val songs = tracks.map { it.copy(preferEmbedded = true) }
+        return copy(tracks = songs, folderTracks = if (folderTracks === tracks) songs else folderTracks.map { it.copy(preferEmbedded = true) })
+    }
+}
 
 internal fun <T> LazyGridScope.musicAlbums(
     folder: MusicFolder<T>,
@@ -381,7 +411,9 @@ internal fun MusicCell(
     val embedded = cue ?: remember(track, tags) { track.embeddedAlbum(tags) }
     val cueTags = cue?.let { rememberTags(it.tracks.first(), enabled) }
     val artwork: @Composable (Modifier) -> Unit = { mod ->
-        if (cue == null || !enabled) {
+        if (track.preferEmbedded && cueTags?.art != null) {
+            MusicArt(cueTags.art, mod, track.cover)
+        } else if (cue == null || !enabled) {
             MusicArt(tags.art, mod, track.cover.takeIf { enabled })
         } else {
             val first = cue.tracks.first()

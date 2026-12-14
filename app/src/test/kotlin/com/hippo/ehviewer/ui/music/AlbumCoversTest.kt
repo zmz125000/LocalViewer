@@ -16,6 +16,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlbumCoversTest {
+    @Test
+    fun mixedFoldersPreferEmbeddedArtAndKeepFolderFallback() = runBlocking {
+        val covers = AlbumCovers()
+        val folder = BrowseCover.Smb(1, "mixed/cover.jpg")
+        val tracks = (1..4).associateWith {
+            val dir = if (it == 4) "single" else "mixed"
+            MusicTrack("$it.flac", BrowseCover.Smb(1, "$dir/$it.flac"), 0, 0, BrowseCover.Smb(1, "$dir/cover.jpg"))
+        }
+        val resolved = tracks.withAlbumCovers(listOf(listOf(1, 2), listOf(3), listOf(4)))
+        val tags = MusicTags(album = "First")
+        val image = createTempFile().toFile()
+        try {
+            assertEquals(image.path, covers.resolve(resolved.getValue(1), tags, true) { image.path }.art)
+            assertEquals(image.path, covers.resolve(resolved.getValue(2), tags, true) { error("Repeated read") }.art)
+            assertNull(covers.resolve(resolved.getValue(3), MusicTags(album = "Other"), true) { null }.art)
+            assertEquals(folder, resolved.getValue(3).cover)
+            assertNull(covers.resolve(resolved.getValue(4), tags, true) { error("Single album") }.art)
+        } finally {
+            image.delete()
+        }
+    }
+
     private class Source(private val bytes: ByteArray, private val picture: IntRange) : ArchiveByteSource {
         var transferred = 0
         var readPicture = false

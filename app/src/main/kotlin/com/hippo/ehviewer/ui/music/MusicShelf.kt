@@ -95,7 +95,7 @@ private fun BrowseCover.location() = when (this) {
 }
 
 @Serializable
-internal data class SavedSong(val file: MusicLocation, val entry: PlaylistEntry?, val cover: MusicLocation?, val playlist: MusicLocation?) {
+internal data class SavedSong(val file: MusicLocation, val entry: PlaylistEntry?, val cover: MusicLocation?, val playlist: MusicLocation?, val preferEmbedded: Boolean = false) {
     fun track() = MusicTrack(
         file.path.substringAfterLast('/'),
         file.source(),
@@ -103,13 +103,14 @@ internal data class SavedSong(val file: MusicLocation, val entry: PlaylistEntry?
         0,
         cover?.source(),
         entry,
+        preferEmbedded = preferEmbedded,
         playlist = playlist?.let { MusicTrack(it.path.substringAfterLast('/'), it.source(), 0, 0) },
     )
 }
 
 internal fun MusicTrack.savedSong(): SavedSong? {
     if (streamUrl != null) return null
-    return SavedSong(source.location() ?: return null, entry?.copy(path = name), cover?.location(), playlist?.source?.location())
+    return SavedSong(source.location() ?: return null, entry?.copy(path = name), cover?.location(), playlist?.source?.location(), preferEmbedded)
 }
 
 @Serializable
@@ -236,13 +237,18 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
             val tracks = children.map { MusicTrack(it.name, source(it.fileName), it.size, it.lastModifiedMs, artwork?.let(::source), folderKey = key) }
             val (lists, audio) = tracks.partition { isPlaylist(it.name) }
             val cueAlbums = if (audio.isEmpty()) emptyList() else lists.filter { it.name.endsWith(".cue", true) }.mapNotNull { it.scanCue(audio)?.album }
-            addAll(cueAlbums)
             val ripSources = cueAlbums.mapTo(mutableSetOf()) { it.tracks.first().source }
             val tags = audio.filterNot { it.source in ripSources }.associateWith { it.readTags(ProbePriority.Grouping) }
-            for (album in groupMusicTags(tags)) {
+            val albums = groupMusicTags(tags)
+            val mixed = artwork != null && albums.size + cueAlbums.size > 1
+            fun addAlbum(album: MusicAlbum) {
+                add(if (mixed) album.preferEmbeddedArt() else album)
+            }
+            cueAlbums.forEach(::addAlbum)
+            for (album in albums) {
                 val first = album.first()
                 val tag = tags.getValue(first)
-                add(first.embeddedAlbum(tag) ?: MusicAlbum(tag.albumTitle(dir.ifEmpty { name }), album))
+                addAlbum(first.embeddedAlbum(tag) ?: MusicAlbum(tag.albumTitle(dir.ifEmpty { name }), album))
             }
             for (list in lists) {
                 if (audio.isNotEmpty() && !list.isDisc) continue

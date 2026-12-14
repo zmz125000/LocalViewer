@@ -34,7 +34,9 @@ internal data class MusicTrack(
     val streamUrl: String? = null,
     val playlist: MusicTrack? = null,
     val folderKey: com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey? = null,
+    val preferEmbedded: Boolean = false,
 ) {
+    val useFolderCover get() = cover != null && !preferEmbedded
 
     fun open(sticky: Boolean = false, readahead: Boolean = true): ArchiveByteSource = when (source) {
         is BrowseCover.Local -> openLocalArchiveByteSource(source.path) ?: throw IOException(name)

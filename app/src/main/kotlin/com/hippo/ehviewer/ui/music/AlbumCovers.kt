@@ -33,14 +33,19 @@ internal class AlbumCovers {
         }
     }
 
+    fun cachedArt(track: MusicTrack, tags: MusicTags): String? {
+        val key = track.albumKey(tags) ?: return null
+        return synchronized(paths) { paths[key] }?.takeIf { File(it).isFile }
+    }
+
     suspend fun resolve(track: MusicTrack, tags: MusicTags, reuse: Boolean, extract: suspend () -> String?): MusicTags {
         if (!reuse) return tags.copy(art = extract())
-        if (track.cover != null) return tags.copy(reusedArt = true)
+        if (track.useFolderCover) return tags.copy(reusedArt = true)
         val key = track.albumKey(tags) ?: return tags.copy(art = extract())
         // Concurrent tag workers may finish the same album's text fields together.
         return locks[key.hashCode() and (locks.size - 1)].withLock {
-            val path = synchronized(paths) { paths[key] }
-            if (path != null && File(path).isFile) {
+            val path = cachedArt(track, tags)
+            if (path != null) {
                 tags.copy(art = path, reusedArt = true)
             } else {
                 tags.copy(art = extract()).also { remember(track, it) }
