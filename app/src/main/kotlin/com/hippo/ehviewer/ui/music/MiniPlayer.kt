@@ -207,10 +207,11 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     onDragStart = { distance = 0f },
                     onDragEnd = {
                         if (distance < -36.dp.toPx()) {
+                            shelf = !player.expanded || !shelf
+                            player.showAlbums = false
                             player.expanded = true
-                            shelf = true
                         } else if (distance > 36.dp.toPx()) {
-                            if (shelf) shelf = false else player.expanded = false
+                            player.expanded = false
                         }
                     },
                 ) { change, delta ->
@@ -241,6 +242,8 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     } else {
                         AlbumHistoryList(player, requireNotNull(albums))
                     }
+                } else if (expanded) {
+                    Text(stringResource(R.string.music_empty_folder), Modifier.padding(8.dp))
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     AlbumButton(player, shelf) { shelf = false }
