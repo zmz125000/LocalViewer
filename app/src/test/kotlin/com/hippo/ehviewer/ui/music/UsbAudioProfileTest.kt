@@ -58,4 +58,51 @@ class UsbAudioProfileTest {
             for (size in raw.indices) assertTrue(usbAudioProfiles(raw.copyOf(size)).isEmpty())
         }
     }
+
+    @Test
+    fun uac1StereoWithEndpointRateAndMasterVolume() {
+        val raw = byteArrayOf(
+            9, 4, 0, 0, 0, 1, 1, 0, 0,
+            10, 0x24, 6, 5, 1, 1, 2, 0, 0, 0,
+            9, 4, 1, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 1, 0, 1, 0,
+            14, 0x24, 2, 1, 2, 2, 16, 2, 68, -84, 0, -128, -69, 0,
+            9, 5, 1, 9, -64, 0, 1, 0, 0,
+            7, 0x25, 1, 1, 0, 0, 0,
+        )
+        val profile = usbAudioProfiles(raw).single()
+        val legacy = requireNotNull(profile.legacy)
+        assertTrue(legacy.programmable && legacy.accepts(44100) && legacy.accepts(48000))
+        assertTrue(!legacy.accepts(96000))
+        assertEquals(5, profile.volumeUnit)
+        assertTrue(UsbLegacyRates(listOf(44100, 96000), true, true).accepts(88200))
+    }
+
+    @Test
+    fun implicitFeedbackRequiresDeclaredPairAndSharedClock() {
+        val raw = descriptors(false)
+        val control = raw.copyOfRange(0, 26)
+        val playback = raw.copyOfRange(26, raw.size - 7)
+        val capture = playback.copyOf().apply {
+            this[2] = 2
+            this[12] = 3
+            this[size - 5] = -127
+            this[size - 4] = 0x25
+        }
+        val terminal = byteArrayOf(12, 0x24, 3, 3, 1, 1, 0, 2, 9, 0, 0, 0)
+        fun parse() = usbAudioProfiles(control + terminal + playback + capture)
+        assertEquals(129, parse().single().implicit?.endpoint)
+        terminal[8] = 8
+        assertTrue(parse().isEmpty())
+        terminal[8] = 9
+        capture[capture.size - 4] = 5
+        assertTrue(parse().isEmpty())
+    }
+
+    @Test
+    fun startupVolumeDoesNotIncreaseQuietOutputs() {
+        assertEquals(-40 * 256, usbStartupVolume(-96 * 256, 128, 0))
+        assertEquals(-55 * 256, usbStartupVolume(-96 * 256, 128, -55 * 256))
+        assertEquals(-42 * 256, usbStartupVolume(-90 * 256, 3 * 256, -3 * 256))
+    }
 }

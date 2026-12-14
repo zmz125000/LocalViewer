@@ -49,4 +49,23 @@ class UsbDirectProcessorTest {
         assertEquals(listOf(C.ENCODING_PCM_32BIT), directEncodings(C.ENCODING_PCM_32BIT))
         assertEquals(false, C.ENCODING_PCM_16BIT in directEncodings(C.ENCODING_PCM_24BIT))
     }
+
+    @Test
+    fun dopMarkersContinueAcrossBuffersAndUseTheHighByte() {
+        for (width in 3..4) {
+            val data = ByteBuffer.allocate(width * 4)
+            var marker = 5
+            repeat(2) {
+                marker = packDop(ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4)), data, width, marker)
+            }
+            assertEquals(5, marker)
+            data.flip()
+            for (channel in 0..3) {
+                if (width == 4) assertEquals(0, data.get().toInt())
+                assertEquals(channel % 2 * 2 + 1, data.get().toInt())
+                assertEquals(channel % 2 * 2 + 2, data.get().toInt())
+                assertEquals(if (channel < 2) 5 else 250, data.get().toInt() and 255)
+            }
+        }
+    }
 }

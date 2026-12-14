@@ -34,7 +34,7 @@ class MusicOutputsTest {
             val track = MusicTrack(name, BrowseCover.Smb(1, name), 0, 0)
             for (mode in MusicOutput.entries) {
                 assertEquals(mode == MusicOutput.UsbNative && name != "track.flac", mode.usesNative(track))
-                assertEquals(mode == MusicOutput.UsbHost && name != "track.flac", mode.usesDop(track))
+                assertEquals((mode == MusicOutput.UsbHost || mode == MusicOutput.UsbDirectDop) && name != "track.flac", mode.usesDop(track))
                 assertEquals(false, mode.usesDop(track.copy(streamUrl = "https://example.org/$name")))
             }
         }
@@ -42,7 +42,7 @@ class MusicOutputsTest {
 
     @Test
     fun reconnectRestoresUsbModesAfterRestart() {
-        for (mode in listOf(MusicOutput.Usb, MusicOutput.UsbDirect, MusicOutput.UsbHost, MusicOutput.UsbHostPcm, MusicOutput.UsbNative)) {
+        for (mode in listOf(MusicOutput.Usb, MusicOutput.UsbDirect, MusicOutput.UsbDirectDop, MusicOutput.UsbHost, MusicOutput.UsbHostPcm, MusicOutput.UsbNative)) {
             val selected = MusicOutputs.restore("FloatPcm", "System").choose(mode, connected = true)
             val restored = MusicOutputs.restore(selected.preferred.name, selected.fallback.name)
             assertEquals(MusicOutput.FloatPcm, restored.active(false))

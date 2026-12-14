@@ -63,16 +63,18 @@ internal enum class MusicOutput(val label: Int) {
     FloatPcm(R.string.music_float),
     Usb(R.string.music_usb),
     UsbDirect(R.string.music_direct),
+    UsbDirectDop(R.string.music_direct_dop),
     UsbHostPcm(R.string.music_usb_host_pcm),
     UsbHost(R.string.music_usb_host),
     UsbNative(R.string.music_usb_native),
     ;
 
     val usesHost get() = this == UsbHost || this == UsbHostPcm || this == UsbNative
-    val usesUsb get() = this == Usb || this == UsbDirect || usesHost
+    val usesDirect get() = this == UsbDirect || this == UsbDirectDop
+    val usesUsb get() = this == Usb || usesDirect || usesHost
 
     fun usesNative(track: MusicTrack) = this == UsbNative && track.isDsd
-    fun usesDop(track: MusicTrack) = this == UsbHost && track.isDsd
+    fun usesDop(track: MusicTrack) = (this == UsbHost || this == UsbDirectDop) && track.isDsd
 
     fun rateLabel(track: MusicTrack, sampleRate: Int?, tagRate: Int?): String? {
         // Media3 sees packed words on the exclusive DSD paths. Tags may contain a PCM preview rate.
@@ -338,7 +340,7 @@ internal class MusicPlayer(
     private fun fadePlayback(player: ExoPlayer, play: Boolean, immediate: Boolean = false) {
         fade?.cancel()
         pausing = !play
-        if (immediate || activeOutput == MusicOutput.UsbDirect || activeOutput.usesHost || (!play && !player.isPlaying)) {
+        if (immediate || activeOutput.usesDirect || activeOutput.usesHost || (!play && !player.isPlaying)) {
             pausing = false
             player.playWhenReady = play
             return
@@ -386,6 +388,8 @@ internal class MusicPlayer(
     private var usbCallback: AudioDeviceCallback? = null
     private var directProcessor: UsbDirectProcessor? = null
     private var outputs by mutableStateOf(MusicOutputs.restore(initial[Settings.musicOutput], initial[Settings.musicFallbackOutput]))
+    var usbStatus by mutableStateOf(UsbOutputStatus())
+        private set
     private var usbDirectRequested = false
     private var activeOutput by mutableStateOf(outputs.preferred)
     val output get() = if (engine == null) outputs.preferred else activeOutput
@@ -528,6 +532,13 @@ internal class MusicPlayer(
             pause()
             return
         }
+        if (output == MusicOutput.UsbDirectDop) {
+            val device = usbDevice() ?: return
+            confirmedHost = device.id to output
+            if (skip) Settings.musicSkipDirectDopWarning.value = true
+            if (player.playWhenReady) player.prepare()
+            return
+        }
         if (skip) {
             if (output == MusicOutput.UsbNative) {
                 skipNativeWarning = true
@@ -641,6 +652,7 @@ internal class MusicPlayer(
                 } else if (usbDevice()?.id == usb?.id) {
                     return
                 }
+                confirmedHost = null
                 // Never send ongoing DAC playback to the speaker after unplugging.
                 val play = usb == null && !pausing && player.playWhenReady
                 startPlayer(index, player.currentPosition, play)
@@ -787,12 +799,24 @@ internal class MusicPlayer(
         val host = if (outputs.preferred.usesHost) usbManager?.audioDevice() else null
         val usb = if (outputs.preferred.usesUsb && !outputs.preferred.usesHost) usbDevice() else null
         activeOutput = if (mixedUsb && usb != null) MusicOutput.Usb else outputs.active(usb != null || host != null)
-        usbDirectRequested = activeOutput == MusicOutput.UsbDirect || mixedUsb || host != null
-        if (activeOutput == MusicOutput.UsbDirect && usb != null) {
+        val status = usbStatus
+        val directDop = activeOutput == MusicOutput.UsbDirectDop && track.isDsd
+        usbDirectRequested = activeOutput.usesDirect || mixedUsb || host != null
+        if (activeOutput.usesDirect && usb != null) {
             lateinit var processor: UsbDirectProcessor
-            processor = UsbDirectProcessor(manager, usb, attributes) { message, detail ->
+            val stopDop = {
                 scope.launch {
-                    if (directProcessor !== processor || activeOutput != MusicOutput.UsbDirect) return@launch
+                    if (directProcessor === processor) {
+                        engine?.stop()
+                        failure = context.getString(R.string.music_dop_failed)
+                    }
+                }
+                Unit
+            }
+            processor = UsbDirectProcessor(manager, usb, attributes, directDop, status, stopDop) { message, detail ->
+                scope.launch {
+                    if (directProcessor !== processor || !activeOutput.usesDirect) return@launch
+                    status.description = context.getString(message, detail)
                     activeOutput = MusicOutput.Usb
                     android.widget.Toast.makeText(context, context.getString(message, detail), android.widget.Toast.LENGTH_LONG).show()
                 }
@@ -801,7 +825,7 @@ internal class MusicPlayer(
         }
         val factory = (
             if (host != null) {
-                UsbHostFactory(context, host, activeOutput.usesDop(track), activeOutput.usesNative(track))
+                UsbHostFactory(context, host, activeOutput.usesDop(track), activeOutput.usesNative(track), status)
             } else {
                 directProcessor?.factory(context) ?: DefaultRenderersFactory(context)
             }
@@ -829,10 +853,24 @@ internal class MusicPlayer(
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         fun recoverUsb(start: Long) {
-            if (engine !== player || activeOutput != MusicOutput.UsbDirect || usbDevice()?.id != usb?.id) return
+            if (engine !== player || !activeOutput.usesDirect || usbDevice()?.id != usb?.id) return
+            if (directDop) {
+                player.stop()
+                failure = context.getString(R.string.music_dop_failed)
+                return
+            }
             android.widget.Toast.makeText(context, R.string.music_direct_stalled, android.widget.Toast.LENGTH_LONG).show()
             // Keep the saved preference so the next track tries direct output again.
             startPlayer(index, start, play = player.playWhenReady, mixedUsb = true)
+        }
+        fun prepareDirectDop() {
+            if (player.playbackState != Player.STATE_IDLE || !player.playWhenReady || player.playerError != null) return
+            if (usb == null || usbDevice()?.id != usb.id) return
+            if (confirmedHost == (usb.id to MusicOutput.UsbDirectDop) || Settings.musicSkipDirectDopWarning.value) {
+                player.prepare()
+            } else {
+                hostWarning = MusicOutput.UsbDirectDop
+            }
         }
         var audioStarted = false
         // isPlaying can turn true before a playlist entry produces any audio.
@@ -870,6 +908,7 @@ internal class MusicPlayer(
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (engine !== player) return
                 if (!playWhenReady) hostWarning = null
+                if (directDop && playWhenReady) prepareDirectDop()
                 if (host != null && playWhenReady && usbReceiver == null) {
                     prepareHost(player, host)
                 }
@@ -884,12 +923,12 @@ internal class MusicPlayer(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (engine !== player) return
                 usbStartup?.cancel()
-                if (isPlaying && !audioStarted && activeOutput == MusicOutput.UsbDirect) {
+                if (isPlaying && !audioStarted && activeOutput.usesDirect) {
                     val start = player.currentPosition
                     usbStartup = scope.launch {
                         delay(3000)
                         if (engine !== player || audioStarted || !player.isPlaying || pausing ||
-                            activeOutput != MusicOutput.UsbDirect || player.currentPosition != start
+                            !activeOutput.usesDirect || player.currentPosition != start
                         ) {
                             return@launch
                         }
@@ -916,7 +955,11 @@ internal class MusicPlayer(
 
             override fun onPlayerError(error: PlaybackException) {
                 if (engine !== player) return
-                if (activeOutput == MusicOutput.UsbDirect && !audioStarted &&
+                if (directDop && error.errorCode in 5000..5999) {
+                    failure = context.getString(R.string.music_dop_failed)
+                    return
+                }
+                if (activeOutput.usesDirect && !audioStarted &&
                     error.errorCode in listOf(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
                 ) {
                     android.os.Handler(player.applicationLooper).post { recoverUsb(position) }
@@ -944,7 +987,11 @@ internal class MusicPlayer(
             updateNextTrack(player)
         }
         player.playWhenReady = play
-        if (host == null) player.prepare()
+        if (directDop) {
+            prepareDirectDop()
+        } else if (host == null) {
+            player.prepare()
+        }
         updateInterruption()
     }
 
@@ -975,6 +1022,7 @@ internal class MusicPlayer(
         engine = null
         directProcessor?.close()
         directProcessor = null
+        usbStatus = UsbOutputStatus()
     }
 
     fun clearPlaylist() {
