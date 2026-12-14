@@ -29,6 +29,7 @@ internal data class PlaylistEntry(
     val trackNumber: Int? = null,
     val albumArtist: String? = null,
     val durationMs: Long? = null,
+    val year: String? = null,
 ) {
     fun playingTimeMs(fileDurationMs: Long?): Long? {
         val end = endUs ?: fileDurationMs?.takeIf { it > 0 }?.times(1000)
@@ -42,6 +43,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
     val tracks = mutableListOf<PlaylistEntry>()
     var file = if (embedded) "embedded" else ""
     var album: String? = null
+    var year: String? = null
     var performer: String? = null
     var title: String? = null
     var artist: String? = null
@@ -55,6 +57,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
         val (key, raw) = command.matchEntire(line.trim())?.destructured ?: continue
         val value = raw.removeSurrounding("\"")
         when (key.uppercase()) {
+            "REM" -> if (!inTrack && raw.startsWith("DATE ", true)) year = raw.substringAfter(' ').trim().trim('"')
             "FILE" -> {
                 if (embedded && tracks.isNotEmpty()) return emptyList()
                 if (!embedded) file = raw.substringBeforeLast(' ').trim().removeSurrounding("\"")
@@ -80,7 +83,7 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
                     if (start <= previous.startUs) continue
                     if (previous.endUs == null) tracks[tracks.lastIndex] = previous.copy(endUs = start)
                 }
-                if (audio) tracks += PlaylistEntry(file, title, artist ?: performer, album, start, trackNumber = trackNumber ?: (tracks.size + 1), albumArtist = performer)
+                if (audio) tracks += PlaylistEntry(file, title, artist ?: performer, album, start, trackNumber = trackNumber ?: (tracks.size + 1), albumArtist = performer, year = year)
             }
         }
     }

@@ -118,9 +118,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     var shelf by remember(player) { mutableStateOf(false) }
     LaunchedEffect(expanded) { if (!expanded) shelf = false }
     val musicTap = Modifier.clickable(interactionSource = null, indication = null) {
-        player.showAlbums = false
-        shelf = true
-        player.expanded = true
+        if (expanded && shelf) {
+            player.expanded = false
+        } else {
+            player.showAlbums = false
+            shelf = true
+            player.expanded = true
+        }
     }.padding(vertical = 12.dp, horizontal = 6.dp)
     val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)

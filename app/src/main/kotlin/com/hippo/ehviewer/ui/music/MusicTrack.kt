@@ -135,6 +135,20 @@ internal data class MusicTags(
     val durationMs: Long? = null,
 )
 
+internal fun MusicTags.albumGridCaption(fallback: String, cue: PlaylistEntry? = null): Pair<String, String> {
+    val performer = sequenceOf(cue?.albumArtist, albumArtist, cue?.artist, artist).firstOrNull { !it.isNullOrBlank() }.orEmpty()
+    val title = cue?.album?.takeIf { it.isNotBlank() } ?: album?.takeIf { it.isNotBlank() } ?: fallback
+    val name = when {
+        performer.isEmpty() -> title
+        title.endsWith(" · $performer", ignoreCase = true) -> title.dropLast(performer.length + 3)
+        title.startsWith("$performer - ", ignoreCase = true) -> title.drop(performer.length + 3)
+        else -> title
+    }
+    val date = sequenceOf(cue?.year, year).filterNotNull().map { it.trim().take(4) }
+        .firstOrNull { it.length == 4 && it.all(Char::isDigit) && it != "0000" }
+    return (if (date == null || name.endsWith("($date)")) name else "$name ($date)") to performer
+}
+
 internal fun MusicTags.albumTitle(fallback: String, cue: PlaylistEntry? = null): String {
     val performer = sequenceOf(cue?.albumArtist, albumArtist, cue?.artist, artist).firstOrNull { !it.isNullOrBlank() }
     val title = cue?.album?.takeIf { it.isNotBlank() } ?: album?.takeIf { it.isNotBlank() } ?: fallback

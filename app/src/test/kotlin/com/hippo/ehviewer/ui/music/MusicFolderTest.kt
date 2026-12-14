@@ -7,6 +7,16 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MusicFolderTest {
+    @Test
+    fun albumGridSeparatesPerformerAndSkipsMissingYear() {
+        val tags = MusicTags(album = "Band - Record", albumArtist = "Band", artist = "Guest", year = "2009-08-01")
+        assertEquals("Record (2009)" to "Band", tags.albumGridCaption("Folder"))
+        assertEquals("Folder" to "", MusicTags().albumGridCaption("Folder"))
+        assertEquals("Record (2009)" to "Band", tags.copy(album = "Record · Band").albumGridCaption("Folder"))
+        val cue = cueTracks("REM DATE 1998\nTITLE Album\nPERFORMER Artist\nFILE disc.wav WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00").single()
+        assertEquals("Album (1998)" to "Artist", tags.albumGridCaption("disc", cue))
+    }
+
     private fun track(name: String) = MusicTrack(name, BrowseCover.Smb(1, "album/$name"), 0, 0)
     private val song = track("single.flac")
     private val playlist = track("list.m3u")
