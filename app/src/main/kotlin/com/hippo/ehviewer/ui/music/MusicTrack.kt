@@ -164,3 +164,19 @@ private suspend fun cacheArt(bytes: ByteArray): String? {
     val extension = if (bytes.firstOrNull() == 0x89.toByte()) "png" else "jpg"
     return ArchiveCoverCache.writeCoverFromPageBytes("music-art:$hash", bytes, extension)?.toString()
 }
+
+internal fun <T> musicCover(files: Map<String, T>): T? {
+    val byName = files.mapKeys { it.key.lowercase() }
+    return listOf("cover", "folder", "front", "album", "albumart", "artwork").firstNotNullOfOrNull { base ->
+        listOf("jpg", "jpeg", "png", "webp").firstNotNullOfOrNull { ext -> byName["$base.$ext"] }
+    }
+}
+
+internal fun <T> groupMusicTags(tags: Map<T, MusicTags>, folders: Map<T, String> = emptyMap()): List<List<T>> = tags.keys.groupBy {
+    val tag = tags.getValue(it)
+    val album = tag.album?.trim()?.lowercase()?.takeIf(String::isNotEmpty)
+    val artist = tag.albumArtist?.trim()?.lowercase()?.takeIf { album != null && it.isNotEmpty() }
+    folders[it] to Triple(album, artist, it.takeUnless { tag.cue.isNullOrEmpty() })
+}.values.map { album ->
+    album.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
+}

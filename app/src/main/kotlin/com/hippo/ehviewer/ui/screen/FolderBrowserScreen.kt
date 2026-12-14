@@ -379,7 +379,11 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                 )
         }
         BrowseFilteredEntries(
-            result.entries.filterByBrowseSearch(search.keyword) { it.name },
+            result.entries.filterByBrowseSearch(search.keyword) { it.name }.filterNot { entry ->
+                val origin = (entry as? BrowseEntry.RegularFile)?.promotedMusic
+                origin != null && !showHiddenFiles && folderId != null &&
+                    com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)
+            },
             result.effectiveMode,
         )
     }
@@ -2728,6 +2732,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             )
         },
         onOpenInNewTab = { openLocalFolderInNewTab(dir.name, dir.path, dir.relativeName) },
+        onSaveMusicFolder = if (dir.virtual || stack.lastOrNull()?.isZipBrowse == true) null else folderId?.let { id -> { artist -> com.hippo.ehviewer.ui.music.saveMusicFolder(context, id, dir.relativeName, dir.path.toString(), artist) } },
         onSaveToPaths = { saveLocalFolderToPaths(dir.name, dir.path, dir.relativeName) },
         shortcut = localShortcut(dir.relativeName, true, dir.name),
         onUnsupported = { notSupportedAction() },
@@ -3268,7 +3273,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 ).toPick()
                                 is BrowseEntry.RegularFile -> fileOverflow(
                                     entry.path,
-                                    entry.name,
+                                    entry.relativeName,
                                     sizeBytes = entry.size,
                                     lastModifiedMs = entry.lastModifiedMs,
                                 ).toPick()
@@ -3277,8 +3282,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         val music = rememberMusicFolder(
                             folderKey = stack.lastOrNull()?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("local", it.rootId, it.relativePath) },
                             files = if (stack.lastOrNull()?.isZipBrowse == true) emptyList() else files,
-                            group = autoMode && !folderSelect.selecting,
-                            covers = filteredEntries.filterIsInstance<BrowseEntry.RegularFile>(),
+                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
+                            promotion = { it.promotedMusic },
+                            covers = (if (effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntry.RegularFile>(),
                             enabled = true,
                             name = { it.name },
                             source = { BrowseCover.Local(it.path) },
@@ -3288,12 +3294,13 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         val album = musicAlbum
                         BackHandler(enabled = album != null) { musicAlbum = null }
                         val visibleFiles = files.filterNot { it in music.tracks }
-                        val musicFiles = music.tracks.keys.toList()
+                        val musicFiles = music.musicFiles
                         SideEffect {
                             folderSelect.sectionKeys = mapOf(
                                 BrowseFolderSection.Directories to dirs.map { localSelectKey("d:${it.relativeName}") },
                                 BrowseFolderSection.Galleries to galleries.map { localEntrySelectKey(it) },
                                 BrowseFolderSection.Music to musicFiles.map { localSelectKey("f:${it.path}") },
+                                BrowseFolderSection.Playlists to music.playlists.map { localSelectKey("f:${it.path}") },
                                 BrowseFolderSection.Videos to videos.map { localSelectKey("v:${it.path}") },
                                 BrowseFolderSection.Documents to documents.map { localEntrySelectKey(it) },
                                 BrowseFolderSection.Files to visibleFiles.map { localSelectKey("f:${it.path}") },
@@ -3304,6 +3311,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 BrowseFolderSection.Directories to { picksFor(dirs) },
                                 BrowseFolderSection.Galleries to { picksFor(galleries) },
                                 BrowseFolderSection.Music to { picksFor(musicFiles) },
+                                BrowseFolderSection.Playlists to { picksFor(music.playlists) },
                                 BrowseFolderSection.Videos to { picksFor(videos) },
                                 BrowseFolderSection.Documents to { picksFor(documents) },
                                 BrowseFolderSection.Files to { picksFor(visibleFiles) },
@@ -3461,9 +3469,10 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             itemMod,
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
-                                            folderTracks = music.queue,
+                                            folderTracks = music.siblings(song),
+                                            cueAlbum = music.cueAlbums[entry],
                                             openPlaylist = { musicAlbum = it },
-                                            overflow = fileOverflow(entry.path, entry.name, entry.size, entry.lastModifiedMs),
+                                            overflow = fileOverflow(entry.path, entry.relativeName, entry.size, entry.lastModifiedMs),
                                         )
                                     } else if (grid) {
                                         if (isImage) {
@@ -3598,6 +3607,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
                             grid = grid,
                             music = music,
+                            musicFirst = effectiveContentMode == BrowseContentMode.Music,
                             openAlbum = { musicAlbum = it },
                             directories = dirs,
                             galleries = galleries,
@@ -3729,7 +3739,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
-                                fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.path, it.name, it.size, it.lastModifiedMs) } },
+                                fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.path, it.relativeName, it.size, it.lastModifiedMs) } },
                             )
                         } else if (useGrid) {
                             val gridState = rememberBrowseGridState(pathKey, scrollLayoutKey)

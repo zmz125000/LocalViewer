@@ -83,10 +83,9 @@ object NetworkFolderIndexCache {
                         rows.pending = false
                         if (memory[memoryKey(folder.protocol, folder.sourceId)] === idx && idx.music[dir] === rows) {
                             val listing = idx.decoded[dir] ?: idx.disk.readListing(dir)
-                            if (listing != null) {
-                                rows.entries.retainCurrentMusic(listing)
-                                idx.disk.writeMusic(dir, rows.entries)
-                            }
+                            // Promoted albums can be scanned before their own folder is opened.
+                            if (listing != null) rows.entries.retainCurrentMusic(listing)
+                            idx.disk.writeMusic(dir, rows.entries)
                         }
                     }
                 }

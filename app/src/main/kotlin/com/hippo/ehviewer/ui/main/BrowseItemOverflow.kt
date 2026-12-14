@@ -82,6 +82,7 @@ data class BrowseOverflowActions(
     /** Open this folder as an explorer window and stay on the current one. Null hides the row. */
     val onOpenInNewTab: (() -> Unit)? = null,
     /** Remember this folder under explorer saved paths. Null hides the row. */
+    val onSaveMusicFolder: ((Boolean) -> Unit)? = null,
     val onSaveToPaths: (() -> Unit)? = null,
     val onRead: (() -> Unit)? = null,
     val onPhotoGrid: (() -> Unit)? = null,
@@ -312,7 +313,7 @@ fun BrowseItemOverflowButton(
                     onClick = { run(actions.onPlay) },
                 )
                 DropdownMenuItem(
-                    text = { Text(stringResource(AppR.string.music_add_playlist)) },
+                    text = { Text(stringResource(AppR.string.music_add_album)) },
                     onClick = { run(actions.onAddAlbum) },
                 )
                 if (actions.onAddTrack != null) {
@@ -538,6 +539,10 @@ fun BrowseItemOverflowButton(
                     text = { Text(stringResource(R.string.browse_open_in_new_tab)) },
                     onClick = { run(actions.onOpenInNewTab) },
                 )
+            }
+            actions.onSaveMusicFolder?.let { save ->
+                DropdownMenuItem(text = { Text(stringResource(AppR.string.music_as_playlist)) }, onClick = { run { save(false) } })
+                DropdownMenuItem(text = { Text(stringResource(AppR.string.music_as_artist)) }, onClick = { run { save(true) } })
             }
             if (actions.onSaveToPaths != null) {
                 DropdownMenuItem(

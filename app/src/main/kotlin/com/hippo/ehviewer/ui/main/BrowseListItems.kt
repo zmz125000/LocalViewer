@@ -400,7 +400,11 @@ private fun GalleryPagesBadge(
 ) {
     if (pageCount <= 0 && !pageCountCapped) return
     val readProgress = rememberGalleryReadProgress(if (pageCountCapped) 0L else progressGid)
-    val text = galleryPageBadgeText(pageCount, readProgress, pageCountCapped)
+    GridCountBadge(galleryPageBadgeText(pageCount, readProgress, pageCountCapped), modifier)
+}
+
+@Composable
+internal fun GridCountBadge(text: String, modifier: Modifier = Modifier) {
     val cards by Settings.gridCards.collectAsState()
     if (cards) {
         Badge(modifier = modifier.widthIn(min = 32.dp).height(24.dp)) {
@@ -2369,6 +2373,7 @@ enum class BrowseFolderSection {
     Videos,
     Music,
     Files,
+    Playlists,
 }
 
 /** Collapsed folder Recent strip: one grid row, two list rows. */

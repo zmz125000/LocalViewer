@@ -104,6 +104,7 @@ sealed interface BrowseEntry {
         override val virtual: Boolean = false,
         /** Number of parent rows needed to expose all contents of this folder in Auto mode. */
         val autoPromotionCount: Int = 0,
+        val music: IndexedAlbums? = null,
     ) : BrowseEntry
 
     data class FolderGallery(
@@ -168,7 +169,10 @@ sealed interface BrowseEntry {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
-    ) : BrowseEntry
+        val promotedMusic: PromotedMusic? = null,
+    ) : BrowseEntry {
+        val relativeName get() = promotedMusic?.let { "${it.folder}/$name" } ?: name
+    }
 }
 
 /**
@@ -385,6 +389,7 @@ sealed interface BrowseEntryRemote {
         val zipStale: Boolean = false,
         /** Number of parent rows needed to expose all contents of this folder in Auto mode. */
         val autoPromotionCount: Int = 0,
+        val music: IndexedAlbums? = null,
     ) : BrowseEntryRemote
 
     data class FolderGallery(
@@ -438,6 +443,7 @@ sealed interface BrowseEntryRemote {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        val promotedMusic: PromotedMusic? = null,
     ) : BrowseEntryRemote
 }
 
@@ -1911,6 +1917,12 @@ fun classifyRemoteListingWithPeeks(
             val sz = childSizeByName[dirs[i].name] ?: continue
             if (dirs[i].size != sz) dirs[i] = dirs[i].copy(size = sz)
         }
+    }
+    for (i in dirs.indices) {
+        val directory = dirs[i]
+        if (directory.virtual) continue
+        val children = childPeeks[directory.relativeName] ?: continue
+        dirs[i] = directory.copy(music = indexAlbums(children, directory.relativeName, grandPeeks))
     }
     markFullyPromotedFolders(dirs, leafGalleries, videos, childPeeks, grandPeeks)
     dirs.sortWith { a, b -> naturalCompare(a.name, b.name) }

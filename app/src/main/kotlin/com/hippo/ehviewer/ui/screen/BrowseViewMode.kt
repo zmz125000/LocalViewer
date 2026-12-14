@@ -394,6 +394,7 @@ fun BrowseViewModeMenu(
                 ModeItem(BrowseContentMode.Auto, R.string.browse_mode_auto)
                 ModeItem(BrowseContentMode.Media, R.string.browse_mode_media)
                 ModeItem(BrowseContentMode.Galleries, R.string.browse_mode_galleries)
+                ModeItem(BrowseContentMode.Music, com.hippo.ehviewer.R.string.music_title)
                 ModeItem(BrowseContentMode.Video, R.string.browse_mode_video)
                 ModeItem(BrowseContentMode.Document, R.string.browse_mode_document)
                 ModeItem(BrowseContentMode.Folder, R.string.browse_mode_folder)

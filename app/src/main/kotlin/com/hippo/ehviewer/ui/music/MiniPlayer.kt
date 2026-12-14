@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -114,6 +115,8 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     val track = queue.getOrNull(player.index)
     val expanded = player.expanded
+    var shelf by remember(player) { mutableStateOf(false) }
+    LaunchedEffect(expanded) { if (!expanded) shelf = false }
     val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
     val engine = player.engine
@@ -198,6 +201,23 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     true
                 }
             }
+            .pointerInput(player) {
+                var distance = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { distance = 0f },
+                    onDragEnd = {
+                        if (distance < -36.dp.toPx()) {
+                            player.expanded = true
+                            shelf = true
+                        } else if (distance > 36.dp.toPx()) {
+                            if (shelf) shelf = false else player.expanded = false
+                        }
+                    },
+                ) { change, delta ->
+                    change.consume()
+                    distance += delta
+                }
+            }
             .pointerInput(player, exitDistance) {
                 detectHorizontalDragGestures(
                     onDragCancel = { settle(false) },
@@ -213,7 +233,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
             if (track == null) {
-                if (expanded && player.showAlbums) {
+                if (expanded && shelf) {
+                    MusicShelf(player, Modifier.fillMaxWidth().heightIn(max = 200.dp))
+                } else if (expanded && player.showAlbums) {
                     if (albums == null) {
                         androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else {
@@ -221,7 +243,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     }
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    AlbumButton(player)
+                    AlbumButton(player, shelf) { shelf = false }
                     Text(stringResource(R.string.music_player), style = MaterialTheme.typography.titleSmall)
                     PlayerSettings(player)
                 }
@@ -307,7 +329,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     var swipeToHistory by remember { mutableStateOf<Boolean?>(null) }
                     var swipeLeft by remember { mutableStateOf(false) }
                     AnimatedContent(
-                        targetState = player.showAlbums && albums != null,
+                        targetState = if (shelf) {
+                            PlayerList.Music
+                        } else if (player.showAlbums && albums != null) {
+                            PlayerList.History
+                        } else {
+                            PlayerList.Queue
+                        },
                         modifier = Modifier.fillMaxWidth().pointerInput(player) {
                             // Claim horizontal list drags before the card's dock/dismiss gesture.
                             var distance = 0f
@@ -317,7 +345,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                                     if (kotlin.math.abs(distance) >= 40.dp.toPx()) {
                                         swipeLeft = distance < 0
                                         swipeToHistory = !player.showAlbums
-                                        player.showAlbums = !player.showAlbums
+                                        if (shelf) shelf = false else player.showAlbums = !player.showAlbums
                                     }
                                 },
                             ) { change, delta ->
@@ -326,13 +354,15 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                             }
                         },
                         transitionSpec = {
-                            val left = if (targetState == swipeToHistory) swipeLeft else targetState
+                            val left = if ((targetState == PlayerList.History) == swipeToHistory) swipeLeft else targetState == PlayerList.History
                             val direction = if (left) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
                             slideIntoContainer(direction, tween(256)) togetherWith slideOutOfContainer(direction, tween(256))
                         },
                         label = "Music queue and history",
-                    ) { history ->
-                        if (history) {
+                    ) { list ->
+                        if (list == PlayerList.Music) {
+                            MusicShelf(player, Modifier.fillMaxWidth().heightIn(max = 200.dp))
+                        } else if (list == PlayerList.History) {
                             AlbumHistoryList(player, requireNotNull(albums))
                         } else {
                             BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
@@ -367,7 +397,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                AlbumButton(player)
+                AlbumButton(player, shelf) { shelf = false }
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
                     Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
                 }
@@ -382,9 +412,10 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
 }
 
 @Composable
-private fun AlbumButton(player: MusicPlayer) {
-    val history = player.expanded && player.showAlbums
+private fun AlbumButton(player: MusicPlayer, shelf: Boolean, closeShelf: () -> Unit) {
+    val history = !shelf && player.expanded && player.showAlbums
     IconButton(onClick = {
+        closeShelf()
         player.showAlbums = !history || player.queue.isEmpty()
         player.expanded = !history || player.queue.isNotEmpty()
     }) {
@@ -425,6 +456,8 @@ internal fun UsbHostWarning(player: MusicPlayer) {
         },
     )
 }
+
+private enum class PlayerList { Queue, History, Music }
 
 private enum class PlayerMenu { Settings, Audio, File }
 

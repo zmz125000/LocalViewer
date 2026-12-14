@@ -139,6 +139,15 @@ internal fun parsePlaylist(extension: String, text: String): List<PlaylistEntry>
 
 internal suspend fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
     if (isDisc) return requireNotNull(embeddedAlbum(readTags(ProbePriority.Playback)))
+    return resolvePlaylist(siblings, readPlaylistEntries())
+}
+
+internal fun singleFileCue(entries: List<PlaylistEntry>): Boolean {
+    val path = entries.firstOrNull()?.path ?: return false
+    return path.isNotBlank() && entries.all { it.path == path }
+}
+
+internal fun MusicTrack.readPlaylistEntries(): List<PlaylistEntry> {
     val bytes = open().use { file ->
         require(file.size in 1..4_194_304L)
         val data = ByteArray(file.size.toInt())
@@ -152,7 +161,11 @@ internal suspend fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicA
     }
     val extension = name.substringAfterLast('.').lowercase()
     val pref = if (extension == "cue") Settings.ebookCharset.value else TextCharset.PREF_AUTO
-    val entries = parsePlaylist(extension, TextCharset.decode(bytes, forced = TextCharset.forcedCharset(pref), pref = pref))
+    return parsePlaylist(extension, TextCharset.decode(bytes, forced = TextCharset.forcedCharset(pref), pref = pref))
+}
+
+internal fun MusicTrack.resolvePlaylist(siblings: List<MusicTrack>, entries: List<PlaylistEntry>): MusicAlbum {
+    val extension = name.substringAfterLast('.').lowercase()
     val byName = siblings.associateBy { it.name.lowercase() }
     val tracks = entries.mapIndexedNotNull { i, entry ->
         val ref = entry.path.replace('\\', '/')

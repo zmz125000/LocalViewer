@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="music_as_playlist">加入為播放清單</string>
+    <string name="music_as_artist">加入為演出者</string>
+    <string name="music_saved">已儲存至音樂</string>
+    <string name="music_artists">演出者</string>
+    <string name="music_playlists">播放清單</string>
+    <string name="music_new_playlist">從佇列建立播放清單</string>
+    <string name="music_folder_hint">從資料夾選單加入資料夾。</string>
+    <string name="music_append_queue">加入佇列</string>
+    <string name="music_load_failed">無法開啟資料夾</string>
+    <string name="music_empty_folder">沒有可播放的曲目</string>
+    <string name="music_stream_warning">請先移除線上串流再儲存。</string>
+    <string name="music_move_up">上移</string>
+    <string name="music_remove">移除</string>
+    <string name="music_save">儲存</string>
     <string name="music_title">音樂</string>
     <string name="music_system">系統音訊輸出</string>
     <string name="music_float">高解像度 · 浮點 PCM</string>
@@ -40,9 +54,9 @@
     <string name="music_play_history">播放清單結束後播放歷史記錄</string>
     <string name="music_open_mode">開啟音樂檔案時</string>
     <string name="music_play_album">播放專輯</string>
-    <string name="music_add_album">將專輯加入播放清單</string>
-    <string name="music_add_track">將曲目加入播放清單</string>
-    <string name="music_add_playlist">加入播放清單</string>
+    <string name="music_add_album">將專輯加入佇列</string>
+    <string name="music_add_track">將曲目加入佇列</string>
+    <string name="music_add_playlist">加入佇列</string>
     <string name="music_play_folder">加入資料夾內所有檔案</string>
     <string name="music_seamless">無縫播放</string>
     <string name="music_background">背景播放</string>

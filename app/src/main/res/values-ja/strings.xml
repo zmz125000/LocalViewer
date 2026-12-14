@@ -26,6 +26,20 @@
     <string name="video_level_reset_system">システム設定に戻す</string>
     <string name="video_level_percent">%1$d%%</string>
 
+    <string name="music_as_playlist">プレイリストとして追加</string>
+    <string name="music_as_artist">アーティストとして追加</string>
+    <string name="music_saved">音楽に保存しました</string>
+    <string name="music_artists">アーティスト</string>
+    <string name="music_playlists">プレイリスト</string>
+    <string name="music_new_playlist">キューからプレイリストを作成</string>
+    <string name="music_folder_hint">フォルダのメニューから追加できます。</string>
+    <string name="music_append_queue">キューを追加</string>
+    <string name="music_load_failed">フォルダを開けませんでした</string>
+    <string name="music_empty_folder">曲がありません</string>
+    <string name="music_stream_warning">保存する前にオンラインストリームを削除してください。</string>
+    <string name="music_move_up">上へ移動</string>
+    <string name="music_remove">削除</string>
+    <string name="music_save">保存</string>
     <string name="music_title">音楽</string>
     <string name="music_system">システム音声出力</string>
     <string name="music_float">ハイレゾ · 浮動小数点 PCM</string>
@@ -66,9 +80,9 @@
     <string name="music_play_history">プレイリストの後に履歴を再生</string>
     <string name="music_open_mode">音楽ファイルを開くとき</string>
     <string name="music_play_album">アルバムを再生</string>
-    <string name="music_add_album">アルバムをプレイリストに追加</string>
-    <string name="music_add_track">曲をプレイリストに追加</string>
-    <string name="music_add_playlist">プレイリストに追加</string>
+    <string name="music_add_album">アルバムをキューに追加</string>
+    <string name="music_add_track">曲をキューに追加</string>
+    <string name="music_add_playlist">キューに追加</string>
     <string name="music_play_folder">フォルダ内の全ファイルを追加</string>
     <string name="music_seamless">ギャップレス再生</string>
     <string name="music_background">バックグラウンド再生</string>
