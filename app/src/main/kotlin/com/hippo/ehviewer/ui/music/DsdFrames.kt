@@ -38,13 +38,23 @@ internal class DsdFrames(private val channels: Int, private val frameSize: Int, 
     }
 }
 
-internal fun ArchiveByteSource.dffFrames(first: Long, end: Long, channels: Int, frameSize: Int, index: Long): DsdFrames {
+internal fun ArchiveByteSource.dffFrames(first: Long, end: Long, channels: Int, frameSize: Int, frameCount: Int, index: Long): DsdFrames {
     // DSTI is optional. Build the fallback index lazily from DSTF and DSTC chunk headers.
     val offsets = mutableListOf<Long>()
+    // Keep DSTI separate from the audio window. Alternating between the end of
+    // the file and DSTF for every frame would evict read-ahead 75 times/sec.
+    var indexStart = -1
+    var entries = ByteBuffer.allocate(0)
     var next = first
     return DsdFrames(channels, frameSize, true) { frame ->
         val offset = if (index > 0) {
-            ByteBuffer.wrap(dsdBytes(index + frame * 12L, 8)).long - 12
+            if (frame !in indexStart until indexStart + entries.capacity() / 12) {
+                val start = frame / 4096 * 4096
+                val count = minOf(4096, frameCount - start)
+                entries = ByteBuffer.wrap(dsdBytes(index + start * 12L, count * 12))
+                indexStart = start
+            }
+            entries.getLong((frame - indexStart) * 12) - 12
         } else {
             while (offsets.size <= frame) {
                 require(next <= end - 12)
