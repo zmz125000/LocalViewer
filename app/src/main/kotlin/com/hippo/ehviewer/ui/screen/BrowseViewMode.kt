@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.screen
 
+import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -382,14 +385,33 @@ fun BrowseViewModeMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
+            var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
             if (!hideContentModes) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
+                    val context = LocalContext.current
                     ContentModeItem(
                         label = stringResource(label),
-                        mark = markFor(mode, contentMode, showContentModeLock),
-                        onClick = { BrowseModePersist.tap(folder, mode, skipAncestorKeys) },
-                        onLongClick = { BrowseModePersist.longPress(folder, mode, skipAncestorKeys) },
+                        mark = when {
+                            mode != contentMode -> ModeMark.None
+                            showContentModeLock -> ModeMark.Lock
+                            tappedMode == mode -> ModeMark.OpenLock
+                            else -> ModeMark.Tick
+                        },
+                        onClick = {
+                            if (folder != null) tappedMode = mode
+                            BrowseModePersist.tap(folder, mode, skipAncestorKeys)
+                        },
+                        onToggleLock = folder?.let { id ->
+                            {
+                                tappedMode = mode
+                                BrowseModePersist.longPress(id, mode, skipAncestorKeys)
+                                if (match?.showLock != true || match.saved != mode) {
+                                    val message = context.getString(R.string.browse_folder_mode_set, context.getString(label))
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
                     )
                 }
                 ModeItem(BrowseContentMode.Auto, R.string.browse_mode_auto)
@@ -538,24 +560,15 @@ fun BrowseViewModeMenu(
     }
 }
 
-private enum class ModeMark { None, Tick, Lock }
-
-private fun markFor(
-    mode: BrowseContentMode,
-    effective: BrowseContentMode,
-    lockOnEffective: Boolean,
-): ModeMark = when {
-    mode != effective -> ModeMark.None
-    lockOnEffective -> ModeMark.Lock
-    else -> ModeMark.Tick
-}
+private enum class ModeMark { None, Tick, OpenLock, Lock }
 
 @Composable
 private fun ContentModeItem(
     label: String,
     mark: ModeMark,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
+    onToggleLock: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = onToggleLock,
     lockedState: Boolean? = null,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -586,7 +599,20 @@ private fun ContentModeItem(
         if (mark == ModeMark.Lock && lockedState != null) {
             MenuMarkSlot(if (lockedState) ModeMark.Tick else ModeMark.None)
         }
-        MenuMarkSlot(mark)
+        if (onToggleLock != null && (mark == ModeMark.Lock || mark == ModeMark.OpenLock)) {
+            val action = if (mark == ModeMark.Lock) R.string.browse_unlock else R.string.browse_lock
+            Box(
+                modifier = Modifier.size(24.dp).combinedClickable(
+                    onClickLabel = stringResource(action, label),
+                    onClick = onToggleLock,
+                    onLongClick = onToggleLock,
+                ),
+            ) {
+                MenuMarkSlot(mark)
+            }
+        } else {
+            MenuMarkSlot(mark)
+        }
     }
 }
 
@@ -649,6 +675,7 @@ private fun MenuMarkSlot(mark: ModeMark) {
         when (mark) {
             ModeMark.None -> Unit
             ModeMark.Tick -> Icon(Icons.Default.Check, contentDescription = null)
+            ModeMark.OpenLock -> Icon(Icons.Default.LockOpen, contentDescription = null)
             ModeMark.Lock -> Icon(Icons.Default.Lock, contentDescription = null)
         }
     }
