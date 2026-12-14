@@ -100,7 +100,7 @@ class AlbumCoversTest {
                 if (first) data.putInt((132 shl 24) or comments.size).put(comments)
                 val raw = Source(data.array(), IntRange.EMPTY)
                 val track = MusicTrack("$index.flac", BrowseCover.Smb(1, "album/$index.flac"), raw.size, 0)
-                raw.flacTagSource().use { file ->
+                raw.musicTagSource().use { file ->
                     val metadata = file.flacMetadata()
                     assertEquals("Record", metadata.tags().album)
                     assertTrue(raw.transferred <= 8192)
@@ -136,11 +136,53 @@ class AlbumCoversTest {
         val start = head + page(1, comments.copyOf(255))
         val end = page(2, comments.copyOfRange(255, comments.size), 1)
         val source = Source(start + end + page(3, ByteArray(60000)) + page(4, ByteArray(6000), 4), start.size until start.size + end.size)
-        val (tags, picture) = requireNotNull(source.opusTags(true))
+        val (tags, picture) = requireNotNull(source.oggTags(true))
         assertEquals("Record", tags.album)
         assertEquals(1000L, tags.durationMs)
         assertFalse(source.readPicture)
         assertEquals(3072, picture()?.size)
+        assertTrue(source.readPicture)
+    }
+
+    @Test
+    fun mp4SkipsArtworkAndPreservesFollowingAtoms() {
+        fun atom(type: String, body: ByteArray) = ByteBuffer.allocate(body.size + 8)
+            .putInt(body.size + 8).put(type.encodeToByteArray()).put(body).array()
+        val picture = ByteArray(100000) { 42 }
+        val cover = atom("covr", atom("data", ByteArray(8) + picture))
+        val list = atom("ilst", cover + atom("test", "album".encodeToByteArray()))
+        val bytes = atom("moov", atom("udta", atom("meta", ByteArray(4) + list)))
+        val raw = Source(bytes, 60 until 60 + picture.size)
+        val view = requireNotNull(raw.containerPicture("m4a"))
+        val result = view.dsdBytes(0, bytes.size)
+        assertEquals("free", result.ascii(40, 4))
+        assertEquals("album", result.ascii(result.size - 5, 5))
+        assertFalse(raw.readPicture)
+        assertTrue(picture.contentEquals(view.picture()))
+        assertTrue(raw.readPicture)
+    }
+
+    @Test
+    fun vorbisSkipsFinalImageAndReadsDurationAtNativeRate() {
+        fun page(index: Int, bytes: ByteArray, flags: Int = 0): ByteArray {
+            val lengths = ByteArray(bytes.size / 255) { -1 } + (bytes.size % 255).toByte()
+            return ByteBuffer.allocate(27 + lengths.size + bytes.size).order(ByteOrder.LITTLE_ENDIAN)
+                .put("OggS".encodeToByteArray()).put(0).put(flags.toByte()).putLong(44100L)
+                .putInt(1).putInt(index).putInt(0).put(lengths.size.toByte()).put(lengths).put(bytes).array()
+        }
+        val head = page(0, ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN).put("\u0001vorbis".encodeToByteArray()).putInt(12, 44100).array())
+        val art = ("COVERART=" + "AAAA".repeat(4096)).encodeToByteArray()
+        val comments = ByteBuffer.allocate(36 + art.size).order(ByteOrder.LITTLE_ENDIAN)
+            .put("\u0003vorbis".encodeToByteArray()).putInt(0).putInt(2)
+            .putInt(12).put("ALBUM=Record".encodeToByteArray()).putInt(art.size).put(art).put(1).array()
+        val start = head + page(1, comments)
+        val source = Source(start + page(2, ByteArray(60000)) + page(3, ByteArray(6000), 4), 5000 until start.size)
+        val (tags, picture) = requireNotNull(source.oggTags(true))
+        assertEquals("Record", tags.album)
+        assertEquals(44100, tags.rate)
+        assertEquals(1000L, tags.durationMs)
+        assertFalse(source.readPicture)
+        assertEquals(12288, picture()?.size)
         assertTrue(source.readPicture)
     }
 
@@ -154,6 +196,13 @@ class AlbumCoversTest {
         val source = Source(bytes.array(), 20..99)
         val meta = requireNotNull(source.deferredId3())
         assertEquals("ABC", meta.text.takeLast(3).toByteArray().decodeToString())
+        val wave = ByteBuffer.allocate(20 + bytes.capacity()).order(ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".encodeToByteArray()).putInt(12 + bytes.capacity()).put("WAVEid3 ".encodeToByteArray())
+            .putInt(bytes.capacity()).put(bytes.array()).array()
+        val raw = Source(wave, 40..119)
+        val compact = requireNotNull(raw.containerPicture("wav"))
+        assertEquals("ABC", compact.dsdBytes(20, bytes.capacity()).ascii(21, 3))
+        assertFalse(raw.readPicture)
         assertEquals("audio", meta.audio().dsdBytes(24, 5).decodeToString())
         assertFalse(source.readPicture)
     }

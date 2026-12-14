@@ -1,7 +1,6 @@
 package com.hippo.ehviewer.ui.music
 
 import com.hippo.ehviewer.library.ArchiveByteSource
-import com.hippo.ehviewer.library.ReadAheadArchiveByteSource
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -9,10 +8,6 @@ import java.nio.ByteOrder
 internal data class FlacMetadata(val comments: Map<String, String> = emptyMap(), val cue: List<PlaylistEntry> = emptyList(), val rate: Int = 0, val duration: Long = 0, val picture: (() -> ByteArray?)? = null) {
     fun tags() = comments.commentTags().copy(rate = rate.takeIf { it > 0 }, durationMs = duration, cue = cue)
 }
-
-// Coalesce nearby headers without pulling the default 64 KiB of embedded art
-// per track. Larger requests (comments or the selected picture) stay exact.
-internal fun ArchiveByteSource.flacTagSource() = ReadAheadArchiveByteSource(this, randomWindow = 4096, pipeline = false)
 
 internal fun ArchiveByteSource.flacMetadata(): FlacMetadata {
     fun read(position: Long, length: Int): ByteArray {

@@ -11,12 +11,12 @@ private const val MAX_TAGS = 12 * 1024 * 1024
 
 // When the last comment is a large picture, all text is already on the first page.
 // Avoid walking the continuation pages unless this track supplies the album cover.
-private fun textBeforePicture(bytes: ByteArray): Map<String, String>? {
-    if (bytes.size < 16 || bytes.ascii(0, 8) != "OpusTags") return null
+private fun textBeforePicture(bytes: ByteArray, prefix: Int): Map<String, String>? {
+    if (bytes.size < prefix + 8) return null
     val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-    val vendorLength = data.getInt(8)
-    if (vendorLength !in 0..bytes.size - 16) return null
-    val countOffset = 12 + vendorLength
+    val vendorLength = data.getInt(prefix)
+    if (vendorLength !in 0..bytes.size - prefix - 8) return null
+    val countOffset = prefix + 4 + vendorLength
     data.position(countOffset)
     val count = data.int
     if (count !in 1..4096) return null
@@ -32,18 +32,31 @@ private fun textBeforePicture(bytes: ByteArray): Map<String, String>? {
     val key = bytes.ascii(data.position(), minOf(data.remaining(), 23)).uppercase()
     if (!key.startsWith("METADATA_BLOCK_PICTURE=") && !key.startsWith("COVERART=")) return null
     data.putInt(countOffset, count - 1)
-    data.position(8)
+    data.position(prefix)
     return vorbisComments(data)
 }
 
-internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? = opusTags(false)?.let { it.first to it.second() }
+internal fun ArchiveByteSource.opusMetadata(): Pair<MusicTags, ByteArray?>? = oggTags(false)?.let { it.first to it.second() }
 
-internal fun ArchiveByteSource.opusTags(deferPicture: Boolean): Pair<MusicTags, () -> ByteArray?>? {
+internal fun ArchiveByteSource.oggTags(deferPicture: Boolean): Pair<MusicTags, () -> ByteArray?>? = try {
+    readOggTags(deferPicture)
+} catch (_: IllegalArgumentException) {
+    null
+} catch (_: java.nio.BufferUnderflowException) {
+    null
+}
+
+private fun ArchiveByteSource.readOggTags(deferPicture: Boolean): Pair<MusicTags, () -> ByteArray?>? {
     if (size < 47 || !isRandomAccess) return null
     val head = ByteBuffer.wrap(dsdBytes(0, 47)).order(ByteOrder.LITTLE_ENDIAN)
-    if (head.array().ascii(0, 4) != "OggS" || head.get(26).toInt() != 1 || head.array().ascii(28, 8) != "OpusHead") return null
+    if (head.array().ascii(0, 4) != "OggS" || head.get(26).toInt() != 1) return null
+    val opus = head.array().ascii(28, 8) == "OpusHead"
+    if (!opus && (head.array().ascii(28, 7) != "\u0001vorbis" || head.array().u8(27) != 30)) return null
+    val prefix = if (opus) "OpusTags" else "\u0003vorbis"
+    val rate = if (opus) 48000 else head.getInt(40)
+    if (rate <= 0) return null
     val serial = head.getInt(14)
-    val skip = head.getShort(38).toInt() and 65535
+    val skip = if (opus) head.getShort(38).toInt() and 65535 else 0
     var offset = 28L + head.array().u8(27)
     val packet = ByteArrayOutputStream()
     var sequence = 1
@@ -55,19 +68,29 @@ internal fun ArchiveByteSource.opusTags(deferPicture: Boolean): Pair<MusicTags, 
         val segments = header.u8(26)
         require(segments > 0)
         val lengths = dsdBytes(offset + 27, segments)
-        val length = lengths.sumOf { it.toInt() and 255 }
+        // Vorbis may pack its setup packet after the comment on the same page.
+        val last = lengths.indexOfFirst { it != (-1).toByte() }
+        val length = if (last < 0) segments * 255 else last * 255 + lengths.u8(last)
         require(packet.size() + length <= MAX_TAGS)
         offset += 27 + segments
-        packet.write(dsdBytes(offset, length))
-        offset += length
-        if (deferPicture && sequence == 2 && lengths.last() == (-1).toByte()) {
-            text = textBeforePicture(packet.toByteArray())
-            if (text != null) break
+        val probe = if (deferPicture && sequence == 2) minOf(length, 4096) else length
+        packet.write(dsdBytes(offset, probe))
+        if (deferPicture && sequence == 2 && (probe < length || last < 0)) {
+            val first = packet.toByteArray()
+            if (first.size >= prefix.length && first.ascii(0, prefix.length) == prefix) {
+                text = textBeforePicture(first, prefix.length)
+                if (text != null) {
+                    offset += length
+                    break
+                }
+            }
         }
-    } while (lengths.last() == (-1).toByte())
+        if (probe < length) packet.write(dsdBytes(offset + probe, length - probe))
+        offset += length
+    } while (last < 0)
     val bytes = packet.toByteArray()
-    require(bytes.ascii(0, 8) == "OpusTags")
-    val fields = text ?: vorbisComments(ByteBuffer.wrap(bytes, 8, bytes.size - 8).order(ByteOrder.LITTLE_ENDIAN))
+    if (bytes.size < prefix.length || bytes.ascii(0, prefix.length) != prefix) return null
+    val fields = text ?: vorbisComments(ByteBuffer.wrap(bytes, prefix.length, bytes.size - prefix.length).order(ByteOrder.LITTLE_ENDIAN))
     val picture = {
         runCatching {
             if (text != null) {
@@ -89,8 +112,11 @@ internal fun ArchiveByteSource.opusTags(deferPicture: Boolean): Pair<MusicTags, 
         val end = i + 27 + segments + (0 until segments).sumOf { tail.u8(i + 27 + it) }
         if (end != tail.size) continue
         val granule = page.getLong(i + 6)
-        if (granule >= skip) duration = (granule - skip) / 48
+        if (granule >= skip) {
+            val samples = granule - skip
+            duration = samples / rate * 1000 + samples % rate * 1000 / rate
+        }
         break
     }
-    return fields.commentTags().copy(rate = 48000, durationMs = duration) to picture
+    return fields.commentTags().copy(rate = rate, durationMs = duration) to picture
 }

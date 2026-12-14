@@ -6,6 +6,7 @@ import androidx.media3.extractor.metadata.id3.Id3Decoder
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.ArchiveCoverCache
+import com.hippo.ehviewer.library.ReadAheadArchiveByteSource
 import com.hippo.ehviewer.library.SidecarAudioTracks
 import com.hippo.ehviewer.library.openLocalArchiveByteSource
 import com.hippo.ehviewer.smb.SmbArchiveByteSource
@@ -18,6 +19,10 @@ import com.hippo.ehviewer.webdav.WebDavRepository
 import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
+
+// Coalesce nearby headers without pulling the default 64 KiB of embedded art
+// per track. Larger requests (comments or the selected picture) stay exact.
+internal fun ArchiveByteSource.musicTagSource() = ReadAheadArchiveByteSource(this, randomWindow = 4096, pipeline = false)
 
 internal data class MusicTrack(
     val name: String,
@@ -81,29 +86,28 @@ internal data class MusicTrack(
         val reuse = Settings.musicReuseAlbumCover.value
         if (isDsd) return dsdTags(reuse)
         val extension = name.substringAfterLast('.').lowercase()
-        if (extension == "flac") {
-            return open(readahead = false).flacTagSource().use { file ->
+        return open(readahead = false).musicTagSource().use { file ->
+            if (extension == "flac") {
                 val metadata = file.flacMetadata()
-                albumCovers.resolve(this, metadata.tags(), reuse) {
+                return@use albumCovers.resolve(this, metadata.tags(), reuse) {
                     metadata.picture?.invoke()?.let { cacheArt(it) }
                 }
             }
-        }
-        return open().use { file ->
+            val container = if (reuse) file.containerPicture(extension) else null
             val id3 = if (reuse && extension in listOf("mp3", "mp2", "mp1", "aac")) file.deferredId3() else null
             val result = when (extension) {
                 "amr" -> return@use file.amrTags()
-                "opus", "ogg", "oga" -> file.opusTags(reuse)?.let { (tags, picture) ->
+                "opus", "ogg", "oga" -> file.oggTags(reuse)?.let { (tags, picture) ->
                     return@use albumCovers.resolve(this, tags, reuse) { picture()?.let { cacheArt(it) } }
                 }
                 else -> null
             } ?: run {
                 check(FfmpegLibrary.isAvailable())
-                val payload = if (extension == "wv") file.wavPackPayload() else id3?.audio() ?: file
+                val payload = if (extension == "wv") file.wavPackPayload() else container ?: id3?.audio() ?: file
                 requireNotNull(AudioTagProbe(payload).read(extension))
             }
             albumCovers.resolve(this, result.first, reuse) {
-                (result.second ?: id3?.picture())?.let { cacheArt(it) }
+                (result.second ?: container?.picture?.invoke() ?: id3?.picture())?.let { cacheArt(it) }
             }
         }
     }
