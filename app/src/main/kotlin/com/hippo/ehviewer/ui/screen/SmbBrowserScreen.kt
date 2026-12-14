@@ -3314,7 +3314,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
                             grid = grid,
                             music = music,
-                            musicFirst = effectiveContentMode == BrowseContentMode.Music,
+                            mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             directories = dirs,
                             galleries = galleries,
