@@ -4,7 +4,7 @@ package com.hippo.ehviewer.library
  * Folder-view content filter preset. Scanner always returns the full tagged list;
  * the UI filters instantly (same idea as name search) without re-listing.
  *
- * Pref int: 0=Galleries (default), 1=Media, 2=Video, 3=Folder, 4=Document, 5=Auto.
+ * Pref int: 0=Galleries (default), 1=Media, 2=Video, 3=Folder, 4=Document, 5=Auto, 6=Music.
  */
 enum class BrowseContentMode(val prefValue: Int) {
     /** Gallery-related navigation dirs + folder/archive galleries. */
@@ -34,6 +34,7 @@ enum class BrowseContentMode(val prefValue: Int) {
 
     /** Real directories and files, with images grouped into galleries. */
     Auto(5),
+    Music(6),
     ;
 
     /**
@@ -70,6 +71,7 @@ fun DirPresence.visibleIn(
 ): Boolean = when (mode) {
     // Leaf image folders already have a FolderGallery row; only retain real navigation
     // branches that may lead to gallery content. Pending = shallow stub (paint now).
+    BrowseContentMode.Music -> this == DirPresence.Pending || this == DirPresence.Navigable
     BrowseContentMode.Galleries ->
         this == DirPresence.Pending || (this == DirPresence.Navigable && hasGallery)
     BrowseContentMode.Media -> when (this) {
@@ -297,6 +299,26 @@ fun List<BrowseEntry>.filterByContentMode(
      */
     allTypes: Boolean = false,
 ): List<BrowseEntry> {
+    if (mode == BrowseContentMode.Music && !allTypes) {
+        return flatMap { e ->
+            when {
+                e.virtual || (!showHiddenFiles && e.isHidden) -> emptyList()
+                e is BrowseEntry.RegularFile && musicFile(e.name) -> listOf(e)
+                e is BrowseEntry.Directory -> musicRows<BrowseEntry>(e, e.relativeName, e.music, showHiddenFiles, showVirtualGalleries) { child, origin ->
+                    BrowseEntry.RegularFile(
+                        name = child.name,
+                        path = e.path / child.name,
+                        size = child.size,
+                        lastModifiedMs = child.modified,
+                        hidden = e.isHidden || child.hidden,
+                        virtual = true,
+                        promotedMusic = origin,
+                    )
+                }
+                else -> emptyList()
+            }
+        }
+    }
     val suppression = buildLocalVirtualSuppression(
         this,
         showVirtualGalleries,
@@ -317,6 +339,7 @@ fun List<BrowseEntry>.filterByContentMode(
         }
         if (allTypes) return@filter true
         when (mode) {
+            BrowseContentMode.Music -> false // Handled before virtual gallery suppression.
             BrowseContentMode.Galleries -> when (e) {
                 is BrowseEntry.Directory -> {
                     if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true
@@ -420,6 +443,26 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
     allTypes: Boolean = false,
 ): List<BrowseEntryRemote> {
     val unreachable = cachedUnreachableDirectoryNames(this)
+    if (mode == BrowseContentMode.Music && !allTypes) {
+        return flatMap { e ->
+            when {
+                e.virtual || (!showHiddenFiles && e.isHidden) || e.isUnderUnreachableFolder(unreachable) -> emptyList()
+                e is BrowseEntryRemote.RegularFile && musicFile(e.name) -> listOf(e)
+                e is BrowseEntryRemote.Directory -> musicRows<BrowseEntryRemote>(e, e.relativeName, e.music, showHiddenFiles, showVirtualGalleries) { child, origin ->
+                    BrowseEntryRemote.RegularFile(
+                        name = child.name,
+                        fileName = "${e.relativeName}/${child.name}",
+                        size = child.size,
+                        lastModifiedMs = child.modified,
+                        hidden = e.isHidden || child.hidden,
+                        virtual = true,
+                        promotedMusic = origin,
+                    )
+                }
+                else -> emptyList()
+            }
+        }
+    }
     val suppression = buildRemoteVirtualSuppression(
         this,
         showVirtualGalleries,
@@ -441,6 +484,7 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
         }
         if (allTypes) return@filter true
         when (mode) {
+            BrowseContentMode.Music -> false // Handled before virtual gallery suppression.
             BrowseContentMode.Galleries -> when (e) {
                 is BrowseEntryRemote.Directory -> {
                     if (hiddenDirectoryRevealed(showHiddenFiles, e.isHidden, e.presence)) return@filter true

@@ -6,11 +6,13 @@ import org.junit.Test
 
 class MusicOutputsTest {
     @Test
-    fun discIsListedAsPlaylistAndKeepsAlbumTitleInHistory() {
+    fun discIsListedAsMusicAndKeepsAlbumTitleInHistory() {
         val name = "Disc.ISO"
         val track = MusicTrack(name, BrowseCover.Smb(1, name), 0, 0)
         val folder = MusicFolder(mapOf(name to track), emptyList(), true, false, false)
-        assertEquals(listOf(name), folder.playlists)
+        assertEquals(listOf(name), folder.musicFiles)
+        assertEquals(setOf(name), folder.discAlbums)
+        assertEquals(true, folder.playlists.isEmpty())
         assertEquals(true, folder.queue.isEmpty())
         assertEquals("Album (SACD)", musicHistoryTitle(name, "Album (SACD)"))
     }
@@ -20,8 +22,9 @@ class MusicOutputsTest {
         val track = MusicTrack("song.dsf", BrowseCover.Smb(1, "song.dsf"), 0, 0)
         for (rate in dsdRates) {
             val family = "DSD${rate / 44100}"
-            assertEquals(family, MusicOutput.UsbNative.rateLabel(track, rate / 32, 88200))
-            assertEquals(family, MusicOutput.UsbHost.rateLabel(track, rate / 16, 88200))
+            assertEquals("$family · Native", MusicOutput.UsbNative.rateLabel(track, rate / 32, 88200))
+            assertEquals("$family · DoP", MusicOutput.UsbDirectDop.rateLabel(track, rate / 16, 88200))
+            assertEquals("$family · DoP", MusicOutput.UsbHost.rateLabel(track, rate / 16, 88200))
         }
         assertEquals(null, MusicOutput.UsbNative.rateLabel(track, null, 88200))
         assertEquals("88.2 kHz", MusicOutput.UsbHostPcm.rateLabel(track, 88200, 2822400))
@@ -34,7 +37,7 @@ class MusicOutputsTest {
             val track = MusicTrack(name, BrowseCover.Smb(1, name), 0, 0)
             for (mode in MusicOutput.entries) {
                 assertEquals(mode == MusicOutput.UsbNative && name != "track.flac", mode.usesNative(track))
-                assertEquals(mode == MusicOutput.UsbHost && name != "track.flac", mode.usesDop(track))
+                assertEquals((mode == MusicOutput.UsbHost || mode == MusicOutput.UsbDirectDop) && name != "track.flac", mode.usesDop(track))
                 assertEquals(false, mode.usesDop(track.copy(streamUrl = "https://example.org/$name")))
             }
         }
@@ -42,7 +45,7 @@ class MusicOutputsTest {
 
     @Test
     fun reconnectRestoresUsbModesAfterRestart() {
-        for (mode in listOf(MusicOutput.Usb, MusicOutput.UsbDirect, MusicOutput.UsbHost, MusicOutput.UsbHostPcm, MusicOutput.UsbNative)) {
+        for (mode in listOf(MusicOutput.Usb, MusicOutput.UsbDirect, MusicOutput.UsbDirectDop, MusicOutput.UsbHost, MusicOutput.UsbHostPcm, MusicOutput.UsbNative)) {
             val selected = MusicOutputs.restore("FloatPcm", "System").choose(mode, connected = true)
             val restored = MusicOutputs.restore(selected.preferred.name, selected.fallback.name)
             assertEquals(MusicOutput.FloatPcm, restored.active(false))

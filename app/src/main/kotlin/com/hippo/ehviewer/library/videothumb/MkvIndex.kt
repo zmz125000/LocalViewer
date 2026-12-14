@@ -242,7 +242,7 @@ class MkvIndex private constructor(
             return cache.bytes(pos + id.length + size.length, size.value.toInt())
         }
 
-        private fun readSeekHead(body: ByteArray, out: MutableMap<Long, Long>) {
+        internal fun readSeekHead(body: ByteArray, out: MutableMap<Long, Long>) {
             Ebml.children(body, 0, body.size) { id, at, len ->
                 if (id != ID_SEEK) return@children
                 var target = -1L

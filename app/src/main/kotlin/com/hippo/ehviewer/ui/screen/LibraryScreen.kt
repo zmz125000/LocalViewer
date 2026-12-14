@@ -159,6 +159,7 @@ import com.hippo.ehviewer.ui.main.browseListSupportingLine
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.collectTransferFilesForAction
 import com.hippo.ehviewer.ui.main.coverCaptionScrim
+import com.hippo.ehviewer.ui.main.libraryCaptionMaxLines
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
 import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
@@ -1451,9 +1452,9 @@ internal fun FavoriteSourceGridCell(
     }
     val useGalleryThumbStyle = fav is FavoriteBrowseSource.Gallery ||
         (browseFolderThumbs && resolvedFolderThumb != null)
-    val cellAspectRatio = aspectRatio ?: GalleryGridDefaults.cellAspectRatio(
-        isGallery = fav is FavoriteBrowseSource.Gallery && isLibraryGalleryKind(fav.gallery.kind),
-    )
+    val isGallery = fav is FavoriteBrowseSource.Gallery && isLibraryGalleryKind(fav.gallery.kind)
+    val cellAspectRatio = aspectRatio ?: GalleryGridDefaults.cellAspectRatio(isGallery)
+    val captionLines = if (aspectRatio == null) libraryCaptionMaxLines(fav.displayName, isGallery, cellAspectRatio) else 2
     ElevatedCard(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -1494,7 +1495,7 @@ internal fun FavoriteSourceGridCell(
                     text = fav.displayName,
                     style = labelStyle,
                     color = Color.White,
-                    maxLines = 2,
+                    maxLines = captionLines,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Start,
                     modifier = Modifier
@@ -1551,7 +1552,7 @@ internal fun FavoriteSourceGridCell(
                 Text(
                     text = fav.displayName,
                     style = labelStyle,
-                    maxLines = 2,
+                    maxLines = captionLines,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Start,
                     modifier = Modifier.weight(1f),

@@ -331,6 +331,7 @@ object Settings : DataStorePreferences(null) {
      * of folder browsers (order within each group is unchanged). Top-bar view menu toggle.
      */
     val browseFavoritesOnTop = boolPref("browse_favorites_on_top", true)
+    val browseScrollingNames = boolPref("browse_scrolling_names", false)
 
     /**
      * Minimum image count for a folder gallery when [browseShowSmallGalleries] is off.
@@ -376,6 +377,11 @@ object Settings : DataStorePreferences(null) {
      * 2 = All (square 1:1 for everything, default).
      */
     val squareGrid = intPref("square_grid", 2)
+    val gridCaptionMode = intPref("grid_caption_mode", 2)
+    val folderOnlyCaptions = boolPref("folder_only_captions", true)
+    val musicReuseAlbumCover = boolPref("music_reuse_album_cover", true)
+    val musicCaptionMode = intPref("music_caption_mode_2", 3)
+    val bookCaptionMode = intPref("book_caption_mode", 3)
 
     val enableFileDeletion = boolPref("enable_file_deletion", true)
     val useTrashBin = boolPref("use_trash_bin", true)
@@ -1164,6 +1170,7 @@ object Settings : DataStorePreferences(null) {
     const val MEDIA3_AUDIO_DIALOGUE = 4
     const val MEDIA3_AUDIO_NIGHT = 5
     const val MEDIA3_AUDIO_MONO = 6
+    const val MEDIA3_AUDIO_USB_DIRECT = 7
 
     /** In-app video audio output: original, device layout, stereo, or encoded passthrough. */
     val media3AudioDownmixing = intPref("media3_audio_downmixing", MEDIA3_AUDIO_DEVICE)
@@ -1180,10 +1187,16 @@ object Settings : DataStorePreferences(null) {
     internal val musicSeamless = boolPref("music_seamless", true)
     internal val musicResumeProgress = boolPref("music_resume_progress", true)
     internal val musicPlayHistory = boolPref("music_play_history", false)
+    internal val musicShowFavoriteTracks = boolPref("music_show_favorite_tracks", true)
+    internal val musicShowPlaylists = boolPref("music_show_playlists", true)
+    internal val musicShelf = stringPref("music_shelf", "")
     internal val musicOpenMode = stringPref("music_open_mode", "PlayAlbum")
     internal val musicPlayFolder = boolPref("music_play_folder", false)
+    val musicDacDefaultVolume = intPref("music_dac_default_volume", -10)
+    internal fun musicDacVolume(vendorId: Int, productId: Int) = intPref("music_dac_volume_${vendorId}_$productId", musicDacDefaultVolume.value * 256)
     internal val musicSkipHostWarning = boolPref("music_skip_host_warning", false)
     internal val musicSkipNativeWarning = boolPref("music_skip_native_warning", false)
+    internal val musicSkipDirectDopWarning = boolPref("music_skip_direct_dop_warning", false)
     internal val musicSkipDopWarning = boolPref("music_skip_dop_warning", false)
     internal val musicOutput = stringPref("music_output", "System")
     internal val musicFallbackOutput = stringPref("music_fallback_output", "System")

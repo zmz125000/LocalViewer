@@ -25,9 +25,11 @@ internal class UnsupportedUsbRate(val rate: Int) : IllegalStateException("No com
 @Keep
 internal object UsbIso {
     external fun speed(fd: Int): Int
-    external fun start(fd: Int, rate: Int, width: Int, slot: Int, ep: Int, capacity: Int, pps: Int, fb: Int, fbSize: Int, dop: Boolean, nativeDsd: Boolean): Long
+    external fun start(fd: Int, rate: Int, width: Int, slot: Int, ep: Int, capacity: Int, pps: Int, fb: Int, fbSize: Int, captureWidth: Int, dop: Boolean, nativeDsd: Boolean): Long
     external fun write(handle: Long, buffer: ByteBuffer, offset: Int, size: Int): Int
     external fun position(handle: Long): Long
+    external fun stats(handle: Long): Long
+    external fun drain(handle: Long)
     external fun play(handle: Long, playing: Boolean)
     external fun close(handle: Long)
 }
@@ -35,19 +37,19 @@ internal object UsbIso {
 internal fun UsbManager.audioDevice(): UsbDevice? = deviceList.values.firstOrNull { device ->
     (0 until device.interfaceCount).any { index ->
         val iface = device.getInterface(index)
-        iface.interfaceClass == 1 && iface.interfaceSubclass == 2 && iface.interfaceProtocol in listOf(0x20, 0x30) &&
+        iface.interfaceClass == 1 && iface.interfaceSubclass == 2 && isUsbAudioProtocol(iface.interfaceProtocol) &&
             (0 until iface.endpointCount).any { iface.getEndpoint(it).direction == 0 && iface.getEndpoint(it).type == 1 }
     }
 }
 
 @UnstableApi
-internal class UsbHostFactory(context: Context, private val device: UsbDevice, private val dop: Boolean, private val nativeDsd: Boolean) : DefaultRenderersFactory(context) {
-    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink = UsbHostSink(context, device, dop, nativeDsd)
+internal class UsbHostFactory(context: Context, private val device: UsbDevice, private val dop: Boolean, private val nativeDsd: Boolean, private val status: UsbOutputStatus) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink = UsbHostSink(context, device, dop, nativeDsd, status)
 }
 
 // The delegate supplies Media3's configuration plumbing only. No audio buffers go to AudioTrack.
 @UnstableApi
-private class UsbHostSink(context: Context, private val device: UsbDevice, private val dop: Boolean, private val nativeDsd: Boolean) :
+private class UsbHostSink(context: Context, private val device: UsbDevice, private val dop: Boolean, private val nativeDsd: Boolean, private val status: UsbOutputStatus) :
     ForwardingAudioSink(DefaultAudioSink.Builder(context).build()) {
     private val manager = context.getSystemService(UsbManager::class.java)
     private var connection: UsbDeviceConnection? = null
@@ -63,6 +65,8 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
     private var mixer: StereoMix? = null
     private var mixed: ByteBuffer? = null
     private var written = 0L
+    private var feedbackLabel = ""
+    private var lastStats = 0L
     private var discontinuity = false
 
     override fun setListener(listener: AudioSink.Listener) {
@@ -112,6 +116,15 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
 
     private fun UsbDeviceConnection.setRate(profile: UsbAudioProfile): Boolean {
         if (profile.basic) return format.sampleRate == 48000
+        profile.legacy?.let { legacy ->
+            if (!legacy.accepts(format.sampleRate)) return false
+            if (!legacy.programmable) return legacy.rates.singleOrNull() == format.sampleRate
+            val rate = format.sampleRate
+            val data = byteArrayOf(rate.toByte(), (rate shr 8).toByte(), (rate shr 16).toByte())
+            val readback = ByteArray(3)
+            fun matches() = controlTransfer(0xa2, 0x81, 0x100, profile.endpoint, readback, 3, 300) == 3 && data.contentEquals(readback)
+            return matches() || (controlTransfer(0x22, 1, 0x100, profile.endpoint, data, 3, 300) == 3 && matches())
+        }
         var source = profile.clock
         val visited = mutableSetOf<Int>()
         while (source in profile.selectors) {
@@ -131,9 +144,24 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
         val bytes = ByteArray(4)
         val rate = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         fun matches() = controlTransfer(0xa1, 1, 0x100, index, bytes, 4, 300) == 4 && rate.getInt(0) == format.sampleRate
-        if (matches()) return true
-        rate.putInt(0, format.sampleRate)
-        return controlTransfer(0x21, 1, 0x100, index, bytes, 4, 300) == 4 && matches()
+        if (!matches()) {
+            rate.putInt(0, format.sampleRate)
+            if (controlTransfer(0x21, 1, 0x100, index, bytes, 4, 300) != 4) return false
+        }
+        // A PLL can take time to settle after switching rate families.
+        val valid = ByteArray(1)
+        val slowLock = device.vendorId == 0x07fd && device.productId in listOf(4, 5)
+        repeat(if (slowLock) 50 else 6) {
+            if (matches() && (
+                    source !in profile.validity ||
+                        (controlTransfer(0xa1, 1, 0x200, index, valid, 1, 200) == 1 && valid[0].toInt() == 1)
+                    )
+            ) {
+                return true
+            }
+            Thread.sleep(10)
+        }
+        return false
     }
 
     private fun open() {
@@ -157,27 +185,63 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
         fun iface(id: Int, alt: Int) = (0 until device.interfaceCount).map(device::getInterface)
             .first { it.id == id && it.alternateSetting == alt }
         for (profile in profiles) {
+            if (profile.legacy?.accepts(format.sampleRate) == false) continue
             val pps = ticks shr (profile.interval - 1)
             if ((format.sampleRate + pps - 1) / pps * profile.slot * 2 > profile.capacity) continue
+            val capture = profile.implicit
+            if (capture != null && (format.sampleRate + pps - 1) / pps * capture.frameBytes > capture.capacity) continue
             val control = iface(profile.control, 0)
             val alt = iface(profile.stream, profile.alternate)
-            for (i in listOf(control, alt)) {
+            for (i in listOfNotNull(control, alt, capture?.let { iface(it.stream, it.alternate) })) {
                 if (claimed.none { it.id == i.id }) {
                     check(usb.claimInterface(i, true)) { "USB audio interface busy" }
                     claimed += i
                 }
             }
             if (!usb.wake(profile)) continue
-            if (profile.cluster != 0) {
+            fun stereo(id: Int): Boolean {
+                if (id == 0) return true
                 val cluster = ByteArray(7)
-                if (usb.controlTransfer(0xa1, 6, profile.cluster, profile.control, cluster, 7, 300) != 7 || cluster[6].toInt() != 2) continue
+                return usb.controlTransfer(0xa1, 6, id, profile.control, cluster, 7, 300) == 7 && cluster[6].toInt() == 2
             }
-            if (!usb.setInterface(iface(profile.stream, 0)) || !usb.setRate(profile) || !usb.setInterface(alt)) continue
+            if (!stereo(profile.cluster) || !stereo(capture?.cluster ?: 0)) continue
+            if (!usb.setInterface(iface(profile.stream, 0))) continue
+            if (profile.legacy == null && !usb.setRate(profile)) continue
+            if (!usb.setInterface(alt)) continue
+            if (profile.legacy != null && !usb.setRate(profile)) {
+                usb.setInterface(iface(profile.stream, 0))
+                continue
+            }
+            if (capture != null && !usb.setInterface(iface(capture.stream, capture.alternate))) {
+                usb.setInterface(iface(profile.stream, 0))
+                continue
+            }
             outputWidth = minOf(bytes, (profile.bits + 7) / 8)
             mixer = if (format.channelCount == 2 && bytes == outputWidth) null else StereoMix(format.channelCount, bytes, outputWidth)
-            handle = UsbIso.start(fd, format.sampleRate, outputWidth, profile.slot, profile.endpoint, profile.capacity, pps, profile.feedback, profile.feedbackSize, dop, nativeDsd)
+            handle = UsbIso.start(
+                fd, format.sampleRate, outputWidth, profile.slot, profile.endpoint, profile.capacity, pps, capture?.endpoint ?: profile.feedback, capture?.capacity ?: profile.feedbackSize,
+                capture?.frameBytes ?: 0, dop, nativeDsd,
+            )
             if (handle != 0L) {
                 Log.i("UsbHost", "Streaming ${format.sampleRate} Hz, DoP=$dop, native=$nativeDsd, $profile")
+                val kind = when {
+                    nativeDsd -> "DSD"
+                    dop -> "DoP"
+                    mixer != null -> "PCM (${format.channelCount} ch / ${bytes * 8} bit → 2 ch / ${profile.bits} bit)"
+                    else -> "PCM ${profile.bits} bit"
+                }
+                feedbackLabel = when {
+                    capture != null -> "IN 0x${capture.endpoint.toString(16)}"
+                    profile.feedback != 0 -> "FB 0x${profile.feedback.toString(16)}"
+                    else -> ""
+                }
+                val clock = when {
+                    profile.basic -> "BADD"
+                    profile.legacy != null -> "UAC1"
+                    else -> "CLK #${profile.clock}"
+                }
+                status.description = "${device.productName} · $kind · ${format.sampleRate} Hz · $clock"
+                status.volume = UsbHardwareVolume.open(usb, device, profile)
                 UsbIso.play(handle, playing)
                 return
             }
@@ -221,6 +285,14 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
         if (handle == 0L || baseUs == C.TIME_UNSET) return AudioSink.CURRENT_POSITION_NOT_SET
+        val now = android.os.SystemClock.elapsedRealtime()
+        status.volume?.poll(now)
+        if (now - lastStats >= 500) {
+            lastStats = now
+            val stats = UsbIso.stats(handle)
+            status.underruns = (stats ushr 32).toInt()
+            status.feedback = if (feedbackLabel.isEmpty()) "" else "$feedbackLabel · " + (stats.toInt().takeIf { it > 0 }?.let { "$it Hz" } ?: "—")
+        }
         val frames = UsbIso.position(handle).coerceAtLeast(0)
         if (frames > 0 && !advanced) {
             advanced = true
@@ -233,6 +305,7 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
     override fun isEnded() = !hasPendingData()
     override fun playToEndOfStream() {
         if (handle == 0L) return
+        UsbIso.drain(handle)
         val frames = UsbIso.position(handle)
         if (frames < 0) throw AudioSink.WriteException(frames.toInt(), format, false)
         if (frames >= written) UsbIso.play(handle, false)
@@ -257,6 +330,8 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
                     (0 until device.interfaceCount).map(device::getInterface).firstOrNull { it.id == i.id && it.alternateSetting == 0 }?.let(usb::setInterface)
                 }
                 if (i.interfaceSubclass == 1) {
+                    runCatching { status.volume?.restore() }
+                    status.volume = null
                     for ((index, state) in powerStates) {
                         if ((index and 255) == i.id) usb.controlTransfer(0x21, 1, 0x200, index, byteArrayOf(state), 1, 300)
                     }

@@ -107,6 +107,8 @@
     <string name="browse_mode_document">Document</string>
     <string name="browse_mode_folder">Folder</string>
     <string name="browse_layout_list">List</string>
+    <string name="browse_lock">Lock %1$s</string>
+    <string name="browse_unlock">Unlock %1$s</string>
     <string name="browse_layout_grid">Grid</string>
     <string name="browse_view_mode">View mode</string>
     <string name="browse_folder_thumbs">Folder cover</string>
@@ -231,6 +233,7 @@
     <string name="browse_saving_progress">%1$s  %2$s  %3$s/s</string>
     <string name="browse_save_cancelled">Cancelled</string>
     <string name="browse_menu_favorites_on_top">Favorites on top</string>
+    <string name="browse_menu_scrolling_names">Scrolling names</string>
     <string name="browse_menu_page_count">Page count</string>
     <string name="browse_menu_reading_progress">Reading progress</string>
     <string name="browse_menu_small_galleries">Small galleries</string>
@@ -244,6 +247,17 @@
     <string name="settings_virtual_gallery_max_subfolders_summary">Maximum subfolders promoted as virtual galleries or videos in folder view (1–3). Folders with more show normally.</string>
     <string name="settings_virtual_gallery_on_top">Virtual galleries on top</string>
     <string name="settings_virtual_gallery_on_top_summary">Sort promoted @ items at the top. Turn off to sort them alphabetically with other items.</string>
+    <string name="settings_grid_caption_mode">Grid caption mode</string>
+    <string name="settings_folder_only_captions">Caption modes for folder</string>
+    <string name="settings_music_reuse_album_cover">Music reuse album cover</string>
+    <string name="settings_music_caption_mode">Music caption mode</string>
+    <string name="settings_book_caption_mode">Book caption mode</string>
+    <string name="settings_caption_two">2 lines</string>
+    <string name="settings_caption_three">3 lines</string>
+    <string name="settings_caption_full">Full text</string>
+    <string name="settings_caption_full_artist">Full artist, scrolling title</string>
+    <string name="settings_caption_full_title">Full title, scrolling artist</string>
+    <string name="settings_caption_rolling">2 lines (scrolling title)</string>
     <string name="settings_square_grid">Square grid</string>
     <string name="browse_book_cover">Book cover</string>
     <string name="settings_square_grid_off">Off</string>

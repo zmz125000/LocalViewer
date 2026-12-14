@@ -137,7 +137,7 @@ internal fun ArchiveByteSource.dffLayout(): StereoDsd {
         val count = info.u32(12)
         require(count in 1..4000000 && count <= (dstEnd - start) / 12)
         val frameSize = rate / 600 * channels
-        val frames = dffFrames(start + 18, dstEnd, channels, frameSize, if (indexSize >= count * 12) index else 0)
+        val frames = dffFrames(start + 18, dstEnd, channels, frameSize, count.toInt(), if (indexSize >= count * 12) index else 0)
         return StereoDsd(rate, count * frameSize, start, id3, id3Size, channels = channels, frames = frames)
     }
     require(compression == "DSD " && length > 0 && length % channels == 0L)

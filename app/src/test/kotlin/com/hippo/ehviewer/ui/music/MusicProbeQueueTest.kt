@@ -10,6 +10,24 @@ import org.junit.Test
 
 class MusicProbeQueueTest {
     @Test
+    fun scanUsesFourWorkersAndRetainsListingOrder() = runBlocking {
+        val progress = MusicScanProgress(8)
+        var active = 0
+        var peak = 0
+        val result = scanMusicTags(8) { index ->
+            peak = maxOf(peak, ++active)
+            kotlinx.coroutines.yield()
+            if (index == 0) kotlinx.coroutines.yield()
+            active--
+            progress.advance()
+            index
+        }
+        assertEquals(4, peak)
+        assertEquals((0..7).toList(), result)
+        assertEquals(8, progress.completed.value)
+    }
+
+    @Test
     fun playbackAndVisibleFilesOvertakeGrouping() = runBlocking {
         val queue = MusicProbeQueue<String>()
         val order = mutableListOf<String>()
@@ -22,17 +40,19 @@ class MusicProbeQueueTest {
         }
         val first = request("one", ProbePriority.Visible)
         val second = request("two", ProbePriority.Visible)
+        request("three", ProbePriority.Grouping)
+        request("four", ProbePriority.Grouping)
         val scan = request("scan", ProbePriority.Grouping)
         val cell = request("cell", ProbePriority.Visible)
         val player = request("player", ProbePriority.Playback)
-        assertEquals(listOf("one", "two"), order)
+        assertEquals(listOf("one", "two", "three", "four"), order)
         first.cancelAndJoin()
         second.cancelAndJoin()
         gate.complete(Unit)
         player.join()
         cell.join()
         scan.join()
-        assertEquals(listOf("one", "two", "player", "cell", "scan"), order)
+        assertEquals(listOf("one", "two", "three", "four", "player", "cell", "scan"), order)
     }
 
     @Test

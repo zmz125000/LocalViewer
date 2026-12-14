@@ -231,7 +231,7 @@ fun List<BrowseEntry>.withManualHidden(
             is BrowseEntry.FolderGallery -> entry.relativeName
             is BrowseEntry.ArchiveGallery -> entry.name
             is BrowseEntry.VideoFile -> entry.relativeName
-            is BrowseEntry.RegularFile -> entry.name
+            is BrowseEntry.RegularFile -> entry.relativeName
         }
         BrowseHiddenRegistry.note(folder, childRel, entry.hidden)
     }
@@ -242,7 +242,7 @@ fun List<BrowseEntry>.withManualHidden(
             is BrowseEntry.FolderGallery -> entry.relativeName
             is BrowseEntry.ArchiveGallery -> entry.name
             is BrowseEntry.VideoFile -> entry.relativeName
-            is BrowseEntry.RegularFile -> entry.name
+            is BrowseEntry.RegularFile -> entry.relativeName
         }
         val manual = BrowseManualHidePersist.isHiddenUnderFolder(folder, childRel, stored)
         if (manual == entry.manualHidden) {

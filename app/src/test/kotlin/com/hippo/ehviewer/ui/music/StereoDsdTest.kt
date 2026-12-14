@@ -75,6 +75,24 @@ class StereoDsdTest {
     }
 
     @Test
+    fun indexedDstWithZeroExtendedFrames() {
+        val library = System.getenv("LV_DST_LIBRARY")
+        assumeTrue(library != null)
+        System.load(requireNotNull(library))
+        sample("1.dff").use { input ->
+            val layout = input.dffLayout()
+            assertEquals(25436L * 9408, layout.length)
+            assertArrayEquals(ByteArray(9408) { 0x2d }, layout.read(input, 0, 9408))
+            val music = layout.read(input, 245L * 9408, 9408)
+            assertTrue(music.any { it != 0x2d.toByte() })
+            checkOutputs(input, layout)
+            val native = DsfPcmSource(input, layout = layout, nativeDsd = true)
+            assertArrayEquals(music, layout.read(input, 245L * 9408, 9408))
+            assertArrayEquals(ByteArray(32) { 0x2d }, native.dsdBytes(44, 32))
+        }
+    }
+
+    @Test
     fun everyDsdByte() {
         for ((name, hash) in listOf(
             "02 - 跟我说爱我.dff" to "7dd835f5a55c7879db2af8bf981119277c75d4ccb00a2267c1d5b0c08da089a5",

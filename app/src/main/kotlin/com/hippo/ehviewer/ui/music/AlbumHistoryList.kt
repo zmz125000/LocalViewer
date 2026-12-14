@@ -5,14 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,11 +28,10 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.library.LocalHistory
 
 @Composable
-internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.database.model.GalleryEntity>) {
+internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.database.model.GalleryEntity>, modifier: Modifier) {
     val openFolder = LocalOpenMusicFolder.current
-    Column(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+    Column(modifier) {
         if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (player.albumUnavailable) Text(stringResource(com.ehviewer.core.i18n.R.string.history_unavailable))
         if (rows.isEmpty()) Text(stringResource(R.string.music_no_albums))
         LazyColumn(Modifier.fillMaxWidth()) {
             items(rows, key = { it.gid }) { album ->
@@ -48,15 +48,18 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Icon(
-                        Icons.AutoMirrored.Filled.PlaylistAdd,
+                        Icons.Default.Queue,
                         stringResource(R.string.music_append_album),
-                        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).combinedClickable(
+                        MusicListActionSize.clip(androidx.compose.foundation.shape.CircleShape).combinedClickable(
                             role = androidx.compose.ui.semantics.Role.Button,
                             onClick = { player.loadAlbum(album, append = true) },
                             onLongClickLabel = stringResource(R.string.music_remove_history),
                             onLongClick = { player.removeHistory(album) },
-                        ).padding(8.dp),
+                        ).padding(horizontal = 7.dp, vertical = 11.dp),
                     )
+                    IconButton({ player.saveNewPlaylist { MusicHistory.reopen(album) } }, MusicListActionSize, enabled = !player.savingPlaylist) {
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.music_create_playlist), Modifier.size(20.dp))
+                    }
                 }
             }
         }
