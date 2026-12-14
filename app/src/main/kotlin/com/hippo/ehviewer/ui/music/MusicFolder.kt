@@ -160,8 +160,9 @@ internal class MusicFolder<T>(
     val scanOnPlay: Boolean,
     val promoted: Map<T, String> = emptyMap(),
     cuePreviews: Map<T, CuePreview> = emptyMap(),
+    val fileListing: Boolean = false,
 ) {
-    val cueAlbums = cuePreviews.mapNotNull { (file, preview) -> preview.album?.let { file to it } }.toMap()
+    val cueAlbums = if (fileListing) emptyMap() else cuePreviews.mapNotNull { (file, preview) -> preview.album?.let { file to it } }.toMap()
 
     // Keep the actual file for playlist resolution and per-track file actions.
     private val ripSources = cueAlbums.values.mapTo(mutableSetOf()) { it.tracks.first().source }
@@ -172,7 +173,7 @@ internal class MusicFolder<T>(
             group.filterNot { tracks.getValue(it).source in ripSources }.ifEmpty { null }
         }
     }
-    val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in cueAlbums && (!track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList()
+    val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in cueAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList()
     val musicFiles = tracks.filter { (file, track) -> file in cueAlbums || (!isPlaylist(track.name) && track.source !in ripSources) }.keys.toList()
     val queue = (this.albums.singleOrNull() ?: this.albums.flatten()).map { tracks.getValue(it) }
 
@@ -223,6 +224,7 @@ internal fun <T> rememberMusicFolder(
     folderKey: MusicFolderKey?,
     files: List<T>,
     group: Boolean,
+    fileListing: Boolean,
     promotion: (T) -> com.hippo.ehviewer.library.PromotedMusic?,
     covers: List<T>,
     enabled: Boolean,
@@ -246,10 +248,10 @@ internal fun <T> rememberMusicFolder(
             }
         }.toMap()
     }
-    return androidx.compose.runtime.key(folderKey, files, tracks, enabled) {
+    return androidx.compose.runtime.key(folderKey, files, tracks, enabled, fileListing) {
         val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
         val charset by Settings.ebookCharset.collectAsState()
-        val cues = remember { tracks.filterValues { it.name.endsWith(".cue", true) } }
+        val cues = remember { if (fileListing) emptyMap() else tracks.filterValues { it.name.endsWith(".cue", true) } }
         val hasCues = enabled && cues.isNotEmpty()
         val progress = remember { MusicScanProgress(songs.size + cues.size) }
         val cuePreviews by produceState<Map<T, CuePreview>?>(null, charset) {
@@ -300,7 +302,7 @@ internal fun <T> rememberMusicFolder(
             val groups = if (group) result ?: initial else initial
             val ready = (group && result != null) || songs.size <= 1
             val grouped = preview || (group && ready && groups.size > 1)
-            MusicFolder(tracks, groups, enabled, grouped, !ready, promoted, cuePreviews.orEmpty())
+            MusicFolder(tracks, groups, enabled, grouped, !ready, promoted, cuePreviews.orEmpty(), fileListing)
         }
     }
 }
@@ -363,6 +365,7 @@ internal fun MusicCell(
     folderTracks: List<MusicTrack> = queue,
     albumFallback: String? = null,
     cue: MusicAlbum? = null,
+    useFileName: Boolean = false,
 ) {
     val player = LocalMusicPlayer.current
     val tags = rememberTags(track, enabled || track.isDisc && track.entry != null)
@@ -382,9 +385,9 @@ internal fun MusicCell(
         }
     }
     val title = when {
+        useFileName -> track.name
         embedded != null -> embedded.title
         open != null -> tags.albumTitle(albumFallback ?: stringResource(R.string.music_title))
-        grid -> tags.title ?: track.name
         else -> tags.caption(track.name)
     }
     val trackDetails = listOfNotNull(tags.artist, tags.album).joinToString(" · ")
@@ -465,16 +468,11 @@ internal fun MusicCell(
         }
     }
     if (grid) {
-        val caption = if (embedded != null || open != null) {
+        val caption = if (!useFileName && (embedded != null || open != null)) {
             val fallback = albumFallback ?: if (embedded != null) track.name.substringBeforeLast('.') else stringResource(R.string.music_title)
             (cueTags ?: tags).albumGridCaption(fallback, embedded?.tracks?.firstOrNull()?.entry)
         } else {
             null
-        }
-        val badge = when {
-            embedded != null -> null
-            open != null -> queue.size
-            else -> tags.number
         }
         val openFolder = LocalOpenMusicFolder.current
         BrowseFileGridItem(
@@ -488,8 +486,8 @@ internal fun MusicCell(
             artwork = {
                 Box(Modifier.fillMaxSize()) {
                     artwork(Modifier.fillMaxSize())
-                    if (badge != null && badge > 0) {
-                        com.hippo.ehviewer.ui.main.GridCountBadge(badge.toString(), Modifier.align(Alignment.TopEnd))
+                    if (embedded == null && open != null && queue.isNotEmpty()) {
+                        com.hippo.ehviewer.ui.main.GridCountBadge(queue.size.toString(), Modifier.align(Alignment.TopEnd))
                     } else if (playlist || embedded != null) {
                         Icon(
                             if (embedded != null) painterResource(R.drawable.ic_music_cd) else rememberVectorPainter(Icons.AutoMirrored.Filled.QueueMusic),

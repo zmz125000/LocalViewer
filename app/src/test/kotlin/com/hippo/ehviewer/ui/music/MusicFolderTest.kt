@@ -9,6 +9,25 @@ import org.junit.Test
 
 class MusicFolderTest {
     @Test
+    fun folderListingKeepsCueSheetsAndBackingFiles() {
+        val audio = track("disc.flac")
+        val cue = track("disc.cue")
+        val files = MusicFolder(
+            mapOf(1 to audio, 2 to cue, 3 to track("missing.cue"), 4 to track("list.m3u")),
+            listOf(listOf(1)),
+            enabled = true,
+            grouped = false,
+            scanOnPlay = false,
+            cuePreviews = mapOf(2 to CuePreview(cue.resolvePlaylist(listOf(audio), listOf(PlaylistEntry(audio.name))))),
+            fileListing = true,
+        )
+        assertTrue(files.cueAlbums.isEmpty())
+        assertEquals(listOf(1), files.musicFiles)
+        assertEquals(listOf(2, 3, 4), files.playlists)
+        assertEquals(listOf(audio), files.queueFor(cue))
+    }
+
+    @Test
     fun albumGridSeparatesPerformerAndSkipsMissingYear() {
         val tags = MusicTags(album = "Band - Record", albumArtist = "Band", artist = "Guest", year = "2009-08-01")
         assertEquals("Record (2009)" to "Band", tags.albumGridCaption("Folder"))

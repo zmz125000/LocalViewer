@@ -3284,6 +3284,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             onScanning = { scanningMusic = it },
                             folderKey = stack.lastOrNull()?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("local", it.rootId, it.relativePath) },
                             files = if (stack.lastOrNull()?.isZipBrowse == true) emptyList() else files,
+                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
                             promotion = { it.promotedMusic },
                             covers = (if (effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntry.RegularFile>(),
@@ -3473,6 +3474,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             scanOnPlay = music.scanOnPlay,
                                             folderTracks = music.siblings(song),
                                             cue = music.cueAlbums[entry],
+                                            useFileName = music.fileListing,
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.path, entry.relativeName, entry.size, entry.lastModifiedMs),
                                         )

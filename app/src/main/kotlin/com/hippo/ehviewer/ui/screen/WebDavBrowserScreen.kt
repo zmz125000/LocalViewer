@@ -2783,6 +2783,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             onScanning = { scanningMusic = it },
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
                             files = files,
+                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
                             promotion = { it.promotedMusic },
                             covers = (if (effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
@@ -3074,6 +3075,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             scanOnPlay = music.scanOnPlay,
                                             folderTracks = music.siblings(song),
                                             cue = music.cueAlbums[entry],
+                                            useFileName = music.fileListing,
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
                                         )
