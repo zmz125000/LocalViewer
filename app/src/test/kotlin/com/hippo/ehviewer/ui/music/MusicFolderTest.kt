@@ -9,6 +9,23 @@ import org.junit.Test
 
 class MusicFolderTest {
     @Test
+    fun onlyPromotedPlaylistsDisplayTheParentFolder() {
+        val files = MusicFolder(
+            mapOf(1 to track("playlist.m3u8"), 2 to track("playlist.m3u8"), 3 to track("disc.iso"), 4 to track("song.flac")),
+            listOf(listOf(4)),
+            enabled = true,
+            grouped = true,
+            scanOnPlay = false,
+            promoted = mapOf(1 to "Artist/Album", 3 to "Album", 4 to "Album"),
+        )
+        assertEquals("Album - playlist.m3u8", files.playlistTitle(1))
+        assertEquals("playlist.m3u8", files.tracks.getValue(1).name)
+        assertNull(files.playlistTitle(2))
+        assertNull(files.playlistTitle(3))
+        assertNull(files.playlistTitle(4))
+    }
+
+    @Test
     fun folderListingKeepsCueSheetsAndBackingFiles() {
         val audio = track("disc.flac")
         val cue = track("disc.cue")

@@ -168,6 +168,8 @@ class SquareGridModeTest {
         assertEquals(CaptionKind.Grid, captionKind(false, SquareGridMode.ISO_B_ASPECT_RATIO, book = false, music = false))
         assertEquals(CaptionKind.Book, captionKind(false, SquareGridMode.SQUARE_ASPECT_RATIO, book = true, music = false))
         assertEquals(CaptionKind.Music, captionKind(false, SquareGridMode.ISO_B_ASPECT_RATIO, book = false, music = true))
+        assertEquals(2, fixedCaptionLines(SquareGridMode.SQUARE_ASPECT_RATIO))
+        assertEquals(3, fixedCaptionLines(SquareGridMode.ISO_B_ASPECT_RATIO))
         assertEquals(2, captionLineLimit(2))
         assertEquals(3, captionLineLimit(3))
         assertEquals(Int.MAX_VALUE, captionLineLimit(0))

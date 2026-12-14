@@ -93,6 +93,14 @@ internal fun captionLineLimit(mode: Int): Int = when (mode) {
     else -> 2
 }
 
+internal fun fixedCaptionLines(aspectRatio: Float) = if (aspectRatio < SquareGridMode.SQUARE_ASPECT_RATIO) 3 else 2
+
+@Composable
+internal fun libraryCaptionOverride(aspectRatio: Float): Int? = if (Settings.folderOnlyCaptions.collectAsState().value) fixedCaptionLines(aspectRatio) else null
+
+@Composable
+internal fun libraryCaptionMaxLines(name: String, isGallery: Boolean, aspectRatio: Float) = libraryCaptionOverride(aspectRatio) ?: gridCaptionMaxLines(name, isGallery, aspectRatio)
+
 @Composable
 internal fun gridCaptionMaxLines(name: String, isGallery: Boolean, aspectRatio: Float): Int = gridCaptionMaxLines(
     isGallery,

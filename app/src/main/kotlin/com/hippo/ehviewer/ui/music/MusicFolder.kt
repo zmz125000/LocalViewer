@@ -176,6 +176,13 @@ internal class MusicFolder<T>(
     val discAlbums = tracks.filter { (file, track) -> track.isDisc || file in cueAlbums }.keys
     val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in discAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList()
     val musicFiles = tracks.filter { (file, track) -> file in discAlbums || (!isPlaylist(track.name) && track.source !in ripSources) }.keys.toList()
+    fun playlistTitle(file: T): String? {
+        val folder = promoted[file] ?: return null
+        val track = tracks.getValue(file)
+        if (!isPlaylist(track.name) || file in discAlbums) return null
+        return "${folder.substringAfterLast('/')} - ${track.name}"
+    }
+
     val queue = (this.albums.singleOrNull() ?: this.albums.flatten()).map { tracks.getValue(it) }
 
     private val byFolder by lazy { queue.groupBy { promoted[fileFor(it)] } }
@@ -367,6 +374,7 @@ internal fun MusicCell(
     albumFallback: String? = null,
     cue: MusicAlbum? = null,
     useFileName: Boolean = false,
+    playlistTitle: String? = null,
 ) {
     val player = LocalMusicPlayer.current
     val tags = rememberTags(track, enabled || track.isDisc && track.entry != null)
@@ -387,6 +395,7 @@ internal fun MusicCell(
     }
     val title = when {
         useFileName -> track.name
+        playlistTitle != null -> playlistTitle
         embedded != null -> embedded.title
         open != null -> tags.albumTitle(albumFallback ?: stringResource(R.string.music_title))
         else -> tags.caption(track.name)
@@ -508,7 +517,7 @@ internal fun MusicCell(
             onLongClick = longClick,
             overflow = actions,
             fileName = track.name,
-            showFileName = track.entry == null || (track.playlist != null && !track.playlist.name.endsWith(".cue", true)),
+            showFileName = playlistTitle == null && (track.entry == null || (track.playlist != null && !track.playlist.name.endsWith(".cue", true))),
             durationMs = tags.durationMs,
             showFileMetadata = open == null,
             sizeBytes = track.size,

@@ -378,6 +378,7 @@ object Settings : DataStorePreferences(null) {
      */
     val squareGrid = intPref("square_grid", 2)
     val gridCaptionMode = intPref("grid_caption_mode", 2)
+    val folderOnlyCaptions = boolPref("folder_only_captions", true)
     val musicReuseAlbumCover = boolPref("music_reuse_album_cover", true)
     val musicCaptionMode = intPref("music_caption_mode_2", 3)
     val bookCaptionMode = intPref("book_caption_mode", 3)

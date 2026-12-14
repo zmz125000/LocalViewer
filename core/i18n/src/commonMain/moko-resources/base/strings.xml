@@ -246,6 +246,7 @@
     <string name="settings_virtual_gallery_on_top">Virtual galleries on top</string>
     <string name="settings_virtual_gallery_on_top_summary">Sort promoted @ items at the top. Turn off to sort them alphabetically with other items.</string>
     <string name="settings_grid_caption_mode">Grid caption mode</string>
+    <string name="settings_folder_only_captions">Caption modes for folder</string>
     <string name="settings_music_reuse_album_cover">Music reuse album cover</string>
     <string name="settings_music_caption_mode">Music caption mode</string>
     <string name="settings_book_caption_mode">Book caption mode</string>

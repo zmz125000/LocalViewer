@@ -156,6 +156,10 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 state = Settings.musicCaptionMode.asMutableState(),
             )
             SwitchPreference(
+                title = stringResource(R.string.settings_folder_only_captions),
+                state = Settings.folderOnlyCaptions.asMutableState(),
+            )
+            SwitchPreference(
                 title = stringResource(R.string.settings_music_reuse_album_cover),
                 state = Settings.musicReuseAlbumCover.asMutableState(),
             )
