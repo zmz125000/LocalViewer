@@ -613,10 +613,7 @@ internal class MusicPlayer(
         }
     }
 
-    private fun usbDevice() = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
-        it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-            it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
-    }
+    private fun usbDevice() = manager.usbAudioDevice()
 
     fun changeOutput(value: MusicOutput) {
         val connected = if (value.usesHost || outputs.preferred.usesHost) usbManager?.audioDevice() != null else usbDevice() != null

@@ -895,9 +895,10 @@
         <item>@string/video_night_stereo</item>
         <item>@string/video_mono</item>
         <item>@string/settings_media3_audio_passthrough</item>
+        <item>@string/music_direct</item>
     </string-array>
     <integer-array name="media3_audio_downmixing_values" translatable="false">
-        <item>0</item><item>1</item><item>2</item><item>4</item><item>5</item><item>6</item><item>3</item>
+        <item>0</item><item>1</item><item>2</item><item>4</item><item>5</item><item>6</item><item>3</item><item>7</item>
     </integer-array>
     <string-array name="sdr_tone_mapper_entries">
         <item>@string/image_conversion_tone_off</item>
