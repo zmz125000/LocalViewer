@@ -781,7 +781,7 @@ internal class MusicPlayer(
 
     private var usbStartup: Job? = null
 
-    private fun startPlayer(next: Int, position: Long, play: Boolean, retryUsb: Boolean = true, hostRateLimit: Int = 352800) {
+    private fun startPlayer(next: Int, position: Long, play: Boolean, mixedUsb: Boolean = false, hostRateLimit: Int = 352800) {
         val track = queue.getOrNull(next) ?: return
         if (play) ensureService()
         release()
@@ -789,14 +789,14 @@ internal class MusicPlayer(
         failure = null
         val host = if (outputs.preferred.usesHost) usbManager?.audioDevice() else null
         val usb = if (outputs.preferred.usesUsb && !outputs.preferred.usesHost) usbDevice() else null
-        activeOutput = outputs.active(usb != null || host != null)
-        usbDirectRequested = activeOutput == MusicOutput.UsbDirect || host != null
+        activeOutput = if (mixedUsb && usb != null) MusicOutput.Usb else outputs.active(usb != null || host != null)
+        usbDirectRequested = activeOutput == MusicOutput.UsbDirect || mixedUsb || host != null
         if (activeOutput == MusicOutput.UsbDirect && usb != null) {
             lateinit var processor: UsbDirectProcessor
             processor = UsbDirectProcessor(manager, usb, attributes) { message, detail ->
                 scope.launch {
                     if (directProcessor !== processor || activeOutput != MusicOutput.UsbDirect) return@launch
-                    activeOutput = MusicOutput.System
+                    activeOutput = MusicOutput.Usb
                     android.widget.Toast.makeText(context, context.getString(message, detail), android.widget.Toast.LENGTH_LONG).show()
                 }
             }
@@ -831,6 +831,12 @@ internal class MusicPlayer(
         if (outputs.preferred.usesUsb && host == null) watchUsb(player, usb)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        fun recoverUsb(start: Long) {
+            if (engine !== player || activeOutput != MusicOutput.UsbDirect || usbDevice()?.id != usb?.id) return
+            android.widget.Toast.makeText(context, R.string.music_direct_stalled, android.widget.Toast.LENGTH_LONG).show()
+            // Keep the saved preference so the next track tries direct output again.
+            startPlayer(index, start, play = player.playWhenReady, mixedUsb = true)
+        }
         var audioStarted = false
         // isPlaying can turn true before a playlist entry produces any audio.
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -890,9 +896,8 @@ internal class MusicPlayer(
                         ) {
                             return@launch
                         }
-                        android.util.Log.w("UsbDirect", "Audio clock stalled at $start ms, buffered=${player.totalBufferedDuration} ms, retry=$retryUsb")
-                        // Recreate the AudioTrack once. Preserve the exact position and direct mode.
-                        if (retryUsb) startPlayer(index, start, play = true, retryUsb = false)
+                        android.util.Log.w("UsbDirect", "Audio clock stalled at $start ms, buffered=${player.totalBufferedDuration} ms")
+                        recoverUsb(start)
                     }
                 }
                 if (isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)
@@ -914,6 +919,12 @@ internal class MusicPlayer(
 
             override fun onPlayerError(error: PlaybackException) {
                 if (engine !== player) return
+                if (activeOutput == MusicOutput.UsbDirect && !audioStarted &&
+                    error.errorCode in listOf(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
+                ) {
+                    android.os.Handler(player.applicationLooper).post { recoverUsb(position) }
+                    return
+                }
                 if (activeOutput == MusicOutput.UsbHostPcm && track.isDsd && !audioStarted) {
                     val rejected = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<UnsupportedUsbRate>().firstOrNull()
                     if (rejected != null && rejected.rate in 44101..hostRateLimit) {

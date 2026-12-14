@@ -44,6 +44,7 @@
     <string name="music_no_direct_device">この USB 機器では Android のビットパーフェクトモードを利用できないため、通常の USB 音声出力を使用します。</string>
     <string name="music_no_direct">%1$s に合うビットパーフェクト設定がないため、通常の USB 出力を使用します。</string>
     <string name="music_direct_rejected">Android が %1$s のビットパーフェクト設定を拒否したため、通常の USB 出力を使用します。</string>
+    <string name="music_direct_stalled">USB ダイレクトを開始できませんでした。この曲は通常の USB 出力で再生します。</string>
     <string name="music_direct_error">USB ダイレクトの設定に失敗しました（%1$s）。通常の USB 出力を使用します。</string>
     <string name="music_tracks">%1$d 曲</string>
     <string name="music_previous">前の曲</string>

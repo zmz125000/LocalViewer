@@ -44,6 +44,7 @@
     <string name="music_no_direct_device">Android 未为此 USB 设备提供比特完美模式，已改用 USB 混音输出。</string>
     <string name="music_no_direct">没有符合 %1$s 的比特完美模式。已改用 USB 混音输出。</string>
     <string name="music_direct_rejected">Android 拒绝了 %1$s 的比特完美模式。已改用 USB 混音输出。</string>
+    <string name="music_direct_stalled">USB 直通无法启动。本曲将使用 USB 混音输出。</string>
     <string name="music_direct_error">USB 直通设置失败（%1$s）。已改用 USB 混音输出。</string>
     <string name="music_tracks">%1$d 首曲目</string>
     <string name="music_previous">上一首</string>

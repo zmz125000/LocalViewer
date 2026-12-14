@@ -12,6 +12,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.hippo.ehviewer.R
 import java.nio.ByteBuffer
@@ -26,6 +27,7 @@ internal class UsbDirectProcessor(
     private var clearPreference: (() -> Unit)? = null
     private var configuredInput: AudioProcessor.AudioFormat? = null
     private var configuredOutput = AudioProcessor.AudioFormat.NOT_SET
+    private var mixerFormat: android.media.AudioFormat? = null
     private var closed = false
 
     fun factory(context: Context) = object : DefaultRenderersFactory(context) {
@@ -34,7 +36,20 @@ internal class UsbDirectProcessor(
             val chain = object : DefaultAudioSink.DefaultAudioProcessorChain() {
                 override fun getAudioProcessors() = super.getAudioProcessors() + this@UsbDirectProcessor
             }
-            return DefaultAudioSink.Builder(context).setAudioProcessorChain(chain).build()
+            // Keep the exact platform format, including index-only channel masks.
+            val provider = AudioTrackAudioOutputProvider.Builder(context)
+                .setAudioTrackBuilderModifier { builder, config ->
+                    val format = mixerFormat ?: return@setAudioTrackBuilderModifier
+                    if (config.encoding == format.encoding && config.sampleRate == format.sampleRate &&
+                        config.channelMask.countOneBits() == format.channelCount
+                    ) {
+                        builder.setAudioAttributes(attributes.platformAudioAttributes).setAudioFormat(format)
+                    } else {
+                        clear()
+                        onFallback(R.string.music_no_direct, "${config.sampleRate} Hz")
+                    }
+                }.build()
+            return DefaultAudioSink.Builder(context).setAudioProcessorChain(chain).setAudioOutputProvider(provider).build()
         }
     }
 
@@ -47,6 +62,7 @@ internal class UsbDirectProcessor(
     private fun clear() {
         runCatching { clearPreference?.invoke() }
         clearPreference = null
+        mixerFormat = null
         configuredInput = null
     }
 
@@ -107,6 +123,7 @@ internal class UsbDirectProcessor(
                 continue
             }
             clearPreference = { manager.clearPreferredMixerAttributes(platform, device) }
+            mixerFormat = mixer.format
             Log.i("UsbDirect", "$tag selected $mixer for $input")
             return mixer.format.encoding
         }

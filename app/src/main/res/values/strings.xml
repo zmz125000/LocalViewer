@@ -45,6 +45,7 @@
     <string name="music_no_direct_device">Android offers no bit-perfect mode for this USB device. Using mixed USB audio.</string>
     <string name="music_no_direct">No bit-perfect profile for %1$s. Using mixed USB audio.</string>
     <string name="music_direct_rejected">Android rejected bit-perfect %1$s. Using mixed USB audio.</string>
+    <string name="music_direct_stalled">USB Direct could not start. Using mixed USB audio for this track.</string>
     <string name="music_direct_error">USB Direct setup failed (%1$s). Using mixed USB audio.</string>
     <string name="music_tracks">%1$d tracks</string>
     <string name="music_previous">Previous track</string>
