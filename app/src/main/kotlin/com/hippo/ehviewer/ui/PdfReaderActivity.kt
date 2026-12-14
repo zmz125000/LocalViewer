@@ -1394,6 +1394,7 @@ private class EbookSession(
 
     suspend fun applyPaint(next: EbookPaint): Boolean = mutex.withLock {
         if (next == paint) return false
+        if (paint.seamless != next.seamless) imageAspects.clear()
         paint = next
         styleGeneration++
         true
@@ -1436,7 +1437,7 @@ private class EbookSession(
         imageAspects[index]?.let { return it }
         val picture = page.lines.singleOrNull()?.takeIf { it.fullPage && it.imageKey != null }
         val aspect = if (picture == null) {
-            style.pageAspect.coerceIn(0.25f, 2.8f)
+            EbookPaginator.textPageAspect(page, style, paint.seamless)
         } else {
             val bytes = resources?.bytes(picture.imageKey!!)
             val raw = bytes?.let { EbookImages.aspectOf(it) } ?: picture.imageAspect
@@ -1454,6 +1455,7 @@ private class EbookSession(
 }
 
 private data class EbookPaint(
+    val seamless: Boolean = false,
     val font: Int,
     val bg: Int,
     val fg: Int,
@@ -1581,7 +1583,7 @@ private fun drawEbookPage(
     val w = bitmap.width.toFloat().coerceAtLeast(1f)
     val h = bitmap.height.toFloat().coerceAtLeast(1f)
     val padX = w * style.margin
-    val padY = h * style.verticalMargin
+    val padY = if (colors.seamless) 0f else h * style.verticalMargin
     val contentW = (w - 2f * padX).coerceAtLeast(1f)
     val fontSize = w * style.fontFraction
     val baseFace = ebookTypeface(colors.font)
@@ -1601,7 +1603,7 @@ private fun drawEbookPage(
         val imageKey = line.imageKey
         if (imageKey != null) {
             val boxH = fontSize * line.heightEm
-            if (y + boxH > maxY && y > padY) break
+            if (!colors.seamless && y + boxH > maxY && y > padY) break
             drawEbookImage(canvas, imageBytes(imageKey), padX, y, contentW, boxH)
             y += boxH
             continue
@@ -1611,10 +1613,12 @@ private fun drawEbookPage(
             continue
         }
         val scale = line.scale.coerceAtLeast(0.5f)
-        y += fontSize * scale
-        if (y > maxY) break
-        drawEbookLine(canvas, line, padX, y, contentW, fontSize, paint, baseFace)
-        y += fontSize * (line.heightEm - scale).coerceAtLeast(0f)
+        // Allow room for descenders at the bottom of tightly spaced strips.
+        val baselineEm = if (colors.seamless) minOf(scale, line.heightEm - 0.2f * scale) else scale
+        val baseline = y + fontSize * baselineEm
+        if (!colors.seamless && baseline > maxY) break
+        drawEbookLine(canvas, line, padX, baseline, contentW, fontSize, paint, baseFace)
+        y += fontSize * line.heightEm.coerceAtLeast(scale)
     }
 }
 
@@ -2023,9 +2027,13 @@ private fun PdfReaderScreen(
             paragraphMode = ebookParaMode.coerceIn(0, 2),
         )
     }
-    val ebookPaint = remember(ebookFont, ebookTheme, appDarkTheme) {
+    val readingMode by Settings.readingMode.collectAsState {
+        ReadingModeType.fromPdfPreference(it)
+    }
+    val seamless = !isLandscape && readingMode == ReadingModeType.WEBTOON
+    val ebookPaint = remember(ebookFont, ebookTheme, appDarkTheme, seamless) {
         val (bg, fg) = ebookPageColors(ebookTheme, appDarkTheme)
-        EbookPaint(font = ebookFont, bg = bg, fg = fg)
+        EbookPaint(seamless = seamless, font = ebookFont, bg = bg, fg = fg)
     }
     var ebookStyleGen by remember { mutableIntStateOf(0) }
     SideEffect {
@@ -2048,9 +2056,6 @@ private fun PdfReaderScreen(
         } else {
             uiController.isSystemBarsVisible = true
         }
-    }
-    val readingMode by Settings.readingMode.collectAsState {
-        ReadingModeType.fromPdfPreference(it)
     }
     val isWebtoon = ReadingModeType.isWebtoon(readingMode)
     val dualPagePref by Settings.dualPageLandscape.collectAsState()

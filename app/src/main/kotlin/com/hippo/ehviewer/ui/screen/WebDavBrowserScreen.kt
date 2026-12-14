@@ -487,7 +487,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 )
         }
         BrowseFilteredEntries(
-            result.entries.filterByBrowseSearch(search.keyword) { it.name },
+            result.entries.filterByBrowseSearch(search.keyword) { it.name }.filterNot { entry ->
+                val origin = (entry as? BrowseEntryRemote.RegularFile)?.promotedMusic
+                origin != null && !showHiddenFiles &&
+                    com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)
+            },
             result.effectiveMode,
         )
     }
@@ -2189,6 +2193,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             openBrowseFolder(FolderSearch.openFolderTarget(name, isDirectory = true, virtual = virtual))
         },
         onOpenInNewTab = { openRemoteFolderInNewTab(name) },
+        onSaveMusicFolder = if (virtual || com.hippo.ehviewer.library.ZipAsDirListing.splitZipBrowsePath(relativeDirForMode) != null) null else { artist -> com.hippo.ehviewer.ui.music.saveMusicFolder(context, folderId, name, null, artist) },
         onSaveToPaths = { saveRemoteFolderToPaths(name) },
         shortcut = webDavShortcut(name, true, name),
         onUnsupported = { notSupportedAction() },
@@ -2618,8 +2623,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         },
     ) { padding ->
         CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+            var scanningMusic by remember(folderId) { mutableStateOf(false) }
             PullToRefreshBox(
-                isRefreshing = refreshing || loading,
+                isRefreshing = refreshing || loading || scanningMusic,
                 onRefresh = {
                     refreshing = true
                     requestForceReload()
@@ -2774,10 +2780,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             }
                         }
                         val music = rememberMusicFolder(
+                            onScanning = { scanningMusic = it },
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
                             files = files,
-                            group = autoMode && !folderSelect.selecting,
-                            covers = filteredEntries.filterIsInstance<BrowseEntryRemote.RegularFile>(),
+                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
+                            promotion = { it.promotedMusic },
+                            covers = (if (effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
                             enabled = allowRemoteThumbs,
                             name = { it.name },
                             source = { imageCoverFor(it) },
@@ -2787,12 +2796,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val album = musicAlbum
                         BackHandler(enabled = album != null) { musicAlbum = null }
                         val visibleFiles = files.filterNot { it in music.tracks }
-                        val musicFiles = music.tracks.keys.toList()
+                        val musicFiles = music.musicFiles
                         SideEffect {
                             folderSelect.sectionKeys = mapOf(
                                 BrowseFolderSection.Directories to dirs.map { webDavKey("d:${it.relativeName}") },
                                 BrowseFolderSection.Galleries to galleries.map { remoteSelectId(it) },
                                 BrowseFolderSection.Music to musicFiles.map { webDavKey("f:${it.fileName}") },
+                                BrowseFolderSection.Playlists to music.playlists.map { webDavKey("f:${it.fileName}") },
                                 BrowseFolderSection.Videos to videos.map { webDavKey("v:${it.fileName}") },
                                 BrowseFolderSection.Documents to documents.map { remoteSelectId(it) },
                                 BrowseFolderSection.Files to visibleFiles.map { webDavKey("f:${it.fileName}") },
@@ -2803,6 +2813,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 BrowseFolderSection.Directories to { picksFor(dirs) },
                                 BrowseFolderSection.Galleries to { picksFor(galleries) },
                                 BrowseFolderSection.Music to { picksFor(musicFiles) },
+                                BrowseFolderSection.Playlists to { picksFor(music.playlists) },
                                 BrowseFolderSection.Videos to { picksFor(videos) },
                                 BrowseFolderSection.Documents to { picksFor(documents) },
                                 BrowseFolderSection.Files to { picksFor(visibleFiles) },
@@ -3062,7 +3073,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             itemMod,
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
-                                            folderTracks = music.queue,
+                                            folderTracks = music.siblings(song),
+                                            cue = music.cueAlbums[entry],
+                                            useFileName = music.fileListing,
+                                            playlistTitle = music.playlistTitle(entry),
                                             openPlaylist = { musicAlbum = it },
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
                                         )
@@ -3188,6 +3202,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
                             grid = grid,
                             music = music,
+                            mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             directories = dirs,
                             galleries = galleries,

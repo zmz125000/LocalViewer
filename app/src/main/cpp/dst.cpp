@@ -73,7 +73,6 @@ struct Arithmetic {
     Bits& b;
     int range = 4095;
     int code;
-    int padding = 0;
     explicit Arithmetic(Bits& bits) : b(bits), code(b.take(12)) {}
     int bit(int p) {
         int split = range - ((range >> 8) | ((range >> 7) & 1)) * p;
@@ -82,7 +81,8 @@ struct Arithmetic {
         else { code -= split; range -= split; }
         while (range < 2048) {
             range *= 2;
-            if (!b.remaining && ++padding > 16) throw Invalid{};
+            // DST may omit trailing zero bits, especially on silence. The output
+            // frame length bounds decoding even after the packet ends.
             code = 2 * code + (b.remaining ? b.take(1) : 0);
         }
         return low;

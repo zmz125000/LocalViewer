@@ -114,6 +114,11 @@ internal class DsfPcmSource(private val raw: ArchiveByteSource, private val dop:
         }
     }
 
+    fun deferredId3(): Id3Pictures? {
+        if (metadataOffset !in 92..raw.size - 10) return null
+        return raw.deferredId3(metadataOffset, layout?.id3Size?.toLong() ?: (raw.size - metadataOffset))
+    }
+
     fun id3(): ByteArray? {
         if (metadataOffset !in 92..raw.size - 10) return null
         val length = layout?.id3Size?.toLong() ?: (raw.size - metadataOffset)

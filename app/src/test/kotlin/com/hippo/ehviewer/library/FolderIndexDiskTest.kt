@@ -16,6 +16,27 @@ import org.junit.Test
 
 class FolderIndexDiskTest {
     @Test
+    fun albumOrderAndParsedPlaylistsSurviveReloadUntilTheListingChanges() = withDisk { disk ->
+        val stamps = listOf(MusicStamp("a.flac", 123, 7), MusicStamp("b.flac", 456, 8))
+        val order = IndexedGroups(stamps, listOf(listOf(1, 0)))
+        val parsed = IndexedMusic(25, 2, com.hippo.ehviewer.ui.music.MusicTags(), listOf(com.hippo.ehviewer.ui.music.PlaylistEntry("a.flac")), 0)
+        disk.writeGroups("album", order)
+        disk.writeMusic("album", mapOf("a.m3u8" to parsed))
+        val reopened = FolderIndexDisk(disk.sourceDir)
+        val saved = requireNotNull(reopened.readGroups("album"))
+        assertEquals(order, saved)
+        assertTrue(saved.matches(stamps))
+        assertFalse(saved.matches(stamps.drop(1)))
+        assertFalse(saved.matches(stamps + MusicStamp("c.flac", 55, 9)))
+        assertFalse(saved.matches(stamps.map { it.copy(modified = 10) }))
+        assertFalse(saved.matches(stamps.map { it.copy(size = 55) }))
+        assertFalse(saved.copy(groups = listOf(listOf(1, 1))).matches(stamps))
+        assertEquals(parsed, reopened.readMusic("album")["a.m3u8"])
+        reopened.removeUnder("album")
+        assertNull(reopened.readGroups("album"))
+    }
+
+    @Test
     fun musicTagsSurviveReloadAndFollowSlimFileChanges() = withDisk { disk ->
         val files = listOf("one", "two", "three", "four").map {
             BrowseEntryRemote.RegularFile("$it.flac", size = 1200, lastModifiedMs = 42)

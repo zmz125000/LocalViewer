@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -30,8 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -40,6 +43,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.IndexedMusic
+import com.hippo.ehviewer.library.MusicStamp
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.ui.main.BrowseCover
@@ -51,9 +55,12 @@ import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.CoverImage
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.main.GridCoverCaptionColor
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,20 +69,25 @@ private val cache = LruCache<MusicTrack, MusicTags>(2048)
 internal fun cachedMusicArt(source: BrowseCover): String? = cache.snapshot().entries
     .lastOrNull { it.key.source == source }?.value?.art?.takeIf { File(it).isFile }
 
-private val probes = MusicProbeQueue<BrowseCover>()
-
 internal suspend fun MusicTrack.readTags(priority: ProbePriority = ProbePriority.Visible): MusicTags = withContext(Dispatchers.IO) {
-    cachedTags() ?: probes.run(source, priority) {
+    cachedTags() ?: withMusicProbe(priority) {
         cachedTags() ?: probeTags()
     }
 }
 
 private suspend fun MusicTrack.cachedTags(): MusicTags? {
-    val cached = cache.get(this) ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
+    val memory = cache.get(this) ?: if (preferEmbedded) cache.get(copy(preferEmbedded = false)) else null
+    val cached = memory ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
         ?.takeIf { it.size == size && it.modified == modified }?.tags ?: return null
-    if (cached.durationMs == null) return null
-    if (cached.cue == null && name.endsWith(".flac", true)) return null
+    val reuse = Settings.musicReuseAlbumCover.value
+    if (reuse && useFolderCover) return cached.copy(art = null)
+    if (reuse && cached.reusedArt && cached.art == null) {
+        val path = albumCovers.cachedArt(this, cached) ?: return null
+        return cached.copy(art = path).also { cache.put(this, it) }
+    }
+    if (cached.reusedArt && !reuse) return null
     if (cached.art != null && !File(cached.art).isFile) return null
+    if (reuse && cached.art != null && !cached.reusedArt) albumCovers.remember(this, cached)
     cache.put(this, cached)
     return cached
 }
@@ -115,8 +127,9 @@ private fun MusicTrack.withEntryTags(tags: MusicTags): MusicTags {
 
 @Composable
 internal fun rememberTags(track: MusicTrack, enabled: Boolean = true, priority: ProbePriority = ProbePriority.Visible): MusicTags {
-    val tags by androidx.compose.runtime.key(track, enabled, priority) {
-        produceState(track.withEntryTags(MusicTags())) {
+    val reuse by Settings.musicReuseAlbumCover.collectAsState()
+    val tags by androidx.compose.runtime.key(track, enabled, priority, reuse) {
+        produceState(track.withEntryTags(if (enabled) cache.get(track) ?: MusicTags() else MusicTags())) {
             value = if (enabled) track.displayTags(priority) else MusicTags()
         }
     }
@@ -137,36 +150,109 @@ internal fun MusicArt(art: String?, modifier: Modifier, cover: BrowseCover?) {
     }
 }
 
-internal fun <T> musicCover(files: Map<String, T>): T? {
-    val byName = files.mapKeys { it.key.lowercase() }
-    return listOf("cover", "folder", "front", "album", "albumart", "artwork").firstNotNullOfOrNull { base ->
-        listOf("jpg", "jpeg", "png", "webp").firstNotNullOfOrNull { ext -> byName["$base.$ext"] }
-    }
+private fun BrowseCover.sibling(name: String): BrowseCover? = when (this) {
+    is BrowseCover.Local -> path.parent?.let { BrowseCover.Local(it / name) }
+    is BrowseCover.Smb -> copy(remoteRelativeFile = remoteRelativeFile.substringBeforeLast('/') + "/" + name)
+    is BrowseCover.WebDav -> copy(remoteRelativeFile = remoteRelativeFile.substringBeforeLast('/') + "/" + name)
+    else -> null
 }
 
 internal class MusicFolder<T>(
     val tracks: Map<T, MusicTrack>,
-    val albums: List<List<T>>,
+    albums: List<List<T>>,
     val enabled: Boolean,
     val grouped: Boolean,
     val scanOnPlay: Boolean,
+    val promoted: Map<T, String> = emptyMap(),
+    cuePreviews: Map<T, CuePreview> = emptyMap(),
+    val fileListing: Boolean = false,
 ) {
-    val playlists = tracks.filterValues { isPlaylist(it.name) }.keys.toList()
-    val queue = (albums.singleOrNull() ?: albums.flatten()).map { tracks.getValue(it) }
+    val cueAlbums = if (fileListing) emptyMap() else cuePreviews.mapNotNull { (file, preview) -> preview.album?.let { file to it } }.toMap()
 
-    // When grouped, only single-song albums and playlist files use the file renderer.
-    fun queueFor(track: MusicTrack) = if (grouped && !isPlaylist(track.name)) listOf(track) else queue
+    // Keep the actual file for playlist resolution and per-track file actions.
+    private val ripSources = cueAlbums.values.mapTo(mutableSetOf()) { it.tracks.first().source }
+    val albums = if (ripSources.isEmpty()) {
+        albums
+    } else {
+        albums.mapNotNull { group ->
+            group.filterNot { tracks.getValue(it).source in ripSources }.ifEmpty { null }
+        }
+    }
+    val discAlbums = tracks.filter { (file, track) -> track.isDisc || file in cueAlbums }.keys
+    val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in discAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList()
+    val musicFiles = tracks.filter { (file, track) -> file in discAlbums || (!isPlaylist(track.name) && track.source !in ripSources) }.keys.toList()
+    fun playlistTitle(file: T): String? {
+        val folder = promoted[file] ?: return null
+        val track = tracks.getValue(file)
+        if (!isPlaylist(track.name) || file in discAlbums) return null
+        return "${folder.substringAfterLast('/')} - ${track.name}"
+    }
+
+    val queue = (this.albums.singleOrNull() ?: this.albums.flatten()).map { tracks.getValue(it) }
+
+    private val byFolder by lazy { queue.groupBy { promoted[fileFor(it)] } }
+
+    // Keep playlist resolution and folder playback inside the original directory.
+    fun siblings(track: MusicTrack): List<MusicTrack> {
+        if (promoted.isEmpty()) return queue
+        return byFolder[promoted[fileFor(track)]].orEmpty()
+    }
+
+    fun queueFor(track: MusicTrack): List<MusicTrack> {
+        if (isPlaylist(track.name) && ripSources.isNotEmpty()) {
+            val folder = promoted[fileFor(track)]
+            return tracks.filter { (file, song) -> promoted[file] == folder && !isPlaylist(song.name) }.values.toList()
+        }
+        return if (grouped && !scanOnPlay && !isPlaylist(track.name)) listOf(track) else siblings(track)
+    }
 
     private val entriesBySource by lazy { tracks.entries.associate { it.value.source to it.key } }
 
     fun fileFor(track: MusicTrack): T? = if (track.streamUrl == null) entriesBySource[track.source] else null
 }
 
+// Count actual tag groups per physical folder, even when the view lists individual files.
+internal fun <T> Map<T, MusicTrack>.withAlbumCovers(groups: List<List<T>>): Map<T, MusicTrack> {
+    val covers = mutableSetOf<BrowseCover>()
+    val mixed = mutableSetOf<BrowseCover>()
+    for (group in groups) {
+        val cover = get(group.firstOrNull())?.cover ?: continue
+        if (!covers.add(cover)) mixed.add(cover)
+    }
+    if (mixed.isEmpty()) return this
+    return mapValues { (_, track) ->
+        if (track.cover in mixed) track.copy(preferEmbedded = true) else track
+    }
+}
+
+private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, String>, progress: MusicScanProgress): List<List<T>> = buildList {
+    // The same physical album can appear in its own directory or promoted into its parent.
+    for (entries in songs.entries.groupBy { promoted[it.key] }.values) {
+        currentCoroutineContext().ensureActive()
+        val key = entries.first().value.folderKey
+        val files = entries.map { (_, track) -> MusicStamp(track.name, track.size, track.modified) }
+        val cached = key?.let { NetworkFolderIndexCache.musicGroups(it, files) }
+        val groups = if (cached != null) {
+            progress.advance(entries.size)
+            cached
+        } else {
+            val tags = scanMusicTags(entries.size) { index ->
+                entries[index].value.readTags(ProbePriority.Grouping).also { progress.advance() }
+            }
+            groupMusicTags(entries.indices.associateWith(tags::get)).also { if (key != null) NetworkFolderIndexCache.musicGroups(key, files, it) }
+        }
+        for (group in groups) add(group.map { entries[it].key })
+    }
+}
+
 @Composable
 internal fun <T> rememberMusicFolder(
+    onScanning: (Boolean) -> Unit,
     folderKey: MusicFolderKey?,
     files: List<T>,
     group: Boolean,
+    fileListing: Boolean,
+    promotion: (T) -> com.hippo.ehviewer.library.PromotedMusic?,
     covers: List<T>,
     enabled: Boolean,
     name: (T) -> String,
@@ -174,36 +260,92 @@ internal fun <T> rememberMusicFolder(
     size: (T) -> Long,
     modified: (T) -> Long,
 ): MusicFolder<T> {
+    val promoted = remember(files) { files.mapNotNull { file -> promotion(file)?.let { file to it.folder } }.toMap() }
     val tracks = remember(files, source, covers, folderKey) {
         val cover = musicCover(covers.associateBy(name))?.let(source)
         files.filter { isMusic(name(it)) || isPlaylist(name(it)) }.mapNotNull {
             val location = source(it)
             if (location is BrowseCover.Local || location is BrowseCover.Smb || location is BrowseCover.WebDav) {
-                it to MusicTrack(name(it), location, size(it), modified(it), cover, folderKey = folderKey)
+                val origin = promotion(it)
+                val key = if (origin == null) folderKey else folderKey?.copy(dir = listOf(folderKey.dir, origin.folder).filter(String::isNotEmpty).joinToString("/"))
+                val artwork = if (origin == null) cover else origin.cover?.let { location.sibling(it) }
+                it to MusicTrack(name(it), location, size(it), modified(it), artwork, folderKey = key)
             } else {
                 null
             }
         }.toMap()
     }
-    return androidx.compose.runtime.key(tracks, files, group, enabled) {
+    return androidx.compose.runtime.key(folderKey, files, tracks, enabled, fileListing) {
         val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
-        val initial = remember { songs.keys.map { listOf(it) } }
-        val result by produceState<List<List<T>>?>(null) {
-            if (group && enabled && songs.size > 1) {
-                val tags = songs.mapValues { it.value.readTags(ProbePriority.Grouping) }
-                value = songs.keys.groupBy {
-                    val tag = tags.getValue(it)
-                    Triple(tag.album, tag.albumArtist, it.takeUnless { tag.cue.isNullOrEmpty() })
-                }.values.map { album ->
-                    album.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
+        val charset by Settings.ebookCharset.collectAsState()
+        val cues = remember { if (fileListing) emptyMap() else tracks.filterValues { it.name.endsWith(".cue", true) } }
+        val hasCues = enabled && cues.isNotEmpty()
+        val progress = remember { MusicScanProgress(songs.size + cues.size) }
+        val cuePreviews by produceState<Map<T, CuePreview>?>(null, charset) {
+            if (!hasCues) return@produceState
+            value = withContext(Dispatchers.IO) {
+                val siblings = songs.entries.groupBy({ promoted[it.key] }, { it.value })
+                buildMap {
+                    for ((file, track) in cues) {
+                        currentCoroutineContext().ensureActive()
+                        val preview = track.scanCue(siblings[promoted[file]].orEmpty(), charset = charset)
+                        if (preview != null) put(file, preview)
+                        progress.advance()
+                    }
                 }
             }
         }
-        remember(result) { MusicFolder(tracks, result ?: initial, enabled, (result?.size ?: 0) > 1, result == null && songs.size > 1) }
+        val result by produceState<List<List<T>>?>(null) {
+            if (!enabled || songs.isEmpty()) return@produceState
+            value = withContext(Dispatchers.IO) {
+                scanGroups(songs, promoted, progress)
+            }
+        }
+        val scanning = (enabled && songs.isNotEmpty() && result == null) || (hasCues && cuePreviews == null)
+        if (scanning) {
+            LaunchedEffect(folderKey) {
+                // Avoid flashing the refresh indicator when restoring a cached album.
+                delay(120)
+                onScanning(true)
+                try {
+                    delay(380)
+                    progress.show()
+                    awaitCancellation()
+                } finally {
+                    progress.hide()
+                    onScanning(false)
+                }
+            }
+        }
+        val preview = group && enabled && promoted.isNotEmpty()
+        val initial = remember(preview) {
+            if (preview) {
+                songs.keys.groupBy { promoted[it] to it.takeUnless(promoted::containsKey) }.values.toList()
+            } else {
+                songs.keys.map { listOf(it) }
+            }
+        }
+        val resolved = remember(result) { result?.let { tracks.withAlbumCovers(it) } ?: tracks }
+        remember(group, result, cuePreviews) {
+            val groups = if (group) result ?: initial else initial
+            val ready = (group && result != null) || songs.size <= 1
+            val grouped = preview || (group && ready && groups.size > 1)
+            val previews = cuePreviews.orEmpty().mapValues { (file, preview) ->
+                val album = preview.album
+                if (album == null || resolved[file]?.preferEmbedded != true) return@mapValues preview
+                CuePreview(album.preferEmbeddedArt())
+            }
+            MusicFolder(resolved, groups, enabled, grouped, !ready, promoted, previews, fileListing)
+        }
     }
 }
 
-internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>, val folderTracks: List<MusicTrack> = tracks)
+internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>, val folderTracks: List<MusicTrack> = tracks) {
+    fun preferEmbeddedArt(): MusicAlbum {
+        val songs = tracks.map { it.copy(preferEmbedded = true) }
+        return copy(tracks = songs, folderTracks = if (folderTracks === tracks) songs else folderTracks.map { it.copy(preferEmbedded = true) })
+    }
+}
 
 internal fun <T> LazyGridScope.musicAlbums(
     folder: MusicFolder<T>,
@@ -224,16 +366,24 @@ internal fun <T> LazyGridScope.musicAlbums(
         )
     }
     if (section in collapsed) return
-    items(folder.playlists) { render(it, grid, false, Modifier) }
+    items(folder.discAlbums.toList()) { render(it, grid, false, Modifier) }
     if (!folder.grouped) {
         items(folder.albums.flatten()) { render(it, grid, false, Modifier) }
     } else {
         items(folder.albums) { entries ->
-            if (entries.size == 1) {
+            if (entries.size == 1 && entries.first() !in folder.promoted) {
                 render(entries.single(), grid, false, Modifier)
             } else {
                 val tracks = entries.map { folder.tracks.getValue(it) }
-                MusicCell(tracks.first(), tracks, grid, open = open, folderTracks = folder.queue)
+                MusicCell(
+                    tracks.first(),
+                    tracks,
+                    grid,
+                    open = open,
+                    scanOnPlay = folder.scanOnPlay,
+                    folderTracks = folder.siblings(tracks.first()),
+                    albumFallback = folder.promoted[entries.first()],
+                )
             }
         }
     }
@@ -251,38 +401,55 @@ internal fun MusicCell(
     openPlaylist: ((MusicAlbum) -> Unit)? = null,
     scanOnPlay: Boolean = false,
     folderTracks: List<MusicTrack> = queue,
+    albumFallback: String? = null,
+    cue: MusicAlbum? = null,
+    useFileName: Boolean = false,
+    playlistTitle: String? = null,
 ) {
     val player = LocalMusicPlayer.current
     val tags = rememberTags(track, enabled || track.isDisc && track.entry != null)
-
-    val embedded = remember(track, tags) { track.embeddedAlbum(tags) }
+    val embedded = cue ?: remember(track, tags) { track.embeddedAlbum(tags) }
+    val cueTags = cue?.let { rememberTags(it.tracks.first(), enabled) }
+    val artwork: @Composable (Modifier) -> Unit = { mod ->
+        if (track.preferEmbedded && cueTags?.art != null) {
+            MusicArt(cueTags.art, mod, track.cover)
+        } else if (cue == null || !enabled) {
+            MusicArt(tags.art, mod, track.cover.takeIf { enabled })
+        } else {
+            val first = cue.tracks.first()
+            val cover = track.cover ?: first.cover
+            val loaded = remember(cover) { mutableStateOf(false) }
+            Box(mod) {
+                if (!loaded.value) MusicArt(cueTags?.art, Modifier.fillMaxSize(), null)
+                if (cover != null) BrowseCoverThumb(cover, Modifier.fillMaxSize(), loaded = loaded)
+            }
+        }
+    }
     val title = when {
+        useFileName -> track.name
+        playlistTitle != null -> playlistTitle
         embedded != null -> embedded.title
-        open != null -> tags.albumTitle(stringResource(R.string.music_title))
+        open != null -> tags.albumTitle(albumFallback ?: stringResource(R.string.music_title))
         else -> tags.caption(track.name)
     }
-    val details = if (open != null || embedded != null) {
-        stringResource(R.string.music_tracks, embedded?.tracks?.size ?: queue.size)
-    } else {
-        listOfNotNull(tags.artist, tags.album).joinToString(" · ")
-    }
+    val trackDetails = listOfNotNull(tags.artist, tags.album).joinToString(" · ")
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     fun load(mode: MusicOpenMode?) {
         scope.launch {
-            val album = withContext(Dispatchers.IO) { runCatching { track.loadPlaylist(queue) }.getOrNull() }
+            val album = cue ?: withContext(Dispatchers.IO) { runCatching { track.loadPlaylist(queue) }.getOrNull() }
             if (album == null) {
                 Toast.makeText(context, R.string.music_invalid_playlist, Toast.LENGTH_SHORT).show()
             } else if (mode == null) {
                 openPlaylist?.invoke(album)
             } else if (mode == MusicOpenMode.PlayAlbum) {
-                player.play(album.tracks, 0, resumeAlbum = true)
+                player.playFromBrowser(album.tracks, 0, resumeAlbum = true)
             } else {
                 player.appendTracks(album.tracks)
             }
         }
     }
-    val playlist = track.entry == null && isPlaylist(track.name)
+    val playlist = embedded == null && track.entry == null && isPlaylist(track.name)
     val singleTrack = open == null && !playlist && embedded == null
     fun openMusic(mode: MusicOpenMode) {
         if (mode == MusicOpenMode.AddTrack && singleTrack) {
@@ -305,20 +472,31 @@ internal fun MusicCell(
                     }
                     player.appendTracks(tracks)
                 } else if (album != null) {
-                    player.play(album.tracks, 0, resumeAlbum = true)
+                    player.playFromBrowser(album.tracks, 0, resumeAlbum = true)
                 } else if (player.playFolder && open == null && track.entry == null) {
                     player.playFolderTracks(folderTracks, track)
                 } else if (scanOnPlay) {
-                    player.play(listOf(track), 0, folder = queue)
+                    player.playFromBrowser(listOf(track), 0, folder = queue)
                 } else {
-                    player.play(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
+                    player.playFromBrowser(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
                 }
             }
         }
     }
     val play = { openMusic(player.openMode) }
+    val explorer = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
+    val playlistTracks: suspend () -> List<MusicTrack> = {
+        when {
+            embedded != null -> embedded.tracks
+            playlist -> track.loadPlaylist(queue).tracks
+            open != null -> queue
+            else -> listOf(track)
+        }
+    }
     val actions = (overflow ?: BrowseOverflowActions(onUnsupported = {}, musicOnly = true)).copy(
         onPlay = { openMusic(MusicOpenMode.PlayAlbum) },
+        onAddToPlaylist = { explorer.addToPlaylist(playlistTracks) },
+        onFavorite = { player.addFavorite(playlistTracks) },
         onAddAlbum = { openMusic(MusicOpenMode.AddAlbum) },
         onAddTrack = if (singleTrack) ({ openMusic(MusicOpenMode.AddTrack) }) else null,
     )
@@ -332,20 +510,30 @@ internal fun MusicCell(
         }
     }
     if (grid) {
+        val caption = if (!useFileName && (embedded != null || open != null)) {
+            val fallback = albumFallback ?: if (embedded != null) track.name.substringBeforeLast('.') else stringResource(R.string.music_title)
+            (cueTags ?: tags).albumGridCaption(fallback, embedded?.tracks?.firstOrNull()?.entry)
+        } else {
+            null
+        }
+        val openFolder = LocalOpenMusicFolder.current
         BrowseFileGridItem(
-            name = title,
-            musicDetails = details,
+            name = caption?.first ?: title,
+            onCaptionLongClick = openFolder?.let { navigate -> { navigate(track.folderTarget()) } } ?: overflow?.onOpenFolder,
+            musicDetails = caption?.second ?: trackDetails,
             modifier = modifier,
             onClick = play,
             onLongClick = longClick,
             overflow = actions,
             artwork = {
                 Box(Modifier.fillMaxSize()) {
-                    MusicArt(tags.art, Modifier.fillMaxSize(), track.cover.takeIf { enabled })
-                    if (playlist || embedded != null) {
+                    artwork(Modifier.fillMaxSize())
+                    if (embedded == null && open != null && queue.isNotEmpty()) {
+                        com.hippo.ehviewer.ui.main.GridCountBadge(queue.size.toString(), Modifier.align(Alignment.TopEnd))
+                    } else if (playlist || embedded != null) {
                         Icon(
-                            Icons.AutoMirrored.Filled.QueueMusic,
-                            tint = androidx.compose.ui.graphics.Color.White,
+                            if (embedded != null || track.isDisc) painterResource(R.drawable.ic_music_cd) else rememberVectorPainter(Icons.AutoMirrored.Filled.QueueMusic),
+                            tint = GridCoverCaptionColor,
                             contentDescription = null,
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
                         )
@@ -361,13 +549,17 @@ internal fun MusicCell(
             onLongClick = longClick,
             overflow = actions,
             fileName = track.name,
-            showFileName = track.entry == null || (track.playlist != null && !track.playlist.name.endsWith(".cue", true)),
+            showFileName = playlistTitle == null && (track.entry == null || (track.playlist != null && !track.playlist.name.endsWith(".cue", true))),
             durationMs = tags.durationMs,
             showFileMetadata = open == null,
             sizeBytes = track.size,
             lastModifiedMs = track.modified,
-            musicDetails = details,
-            artwork = { MusicArt(tags.art, it, track.cover.takeIf { enabled }) },
+            musicDetails = if (open != null || embedded != null) {
+                stringResource(R.string.music_tracks, embedded?.tracks?.size ?: queue.size)
+            } else {
+                trackDetails
+            },
+            artwork = artwork,
         )
     }
 }

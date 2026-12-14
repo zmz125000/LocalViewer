@@ -93,6 +93,8 @@
     <string name="browse_mode_document">文件</string>
     <string name="browse_mode_folder">資料夾</string>
     <string name="browse_layout_list">列表</string>
+    <string name="browse_lock">鎖定%1$s</string>
+    <string name="browse_unlock">解除鎖定%1$s</string>
     <string name="browse_layout_grid">網格</string>
     <string name="browse_view_mode">檢視模式</string>
     <string name="browse_folder_thumbs">資料夾縮圖</string>
@@ -213,6 +215,7 @@
     <string name="browse_saving_progress">%1$s  %2$s  %3$s/s</string>
     <string name="browse_save_cancelled">已取消</string>
     <string name="browse_menu_favorites_on_top">收藏置頂</string>
+    <string name="browse_menu_scrolling_names">捲動顯示名稱</string>
     <string name="browse_menu_page_count">頁數</string>
     <string name="browse_menu_reading_progress">閱讀進度</string>
     <string name="browse_menu_small_galleries">小圖庫</string>
@@ -224,6 +227,17 @@
     <string name="settings_virtual_gallery_max_subfolders_summary">資料夾檢視中提升為虛擬圖庫或影片的最大子資料夾數（1–3）。超過時正常顯示原資料夾。</string>
     <string name="settings_virtual_gallery_on_top">虛擬圖庫置頂</string>
     <string name="settings_virtual_gallery_on_top_summary">開啟時帶 @ 前綴的提升項目排在清單頂部；關閉時忽略 @ 前綴與一般項目混合排序。</string>
+    <string name="settings_grid_caption_mode">網格標題模式</string>
+    <string name="settings_folder_only_captions">資料夾標題模式</string>
+    <string name="settings_music_reuse_album_cover">音樂重複使用專輯封面</string>
+    <string name="settings_music_caption_mode">音樂標題模式</string>
+    <string name="settings_book_caption_mode">書籍標題模式</string>
+    <string name="settings_caption_two">2 行</string>
+    <string name="settings_caption_three">3 行</string>
+    <string name="settings_caption_full">顯示全文</string>
+    <string name="settings_caption_full_artist">完整顯示歌手，標題捲動</string>
+    <string name="settings_caption_full_title">完整顯示標題，歌手捲動</string>
+    <string name="settings_caption_rolling">2 行（標題捲動）</string>
     <string name="settings_square_grid">方形網格</string>
     <string name="browse_book_cover">書籍封面</string>
     <string name="settings_square_grid_off">關閉</string>

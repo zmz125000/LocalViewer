@@ -46,7 +46,12 @@ struct Stream {
     std::atomic<int> error{0};
     std::atomic<bool> running{false}, quit{false};
     std::thread worker;
-    Transfer transfers[9];
+    Transfer transfers[16];
+    int captureWidth = 0;
+    std::atomic<int> underruns{0}, feedbackHz{0};
+    int elapsedPackets = 0, observedPackets = 0, observedFrames = 0;
+    bool starving = false;
+    std::atomic<bool> ending{false};
     int pending = 0;
     uint64_t phase = 0, step = 0;
     uint8_t marker = 5;
@@ -75,6 +80,11 @@ struct Stream {
         t.frames = 0;
         urb->buffer_length = 0;
         std::lock_guard<std::mutex> guard(lock);
+        elapsedPackets = std::min(packetsPerSecond, elapsedPackets + urb->number_of_packets);
+        if (elapsedPackets >= packetsPerSecond / 2) {
+            feedbackHz = 0;
+            step = (uint64_t(rate) << 32) / packetsPerSecond;
+        }
         for (int i = 0; i < urb->number_of_packets; ++i) {
             phase += step;
             int frames = std::min(int(phase >> 32), capacity / (slot * 2));
@@ -91,6 +101,8 @@ struct Stream {
                     }
                     if (dop) *out++ = marker;
                 }
+                if (!data && !starving && running && !ending) ++underruns;
+                starving = !data;
                 if (data) {
                     if (read == int(ring.size())) read = 0;
                     queued -= width * 2;
@@ -114,6 +126,30 @@ struct Stream {
     }
 
     void feedback(Transfer& t) {
+        if (captureWidth) {
+            // Only packet lengths are used. Never retain or forward capture audio.
+            for (int i = 0; i < t.urb->number_of_packets; ++i) {
+                auto packet = t.urb->iso_frame_desc[i];
+                int frames = packet.actual_length / captureWidth;
+                if (!packet.actual_length || packet.actual_length % captureWidth ||
+                    std::abs(frames - rate / packetsPerSecond) > 2) {
+                    observedFrames = observedPackets = 0;
+                    continue;
+                }
+                observedFrames += frames;
+                if (++observedPackets >= std::max(16, packetsPerSecond / 20)) {
+                    int hz = observedFrames * packetsPerSecond / observedPackets;
+                    if (std::abs(hz - rate) <= rate / 50) {
+                        step = (uint64_t(observedFrames) << 32) / observedPackets;
+                        feedbackHz = hz;
+                        elapsedPackets = 0;
+                    }
+                    observedPackets = observedFrames = 0;
+                }
+            }
+            memset(t.bytes.data(), 0, t.bytes.size());
+            return;
+        }
         int n = t.urb->iso_frame_desc[0].actual_length;
         if ((n != 3 && n != 4) || n > int(t.bytes.size())) return;
         uint32_t value = 0;
@@ -121,7 +157,16 @@ struct Stream {
         // Full speed uses 10.14 frames/ms; high speed uses 16.16 frames/microframe.
         uint64_t next = (uint64_t(value) << (n == 3 ? 18 : 16)) * (n == 3 ? 1000 : 8000) / packetsPerSecond;
         uint64_t nominal = (uint64_t(rate) << 32) / packetsPerSecond;
-        if (next > nominal * 98 / 100 && next < nominal * 102 / 100) step = next;
+        // Some high-speed firmware reports frames/ms instead of frames/microframe.
+        // Accept a power-of-two correction only inside the nominal tolerance.
+        if (!next) return;
+        for (int i = 0; i < 3 && next > nominal * 102 / 100; ++i) next >>= 1;
+        for (int i = 0; i < 3 && next < nominal * 98 / 100; ++i) next <<= 1;
+        if (next > nominal * 98 / 100 && next < nominal * 102 / 100) {
+            step = next;
+            feedbackHz = int((step * packetsPerSecond) >> 32);
+            elapsedPackets = 0;
+        }
     }
 
     void loop() {
@@ -148,7 +193,7 @@ struct Stream {
                 active = true;
                 for (auto& t : transfers) {
                     if (!t.urb) continue;
-                    if (&t != &transfers[8]) fill(t);
+                    if (&t < &transfers[8]) fill(t);
                     if (!submit(t)) break;
                 }
                 if (error) break;
@@ -168,9 +213,9 @@ struct Stream {
             t.pending = false;
             --pending;
             if (done->status || done->error_count) { error = EIO; break; }
-            if (&t != &transfers[8]) played += t.frames;
+            if (&t < &transfers[8]) played += t.frames;
             if (draining) continue;
-            if (&t == &transfers[8]) feedback(t);
+            if (&t >= &transfers[8]) feedback(t);
             else fill(t);
             if (!submit(t)) break;
         }
@@ -200,14 +245,25 @@ USB_METHOD(jint, speed)(JNIEnv*, jobject, jint fd) {
     return ioctl(fd, USBDEVFS_GET_SPEED);
 }
 USB_METHOD(jlong, start)(JNIEnv*, jobject, jint fd, jint rate, jint width, jint slot, jint ep,
-                         jint capacity, jint pps, jint fb, jint fbSize, jboolean dop, jboolean nativeDsd) {
+                         jint capacity, jint pps, jint fb, jint fbSize, jint captureWidth, jboolean dop, jboolean nativeDsd) {
     if (nativeDsd && (dop || width != 4 || slot != 4)) return 0;
     if (rate < 8000 || rate > 768000 || width < 2 || slot > 4 || width + int(dop) > slot ||
         pps < 125 || pps > 8000 || capacity > 1024 || capacity < ((rate + pps - 1) / pps) * slot * 2 ||
-        (fb && fbSize != 3 && fbSize != 4)) return 0;
+        (captureWidth && (!fb || captureWidth < 4 || captureWidth > 8 || fbSize > 1024 ||
+                         fbSize < ((rate + pps - 1) / pps) * captureWidth)) ||
+        (fb && !captureWidth && fbSize != 3 && fbSize != 4)) return 0;
     auto* s = new Stream(fd, rate, width, slot, capacity, pps, dop, nativeDsd);
     for (int i = 0; i < 8; ++i) s->transfers[i].init(ep, std::max(1, pps / 500), capacity);
-    if (fb) {
+    if (captureWidth) {
+        s->captureWidth = captureWidth;
+        for (int i = 8; i < 16; ++i) {
+            auto& t = s->transfers[i];
+            int count = std::max(1, pps / 500);
+            t.init(fb, count, fbSize);
+            t.urb->buffer_length = count * fbSize;
+            for (int j = 0; j < count; ++j) t.urb->iso_frame_desc[j].length = fbSize;
+        }
+    } else if (fb) {
         auto& t = s->transfers[8];
         t.init(fb, 1, fbSize);
         t.urb->buffer_length = fbSize;
@@ -226,6 +282,13 @@ USB_METHOD(jint, write)(JNIEnv* env, jobject, jlong ptr, jobject buffer, jint of
 USB_METHOD(jlong, position)(JNIEnv*, jobject, jlong ptr) {
     auto* s = reinterpret_cast<Stream*>(ptr);
     return s->error ? -s->error.load() : s->played.load();
+}
+USB_METHOD(jlong, stats)(JNIEnv*, jobject, jlong ptr) {
+    auto* s = reinterpret_cast<Stream*>(ptr);
+    return (jlong(s->underruns.load()) << 32) | s->feedbackHz.load();
+}
+USB_METHOD(void, drain)(JNIEnv*, jobject, jlong ptr) {
+    reinterpret_cast<Stream*>(ptr)->ending = true;
 }
 USB_METHOD(void, play)(JNIEnv*, jobject, jlong ptr, jboolean value) {
     reinterpret_cast<Stream*>(ptr)->setPlaying(value);

@@ -172,6 +172,7 @@ import com.hippo.ehviewer.ui.main.sharedUploadFiles
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.LocalOpenMusicFolder
 import com.hippo.ehviewer.ui.music.MiniPlayer
+import com.hippo.ehviewer.ui.music.MusicScanSnackbar
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
 import com.hippo.ehviewer.ui.screen.ExplorerPanelActions
@@ -179,7 +180,7 @@ import com.hippo.ehviewer.ui.screen.ExplorerSidePanelHost
 import com.hippo.ehviewer.ui.screen.FolderExitHistoryActions
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import com.hippo.ehviewer.ui.screen.LocalFolderExitHistory
-import com.hippo.ehviewer.ui.screen.openFileParent
+import com.hippo.ehviewer.ui.screen.openMusicFolder
 import com.hippo.ehviewer.ui.screen.openSelectionPlace
 import com.hippo.ehviewer.ui.screen.toggleHistorySection
 import com.hippo.ehviewer.ui.screen.toggleLibraryFlattenMode
@@ -848,7 +849,7 @@ class MainActivity : AppCompatActivity() {
                     musicPlayer.expanded = false
                     scope.launch {
                         val opened = with(navigator) {
-                            openFileParent(
+                            openMusicFolder(
                                 target,
                                 fromHistory = selectedTab == HistoryScreenDestination,
                                 fromLibrary = selectedTab == LibraryScreenDestination,
@@ -881,6 +882,7 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 },
                             ) {
+                                MusicScanSnackbar()
                                 BrowseSaveSnackbars()
                                 UploadTransferBars()
                                 FolderSelectBars(
@@ -1030,7 +1032,7 @@ class MainActivity : AppCompatActivity() {
                                     if (currentDestination != ReaderScreenDestination) {
                                         androidx.compose.runtime.key(musicPlayer.dockSwipeId) {
                                             androidx.compose.animation.AnimatedVisibility(
-                                                visible = !musicPlayer.docked && !musicPlayer.hiddenByScroll,
+                                                visible = (!musicPlayer.docked || musicPlayer.previewing) && !musicPlayer.hiddenByScroll,
                                                 modifier = Modifier.align(Alignment.BottomEnd),
                                                 enter = androidx.compose.animation.slideInVertically { it },
                                                 exit = androidx.compose.animation.slideOutVertically { it },

@@ -122,6 +122,13 @@ internal object EbookPaginator {
         return content / style.fontFraction.coerceAtLeast(0.01f)
     }
 
+    // Keep page boundaries and anchors intact, including paragraph spacers split across pages.
+    fun textPageAspect(page: EbookPage, style: EbookStyle, seamless: Boolean): Float {
+        if (!seamless) return style.pageAspect.coerceIn(0.25f, 2.8f)
+        val heightEm = page.lines.fold(0f) { total, line -> total + line.heightEm }
+        return 1f / (heightEm.coerceAtLeast(0.01f) * style.fontFraction)
+    }
+
     fun contentHeightEm(style: EbookStyle = EbookStyle.DEFAULT): Float {
         val invAspect = 1f / style.pageAspect.coerceIn(0.25f, 2.8f)
         val v = style.verticalMargin.coerceIn(0f, 0.45f)
