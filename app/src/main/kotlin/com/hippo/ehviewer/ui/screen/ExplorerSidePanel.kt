@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
@@ -61,6 +62,8 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -149,9 +152,12 @@ import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.rememberUploadLocalDestinationPicker
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
+import com.hippo.ehviewer.ui.music.LocalOpenMusicFolder
 import com.hippo.ehviewer.ui.music.MiniPlayer
 import com.hippo.ehviewer.ui.music.MusicTrack
 import com.hippo.ehviewer.ui.music.PlaylistPicker
+import com.hippo.ehviewer.ui.music.folderTarget
+import com.hippo.ehviewer.ui.music.rememberMusicShelf
 import com.hippo.ehviewer.ui.navToLocalFolderReader
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.openLocalBrowseDir
@@ -797,6 +803,10 @@ private fun ExplorerWindowList(
     val smb by SmbRepository.sourcesFlow().collectAsState(initial = emptyList())
     val webDav by WebDavRepository.sourcesFlow().collectAsState(initial = emptyList())
     val savedRaw by Settings.savedExplorerPaths.collectAsState()
+    val musicPlayer = LocalMusicPlayer.current
+    val openMusicFolder = LocalOpenMusicFolder.current
+    val showPlaylists by Settings.musicShowPlaylists.collectAsState()
+    val musicRows = if (showPlaylists) rememberMusicShelf() else emptyList()
     val uploadsRaw by Settings.savedUploads.collectAsState()
     val uploads = remember(uploadsRaw) { SavedUploads.decode(uploadsRaw) }
     val saved = remember(savedRaw, roots, smb, webDav) {
@@ -990,6 +1000,42 @@ private fun ExplorerWindowList(
                             )
                         },
                     )
+                }
+                if (showPlaylists) {
+                    for (artist in listOf(false, true)) {
+                        item(key = "music-header-$artist") {
+                            BrowseSectionHeader(
+                                stringResource(if (artist) com.hippo.ehviewer.R.string.music_artists else com.hippo.ehviewer.R.string.music_playlists),
+                                onClick = onToggleMode,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        items(musicRows.filter { it.artist == artist }, key = { "music-${it.key}" }) { row ->
+                            ExplorerPathRow(
+                                title = row.name,
+                                subtitle = row.songs?.let { stringResource(com.hippo.ehviewer.R.string.music_tracks, it.size) } ?: row.folder?.path.orEmpty(),
+                                leadingIcon = if (artist) Icons.Default.Person else Icons.AutoMirrored.Filled.QueueMusic,
+                                active = false,
+                                onClick = {
+                                    if (artist) {
+                                        openMusicFolder?.invoke(row.folderTarget())
+                                    } else {
+                                        musicPlayer.loadBookmark(row)
+                                    }
+                                    onNavigated()
+                                },
+                                trailing = {
+                                    if (!artist) {
+                                        ExplorerRowAction(
+                                            onClick = { musicPlayer.loadBookmark(row, append = true) },
+                                            icon = Icons.Default.Queue,
+                                            contentDescription = stringResource(com.hippo.ehviewer.R.string.music_add_playlist),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -84,6 +84,9 @@
     <string name="music_dock">停靠到侧边栏</string>
     <string name="music_player">音乐播放器</string>
     <string name="music_show_in_reader">在阅读器中显示</string>
+    <string name="music_show_playlists">在侧边栏显示播放列表</string>
+    <string name="music_play_all">播放所有播放列表</string>
+    <string name="music_shuffle_all">随机播放所有播放列表</string>
     <string name="music_auto_dock">在主界面自动停靠到侧边栏</string>
     <string name="music_pause_video">播放视频时暂停音乐</string>
     <string name="music_resume_progress">从上次播放位置继续</string>

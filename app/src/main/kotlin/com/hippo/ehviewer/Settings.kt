@@ -1187,6 +1187,7 @@ object Settings : DataStorePreferences(null) {
     internal val musicSeamless = boolPref("music_seamless", true)
     internal val musicResumeProgress = boolPref("music_resume_progress", true)
     internal val musicPlayHistory = boolPref("music_play_history", false)
+    internal val musicShowPlaylists = boolPref("music_show_playlists", true)
     internal val musicShelf = stringPref("music_shelf", "")
     internal val musicOpenMode = stringPref("music_open_mode", "PlayAlbum")
     internal val musicPlayFolder = boolPref("music_play_folder", false)

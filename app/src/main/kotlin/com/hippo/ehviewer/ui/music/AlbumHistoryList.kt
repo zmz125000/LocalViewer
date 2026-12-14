@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,8 +55,11 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.
                             onClick = { player.loadAlbum(album, append = true) },
                             onLongClickLabel = stringResource(R.string.music_remove_history),
                             onLongClick = { player.removeHistory(album) },
-                        ).padding(8.dp),
+                        ).padding(11.dp),
                     )
+                    IconButton({ player.addFavorite { MusicHistory.reopen(album) } }, Modifier.size(40.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(com.ehviewer.core.i18n.R.string.add_to_favourites), Modifier.size(20.dp))
+                    }
                 }
             }
         }

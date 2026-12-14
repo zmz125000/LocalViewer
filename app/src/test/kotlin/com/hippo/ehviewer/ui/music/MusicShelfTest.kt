@@ -11,6 +11,18 @@ import org.junit.Test
 
 class MusicShelfTest {
     @Test
+    fun favoritesStayFirstAcrossReloadsAndLanguageChanges() {
+        val other = MusicBookmark("custom", "Favorites", songs = emptyList())
+        val pinned = listOf(other).withFavorites("Favorites").first()
+        val song = SavedSong(MusicLocation(BrowseFolderId.Kind.Smb, 1, "track.flac"), null, null, null)
+        val filled = pinned.appendSongs(listOf(song, song))
+        val rows = bookmarks(Json.encodeToString(listOf(other, filled))).withFavorites("收藏")
+        assertEquals(listOf("收藏", "Favorites"), rows.map { it.name })
+        assertEquals(listOf(song), rows.first().songs)
+        assertEquals(rows, rows.withFavorites("收藏"))
+    }
+
+    @Test
     fun resetGroupsAlbumsByFirstAppearanceThenDiscTrackAndNaturalFilename() {
         val tracks = listOf("a", "10", "b", "2", "c", "c").map {
             MusicTrack(it, BrowseCover.Smb(1, "folder/$it"), 0, 0)

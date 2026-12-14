@@ -171,6 +171,42 @@ internal class MusicPlayer(
         loadTracks(append, restore = false, history = false) { bookmark.loadTracks() }
     }
 
+    fun playPlaylists(playlists: List<MusicBookmark>, shuffle: Boolean) {
+        loadTracks(append = false, restore = false, history = false) {
+            val tracks = buildList {
+                for (playlist in playlists) {
+                    val songs = runCatching { playlist.loadTracks() }.getOrElse {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        continue
+                    }
+                    addAll(songs)
+                }
+            }.newPlaylistTracks(emptyList())
+            if (shuffle) tracks.shuffled() else tracks
+        }
+    }
+
+    private val favoritesLabel get() = context.getString(com.ehviewer.core.i18n.R.string.browse_favorites)
+
+    fun addFavorite(load: suspend () -> List<MusicTrack>) {
+        scope.launch {
+            val tracks = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() }
+            val songs = tracks.orEmpty().mapNotNull(MusicTrack::savedSong)
+            val message = when {
+                tracks.isNullOrEmpty() -> context.getString(R.string.music_load_failed)
+                songs.size != tracks.size -> context.getString(R.string.music_stream_warning)
+                else -> {
+                    val favorites = bookmarks(Settings.musicShelf.value).withFavorites(favoritesLabel).first()
+                    val updated = favorites.appendSongs(songs)
+                    val id = if (updated === favorites) R.string.music_already_in_playlist else R.string.music_added_to_playlist
+                    if (updated !== favorites) updateShelf(updated)
+                    context.getString(id, favorites.name)
+                }
+            }
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun loadTracks(append: Boolean, restore: Boolean, history: Boolean, load: suspend () -> List<MusicTrack>) {
         cancelAlbumLoad()
         loadingAlbum = true
@@ -445,7 +481,7 @@ internal class MusicPlayer(
         scope.launch {
             try {
                 val tags = playlistTags(tracks)
-                val name = suggestPlaylistName(tags, bookmarks(Settings.musicShelf.value))
+                val name = suggestPlaylistName(tags, bookmarks(Settings.musicShelf.value).withFavorites(favoritesLabel))
                 updateShelf(MusicBookmark(java.util.UUID.randomUUID().toString(), name, songs = songs))
                 android.widget.Toast.makeText(context, context.getString(R.string.music_added_to_playlist, name), android.widget.Toast.LENGTH_SHORT).show()
             } finally {

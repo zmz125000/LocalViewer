@@ -58,6 +58,9 @@
     <string name="music_dock">停靠至側邊欄</string>
     <string name="music_player">音樂播放器</string>
     <string name="music_show_in_reader">在閱讀器中顯示</string>
+    <string name="music_show_playlists">在側邊欄顯示播放清單</string>
+    <string name="music_play_all">播放所有播放清單</string>
+    <string name="music_shuffle_all">隨機播放所有播放清單</string>
     <string name="music_auto_dock">在主畫面自動停靠至側邊欄</string>
     <string name="music_pause_video">播放影片時暫停音樂</string>
     <string name="music_resume_progress">從上次播放位置繼續</string>

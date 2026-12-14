@@ -485,18 +485,18 @@ internal fun MusicCell(
     }
     val play = { openMusic(player.openMode) }
     val explorer = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
+    val playlistTracks: suspend () -> List<MusicTrack> = {
+        when {
+            embedded != null -> embedded.tracks
+            playlist -> track.loadPlaylist(queue).tracks
+            open != null -> queue
+            else -> listOf(track)
+        }
+    }
     val actions = (overflow ?: BrowseOverflowActions(onUnsupported = {}, musicOnly = true)).copy(
         onPlay = { openMusic(MusicOpenMode.PlayAlbum) },
-        onAddToPlaylist = {
-            explorer.addToPlaylist {
-                when {
-                    embedded != null -> embedded.tracks
-                    playlist -> track.loadPlaylist(queue).tracks
-                    open != null -> queue
-                    else -> listOf(track)
-                }
-            }
-        },
+        onAddToPlaylist = { explorer.addToPlaylist(playlistTracks) },
+        onFavorite = { player.addFavorite(playlistTracks) },
         onAddAlbum = { openMusic(MusicOpenMode.AddAlbum) },
         onAddTrack = if (singleTrack) ({ openMusic(MusicOpenMode.AddTrack) }) else null,
     )

@@ -326,6 +326,9 @@ fun BrowseItemOverflowButton(
                 actions.onAddToPlaylist?.let { add ->
                     DropdownMenuItem(text = { Text(stringResource(AppR.string.music_add_to_playlist)) }, onClick = { run(add) })
                 }
+                actions.onFavorite?.let { add ->
+                    DropdownMenuItem(text = { Text(stringResource(R.string.add_to_favourites)) }, onClick = { run(add) })
+                }
                 if (actions.musicOnly) return@DropdownMenu
                 HorizontalDivider()
             }
@@ -412,7 +415,7 @@ fun BrowseItemOverflowButton(
                 }
                 BrowseOverflowKind.Common -> Unit
             }
-            if (actions.onFavorite != null) {
+            if (actions.onFavorite != null && actions.onAddAlbum == null) {
                 DropdownMenuItem(
                     text = {
                         Text(

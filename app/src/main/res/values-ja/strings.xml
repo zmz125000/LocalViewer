@@ -84,6 +84,9 @@
     <string name="music_dock">サイドパネルに固定</string>
     <string name="music_player">音楽プレーヤー</string>
     <string name="music_show_in_reader">リーダーに表示</string>
+    <string name="music_show_playlists">サイドパネルにプレイリストを表示</string>
+    <string name="music_play_all">すべてのプレイリストを再生</string>
+    <string name="music_shuffle_all">すべてのプレイリストをシャッフル再生</string>
     <string name="music_auto_dock">メイン画面で自動的にサイドパネルに固定</string>
     <string name="music_pause_video">動画の再生中は音楽を一時停止</string>
     <string name="music_resume_progress">前回の続きから再生</string>

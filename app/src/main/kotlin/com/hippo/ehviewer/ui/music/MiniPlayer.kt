@@ -421,7 +421,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
                     Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
                 }
-                Text("${player.index + 1} / ${queue.size}", modifier = musicTap, style = MaterialTheme.typography.labelMedium)
+                Text("${player.index + 1} / ${queue.size}", modifier = musicTap, style = MaterialTheme.typography.labelLarge)
                 IconButton(onClick = { player.select(player.index + 1) }, enabled = player.index < queue.lastIndex) {
                     Icon(Icons.Rounded.SkipNext, stringResource(R.string.music_next))
                 }
@@ -584,6 +584,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             selector(R.string.music_open_mode, stringResource(player.openMode.label), PlayerMenu.File)
             selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
+            var showPlaylists by Settings.musicShowPlaylists.asMutableState()
+            option(R.string.music_show_playlists, showPlaylists) { showPlaylists = !showPlaylists }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
@@ -592,6 +594,9 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             option(R.string.music_background, player.background, action = player::toggleBackground)
+            player.queue.getOrNull(player.index)?.let { track ->
+                option(com.ehviewer.core.i18n.R.string.add_to_favourites, false) { player.addFavorite { listOf(track) } }
+            }
             option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
             option(R.string.music_close, false) { player.close() }
             option(R.string.music_clear, false) { confirm = true }

@@ -33,8 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.hippo.ehviewer.R
-import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.screen.ExplorerPathRow
 import java.util.UUID
@@ -47,8 +45,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun PlaylistPicker(load: suspend () -> List<MusicTrack>, tablet: Boolean, close: () -> Unit) {
     val context = LocalContext.current
-    val raw by Settings.musicShelf.collectAsState()
-    val playlists = remember(raw) { bookmarks(raw).filterNot { it.artist } }
+    val playlists = rememberMusicShelf().filterNot { it.artist }
     var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var songs by remember { mutableStateOf<List<SavedSong>>(emptyList()) }
     var creating by remember { mutableStateOf(false) }
@@ -108,18 +105,6 @@ internal fun PlaylistPicker(load: suspend () -> List<MusicTrack>, tablet: Boolea
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = GalleryGridDefaults.margin())) {
-                if (playlists.isEmpty()) {
-                    item {
-                        ExplorerPathRow(
-                            title = stringResource(R.string.music_create_playlist),
-                            subtitle = stringResource(R.string.music_tracks, songs.size),
-                            active = false,
-                            onClick = { creating = true },
-                            leadingIcon = Icons.Default.Add,
-                            trailing = {},
-                        )
-                    }
-                }
                 items(playlists, key = { it.key }) { item ->
                     ExplorerPathRow(
                         title = item.name,

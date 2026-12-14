@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Queue
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -134,6 +136,21 @@ internal fun MusicBookmark.folderTarget(): LocalHistoryTarget {
 
 internal fun bookmarks(raw: String): List<MusicBookmark> = if (raw.isBlank()) emptyList() else runCatching { Json.decodeFromString<List<MusicBookmark>>(raw) }.getOrDefault(emptyList())
 
+private const val FAVORITES_KEY = "music-favorites"
+internal val MusicBookmark.isFavorites get() = key == FAVORITES_KEY
+
+internal fun List<MusicBookmark>.withFavorites(label: String): List<MusicBookmark> {
+    val favorite = firstOrNull { it.isFavorites } ?: MusicBookmark(FAVORITES_KEY, label, songs = emptyList())
+    return listOf(favorite.copy(name = label)) + filterNot { it.isFavorites }
+}
+
+@Composable
+internal fun rememberMusicShelf(): List<MusicBookmark> {
+    val raw by Settings.musicShelf.collectAsState()
+    val label = stringResource(com.ehviewer.core.i18n.R.string.browse_favorites)
+    return remember(raw, label) { bookmarks(raw).withFavorites(label) }
+}
+
 internal fun updateShelf(item: MusicBookmark, remove: Boolean = false) {
     val rows = bookmarks(Settings.musicShelf.value).toMutableList()
     val index = rows.indexOfFirst { it.key == item.key }
@@ -188,10 +205,11 @@ internal suspend fun playlistTags(tracks: List<MusicTrack>) = withContext(Dispat
 
 @Composable
 internal fun PlaylistNameField(initial: String, tracks: List<MusicTrack>, name: String, change: (String) -> Unit, artist: Boolean = false) {
+    val favoritesLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_favorites)
     var touched by remember { mutableStateOf(false) }
     LaunchedEffect(touched) {
         if (initial.isNotEmpty() || touched) return@LaunchedEffect
-        val existing = bookmarks(Settings.musicShelf.value)
+        val existing = bookmarks(Settings.musicShelf.value).withFavorites(favoritesLabel)
         change(suggestPlaylistName(emptyList(), existing))
         val tags = playlistTags(tracks)
         if (!touched) change(suggestPlaylistName(tags, existing))
@@ -263,8 +281,9 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
 @Composable
 internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
     val openFolder = LocalOpenMusicFolder.current
-    val raw by Settings.musicShelf.collectAsState()
-    val rows = remember(raw) { bookmarks(raw) }
+    val rows = rememberMusicShelf()
+    val playlists = rows.filterNot { it.artist }
+    val playable = playlists.any { it.songs?.isEmpty() != true }
     var selected by remember { mutableStateOf<MusicBookmark?>(null) }
     val scope = rememberCoroutineScope()
     val layout = GalleryGridDefaults.listLayout()
@@ -278,8 +297,16 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(if (artist) R.string.music_artists else R.string.music_playlists), Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     if (!artist) {
-                        IconButton(onClick = player::saveQueueAsPlaylist, enabled = player.queue.isNotEmpty() && !player.savingQueue) {
-                            Icon(Icons.Default.Add, stringResource(R.string.music_new_playlist))
+                        val button = Modifier.size(40.dp)
+                        val icon = Modifier.size(20.dp)
+                        IconButton({ player.playPlaylists(playlists, shuffle = false) }, button, enabled = playable) {
+                            Icon(Icons.Rounded.PlayArrow, stringResource(R.string.music_play_all), icon)
+                        }
+                        IconButton({ player.playPlaylists(playlists, shuffle = true) }, button, enabled = playable) {
+                            Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle_all), icon)
+                        }
+                        IconButton(player::saveQueueAsPlaylist, button, enabled = player.queue.isNotEmpty() && !player.savingQueue) {
+                            Icon(Icons.Default.Add, stringResource(R.string.music_new_playlist), icon)
                         }
                     }
                 }
@@ -381,7 +408,11 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
     val canSave = !edited || tracks.all { it.streamUrl == null && it.source.location() != null }
     AlertDialog(onDismissRequest = close, text = {
         Column {
-            PlaylistNameField(item.name, tracks, name, { name = it }, item.artist)
+            if (item.isFavorites) {
+                Text(item.name, style = MaterialTheme.typography.titleMedium)
+            } else {
+                PlaylistNameField(item.name, tracks, name, { name = it }, item.artist)
+            }
             if (!item.artist) {
                 FlowRow(Modifier.fillMaxWidth()) {
                     val padding = PaddingValues(horizontal = 6.dp)
@@ -464,10 +495,12 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
         }, enabled = name.isNotBlank() && canSave && !resetting) { Text(stringResource(R.string.music_save)) }
     }, dismissButton = {
         Row {
-            TextButton({
-                updateShelf(item, remove = true)
-                close()
-            }) { Text(stringResource(R.string.music_remove)) }
+            if (!item.isFavorites) {
+                TextButton({
+                    updateShelf(item, remove = true)
+                    close()
+                }) { Text(stringResource(R.string.music_remove)) }
+            }
             TextButton(close) { Text(stringResource(android.R.string.cancel)) }
         }
     })
