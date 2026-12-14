@@ -1030,7 +1030,7 @@ class MainActivity : AppCompatActivity() {
                                     if (currentDestination != ReaderScreenDestination) {
                                         androidx.compose.runtime.key(musicPlayer.dockSwipeId) {
                                             androidx.compose.animation.AnimatedVisibility(
-                                                visible = !musicPlayer.docked && !musicPlayer.hiddenByScroll,
+                                                visible = (!musicPlayer.docked || musicPlayer.previewing) && !musicPlayer.hiddenByScroll,
                                                 modifier = Modifier.align(Alignment.BottomEnd),
                                                 enter = androidx.compose.animation.slideInVertically { it },
                                                 exit = androidx.compose.animation.slideOutVertically { it },

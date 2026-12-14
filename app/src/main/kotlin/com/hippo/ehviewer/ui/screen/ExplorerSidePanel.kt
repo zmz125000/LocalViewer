@@ -374,6 +374,9 @@ fun ExplorerSidePanelHost(
     val screenH = configuration.screenHeightDp.dp
     val foldOpen = foldableUnfolded()
     val player = LocalMusicPlayer.current
+    LaunchedEffect(panelOpen, player.previewing) {
+        if (panelOpen) player.hidePreview()
+    }
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     BoxWithConstraints(
         Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }

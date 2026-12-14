@@ -208,7 +208,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     }
     ElevatedCard(
         placement.absoluteOffset { IntOffset(drag.roundToInt(), 0) }
-            .onGloballyPositioned { if (inReader || player.docked == docked) player.bounds = it.boundsInRoot() }
+            .onGloballyPositioned { if (inReader || player.docked == docked || (!docked && player.previewing)) player.bounds = it.boundsInRoot() }
             .semantics {
                 dismiss {
                     player.close()

@@ -87,7 +87,7 @@ fun openHistoryRecord(
             } else if (appendMusic) {
                 activity.musicPlayer.appendTracks(tracks)
             } else {
-                activity.musicPlayer.play(tracks, 0, resumeAlbum = true)
+                activity.musicPlayer.playFromBrowser(tracks, 0, resumeAlbum = true)
             }
             return@launch
         }

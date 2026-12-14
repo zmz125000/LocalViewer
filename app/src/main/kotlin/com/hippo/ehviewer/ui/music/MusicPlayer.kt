@@ -210,7 +210,15 @@ internal class MusicPlayer(
     var hiddenByScroll by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var height by mutableStateOf(0.dp)
-    val pinnedHeight get() = if (docked) 0.dp else height
+    private var previewJob by mutableStateOf<Job?>(null)
+    val previewing get() = previewJob != null
+    val pinnedHeight get() = if (docked && !previewing) 0.dp else height
+
+    fun hidePreview() {
+        previewJob?.cancel()
+        previewJob = null
+    }
+
     private val manager = context.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     private var preferDock by mutableStateOf(initial[Settings.musicDock])
@@ -282,6 +290,7 @@ internal class MusicPlayer(
     }
 
     fun toggleDock() {
+        hidePreview()
         expanded = false
         preferDock = !docked
         undockedHere = !preferDock && forceDock
@@ -445,7 +454,19 @@ internal class MusicPlayer(
         // MusicFolder.queue already excludes standalone playlists and CUE sheets.
         val start = files.indexOf(selected)
         if (start < 0) return
-        play(files, start)
+        playFromBrowser(files, start)
+    }
+
+    fun playFromBrowser(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, folder: List<MusicTrack>? = null) {
+        if (start !in tracks.indices) return
+        play(tracks, start, resumeAlbum, folder = folder)
+        if (!docked) return
+        hidePreview()
+        previewJob = scope.launch {
+            delay(2000)
+            androidx.compose.runtime.snapshotFlow { expanded }.first { !it }
+            previewJob = null
+        }
     }
 
     fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true, folder: List<MusicTrack>? = null) {
@@ -1041,6 +1062,7 @@ internal class MusicPlayer(
     }
 
     private fun stopQueue() {
+        hidePreview()
         confirmedHost = null
         cancelAlbumLoad()
         serviceStarted = false

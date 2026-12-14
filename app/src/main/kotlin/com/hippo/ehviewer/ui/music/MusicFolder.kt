@@ -173,8 +173,9 @@ internal class MusicFolder<T>(
             group.filterNot { tracks.getValue(it).source in ripSources }.ifEmpty { null }
         }
     }
-    val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in cueAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList()
-    val musicFiles = tracks.filter { (file, track) -> file in cueAlbums || (!isPlaylist(track.name) && track.source !in ripSources) }.keys.toList()
+    val discAlbums = tracks.filter { (file, track) -> track.isDisc || file in cueAlbums }.keys
+    val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in discAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList()
+    val musicFiles = tracks.filter { (file, track) -> file in discAlbums || (!isPlaylist(track.name) && track.source !in ripSources) }.keys.toList()
     val queue = (this.albums.singleOrNull() ?: this.albums.flatten()).map { tracks.getValue(it) }
 
     private val byFolder by lazy { queue.groupBy { promoted[fileFor(it)] } }
@@ -328,7 +329,7 @@ internal fun <T> LazyGridScope.musicAlbums(
         )
     }
     if (section in collapsed) return
-    items(folder.cueAlbums.keys.toList()) { render(it, grid, false, Modifier) }
+    items(folder.discAlbums.toList()) { render(it, grid, false, Modifier) }
     if (!folder.grouped) {
         items(folder.albums.flatten()) { render(it, grid, false, Modifier) }
     } else {
@@ -401,7 +402,7 @@ internal fun MusicCell(
             } else if (mode == null) {
                 openPlaylist?.invoke(album)
             } else if (mode == MusicOpenMode.PlayAlbum) {
-                player.play(album.tracks, 0, resumeAlbum = true)
+                player.playFromBrowser(album.tracks, 0, resumeAlbum = true)
             } else {
                 player.appendTracks(album.tracks)
             }
@@ -430,13 +431,13 @@ internal fun MusicCell(
                     }
                     player.appendTracks(tracks)
                 } else if (album != null) {
-                    player.play(album.tracks, 0, resumeAlbum = true)
+                    player.playFromBrowser(album.tracks, 0, resumeAlbum = true)
                 } else if (player.playFolder && open == null && track.entry == null) {
                     player.playFolderTracks(folderTracks, track)
                 } else if (scanOnPlay) {
-                    player.play(listOf(track), 0, folder = queue)
+                    player.playFromBrowser(listOf(track), 0, folder = queue)
                 } else {
-                    player.play(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
+                    player.playFromBrowser(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
                 }
             }
         }
@@ -490,7 +491,7 @@ internal fun MusicCell(
                         com.hippo.ehviewer.ui.main.GridCountBadge(queue.size.toString(), Modifier.align(Alignment.TopEnd))
                     } else if (playlist || embedded != null) {
                         Icon(
-                            if (embedded != null) painterResource(R.drawable.ic_music_cd) else rememberVectorPainter(Icons.AutoMirrored.Filled.QueueMusic),
+                            if (embedded != null || track.isDisc) painterResource(R.drawable.ic_music_cd) else rememberVectorPainter(Icons.AutoMirrored.Filled.QueueMusic),
                             tint = GridCoverCaptionColor,
                             contentDescription = null,
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
