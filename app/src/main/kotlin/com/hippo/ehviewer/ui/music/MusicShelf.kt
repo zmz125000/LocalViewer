@@ -278,6 +278,8 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
     }
 }
 
+internal val MusicListActionSize = Modifier.size(width = 32.dp, height = 40.dp)
+
 @Composable
 internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
     val openFolder = LocalOpenMusicFolder.current
@@ -291,21 +293,20 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
     val itemStyle = explorerItemStyle(tablet)
     val itemIconSize = with(LocalDensity.current) { itemStyle.fontSize.toDp() }
     LazyColumn(modifier) {
-        if (player.loadingAlbum || player.savingQueue) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (player.loadingAlbum || player.savingPlaylist) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         for (artist in listOf(false, true)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(if (artist) R.string.music_artists else R.string.music_playlists), Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     if (!artist) {
-                        val button = Modifier.size(40.dp)
                         val icon = Modifier.size(20.dp)
-                        IconButton({ player.playPlaylists(playlists, shuffle = false) }, button, enabled = playable) {
+                        IconButton({ player.playPlaylists(playlists, shuffle = false) }, MusicListActionSize, enabled = playable) {
                             Icon(Icons.Rounded.PlayArrow, stringResource(R.string.music_play_all), icon)
                         }
-                        IconButton({ player.playPlaylists(playlists, shuffle = true) }, button, enabled = playable) {
+                        IconButton({ player.playPlaylists(playlists, shuffle = true) }, MusicListActionSize, enabled = playable) {
                             Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle_all), icon)
                         }
-                        IconButton(player::saveQueueAsPlaylist, button, enabled = player.queue.isNotEmpty() && !player.savingQueue) {
+                        IconButton(player::saveQueueAsPlaylist, MusicListActionSize, enabled = player.queue.isNotEmpty() && !player.savingPlaylist) {
                             Icon(Icons.Default.Add, stringResource(R.string.music_new_playlist), icon)
                         }
                     }
@@ -334,10 +335,10 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!artist) {
-                        IconButton({ player.loadBookmark(row, append = true) }, Modifier.size(40.dp)) {
+                        IconButton({ player.loadBookmark(row, append = true) }, MusicListActionSize) {
                             Icon(Icons.Default.Queue, stringResource(R.string.music_add_playlist), Modifier.size(itemIconSize * 1.15f))
                         }
-                        IconButton({ selected = row }, Modifier.size(40.dp)) {
+                        IconButton({ selected = row }, MusicListActionSize) {
                             Icon(Icons.Default.Edit, stringResource(R.string.music_edit_playlist), Modifier.size(itemIconSize))
                         }
                     }

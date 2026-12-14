@@ -466,26 +466,36 @@ internal class MusicPlayer(
     private var progressJob: Job? = null
     private var currentAlbum: BaseGalleryInfo? = null
 
-    var savingQueue by mutableStateOf(false)
+    var savingPlaylist by mutableStateOf(false)
         private set
 
     fun saveQueueAsPlaylist() {
-        if (savingQueue || queue.isEmpty()) return
-        val tracks = queue.newPlaylistTracks(emptyList())
-        val songs = tracks.mapNotNull(MusicTrack::savedSong)
-        if (songs.size != tracks.size) {
-            android.widget.Toast.makeText(context, R.string.music_stream_warning, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        savingQueue = true
+        if (savingPlaylist || queue.isEmpty()) return
+        val snapshot = queue
+        saveNewPlaylist { snapshot }
+    }
+
+    fun saveNewPlaylist(load: suspend () -> List<MusicTrack>) {
+        if (savingPlaylist) return
+        savingPlaylist = true
         scope.launch {
             try {
+                val tracks = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() }.orEmpty().newPlaylistTracks(emptyList())
+                if (tracks.isEmpty()) {
+                    android.widget.Toast.makeText(context, R.string.music_load_failed, android.widget.Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val songs = tracks.mapNotNull(MusicTrack::savedSong)
+                if (songs.size != tracks.size) {
+                    android.widget.Toast.makeText(context, R.string.music_stream_warning, android.widget.Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
                 val tags = playlistTags(tracks)
                 val name = suggestPlaylistName(tags, bookmarks(Settings.musicShelf.value).withFavorites(favoritesLabel))
                 updateShelf(MusicBookmark(java.util.UUID.randomUUID().toString(), name, songs = songs))
                 android.widget.Toast.makeText(context, context.getString(R.string.music_added_to_playlist, name), android.widget.Toast.LENGTH_SHORT).show()
             } finally {
-                savingQueue = false
+                savingPlaylist = false
             }
         }
     }

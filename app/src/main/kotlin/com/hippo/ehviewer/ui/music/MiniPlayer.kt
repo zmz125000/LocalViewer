@@ -79,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.Player
 import com.hippo.ehviewer.R
@@ -421,7 +422,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
                     Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
                 }
-                Text("${player.index + 1} / ${queue.size}", modifier = musicTap, style = MaterialTheme.typography.labelLarge)
+                Text("${player.index + 1} / ${queue.size}", modifier = musicTap, fontSize = 12.sp, style = MaterialTheme.typography.labelLarge)
                 IconButton(onClick = { player.select(player.index + 1) }, enabled = player.index < queue.lastIndex) {
                     Icon(Icons.Rounded.SkipNext, stringResource(R.string.music_next))
                 }
@@ -442,6 +443,7 @@ private fun AlbumButton(player: MusicPlayer, shelf: Boolean, closeShelf: () -> U
         Icon(
             Icons.AutoMirrored.Filled.QueueMusic,
             stringResource(if (history && player.queue.isNotEmpty()) R.string.music_queue else R.string.music_albums),
+            modifier = Modifier.size(20.dp),
             tint = if (history) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
         )
     }
@@ -511,7 +513,7 @@ private fun PlayerSettings(player: MusicPlayer) {
         menu = PlayerMenu.Settings
         options = true
     }) {
-        Icon(Icons.Default.Tune, stringResource(R.string.music_settings))
+        Icon(Icons.Default.Tune, stringResource(R.string.music_settings), Modifier.size(20.dp))
         DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
             @Composable
             fun option(label: Int, checked: Boolean, enabled: Boolean = true, action: () -> Unit) {

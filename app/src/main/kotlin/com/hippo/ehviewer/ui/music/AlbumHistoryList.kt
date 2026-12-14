@@ -50,15 +50,15 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<com.ehviewer.core.
                     Icon(
                         Icons.Default.Queue,
                         stringResource(R.string.music_append_album),
-                        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).combinedClickable(
+                        MusicListActionSize.clip(androidx.compose.foundation.shape.CircleShape).combinedClickable(
                             role = androidx.compose.ui.semantics.Role.Button,
                             onClick = { player.loadAlbum(album, append = true) },
                             onLongClickLabel = stringResource(R.string.music_remove_history),
                             onLongClick = { player.removeHistory(album) },
-                        ).padding(11.dp),
+                        ).padding(horizontal = 7.dp, vertical = 11.dp),
                     )
-                    IconButton({ player.addFavorite { MusicHistory.reopen(album) } }, Modifier.size(40.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(com.ehviewer.core.i18n.R.string.add_to_favourites), Modifier.size(20.dp))
+                    IconButton({ player.saveNewPlaylist { MusicHistory.reopen(album) } }, MusicListActionSize, enabled = !player.savingPlaylist) {
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.music_create_playlist), Modifier.size(20.dp))
                     }
                 }
             }
