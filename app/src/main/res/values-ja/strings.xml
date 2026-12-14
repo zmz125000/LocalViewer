@@ -32,6 +32,9 @@
     <string name="music_artists">アーティスト</string>
     <string name="music_reading_tags">音楽タグを読み込み中 · %1$d/%2$d</string>
     <string name="music_playlists">プレイリスト</string>
+    <string name="music_add_to_playlist">プレイリストに追加</string>
+    <string name="music_create_playlist">新しいプレイリスト</string>
+    <string name="music_edit_playlist">プレイリストを編集</string>
     <string name="music_new_playlist">キューからプレイリストを作成</string>
     <string name="music_folder_hint">フォルダのメニューから追加できます。</string>
     <string name="music_append_queue">キューを追加</string>

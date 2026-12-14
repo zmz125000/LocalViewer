@@ -32,6 +32,9 @@
     <string name="music_artists">演出者</string>
     <string name="music_reading_tags">正在讀取音樂標籤 · %1$d/%2$d</string>
     <string name="music_playlists">播放清單</string>
+    <string name="music_add_to_playlist">加入播放清單</string>
+    <string name="music_create_playlist">新增播放清單</string>
+    <string name="music_edit_playlist">編輯播放清單</string>
     <string name="music_new_playlist">從佇列建立播放清單</string>
     <string name="music_folder_hint">從資料夾選單加入資料夾。</string>
     <string name="music_append_queue">加入佇列</string>

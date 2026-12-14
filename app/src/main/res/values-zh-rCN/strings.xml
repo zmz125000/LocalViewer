@@ -32,6 +32,9 @@
     <string name="music_artists">艺术家</string>
     <string name="music_reading_tags">正在读取音乐标签 · %1$d/%2$d</string>
     <string name="music_playlists">播放列表</string>
+    <string name="music_add_to_playlist">添加到播放列表</string>
+    <string name="music_create_playlist">新建播放列表</string>
+    <string name="music_edit_playlist">编辑播放列表</string>
     <string name="music_new_playlist">从队列新建播放列表</string>
     <string name="music_folder_hint">从文件夹菜单添加文件夹。</string>
     <string name="music_append_queue">添加队列</string>

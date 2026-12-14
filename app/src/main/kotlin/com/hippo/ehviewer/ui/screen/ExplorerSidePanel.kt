@@ -150,6 +150,8 @@ import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.rememberUploadLocalDestinationPicker
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MiniPlayer
+import com.hippo.ehviewer.ui.music.MusicTrack
+import com.hippo.ehviewer.ui.music.PlaylistPicker
 import com.hippo.ehviewer.ui.navToLocalFolderReader
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.openLocalBrowseDir
@@ -173,6 +175,12 @@ class ExplorerPanelActions {
     var open: () -> Unit = {}
     var close: () -> Unit = {}
     var toggle: () -> Unit = {}
+    internal var playlistRequest by mutableStateOf<(suspend () -> List<MusicTrack>)?>(null)
+
+    internal fun addToPlaylist(load: suspend () -> List<MusicTrack>) {
+        playlistRequest = load
+        open()
+    }
 }
 
 val LocalExplorerPanel = compositionLocalOf { ExplorerPanelActions() }
@@ -314,6 +322,7 @@ fun ExplorerSidePanelHost(
     }
     DisposableEffect(panelActions) {
         onDispose {
+            panelActions.playlistRequest = null
             panelActions.open = {}
             panelActions.close = {}
             panelActions.toggle = {}
@@ -331,8 +340,9 @@ fun ExplorerSidePanelHost(
     val panelOpen = panelState.isOpen || panelState.targetValue == DrawerValue.Open
     var panelWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(panelOpen) {
-        if (panelWasOpen && !panelOpen && UploadTransfers.choosingDestination) {
-            UploadTransfers.cancelDestination()
+        if (panelWasOpen && !panelOpen) {
+            panelActions.playlistRequest = null
+            if (UploadTransfers.choosingDestination) UploadTransfers.cancelDestination()
         }
         panelWasOpen = panelOpen
     }
@@ -549,6 +559,13 @@ private fun ExplorerPanel(
     onNavigated: () -> Unit,
 ) {
     var showFavorites by rememberSaveable { mutableStateOf(false) }
+    val request = LocalExplorerPanel.current.playlistRequest
+    if (request != null) {
+        CompositionLocalProvider(LocalExplorerTablet provides tablet) {
+            androidx.compose.runtime.key(request) { PlaylistPicker(request, tablet, onNavigated) }
+        }
+        return
+    }
     val choosingUpload = UploadTransfers.choosingDestination
     LaunchedEffect(choosingUpload) { if (choosingUpload) showFavorites = false }
     var gridReady by remember { mutableStateOf(showFavorites) }
@@ -1116,7 +1133,10 @@ private fun ExplorerRowAction(
 }
 
 @Composable
-private fun ExplorerPathRow(
+internal fun explorerItemStyle(tablet: Boolean) = if (tablet) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
+
+@Composable
+internal fun ExplorerPathRow(
     title: String,
     subtitle: String,
     active: Boolean,
@@ -1160,7 +1180,7 @@ private fun ExplorerPathRow(
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 title,
-                style = if (tablet) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                style = explorerItemStyle(tablet),
                 color = if (active) onActive else Color.Unspecified,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -33,6 +33,9 @@
     <string name="music_artists">Artists</string>
     <string name="music_reading_tags">Reading music tags · %1$d/%2$d</string>
     <string name="music_playlists">Playlists</string>
+    <string name="music_add_to_playlist">Add to playlist</string>
+    <string name="music_create_playlist">New playlist</string>
+    <string name="music_edit_playlist">Edit playlist</string>
     <string name="music_new_playlist">New playlist from queue</string>
     <string name="music_folder_hint">Add folders from the folder menu.</string>
     <string name="music_append_queue">Add queue</string>

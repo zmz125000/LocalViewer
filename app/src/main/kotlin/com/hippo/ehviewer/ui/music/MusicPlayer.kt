@@ -43,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -160,23 +161,37 @@ internal class MusicPlayer(
 
     // A menu open restores the latest visible album without starting playback.
     fun loadAlbum(album: com.ehviewer.core.model.GalleryInfo?, append: Boolean = false) {
+        loadTracks(append, restore = album == null, history = true) {
+            val row = album ?: MusicHistory.albums().first().firstOrNull() ?: return@loadTracks emptyList()
+            MusicHistory.reopen(row)
+        }
+    }
+
+    fun loadBookmark(bookmark: MusicBookmark, append: Boolean = false) {
+        loadTracks(append, restore = false, history = false) { bookmark.loadTracks() }
+    }
+
+    private fun loadTracks(append: Boolean, restore: Boolean, history: Boolean, load: suspend () -> List<MusicTrack>) {
         cancelAlbumLoad()
         loadingAlbum = true
         albumJob = scope.launch {
             try {
-                val row = album ?: MusicHistory.albums().first().firstOrNull() ?: return@launch
-                val tracks = withContext(Dispatchers.IO) {
-                    runCatching { MusicHistory.reopen(row) }.getOrNull()
-                }
+                val tracks = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 when {
-                    tracks.isNullOrEmpty() -> if (album != null) {
-                        android.widget.Toast.makeText(context, com.ehviewer.core.i18n.R.string.history_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                    tracks.isNullOrEmpty() -> if (!restore) {
+                        val message = when {
+                            history -> com.ehviewer.core.i18n.R.string.history_unavailable
+                            tracks == null -> R.string.music_load_failed
+                            else -> R.string.music_empty_folder
+                        }
+                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
                     }
                     append && queue.isNotEmpty() -> appendTracks(tracks)
                     else -> {
                         albumJob = null
-                        val keepHistory = album == null && showAlbums
-                        play(tracks, 0, resumeAlbum = !append, autoplay = album != null && !append)
+                        val keepHistory = restore && showAlbums
+                        play(tracks, 0, resumeAlbum = history && !append, autoplay = !restore && !append)
                         showAlbums = keepHistory
                     }
                 }

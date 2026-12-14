@@ -117,6 +117,7 @@ internal fun visibleHistoryRows() = combine(
 @Composable
 fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Screen(navigator) {
     val context = LocalContext.current
+    val explorer = LocalExplorerPanel.current
     val title = stringResource(id = R.string.history)
     val hint = stringResource(R.string.search_bar_hint, title)
     val animateItems by Settings.animateItems.collectAsState()
@@ -362,6 +363,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         actions.copy(
             onPlay = { openEntry(info) },
             onAddAlbum = { openHistoryRecord(context, info, filterQuery, appendMusic = true) },
+            onAddToPlaylist = { explorer.addToPlaylist { com.hippo.ehviewer.ui.music.MusicHistory.reopen(info) } },
         )
     }
 

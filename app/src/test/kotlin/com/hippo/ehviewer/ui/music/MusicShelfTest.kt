@@ -11,6 +11,29 @@ import org.junit.Test
 
 class MusicShelfTest {
     @Test
+    fun suggestedNamesPreferAlbumThenArtistAndAvoidUsedPlaylistNames() {
+        val existing = listOf(MusicBookmark("1", "Playlist-01"), MusicBookmark("2", "Artist", artist = true))
+        assertEquals("Album", suggestPlaylistName(MusicTags(album = " Album ", artist = "Artist"), existing))
+        assertEquals("Artist", suggestPlaylistName(MusicTags(artist = "Artist"), existing))
+        assertEquals("playlist-02", suggestPlaylistName(null, existing))
+        assertEquals("playlist-01", suggestPlaylistName(MusicTags(album = "  "), emptyList()))
+    }
+
+    @Test
+    fun addingSongsPreservesOrderAndLiveFolderLinks() {
+        val file = MusicLocation(BrowseFolderId.Kind.Smb, 4, "Album")
+        val first = SavedSong(file.copy(path = "Album/a.flac"), null, null, null)
+        val second = SavedSong(file.copy(path = "Album/b.flac"), null, null, null)
+        val regular = MusicBookmark("1", "Mix", songs = listOf(first)).appendSongs(listOf(second))
+        assertEquals(listOf(first, second), regular.songs)
+        val linked = MusicBookmark("2", "Linked", folder = file).appendSongs(listOf(first)).appendSongs(listOf(second))
+        val restored = bookmarks(Json.encodeToString(listOf(linked))).single()
+        assertEquals(file, restored.folder)
+        assertNull(restored.songs)
+        assertEquals(listOf(first, second), restored.extras)
+    }
+
+    @Test
     fun artistShortcutOpensTheSavedDirectoryEvenAfterRenaming() {
         val dir = "Music/Artist"
         fun shortcut(kind: BrowseFolderId.Kind) = MusicBookmark("key", "Alias", MusicLocation(kind, 7, "/root/$dir"), dir, artist = true).folderTarget()

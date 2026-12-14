@@ -89,6 +89,7 @@ data class BrowseOverflowActions(
     val galleryImageNames: List<String>? = null,
     val onAddAlbum: (() -> Unit)? = null,
     val onAddTrack: (() -> Unit)? = null,
+    val onAddToPlaylist: (() -> Unit)? = null,
     val musicOnly: Boolean = false,
     val onPlay: (() -> Unit)? = null,
     val onExternalPlayer: (() -> Unit)? = null,
@@ -321,6 +322,9 @@ fun BrowseItemOverflowButton(
                         text = { Text(stringResource(AppR.string.music_add_track)) },
                         onClick = { run(actions.onAddTrack) },
                     )
+                }
+                actions.onAddToPlaylist?.let { add ->
+                    DropdownMenuItem(text = { Text(stringResource(AppR.string.music_add_to_playlist)) }, onClick = { run(add) })
                 }
                 if (actions.musicOnly) return@DropdownMenu
                 HorizontalDivider()
