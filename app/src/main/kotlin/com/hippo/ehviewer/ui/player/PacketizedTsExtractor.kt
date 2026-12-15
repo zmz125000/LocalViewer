@@ -1,7 +1,11 @@
 package com.hippo.ehviewer.ui.player
 
+import android.net.Uri
 import androidx.media3.common.DataReader
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceUtil
+import androidx.media3.datasource.DataSpec
 import androidx.media3.extractor.DefaultExtractorInput
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
@@ -11,11 +15,21 @@ import androidx.media3.extractor.ForwardingExtractorOutput
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
+import com.hippo.ehviewer.library.videothumb.BlockCache
+import com.hippo.ehviewer.library.videothumb.RangeSource
 import com.hippo.ehviewer.library.videothumb.TsIndex
+import com.hippo.ehviewer.library.videothumb.UnsupportedVideoException
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+
+private const val TS_PREROLL_US = 1500000L
 
 /** Expose 188-byte packets to Media3, including its duration probe and binary seeker. */
 @UnstableApi
-internal class PacketizedTsExtractor(delegate: Extractor) : ForwardingExtractor(delegate) {
+internal class PacketizedTsExtractor(delegate: Extractor, private val uri: Uri?, private val sources: DataSource.Factory?) : ForwardingExtractor(delegate) {
+    private var videoIndex: TsIndex? = null
+    private var pendingUs = 0L
+    private var length = -1L
     private var packets: TsPackets? = null
     private var source: ExtractorInput? = null
     private var normalized: ExtractorInput? = null
@@ -31,28 +45,76 @@ internal class PacketizedTsExtractor(delegate: Extractor) : ForwardingExtractor(
     }
 
     override fun init(output: ExtractorOutput) {
-        val layout = packets ?: return super.init(output)
+        val layout = packets
         super.init(object : ForwardingExtractorOutput(output) {
             override fun seekMap(seekMap: SeekMap) {
+                if (!seekMap.isSeekable && length > 0 && uri != null && sources != null) {
+                    videoIndex = probeVideo(uri, sources)
+                    val duration = videoIndex?.durationUs ?: seekMap.durationUs.takeIf { it > 0 }
+                    if (duration != null) {
+                        super.seekMap(TsEstimatedSeekMap(length, duration, layout ?: TsPackets(188)))
+                        return
+                    }
+                }
+                if (!seekMap.isSeekable) return super.seekMap(seekMap)
                 super.seekMap(object : SeekMap by seekMap {
-                    private fun physical(point: SeekPoint) = SeekPoint(point.timeUs, layout.physical(point.position))
-
                     override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
-                        val points = seekMap.getSeekPoints(timeUs)
-                        return SeekMap.SeekPoints(physical(points.first), physical(points.second))
+                        val points = seekMap.getSeekPoints((timeUs - TS_PREROLL_US).coerceAtLeast(0))
+                        return SeekMap.SeekPoints(SeekPoint(timeUs, layout?.physical(points.first.position) ?: points.first.position))
                     }
                 })
             }
         })
     }
 
+    // Only probe on the loader thread when the transport clock is missing.
+    private fun probeVideo(uri: Uri, sources: DataSource.Factory): TsIndex? {
+        val ranges = object : RangeSource {
+            override val size = length
+
+            override suspend fun read(offset: Long, len: Int): ByteArray {
+                val source = sources.createDataSource()
+                try {
+                    source.open(DataSpec.Builder().setUri(uri).setPosition(offset).setLength(len.toLong()).build())
+                    return DataSourceUtil.readExactly(source, len)
+                } finally {
+                    source.close()
+                }
+            }
+        }
+        return try {
+            runBlocking { TsIndex.open(BlockCache(ranges, 512 * 1024)).takeIf { it.durationUs != null } }
+        } catch (_: IOException) {
+            null
+        } catch (_: UnsupportedVideoException) {
+            null
+        }
+    }
+
     override fun seek(position: Long, timeUs: Long) {
         source = null
         normalized = null
-        super.seek(packets?.logical(position) ?: position, timeUs)
+        // Start decoding before the requested time so Media3 has a sync frame.
+        val prerollUs = (timeUs - TS_PREROLL_US).coerceAtLeast(0)
+        pendingUs = if (videoIndex != null) prerollUs else 0L
+        super.seek(packets?.logical(position) ?: position, prerollUs)
     }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+        length = input.length
+        if (pendingUs > 0) {
+            val target = pendingUs
+            pendingUs = 0
+            val offset = try {
+                runBlocking { checkNotNull(videoIndex).positionBefore(target) }
+            } catch (_: IOException) {
+                input.position
+            }
+            if (offset != input.position) {
+                seekPosition.position = offset
+                return Extractor.RESULT_SEEK
+            }
+        }
         val layout = packets ?: return super.read(input, seekPosition)
         if (source !== input) {
             source = input
@@ -65,6 +127,21 @@ internal class PacketizedTsExtractor(delegate: Extractor) : ForwardingExtractor(
             normalized = null
         }
         return result
+    }
+}
+
+// No PCR binary search is possible. Estimate a packet boundary from the video PTS span.
+@UnstableApi
+internal class TsEstimatedSeekMap(length: Long, private val duration: Long, private val layout: TsPackets) : SeekMap {
+    private val packets = (layout.logical(length) / 188).coerceAtLeast(1)
+
+    override fun isSeekable() = true
+    override fun getDurationUs() = duration
+
+    override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
+        val target = timeUs.coerceIn(0, duration)
+        val packet = ((target - TS_PREROLL_US).coerceAtLeast(0).toDouble() / duration * packets).toLong().coerceAtMost(packets - 1)
+        return SeekMap.SeekPoints(SeekPoint(target, layout.physical(packet * 188)))
     }
 }
 

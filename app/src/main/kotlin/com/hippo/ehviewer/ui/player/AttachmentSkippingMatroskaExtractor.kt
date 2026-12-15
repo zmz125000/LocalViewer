@@ -24,12 +24,20 @@ import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mkv.EbmlProcessor
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import com.hippo.ehviewer.library.videothumb.isHigh10Avc
 import java.io.IOException
 
 @UnstableApi
-internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly: Boolean = false, sources: DataSource.Factory? = null) = object : ForwardingExtractorsFactory(DefaultExtractorsFactory().setSubtitleParserFactory(subtitles)) {
+internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly: Boolean = false, sources: DataSource.Factory? = null) = object : ForwardingExtractorsFactory(
+    DefaultExtractorsFactory()
+        .setSubtitleParserFactory(subtitles)
+        // AVCHD open GOPs may use non-IDR I pictures and omit access unit delimiters.
+        .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+        // High-bitrate AVCHD can have more than 600 packets between PCR samples.
+        .setTsExtractorTimestampSearchBytes(188 * 3072),
+) {
     override fun createExtractors(): Array<Extractor> = configureExtractors(super.createExtractors())
 
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
@@ -43,7 +51,7 @@ internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly
     private fun configureExtractors(extractors: Array<Extractor>, uri: Uri? = null): Array<Extractor> = Array(extractors.size) { index ->
         when (val extractor = extractors[index]) {
             is MatroskaExtractor -> AttachmentSkippingMatroskaExtractor(subtitles, videoOnly, uri, sources)
-            is TsExtractor -> PacketizedTsExtractor(extractor).let { if (videoOnly) VideoTrackExtractor(it) else it }
+            is TsExtractor -> PacketizedTsExtractor(extractor, uri, sources).let { if (videoOnly) VideoTrackExtractor(it) else it }
             else -> if (videoOnly) VideoTrackExtractor(extractor) else extractor
         }
     }

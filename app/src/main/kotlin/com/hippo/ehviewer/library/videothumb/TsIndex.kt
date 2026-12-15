@@ -13,6 +13,7 @@ class TsIndex private constructor(
     private val packetStride: Int,
     private val videoPid: Int,
     private val codec: Codec,
+    private val firstPts: Long,
     override val durationUs: Long?,
 ) : ContainerIndex {
 
@@ -20,6 +21,42 @@ class TsIndex private constructor(
         AVC(VideoMime.AVC),
         HEVC(VideoMime.HEVC),
         MPEG2(VideoMime.MPEG2),
+    }
+
+    // Refine the bitrate estimate against the same video PID used for duration.
+    // Keep the lower bound so the decoder can read forward to the requested frame.
+    internal suspend fun positionBefore(timeUs: Long): Long {
+        var highTime = durationUs ?: return 0
+        if (timeUs <= 0) return 0
+        var high = cache.size / packetStride
+        var low = 0L
+        var lowTime = 0L
+        repeat(6) {
+            if (high <= low + 1 || highTime <= lowTime) return low * packetStride
+            val fraction = (timeUs - lowTime).toDouble() / (highTime - lowTime)
+            val packet = (low + ((high - low) * fraction).toLong()).coerceIn(low + 1, high - 1)
+            var found = -1L
+            scanPackets(cache, packet * packetStride, SCAN_CHUNK.toLong(), packetStride) { buf, at, _ ->
+                if (pid(buf, at) == videoPid && pusi(buf, at)) {
+                    val timestamp = payloadRange(buf, at)?.let { pts(buf, it) } ?: -1L
+                    if (timestamp >= 0) found = (timestamp - firstPts + PTS_WRAP) % PTS_WRAP * 100 / 9
+                }
+                found < 0
+            }
+            when {
+                found < 0 -> return packet * packetStride
+                found in (timeUs - 250000)..(timeUs + 100000) -> return packet * packetStride
+                found > timeUs -> {
+                    high = packet
+                    highTime = found
+                }
+                else -> {
+                    low = packet
+                    lowTime = found
+                }
+            }
+        }
+        return low * packetStride
     }
 
     override suspend fun keyframeNear(timeUs: Long): EncodedKeyframe? {
@@ -224,7 +261,7 @@ class TsIndex private constructor(
                 null
             }
             cache.dropBlock()
-            return TsIndex(cache, stride, videoPid, videoCodec, durationUs)
+            return TsIndex(cache, stride, videoPid, videoCodec, firstPts, durationUs)
         }
 
         private suspend fun lastVideoPts(cache: BlockCache, stride: Int, videoPid: Int): Long {
