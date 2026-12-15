@@ -257,7 +257,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (track == null) 4.dp else 12.dp, bottom = 4.dp)) {
             if (track == null) {
                 AnimatedVisibility(visible = expanded && (shelf || player.showAlbums), modifier = Modifier.weight(1f, fill = false)) {
-                    AnimatedContent(shelf, label = "Empty player lists") { music ->
+                    AnimatedContent(shelf, modifier = Modifier.padding(top = 12.dp), label = "Empty player lists") { music ->
                         if (music) {
                             MusicShelf(player, listModifier)
                         } else {
