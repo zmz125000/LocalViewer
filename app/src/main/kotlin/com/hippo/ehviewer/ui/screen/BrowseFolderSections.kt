@@ -55,6 +55,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     fun videosSection() = section(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos, videos)
 
     section(BrowseFolderSection.Directories, "hdr-dirs", R.string.browse_directories, directories)
+    if (music.awaitingInitialSort) return followsGrid
     if (mode != BrowseContentMode.Music) section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
     if (mode == BrowseContentMode.Auto) videosSection()
     if (music.musicFiles.isNotEmpty()) {

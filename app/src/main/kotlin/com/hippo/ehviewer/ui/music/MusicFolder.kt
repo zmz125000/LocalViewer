@@ -192,6 +192,7 @@ internal class MusicFolder<T>(
     val fileListing: Boolean = false,
     sortTags: Map<T, MusicSortTags> = emptyMap(),
     tagOrder: Int = 0,
+    val awaitingInitialSort: Boolean = false,
 ) {
     val cueAlbums = if (fileListing) emptyMap() else cuePreviews.mapNotNull { (file, preview) -> preview.album?.let { file to it } }.toMap()
 
@@ -425,6 +426,9 @@ internal fun <T> rememberMusicFolder(
         }
         val tagSort by Settings.musicTagSort.collectAsState()
         val order = if (musicMode) tagSort else 0
+        // A saved tag sort needs metadata before the first frame of music rows.
+        // A manual sort can keep the existing rows visible and animate into place.
+        val enteredWithTagSort = remember { order != 0 }
         val sortTags by produceState<Map<T, MusicSortTags>?>(null, grouping, order != 0, group, cuePreviews) {
             if (order == 0 || grouping) return@produceState
             value = withContext(Dispatchers.IO) {
@@ -488,7 +492,10 @@ internal fun <T> rememberMusicFolder(
                 if (album == null || resolved[file]?.preferEmbedded != true) return@mapValues preview
                 CuePreview(album.preferEmbeddedArt())
             }
-            MusicFolder(resolved, groups, enabled, grouped, !ready, promoted, previews, fileListing, sortTags.orEmpty(), order)
+            MusicFolder(
+                resolved, groups, enabled, grouped, !ready, promoted, previews, fileListing, sortTags.orEmpty(), order,
+                awaitingInitialSort = enteredWithTagSort && order != 0 && sortTags == null,
+            )
         }
     }
 }
