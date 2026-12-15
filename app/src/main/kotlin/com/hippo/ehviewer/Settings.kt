@@ -760,6 +760,7 @@ object Settings : DataStorePreferences(null) {
      * (Legacy pref value 2 = old exclusive Last-open sort → treated as name.)
      */
     val librarySortMode = intPref("library_sort_mode", 1)
+    internal val libraryGroupByAlbum = boolPref("library_group_by_album", true)
     internal val libraryMusicSort = intPref("library_music_sort", 0)
 
     /**

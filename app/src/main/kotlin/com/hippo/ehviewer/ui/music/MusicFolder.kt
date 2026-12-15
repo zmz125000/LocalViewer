@@ -172,7 +172,13 @@ private fun BrowseCover.sibling(name: String): BrowseCover? = when (this) {
     else -> null
 }
 
-internal data class MusicSortTags(val artist: String, val year: String?, val album: String? = null) {
+internal data class MusicSortTags(
+    val artist: String,
+    val year: String?,
+    val album: String? = null,
+    val title: String? = null,
+    val embedded: MusicAlbum? = null,
+) {
     fun key(order: Int) = if (kotlin.math.abs(order) == 2) year.orEmpty() else artist
 }
 
@@ -410,7 +416,7 @@ internal fun <T> rememberMusicFolder(
     } else {
         null
     }
-    return androidx.compose.runtime.key(folderKey, entries, enabled, fileListing) {
+    return androidx.compose.runtime.key(folderKey, entries, enabled, fileListing, collectAlbumTags && group) {
         val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
         val scans = listOfNotNull(local, children)
         val grouping = scans.any { it.groups == null || it.previews == null }
@@ -454,14 +460,20 @@ internal fun <T> rememberMusicFolder(
                     val track = tracks.getValue(key)
                     val cue = previews[key]?.album?.tracks?.firstOrNull()
                     val tags = cue?.displayTags(ProbePriority.Grouping) ?: track.readTags(ProbePriority.Grouping)
-                    val album = cue != null || track.isDisc || grouped
+                    val album = cue != null || track.isDisc || grouped || collectAlbumTags
                     val entry = cue?.entry ?: tags.cue?.firstOrNull()
                     val artist = if (album) {
                         sequenceOf(entry?.albumArtist, tags.albumArtist, entry?.artist, tags.artist).firstOrNull { !it.isNullOrBlank() }
                     } else {
                         tags.artist ?: tags.albumArtist
                     }
-                    MusicSortTags(artist.orEmpty().trim(), tags.albumYear(entry), entry?.album ?: tags.album)
+                    MusicSortTags(
+                        artist.orEmpty().trim(),
+                        tags.albumYear(entry),
+                        entry?.album ?: tags.album,
+                        tags.title,
+                        if (collectAlbumTags && !group && cue == null) track.embeddedAlbum(tags) else null,
+                    )
                 }
                 keys.indices.associate { keys[it] to values[it] }
             }
@@ -574,6 +586,7 @@ internal fun MusicCell(
     albumFallback: String? = null,
     cue: MusicAlbum? = null,
     useFileName: Boolean = false,
+    showTrackNumber: Boolean = true,
     playlistTitle: String? = null,
 ) {
     val player = LocalMusicPlayer.current
@@ -600,7 +613,7 @@ internal fun MusicCell(
         playlistTitle != null -> playlistTitle
         embedded != null -> embedded.title
         open != null -> tags.albumTitle(albumFallback ?: stringResource(R.string.music_title))
-        else -> tags.caption(track.name)
+        else -> tags.caption(track.name, showTrackNumber)
     }
     val trackDetails = listOfNotNull(tags.artist, tags.album).joinToString(" · ")
     val scope = rememberCoroutineScope()

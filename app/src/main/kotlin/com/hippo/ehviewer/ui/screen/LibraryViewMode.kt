@@ -547,11 +547,20 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                     }
                 },
             )
-            LibraryMenuToggleItem(
-                label = stringResource(R.string.library_photo_sort_by_date),
-                checked = photoSortByDate,
-                onClick = { photoSortByDate = !photoSortByDate },
-            )
+            if (showMusic) {
+                var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
+                LibraryMenuToggleItem(
+                    label = stringResource(com.hippo.ehviewer.R.string.music_group_by_album),
+                    checked = groupByAlbum,
+                    onClick = { groupByAlbum = !groupByAlbum },
+                )
+            } else {
+                LibraryMenuToggleItem(
+                    label = stringResource(R.string.library_photo_sort_by_date),
+                    checked = photoSortByDate,
+                    onClick = { photoSortByDate = !photoSortByDate },
+                )
+            }
             HorizontalDivider()
             LibraryMenuSelectItem(
                 label = stringResource(R.string.browse_layout_list),

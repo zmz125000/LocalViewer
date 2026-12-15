@@ -52,6 +52,7 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
+import com.hippo.ehviewer.ui.music.MusicTrack
 import com.hippo.ehviewer.ui.music.isMusic
 import com.hippo.ehviewer.ui.music.isPlaylist
 import com.hippo.ehviewer.ui.music.musicCover
@@ -83,6 +84,15 @@ internal data class LibraryAlbumKey(val name: String, val artist: String, val ye
         }
         return if (primary != 0) primary else naturalCompare(name, other.name)
     }
+}
+
+private data class LibraryMusicRow(
+    val key: LibraryAlbumKey,
+    val files: List<LibrarySong>,
+    val segment: MusicTrack? = null,
+    val segments: List<MusicTrack>? = null,
+) {
+    val id = files.first().file.path.toString() + (segment?.entry?.let { "#track:${it.ordinal}" } ?: "")
 }
 
 private data class LibrarySong(val file: BrowseChild, val folder: MusicFolderKey, val label: String, val cover: String?)
@@ -177,11 +187,12 @@ internal fun LibraryMusic(
         value = withContext(Dispatchers.IO) { librarySongs(roots, hidden, manual) }
     }
     var scanning by remember { mutableStateOf(false) }
+    val groupByAlbum by Settings.libraryGroupByAlbum.collectAsState()
     val music = rememberMusicFolder(
         onScanning = { scanning = it },
         folderKey = null,
         files = files.orEmpty(),
-        group = true,
+        group = groupByAlbum,
         fileListing = false,
         musicMode = false,
         collectAlbumTags = true,
@@ -194,7 +205,7 @@ internal fun LibraryMusic(
         modified = { it.file.lastModifiedMs },
         fileFolder = { it.folder },
     )
-    var album by remember(files) { mutableStateOf<MusicAlbum?>(null) }
+    var album by remember(files, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
     var byArtist by rememberSaveable { mutableStateOf(false) }
     var artistId by rememberSaveable { mutableStateOf<String?>(null) }
     val albumState = rememberLazyGridState()
@@ -215,29 +226,45 @@ internal fun LibraryMusic(
     val sortPref by Settings.libraryMusicSort.collectAsState()
     val sort = LibraryMusicSort.entries.getOrNull(sortPref) ?: LibraryMusicSort.Name
     val unknown = stringResource(com.ehviewer.core.i18n.R.string.unknown_artists)
-    val albums = remember(music, sort) {
-        if (music.awaitingInitialSort) emptyList() else music.rows.map { row ->
+    val entries = remember(music, sort, groupByAlbum) {
+        if (music.awaitingInitialSort) return@remember emptyList<LibraryMusicRow>()
+        music.rows.flatMap { row ->
             val first = row.first()
             val tags = music.sortTags[first]
-            val name = tags?.album?.takeIf { it.isNotBlank() } ?: first.label
-            LibraryAlbumKey(name, tags?.artist.orEmpty(), tags?.year, row.maxOf { it.file.lastModifiedMs }) to row
-        }.sortedWith { a, b -> a.first.compare(b.first, sort) }
+            val modified = row.maxOf { it.file.lastModifiedMs }
+            val parts = if (groupByAlbum) null else music.cueAlbums[first] ?: tags?.embedded
+            if (parts != null) {
+                parts.tracks.map { track ->
+                    val entry = track.entry
+                    val key = LibraryAlbumKey(
+                        entry?.title ?: track.name,
+                        entry?.albumArtist ?: tags?.artist?.ifBlank { null } ?: entry?.artist.orEmpty(),
+                        entry?.year ?: tags?.year,
+                        modified,
+                    )
+                    LibraryMusicRow(key, row, track, parts.tracks)
+                }
+            } else {
+                val name = if (groupByAlbum) tags?.album?.takeIf { it.isNotBlank() } ?: first.label else tags?.title ?: first.file.name
+                listOf(LibraryMusicRow(LibraryAlbumKey(name, tags?.artist.orEmpty(), tags?.year, modified), row))
+            }
+        }.sortedWith { a, b -> a.key.compare(b.key, sort) }
     }
-    val artists = remember(albums, unknown, sort) {
-        val names = albums.associate { it.first.artistId to it.first.artist.ifBlank { unknown } }.toList()
+    val artists = remember(entries, unknown, sort) {
+        val names = entries.associate { it.key.artistId to it.key.artist.ifBlank { unknown } }.toList()
         if (sort == LibraryMusicSort.Name) names.sortedWith { a, b -> naturalCompare(a.second, b.second) } else names
     }
-    val rows = remember(albums, music, query, artistId, byArtist) {
-        val visible = albums.mapNotNull { (key, row) ->
-            if (artistId != null && artistId != key.artistId) return@mapNotNull null
-            row.takeIf {
-                query.isBlank() || key.name.contains(query, true) || key.artist.contains(query, true) ||
-                    row.any { it.label.contains(query, true) || it.file.name.contains(query, true) }
-            }
+    val rows = remember(entries, music, query, artistId, byArtist, groupByAlbum) {
+        val visible = entries.filter { row ->
+            (artistId == null || artistId == row.key.artistId) && (
+                query.isBlank() || row.key.name.contains(query, true) || row.key.artist.contains(query, true) ||
+                    music.sortTags[row.files.first()]?.album?.contains(query, true) == true ||
+                    row.files.any { it.label.contains(query, true) || it.file.name.contains(query, true) }
+                )
         }
-        if (byArtist) visible else visible + music.playlists.filter {
+        if (byArtist || !groupByAlbum) visible else visible + music.playlists.filter {
             query.isBlank() || it.file.name.contains(query, true) || it.label.contains(query, true)
-        }.map { listOf(it) }
+        }.map { LibraryMusicRow(LibraryAlbumKey(it.file.name, "", null, it.file.lastModifiedMs), listOf(it)) }
     }
     val header = when {
         artistIndex -> stringResource(R.string.music_artists)
@@ -275,19 +302,21 @@ internal fun LibraryMusic(
                 }
                 return@FastScrollLazyVerticalGrid
             }
-            items(rows, key = { it.first().file.path.toString() }) { row ->
-                val file = row.first()
-                val track = music.tracks.getValue(file)
-                val grouped = file !in music.discAlbums && !isPlaylist(track.name)
+            items(rows, key = { it.id }) { row ->
+                val file = row.files.first()
+                val track = row.segment ?: music.tracks.getValue(file)
+                val grouped = groupByAlbum && file !in music.discAlbums && !isPlaylist(track.name)
+                val queue = row.segments ?: if (grouped) row.files.map(music.tracks::getValue) else music.queueFor(track)
                 MusicCell(
-                    track, if (grouped) row.map(music.tracks::getValue) else music.queueFor(track), grid,
+                    track, queue, grid,
+                    showTrackNumber = groupByAlbum,
                     browser = music,
                     open = if (grouped) ({ album = it }) else null,
                     openPlaylist = { album = it },
                     scanOnPlay = music.scanOnPlay,
-                    folderTracks = music.siblings(track),
+                    folderTracks = row.segments ?: music.siblings(track),
                     albumFallback = file.label,
-                    cue = music.cueAlbums[file],
+                    cue = if (groupByAlbum) music.cueAlbums[file] else null,
                     playlistTitle = music.playlistTitle(file),
                 )
             }

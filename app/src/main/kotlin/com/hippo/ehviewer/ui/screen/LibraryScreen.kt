@@ -1371,12 +1371,20 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         Modifier.matchParentSize().padding(top = paddingValues.calculateTopPadding()).clipToBounds(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        PullToRefreshDefaults.IndicatorBox(state = pullState, isRefreshing = false) {
+                        PullToRefreshDefaults.IndicatorBox(
+                            state = pullState,
+                            isRefreshing = false,
+                            containerColor = PullToRefreshDefaults.indicatorContainerColor.copy(alpha = 1f),
+                            elevation = 3.dp,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = (pullState.distanceFraction * 2f).coerceIn(0f, 1f)
+                            },
+                        ) {
                             val pullingToLibrary = remember(pullState.distanceFraction > 0f) { showMusic }
                             Icon(
                                 if (pullingToLibrary) Icons.Default.Photo else Icons.Default.MusicNote,
                                 contentDescription = stringResource(if (pullingToLibrary) R.string.library else com.hippo.ehviewer.R.string.music_title),
-                                modifier = Modifier.graphicsLayer { rotationZ = pullState.distanceFraction * 360f },
+                                modifier = Modifier.graphicsLayer { rotationZ = pullState.distanceFraction * 150f },
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
