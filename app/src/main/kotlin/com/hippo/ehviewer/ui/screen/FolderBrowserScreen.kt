@@ -3301,7 +3301,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             musicMode = effectiveContentMode == BrowseContentMode.Music,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
                             promotion = { it.promotedMusic },
-                            covers = (if (effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntry.RegularFile>(),
+                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntry.RegularFile>(),
                             enabled = true,
                             name = { it.name },
                             source = { BrowseCover.Local(it.path) },

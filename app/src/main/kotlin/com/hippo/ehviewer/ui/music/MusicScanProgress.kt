@@ -25,24 +25,18 @@ internal class MusicScanProgress(val total: Int) {
 
     fun advance(count: Int = 1) = completed.update { (it + count).coerceAtMost(total) }
 
-    fun show() {
-        current = this
-    }
-
-    fun hide() {
-        if (current === this) current = null
-    }
-
     companion object {
-        var current by mutableStateOf<MusicScanProgress?>(null)
-            private set
+        var current by mutableStateOf<List<MusicScanProgress>?>(null)
     }
 }
 
 @Composable
 internal fun MusicScanSnackbar() {
-    val scan = MusicScanProgress.current ?: return
-    val done by scan.completed.collectAsState()
+    val scans = MusicScanProgress.current ?: return
+    val total = scans.sumOf { it.total }
+    if (total == 0) return
+    var done = 0
+    for (scan in scans) done += scan.completed.collectAsState().value
     val color = snackbarDismissContentColor()
     Snackbar(
         modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
@@ -50,9 +44,9 @@ internal fun MusicScanSnackbar() {
         contentColor = color,
     ) {
         Column {
-            Text(stringResource(R.string.music_reading_tags, done, scan.total))
+            Text(stringResource(R.string.music_reading_tags, done, total))
             LinearProgressIndicator(
-                progress = { done.toFloat() / scan.total },
+                progress = { done.toFloat() / total },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 color = color,
                 trackColor = color.copy(alpha = 0.2f),

@@ -74,15 +74,16 @@ internal fun cachedMusicArt(source: BrowseCover): String? = cache.snapshot().ent
     .lastOrNull { it.key.source == source }?.value?.art?.takeIf { File(it).isFile }
 
 internal suspend fun MusicTrack.readTags(priority: ProbePriority = ProbePriority.Visible): MusicTags = withContext(Dispatchers.IO) {
-    cachedTags() ?: withMusicProbe(priority) {
-        cachedTags() ?: probeTags()
+    cachedTags(priority) ?: withMusicProbe(priority) {
+        cachedTags(priority) ?: probeTags()
     }
 }
 
-private suspend fun MusicTrack.cachedTags(): MusicTags? {
+private suspend fun MusicTrack.cachedTags(priority: ProbePriority): MusicTags? {
     val memory = cache.get(this) ?: if (preferEmbedded) cache.get(copy(preferEmbedded = false)) else null
     val cached = memory ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
         ?.takeIf { it.size == size && it.modified == modified }?.tags ?: return null
+    if (priority == ProbePriority.Grouping) return cached
     val reuse = Settings.musicReuseAlbumCover.value
     if (reuse && useFolderCover) return cached.copy(art = null)
     if (reuse && cached.reusedArt && cached.art == null) {
@@ -319,6 +320,51 @@ private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, S
     }
 }
 
+private data class FolderScan<T>(
+    val groups: List<List<T>>?,
+    val previews: Map<T, CuePreview>?,
+    val progress: MusicScanProgress,
+)
+
+@Composable
+private fun <T> rememberFolderScan(
+    entries: List<Pair<T, MusicTrack>>,
+    promoted: Map<T, String>,
+    charset: Int,
+): FolderScan<T> = androidx.compose.runtime.key(entries, charset) {
+    val tracks = remember { entries.toMap() }
+    val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
+    val cues = remember { tracks.filterValues { it.name.endsWith(".cue", true) } }
+    val hasCues = cues.isNotEmpty()
+    val progress = remember { MusicScanProgress(songs.size + cues.size) }
+    val cuePreviews by produceState<Map<T, CuePreview>?>(null, charset) {
+        if (!hasCues) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val siblings = songs.entries.groupBy({ promoted[it.key] }, { it.value })
+            buildMap {
+                for ((file, track) in cues) {
+                    currentCoroutineContext().ensureActive()
+                    val preview = track.scanCue(siblings[promoted[file]].orEmpty(), charset = charset)
+                    if (preview != null) put(file, preview)
+                    progress.advance()
+                }
+            }
+        }
+    }
+    val scanAlbums = songs.isNotEmpty()
+    val result by produceState<List<List<T>>?>(null) {
+        if (!scanAlbums) return@produceState
+        value = withContext(Dispatchers.IO) {
+            scanGroups(songs, promoted, progress)
+        }
+    }
+    FolderScan(
+        if (scanAlbums) result else emptyList(),
+        if (hasCues) cuePreviews else emptyMap(),
+        progress,
+    )
+}
+
 @Composable
 internal fun <T> rememberMusicFolder(
     onScanning: (Boolean) -> Unit,
@@ -350,42 +396,52 @@ internal fun <T> rememberMusicFolder(
             }
         }.toMap()
     }
-    return androidx.compose.runtime.key(folderKey, files, tracks, enabled, fileListing) {
+    // Auto and Music share the current directory. Changing which subfolders are
+    // promoted must not cancel its in-flight reads or discard completed groups.
+    val charset by Settings.ebookCharset.collectAsState()
+    val scan = enabled && !fileListing
+    val entries = remember(files, tracks) { tracks.toList() }
+    val local = if (scan) {
+        rememberFolderScan(
+            remember(entries) { entries.filterNot { it.first in promoted } },
+            emptyMap(),
+            charset,
+        )
+    } else {
+        null
+    }
+    val children = if (scan && promoted.isNotEmpty()) {
+        rememberFolderScan(
+            remember(entries) { entries.filter { it.first in promoted } },
+            promoted,
+            charset,
+        )
+    } else {
+        null
+    }
+    return androidx.compose.runtime.key(folderKey, entries, enabled, fileListing) {
         val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
-        val charset by Settings.ebookCharset.collectAsState()
-        val cues = remember { if (fileListing) emptyMap() else tracks.filterValues { it.name.endsWith(".cue", true) } }
-        val hasCues = enabled && cues.isNotEmpty()
-        val progress = remember { MusicScanProgress(songs.size + cues.size) }
-        val cuePreviews by produceState<Map<T, CuePreview>?>(null, charset) {
-            if (!hasCues) return@produceState
-            value = withContext(Dispatchers.IO) {
-                val siblings = songs.entries.groupBy({ promoted[it.key] }, { it.value })
-                buildMap {
-                    for ((file, track) in cues) {
-                        currentCoroutineContext().ensureActive()
-                        val preview = track.scanCue(siblings[promoted[file]].orEmpty(), charset = charset)
-                        if (preview != null) put(file, preview)
-                        progress.advance()
-                    }
-                }
+        val scans = listOfNotNull(local, children)
+        val grouping = scans.any { it.groups == null || it.previews == null }
+        val progress = remember(local?.progress, children?.progress) { scans.map { it.progress } }
+        val result = remember(local?.groups, children?.groups) {
+            if (!scan || scans.any { it.groups == null }) {
+                null
+            } else {
+                val byFolder = scans.flatMap { it.groups.orEmpty() }.groupBy { promoted[it.first()] }
+                songs.keys.map { promoted[it] }.distinct().flatMap { byFolder[it].orEmpty() }
             }
         }
-        // Plain Folder mode shows real filenames. Defer album discovery to playback.
-        val scanAlbums = enabled && !fileListing && songs.isNotEmpty()
-        val result by produceState<List<List<T>>?>(null) {
-            if (!scanAlbums) return@produceState
-            value = withContext(Dispatchers.IO) {
-                scanGroups(songs, promoted, progress)
-            }
+        val cuePreviews = remember(local?.previews, children?.previews) {
+            local?.previews.orEmpty() + children?.previews.orEmpty()
         }
         val tagSort by Settings.musicTagSort.collectAsState()
         val order = if (musicMode) tagSort else 0
-        val grouping = (scanAlbums && result == null) || (hasCues && cuePreviews == null)
         val sortTags by produceState<Map<T, MusicSortTags>?>(null, grouping, order != 0, group, cuePreviews) {
             if (order == 0 || grouping) return@produceState
             value = withContext(Dispatchers.IO) {
                 val grouped = group && (promoted.isNotEmpty() || (result?.size ?: 0) > 1)
-                val previews = cuePreviews.orEmpty()
+                val previews = cuePreviews
                 val backing = previews.values.mapNotNullTo(mutableSetOf()) { it.album?.tracks?.firstOrNull()?.source }
                 val keys = buildList {
                     for (files in result.orEmpty()) {
@@ -412,16 +468,16 @@ internal fun <T> rememberMusicFolder(
         }
         val scanning = grouping || (order != 0 && sortTags == null)
         if (scanning) {
-            LaunchedEffect(folderKey) {
+            LaunchedEffect(folderKey, progress) {
                 // Avoid flashing the refresh indicator when restoring a cached album.
                 delay(120)
                 onScanning(true)
                 try {
                     delay(380)
-                    progress.show()
+                    MusicScanProgress.current = progress
                     awaitCancellation()
                 } finally {
-                    progress.hide()
+                    if (MusicScanProgress.current === progress) MusicScanProgress.current = null
                     onScanning(false)
                 }
             }
@@ -439,7 +495,7 @@ internal fun <T> rememberMusicFolder(
             val groups = if (group) result ?: initial else initial
             val ready = (group && result != null) || songs.size <= 1
             val grouped = preview || (group && ready && groups.size > 1)
-            val previews = cuePreviews.orEmpty().mapValues { (file, preview) ->
+            val previews = cuePreviews.mapValues { (file, preview) ->
                 val album = preview.album
                 if (album == null || resolved[file]?.preferEmbedded != true) return@mapValues preview
                 CuePreview(album.preferEmbeddedArt())

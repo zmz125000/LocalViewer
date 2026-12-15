@@ -487,18 +487,6 @@ internal fun BrowseViewModeMenu(
                 ascending = sortAscending,
                 onClick = { selectBrowseSort(BrowseSortMode.Name) },
             )
-            SortMenuItem(
-                label = stringResource(R.string.library_sort_date),
-                selected = sortMode == BrowseSortMode.Date,
-                ascending = sortAscending,
-                onClick = { selectBrowseSort(BrowseSortMode.Date) },
-            )
-            SortMenuItem(
-                label = stringResource(R.string.key_size),
-                selected = sortMode == BrowseSortMode.Size,
-                ascending = sortAscending,
-                onClick = { selectBrowseSort(BrowseSortMode.Size) },
-            )
             if (musicSort) {
                 @Composable
                 fun TagSortItem(label: Int, field: Int) {
@@ -512,6 +500,18 @@ internal fun BrowseViewModeMenu(
                 TagSortItem(com.hippo.ehviewer.R.string.music_sort_artist, 1)
                 TagSortItem(com.hippo.ehviewer.R.string.music_sort_year, 2)
             }
+            SortMenuItem(
+                label = stringResource(R.string.library_sort_date),
+                selected = sortMode == BrowseSortMode.Date,
+                ascending = sortAscending,
+                onClick = { selectBrowseSort(BrowseSortMode.Date) },
+            )
+            SortMenuItem(
+                label = stringResource(R.string.key_size),
+                selected = sortMode == BrowseSortMode.Size,
+                ascending = sortAscending,
+                onClick = { selectBrowseSort(BrowseSortMode.Size) },
+            )
             // Tap shows or hides Recent and does not change the lock.
             // Long-press sets the default for a newly opened folder: lock = full list, tick = preview rows.
             ContentModeItem(
