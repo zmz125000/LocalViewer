@@ -8,6 +8,7 @@ import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.LocalLibrary
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.listBrowseChildrenRaw
 import com.hippo.ehviewer.smb.SmbGateway
@@ -31,6 +32,7 @@ internal fun MusicTrack.folderTarget(): LocalHistoryTarget = when (val location 
     else -> error("Unsupported music source")
 }
 
+private const val EMBEDDED_ART = "music:prefer-embedded-art"
 private const val MULTI_FILE_CUE = "music:multi-file-cue"
 
 internal fun GalleryInfo.musicDiscBadge(): Boolean? {
@@ -53,9 +55,16 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
         is BrowseCover.WebDav -> HistoryThumbKey.webdav(image.sourceId, image.remoteRelativeFile)
         else -> null
     }
+    fun BaseGalleryInfo.withArtwork() = apply {
+        thumbKey = artwork
+        simpleTags = buildList {
+            if (preferEmbedded) add(EMBEDDED_ART)
+            if (playlist?.multiFileCue == true) add(MULTI_FILE_CUE)
+        }.takeIf { it.isNotEmpty() }
+    }
     if (playlist == null && !tags.cue.isNullOrEmpty()) {
         return LocalHistory.musicAlbumInfo(target, tags.albumTitle(name, tags.cue.first()) + if (isDisc) " (SACD)" else " (cue)", "embedded:$name")
-            .apply { thumbKey = artwork }
+            .withArtwork()
     }
     if (playlist != null) {
         val title = if (playlist.name.endsWith(".cue", true)) {
@@ -64,10 +73,7 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
             playlist.name
         }
         return LocalHistory.musicAlbumInfo(target, title, "playlist:${playlist.name}")
-            .apply {
-                thumbKey = artwork
-                if (playlist.multiFileCue) simpleTags = listOf(MULTI_FILE_CUE)
-            }
+            .withArtwork()
     }
     val parent = when (target) {
         is LocalHistoryTarget.LocalFile -> target.path
@@ -77,7 +83,7 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
     }.substringBeforeLast('/', "").substringAfterLast('/')
     val title = tags.albumTitle(parent.ifBlank { name })
     return LocalHistory.musicAlbumInfo(target, title, "album:${tags.album.orEmpty()}\u0000${tags.albumArtist.orEmpty()}")
-        .apply { thumbKey = artwork }
+        .withArtwork()
 }
 
 internal val MusicTrack.progressKey get() = entry?.let { "index:${it.ordinal}" } ?: name
@@ -146,6 +152,21 @@ internal object MusicHistory {
         return musicCover(origin.siblings())?.path?.toString()
     }
 
+    internal suspend fun prefersEmbedded(info: GalleryInfo, songs: List<MusicTrack>): Boolean {
+        if (songs.size < 2) return false
+        // Older rows lack the cover preference. Use only indexed tags, never open
+        // sibling files just to decide which artwork to display.
+        val tags = mutableMapOf<String, MusicTags>()
+        for (song in songs) {
+            val key = song.folderKey ?: continue
+            val row = NetworkFolderIndexCache.musicTags(key, song.name) ?: continue
+            if (row.size != song.size || row.modified != song.modified) continue
+            tags[song.name] = row.tags
+        }
+        if (tags.size < songs.size && EMBEDDED_ART in info.simpleTags.orEmpty()) return true
+        return groupMusicTags(tags).size > 1
+    }
+
     suspend fun reopen(info: GalleryInfo): List<MusicTrack> {
         val origin = source(info)
         val name = LocalHistory.fileNameOfHistory(info)
@@ -180,12 +201,14 @@ internal object MusicHistory {
             else -> error("Unknown music location")
         }
         val cover = musicCover(files)
-        val indexed = folderKey?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.musicFiles(it) }
-        val songs = files.filterKeys(::isMusic).map { (title, location) ->
+        val indexed = folderKey?.let { NetworkFolderIndexCache.musicFiles(it) }
+        val audio = files.filterKeys { isMusic(it) && !isPlaylist(it) }.map { (title, location) ->
             val row = indexed?.get(title)
             MusicTrack(title, location, row?.size ?: 0, row?.lastModifiedMs ?: 0, cover, folderKey = folderKey.takeIf { row != null })
         }
-        if (isPlaylist(name)) return file.copy(cover = cover).loadPlaylist(songs).tracks
+        val mixed = cover != null && prefersEmbedded(info, audio)
+        val songs = if (mixed) audio.map { it.copy(preferEmbedded = true) } else audio
+        if (isPlaylist(name)) return file.copy(cover = cover, preferEmbedded = mixed).loadPlaylist(songs).tracks
         songs.firstOrNull { it.name == name && it.name.endsWith(".flac", true) }?.let { track ->
             track.embeddedAlbum(track.readTags(ProbePriority.Playback))?.let { return it.tracks }
         }

@@ -60,6 +60,16 @@ class MusicHistoryTest {
     }
 
     @Test
+    fun historyKeepsMixedFolderArtworkPreferenceAlongsideCueBadge() = runBlocking {
+        val cue = MusicTrack("Album.cue", BrowseCover.Smb(2, "Music/Album.cue"), 0, 0, multiFileCue = true)
+        val song = MusicTrack("01.flac", BrowseCover.Smb(2, "Music/01.flac"), 0, 0)
+        val info = song.copy(playlist = cue, streamUrl = "https://example.org/audio", preferEmbedded = true).albumInfo()
+        assertEquals(false, info.musicDiscBadge())
+        assertEquals(true, MusicHistory.prefersEmbedded(info, listOf(song, song.copy(name = "02.flac"))))
+        assertEquals(false, MusicHistory.prefersEmbedded(info, listOf(song)))
+    }
+
+    @Test
     fun albumTitlesPreferAlbumArtistAndOmitMissingParts() {
         val tags = MusicTags(album = "Album", artist = "Singer", albumArtist = "Band")
         assertEquals("Album · Band", tags.albumTitle("Folder"))
