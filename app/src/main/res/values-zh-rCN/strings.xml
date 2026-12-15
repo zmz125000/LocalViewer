@@ -134,4 +134,5 @@
     <string name="video_field_order_auto">自动</string>
     <string name="video_field_order_top">顶场优先</string>
     <string name="video_field_order_bottom">底场优先</string>
+    <string name="open_as_text_file">以文本文件打开</string>
 </resources>

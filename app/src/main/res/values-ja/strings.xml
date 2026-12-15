@@ -134,4 +134,5 @@
     <string name="video_field_order_auto">自動</string>
     <string name="video_field_order_top">上位フィールド優先</string>
     <string name="video_field_order_bottom">下位フィールド優先</string>
+    <string name="open_as_text_file">テキストファイルとして開く</string>
 </resources>

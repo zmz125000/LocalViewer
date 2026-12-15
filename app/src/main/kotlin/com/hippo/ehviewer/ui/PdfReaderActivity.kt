@@ -380,14 +380,16 @@ class PdfReaderActivity : AppCompatActivity() {
             var opened: PdfDocumentModel? = null
             var direct: ArchiveByteSource? = null
             try {
-                val cacheKey = pdfCacheKeyFromIntent(intent)
+                val plainText = intent.getBooleanExtra(EXTRA_PLAIN_TEXT, false)
+                // Raw source and rendered books must never share extracted chapters.
+                val cacheKey = if (plainText) null else pdfCacheKeyFromIntent(intent)
                 val directImage = Settings.pdfDirectImage.value
                 val comicDirect = Settings.comicEbookDirectImage.value
                 withContext(Dispatchers.IO) {
                     var created: PdfDocumentModel? = null
                     try {
-                        val docName = documentNameFromIntent(intent, nextTitle)
-                        if (isEbookFileName(docName)) {
+                        val docName = if (plainText) "$nextTitle.txt" else documentNameFromIntent(intent, nextTitle)
+                        if (plainText || isEbookFileName(docName)) {
                             if (comicDirect && isMobiContainerFileName(docName)) {
                                 val images = tryOpenMobiDirect(intent, token)
                                 if (images != null) {
@@ -653,6 +655,7 @@ class PdfReaderActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_STREAM_TOKEN = "stream_token"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_PLAIN_TEXT = "plain_text"
         const val EXTRA_PROGRESS_GID = "progress_gid"
         const val EXTRA_START_PAGE = "start_page"
         const val EXTRA_SOURCE_KIND = "source_kind"

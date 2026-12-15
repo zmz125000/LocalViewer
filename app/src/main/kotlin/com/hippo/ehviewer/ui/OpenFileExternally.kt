@@ -24,6 +24,7 @@ import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.EbookBodyCache
+import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_OTHER
 import com.hippo.ehviewer.library.LOCAL_FILE_TOKEN
 import com.hippo.ehviewer.library.LocalFolderListing
@@ -36,6 +37,7 @@ import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.SMB_FILE_TOKEN
 import com.hippo.ehviewer.library.SidecarAudioTracks
 import com.hippo.ehviewer.library.SidecarSubtitles
+import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.library.VideoDirectLinkByteSource
 import com.hippo.ehviewer.library.WEBDAV_FILE_TOKEN
 import com.hippo.ehviewer.library.ZipAsDirListing
@@ -271,6 +273,16 @@ object OpenFileExternally {
         LocalHistory.ensureGalleryForProgress(info)
         val page = runCatching { EhDB.getReadProgress(gid) }.getOrDefault(0)
         playPdfWebDav(context, sourceId, remoteRelativeFile, displayName, gid, page)
+    }
+
+    internal suspend fun openAsText(context: Context, file: TransferLocation, name: String) {
+        val intent = when (file.kind) {
+            ExplorerWindows.Kind.Local -> preparePdfReaderIntentLocal(context, file.path, name, 0L, 0)
+            ExplorerWindows.Kind.Smb -> preparePdfReaderIntentSmb(context, file.sourceId, file.path, name, 0L, 0)
+            ExplorerWindows.Kind.WebDav -> preparePdfReaderIntentWebDav(context, file.sourceId, file.path, name, 0L, 0)
+        }
+        intent.putExtra(PdfReaderActivity.EXTRA_PLAIN_TEXT, true)
+        launchPreparedPdfReader(context, intent)
     }
 
     suspend fun playPdfLocal(
