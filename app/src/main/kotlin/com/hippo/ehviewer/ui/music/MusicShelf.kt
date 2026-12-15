@@ -265,13 +265,13 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
     songs?.let { return@withContext listOf(MusicAlbum(name, it.map(SavedSong::track))) }
     val root = requireNotNull(folder)
     val id = BrowseFolderId(root.kind, root.id, relative)
+    val showHidden = com.hippo.ehviewer.library.BrowseHiddenFilesPersist.effective(id)
     val listing = when (root.kind) {
-        BrowseFolderId.Kind.Local -> LocalFolderListing.listDirectoryUncachedRemote(root.path.toPath(), preferMediaStore = true)
+        BrowseFolderId.Kind.Local -> LocalFolderListing.listDirectoryUncachedRemote(root.path.toPath(), preferMediaStore = true, showHidden = showHidden)
         BrowseFolderId.Kind.Smb -> SmbGateway.listDirectory(requireNotNull(SmbRepository.load(root.id)), SmbPasswordStore.get(root.id), relative)
         BrowseFolderId.Kind.WebDav -> WebDavGateway.listDirectory(requireNotNull(WebDavRepository.load(root.id)), WebDavPasswordStore.get(root.id), relative)
     }
     val hidden = Settings.browseManualHiddenItems.value
-    val showHidden = Settings.browseShowHiddenFiles.value
     val rows = listing.withManualHidden(id, hidden)
     val cover = musicCover(rows.filterIsInstance<BrowseEntryRemote.RegularFile>().filter { showHidden || !it.isHidden }.associateBy { it.name })?.fileName
     fun source(file: String) = if (root.kind == BrowseFolderId.Kind.Local) BrowseCover.Local(root.path.toPath().resolveRelative(file)) else root.copy(path = listOf(relative, file).filter(String::isNotEmpty).joinToString("/")).source()

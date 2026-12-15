@@ -39,10 +39,12 @@ import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
 import com.hippo.ehviewer.library.BrowseLayoutPersist
 import com.hippo.ehviewer.library.BrowseModeMatch
 import com.hippo.ehviewer.library.BrowseModePersist
 import com.hippo.ehviewer.library.BrowseSquareGridPersist
+import com.hippo.ehviewer.library.BrowseTogglePersist
 import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
 import com.hippo.ehviewer.library.HistoryHideMode
@@ -213,15 +215,15 @@ internal fun rememberEffectiveBrowseLayout(folder: BrowseFolderId?, skipAncestor
 }
 
 @Composable
-fun rememberEffectiveVirtualGalleries(
+internal fun BrowseTogglePersist.rememberEffective(
     folder: BrowseFolderId?,
     skipAncestorKeys: Set<String> = emptySet(),
 ): Boolean {
-    val revision by BrowseVirtualGalleryPersist.revision.collectAsState()
-    val saved by Settings.persistVirtualGalleries.collectAsState()
-    val global by Settings.browseShowVirtualGalleries.collectAsState()
-    return remember(folder, skipAncestorKeys, revision, saved, global) {
-        BrowseVirtualGalleryPersist.effective(folder, skipAncestorKeys)
+    val rev by revision.collectAsState()
+    val saved by locks.collectAsState()
+    val default by global.collectAsState()
+    return remember(folder, skipAncestorKeys, rev, saved, default) {
+        effective(folder, skipAncestorKeys)
     }
 }
 
@@ -252,6 +254,7 @@ fun rememberSquareGridLockedOff(
 
 internal class BrowseFilterPreview {
     var mode by mutableStateOf<BrowseContentMode?>(null)
+    var hiddenFiles by mutableStateOf<Boolean?>(null)
     var virtualGalleries by mutableStateOf<Boolean?>(null)
 }
 
@@ -313,6 +316,8 @@ internal fun BrowseViewModeMenu(
         filterPreview.mode = null
         filterPreview.virtualGalleries?.let { Settings.browseShowVirtualGalleries.value = it }
         filterPreview.virtualGalleries = null
+        filterPreview.hiddenFiles?.let { Settings.browseShowHiddenFiles.value = it }
+        filterPreview.hiddenFiles = null
         expanded = false
     }
     val showContentModeLock = tempContentMode == null && match?.showLock == true
@@ -333,15 +338,9 @@ internal fun BrowseViewModeMenu(
     val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
     var browseZipAsDir by Settings.browseZipAsDir.asMutableState()
     var showSmallGalleries by Settings.browseShowSmallGalleries.asMutableState()
-    var showHiddenFiles by Settings.browseShowHiddenFiles.asMutableState()
-    val savedVirtualGalleries = rememberEffectiveVirtualGalleries(virtualGalleriesFolder, skipAncestorKeys)
+    val showHiddenFiles = filterPreview.hiddenFiles ?: BrowseHiddenFilesPersist.rememberEffective(virtualGalleriesFolder, skipAncestorKeys)
+    val savedVirtualGalleries = BrowseVirtualGalleryPersist.rememberEffective(virtualGalleriesFolder, skipAncestorKeys)
     val showVirtualGalleries = filterPreview.virtualGalleries ?: savedVirtualGalleries
-    // The effective value can stay unchanged when a lock is added or removed.
-    val virtualRevision by BrowseVirtualGalleryPersist.revision.collectAsState()
-    val virtualSaved by Settings.persistVirtualGalleries.collectAsState()
-    val virtualMatch = remember(virtualGalleriesFolder, skipAncestorKeys, virtualRevision, virtualSaved, showVirtualGalleries) {
-        virtualGalleriesFolder?.let { BrowseVirtualGalleryPersist.resolve(it, skipAncestorKeys) }
-    }
     var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
@@ -402,7 +401,6 @@ internal fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
-            var tappedVirtual by remember(expanded, virtualGalleriesFolder) { mutableStateOf(false) }
             if (!hideContentModes) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
@@ -573,35 +571,42 @@ internal fun BrowseViewModeMenu(
                 checked = showSmallGalleries,
                 onClick = { showSmallGalleries = !showSmallGalleries },
             )
-            ContentModeItem(
-                label = stringResource(R.string.browse_menu_virtual_galleries),
-                mark = when {
-                    virtualMatch?.showLock == true -> ModeMark.Lock
-                    !showVirtualGalleries -> ModeMark.None
-                    tappedVirtual -> ModeMark.OpenLock
-                    else -> ModeMark.Tick
-                },
-                onClick = {
-                    tappedVirtual = virtualGalleriesFolder != null
-                    if (virtualGalleriesFolder != null && virtualMatch == null) {
-                        filterPreview.virtualGalleries = !showVirtualGalleries
-                    } else {
-                        BrowseVirtualGalleryPersist.tap(virtualGalleriesFolder, skipAncestorKeys)
-                    }
-                },
-                onToggleLock = virtualGalleriesFolder?.let { current ->
-                    {
-                        tappedVirtual = true
-                        BrowseVirtualGalleryPersist.setLock(current, if (virtualMatch?.showLock == true) null else showVirtualGalleries)
-                        filterPreview.virtualGalleries = null
-                    }
-                },
-            )
-            ToggleMenuItem(
-                label = stringResource(R.string.browse_menu_hidden_files),
-                checked = showHiddenFiles,
-                onClick = { showHiddenFiles = !showHiddenFiles },
-            )
+            @Composable
+            fun FolderToggle(label: Int, persist: BrowseTogglePersist, enabled: Boolean, preview: (Boolean?) -> Unit) {
+                val current = virtualGalleriesFolder
+                var tapped by remember(expanded, current) { mutableStateOf(false) }
+                val revision by persist.revision.collectAsState()
+                val locks by persist.locks.collectAsState()
+                val lock = remember(current, skipAncestorKeys, revision, locks) {
+                    current?.let { persist.resolve(it, skipAncestorKeys) }
+                }
+                ContentModeItem(
+                    label = stringResource(label),
+                    mark = when {
+                        lock?.showLock == true -> ModeMark.Lock
+                        !enabled -> ModeMark.None
+                        tapped -> ModeMark.OpenLock
+                        else -> ModeMark.Tick
+                    },
+                    onClick = {
+                        tapped = current != null
+                        if (current != null && lock == null) {
+                            preview(!enabled)
+                        } else {
+                            persist.tap(current, skipAncestorKeys)
+                        }
+                    },
+                    onToggleLock = current?.let { folderId ->
+                        {
+                            tapped = true
+                            persist.setLock(folderId, if (lock?.showLock == true) null else enabled)
+                            preview(null)
+                        }
+                    },
+                )
+            }
+            FolderToggle(R.string.browse_menu_virtual_galleries, BrowseVirtualGalleryPersist, showVirtualGalleries) { filterPreview.virtualGalleries = it }
+            FolderToggle(R.string.browse_menu_hidden_files, BrowseHiddenFilesPersist, showHiddenFiles) { filterPreview.hiddenFiles = it }
         }
     }
 }

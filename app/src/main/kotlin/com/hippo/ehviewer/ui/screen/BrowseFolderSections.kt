@@ -58,7 +58,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     if (mode != BrowseContentMode.Music) section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
     if (mode == BrowseContentMode.Auto) videosSection()
     if (music.musicFiles.isNotEmpty()) {
-        musicAlbums(music, grid, followsGrid, collapsed, toggle, openAlbum, render)
+        musicAlbums(music, grid, followsGrid, collapsed, toggle, openAlbum, animateItems, key, render)
         followsGrid = grid && BrowseFolderSection.Music !in collapsed
     }
     section(BrowseFolderSection.Playlists, "hdr-playlists", com.hippo.ehviewer.R.string.music_playlists, music.playlists)

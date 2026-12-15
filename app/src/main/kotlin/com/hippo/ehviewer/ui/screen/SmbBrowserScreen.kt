@@ -81,7 +81,9 @@ import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseFilteredEntries
 import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
 import com.hippo.ehviewer.library.BrowseSession
+import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
 import com.hippo.ehviewer.library.EmptyArchiveRegistry
 import com.hippo.ehviewer.library.ExplorerWindows
@@ -449,9 +451,10 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     )
     val showSmallGalleries by Settings.browseShowSmallGalleries.collectAsState()
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
-    val showHiddenFiles by Settings.browseShowHiddenFiles.collectAsState()
+    val savedHiddenFiles = BrowseHiddenFilesPersist.rememberEffective(folderId, smbModeSkipAncestors)
+    val showHiddenFiles = filterPreview.hiddenFiles ?: savedHiddenFiles
     val manualHiddenKeys by Settings.browseManualHiddenItems.collectAsState()
-    val savedVirtualGalleries = rememberEffectiveVirtualGalleries(folderId, smbModeSkipAncestors)
+    val savedVirtualGalleries = BrowseVirtualGalleryPersist.rememberEffective(folderId, smbModeSkipAncestors)
     val showVirtualGalleries = filterPreview.virtualGalleries ?: savedVirtualGalleries
     val effectiveSquareGridMode = rememberEffectiveSquareGridMode(
         if (virtual == BrowseVirtualKind.RpcShareRoot) null else folderId,
@@ -826,9 +829,9 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
 
     // Turning Hidden files on: mark listing non-current so slim quick-scan deep-scans
     // shallow-tagged `.nomedia` / dot directories (parity with FolderBrowserScreen).
-    var prevShowHidden by remember { mutableStateOf(showHiddenFiles) }
-    LaunchedEffect(showHiddenFiles, sourceId, relativeDir) {
-        if (showHiddenFiles && !prevShowHidden) {
+    var prevShowHidden by remember { mutableStateOf(savedHiddenFiles) }
+    LaunchedEffect(savedHiddenFiles, sourceId, relativeDir) {
+        if (savedHiddenFiles && !prevShowHidden) {
             BrowseSession.getSmbCachedListing(sourceId, relativeDir)?.let { cached ->
                 BrowseSession.putSmbListing(
                     sourceId,
@@ -840,7 +843,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
             activeListingRequest = null
             refreshToken++
         }
-        prevShowHidden = showHiddenFiles
+        prevShowHidden = savedHiddenFiles
     }
 
     // Path and photo-grid mode both own a listing: the grid can contain only images,

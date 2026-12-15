@@ -511,7 +511,8 @@ object Settings : DataStorePreferences(null) {
     /** Per-folder List (0) and Grid (1) locks, inherited by descendants. */
     val persistBrowseLayouts = stringSetPref("persist_browse_layouts", emptySet())
 
-    /** Per-folder virtual-gallery on/off locks, inherited by descendants. */
+    /** Per-folder hidden-file and virtual-gallery locks, inherited by descendants. */
+    val persistHiddenFiles = stringSetPref("persist_hidden_files", emptySet())
     val persistVirtualGalleries = stringSetPref("persist_virtual_galleries", emptySet())
 
     /** Per-folder square-grid Off locks (`{lf|sf|wf}:{id}:{rel}`), inherited by descendants. */

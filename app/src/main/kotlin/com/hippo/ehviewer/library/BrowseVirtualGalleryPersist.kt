@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-data class BrowseVirtualGalleryMatch(
+data class BrowseToggleMatch(
     val governingKey: String,
     val saved: Boolean,
     val effective: Boolean,
@@ -17,13 +17,16 @@ data class BrowseVirtualGalleryMatch(
 }
 
 /** Same nearest-ancestor locks and process-lifetime overrides as [BrowseModePersist]. */
-object BrowseVirtualGalleryPersist {
+sealed class BrowseTogglePersist {
+    abstract val locks: com.ehviewer.core.preferences.PrefDelegate<Set<String>>
+    abstract val global: com.ehviewer.core.preferences.PrefDelegate<Boolean>
+
     private val overrides = ConcurrentHashMap<String, Boolean>()
     private val changes = MutableStateFlow(0)
     val revision: StateFlow<Int> = changes.asStateFlow()
 
-    fun resolve(folder: BrowseFolderId, skipAncestorKeys: Set<String> = emptySet()): BrowseVirtualGalleryMatch? {
-        val saved = Settings.persistVirtualGalleries.value.mapNotNull { entry ->
+    fun resolve(folder: BrowseFolderId, skipAncestorKeys: Set<String> = emptySet()): BrowseToggleMatch? {
+        val saved = locks.value.mapNotNull { entry ->
             val eq = entry.lastIndexOf('=')
             val value = entry.substring(eq + 1).toBooleanStrictOrNull()
             if (eq <= 0 || value == null) null else entry.substring(0, eq) to value
@@ -34,15 +37,15 @@ object BrowseVirtualGalleryPersist {
             .map { folder.copy(relativePath = parts.take(it).joinToString("/")).key }
             .firstOrNull { it in saved && it !in skipAncestorKeys } ?: return null
         val value = saved.getValue(key)
-        return BrowseVirtualGalleryMatch(key, value, overrides[key] ?: value, key == folder.key)
+        return BrowseToggleMatch(key, value, overrides[key] ?: value, key == folder.key)
     }
 
-    fun effective(folder: BrowseFolderId?, skipAncestorKeys: Set<String> = emptySet()): Boolean = folder?.let { resolve(it, skipAncestorKeys)?.effective } ?: Settings.browseShowVirtualGalleries.value
+    fun effective(folder: BrowseFolderId?, skipAncestorKeys: Set<String> = emptySet()): Boolean = folder?.let { resolve(it, skipAncestorKeys)?.effective } ?: global.value
 
     fun tap(folder: BrowseFolderId?, skipAncestorKeys: Set<String> = emptySet()) {
         val match = folder?.let { resolve(it, skipAncestorKeys) }
         if (match == null) {
-            Settings.browseShowVirtualGalleries.value = !Settings.browseShowVirtualGalleries.value
+            global.value = !global.value
             return
         }
         val next = !match.effective
@@ -53,8 +56,8 @@ object BrowseVirtualGalleryPersist {
     /** A null value removes only this folder's lock. */
     fun setLock(folder: BrowseFolderId, value: Boolean?) {
         val prefix = "${folder.key}="
-        val remaining = Settings.persistVirtualGalleries.value.filterNot { it.startsWith(prefix) }.toSet()
-        Settings.persistVirtualGalleries.value = if (value == null) {
+        val remaining = locks.value.filterNot { it.startsWith(prefix) }.toSet()
+        locks.value = if (value == null) {
             remaining
         } else {
             remaining + "$prefix$value"
@@ -64,8 +67,18 @@ object BrowseVirtualGalleryPersist {
     }
 
     fun clearAll() {
-        Settings.persistVirtualGalleries.value = emptySet()
+        locks.value = emptySet()
         overrides.clear()
         changes.update { it + 1 }
     }
+}
+
+object BrowseVirtualGalleryPersist : BrowseTogglePersist() {
+    override val locks get() = Settings.persistVirtualGalleries
+    override val global get() = Settings.browseShowVirtualGalleries
+}
+
+object BrowseHiddenFilesPersist : BrowseTogglePersist() {
+    override val locks get() = Settings.persistHiddenFiles
+    override val global get() = Settings.browseShowHiddenFiles
 }

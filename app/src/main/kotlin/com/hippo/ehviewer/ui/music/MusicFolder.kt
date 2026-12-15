@@ -441,6 +441,8 @@ internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
     collapsed: Set<BrowseFolderSection>,
     toggle: (BrowseFolderSection) -> Unit,
     open: (MusicAlbum) -> Unit,
+    animateItems: Boolean,
+    key: (T) -> String,
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
 ) {
     val section = BrowseFolderSection.Music
@@ -453,17 +455,18 @@ internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
         )
     }
     if (section in collapsed) return
-    items(folder.rows) { entries ->
+    items(folder.rows, key = { key(it.first()) }) { entries ->
+        val modifier = if (animateItems) Modifier.animateItem() else Modifier
         val first = entries.first()
         if (!folder.grouped || first in folder.discAlbums || (entries.size == 1 && first !in folder.promoted)) {
-            render(first, grid, false, Modifier)
+            render(first, grid, false, modifier)
         } else {
             val tracks = entries.map(folder.tracks::getValue)
             MusicCell(
                 tracks.first(),
                 tracks,
                 grid,
-                modifier = Modifier.hiddenBadge(entries.all { it.isHidden }, grid),
+                modifier = modifier.hiddenBadge(entries.all { it.isHidden }, grid),
                 browser = folder,
                 open = open,
                 scanOnPlay = folder.scanOnPlay,

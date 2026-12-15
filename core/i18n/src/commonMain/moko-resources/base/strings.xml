@@ -877,7 +877,7 @@
     <string name="settings_privacy_save_file_history_summary">Record opened archives and other files that are not videos or ebooks. The parent folder is not recorded when this is off.</string>
     <string name="settings_privacy_save_video_history">Save video history</string>
     <string name="settings_privacy_save_video_history_summary">Record opened videos. The parent folder is not recorded when this is off.</string>
-    <string name="settings_privacy_hide_music_history">Hide music on the History screen</string>
+    <string name="settings_privacy_hide_music_history">Hide music in History</string>
     <string name="settings_privacy_save_ebook_history">Save ebook history</string>
     <string name="settings_privacy_save_ebook_history_summary">Record opened text ebooks (TXT, EPUB, HTML, FB2, Markdown). The parent folder is not recorded when this is off.</string>
     <string name="settings_privacy_save_gallery_history">Save gallery history</string>

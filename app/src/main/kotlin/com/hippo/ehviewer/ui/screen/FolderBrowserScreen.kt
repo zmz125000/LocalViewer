@@ -83,7 +83,9 @@ import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseFilteredEntries
 import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
 import com.hippo.ehviewer.library.BrowseSession
+import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
 import com.hippo.ehviewer.library.DirPresence
 import com.hippo.ehviewer.library.EmptyArchiveRegistry
@@ -301,9 +303,10 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     val contentMode = filterPreview.mode ?: savedContentMode
     val showSmallGalleries by Settings.browseShowSmallGalleries.collectAsState()
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
-    val showHiddenFiles by Settings.browseShowHiddenFiles.collectAsState()
+    val savedHiddenFiles = BrowseHiddenFilesPersist.rememberEffective(folderId)
+    val showHiddenFiles = filterPreview.hiddenFiles ?: savedHiddenFiles
     val manualHiddenKeys by Settings.browseManualHiddenItems.collectAsState()
-    val savedVirtualGalleries = rememberEffectiveVirtualGalleries(folderId)
+    val savedVirtualGalleries = BrowseVirtualGalleryPersist.rememberEffective(folderId)
     val showVirtualGalleries = filterPreview.virtualGalleries ?: savedVirtualGalleries
     val effectiveSquareGridMode = rememberEffectiveSquareGridMode(folderId)
     val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
@@ -1037,9 +1040,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
 
     // Turning Hidden files on: mark listing non-current so slim quick-scan deep-scans
     // shallow-tagged `.nomedia` / dot directories.
-    var prevShowHidden by remember { mutableStateOf(showHiddenFiles) }
-    LaunchedEffect(showHiddenFiles, stack) {
-        if (showHiddenFiles && !prevShowHidden) {
+    var prevShowHidden by remember { mutableStateOf(savedHiddenFiles) }
+    LaunchedEffect(savedHiddenFiles, stack) {
+        if (savedHiddenFiles && !prevShowHidden) {
             val frame = stack.lastOrNull()
             if (frame != null) {
                 BrowseSession.getLocalFolderCachedListing(frame.rootId, frame.relativePath)
@@ -1058,7 +1061,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                 reload(force = false)
             }
         }
-        prevShowHidden = showHiddenFiles
+        prevShowHidden = savedHiddenFiles
     }
 
     fun enterRoot(root: LibraryRootEntity) {

@@ -178,6 +178,7 @@ internal object BrowseModePersist : FolderModePersist<BrowseContentMode>(
 ) {
     fun clearAll() {
         BrowseVirtualGalleryPersist.clearAll()
+        BrowseHiddenFilesPersist.clearAll()
         BrowseSquareGridPersist.clearAll()
         BrowseLayoutPersist.clear()
         clear()
