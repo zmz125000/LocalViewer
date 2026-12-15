@@ -14,7 +14,29 @@ class PageTransitionTypeTest {
         assertEquals(PageTransitionType.NONE, PageTransitionType.fromPreference(2))
         assertEquals(PageTransitionType.FADE_BLEND, PageTransitionType.fromPreference(3))
         assertEquals(PageTransitionType.SLIDE, PageTransitionType.fromPreference(4))
+        assertEquals(PageTransitionType.CARD, PageTransitionType.fromPreference(5))
         assertEquals(PageTransitionType.DEFAULT, PageTransitionType.fromPreference(99))
+    }
+
+    @Test
+    fun cardKeepsTheOutgoingPageAboveTheDestinationInBothDirections() {
+        assertEquals(4, cardFrontPage(4, 4, 0.49f))
+        assertEquals(4, cardFrontPage(4, 5, -0.49f))
+        assertEquals(4, cardFrontPage(4, 3, 0.1f))
+        assertEquals(5, cardFrontPage(4, 5, 0f))
+        assertEquals(6, cardFrontPage(4, 7, -0.25f))
+        assertEquals(2, cardFrontPage(4, 1, 0.25f))
+    }
+
+    @Test
+    fun cardTiltFollowsTheSwipeAndResetsAtBothEnds() {
+        fun tilt(offset: Float) = cardTilt(offset, 1080f, 2400f)
+        assertEquals(0f, tilt(0f), 0f)
+        assertEquals(0f, tilt(1f), 0f)
+        assertEquals(0f, tilt(-1f), 0f)
+        assertTrue(tilt(0.5f) > tilt(0.1f))
+        assertEquals(-tilt(0.5f), tilt(-0.5f), 0f)
+        assertTrue(cardTilt(0.5f, 2400f, 1080f) <= 10f)
     }
 
     @Test

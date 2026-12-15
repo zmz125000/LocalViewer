@@ -1348,6 +1348,7 @@
     <string name="pref_reader_transition_none">None</string>
     <string name="pref_reader_transition_inherit">Use reading mode setting</string>
     <string name="pref_reader_transition_slide">Slide</string>
+    <string name="pref_reader_transition_card">Card</string>
     <string name="pref_reader_transition_fade_blend">Fade (blend)</string>
     <string name="pref_slideshow_playback_mode">Slideshow playback</string>
     <string name="pref_slideshow_play_once">Play once</string>

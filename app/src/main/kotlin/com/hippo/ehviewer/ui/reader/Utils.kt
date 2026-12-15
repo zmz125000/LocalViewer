@@ -101,7 +101,7 @@ suspend fun PagerState.performScrollToPage(page: Int) {
     } else {
         when (PageTransitionType.fromPreference(Settings.effectivePageTransition())) {
             PageTransitionType.DEFAULT -> animateScrollToPage(page)
-            PageTransitionType.SLIDE -> animateScrollToPage(page, animationSpec = tween(450, easing = PageTransitionEaseOut))
+            PageTransitionType.SLIDE, PageTransitionType.CARD -> animateScrollToPage(page, animationSpec = tween(450, easing = PageTransitionEaseOut))
             else -> scrollToPage(page)
         }
     }

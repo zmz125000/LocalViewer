@@ -999,6 +999,7 @@
     <string name="decode_image_error">画像を読み込めませんでした</string>
     <string name="action_retry">再試行</string>
     <string name="label_default">デフォルト</string>
+    <string name="pref_reader_transition_card">カード</string>
     <string name="rotation_free">自由</string>
     <string name="rotation_portrait">縦方向</string>
     <string name="rotation_reverse_portrait">縦方向 (反転)</string>

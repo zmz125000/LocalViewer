@@ -6,6 +6,7 @@ import com.ehviewer.core.i18n.R
 enum class PageTransitionType(val prefValue: Int, val stringRes: Int) {
     DEFAULT(0, R.string.label_default),
     SLIDE(4, R.string.pref_reader_transition_slide),
+    CARD(5, R.string.pref_reader_transition_card),
     FADE(1, R.string.pref_reader_transition_fade),
     FADE_BLEND(3, R.string.pref_reader_transition_fade_blend),
     NONE(2, R.string.pref_reader_transition_none),

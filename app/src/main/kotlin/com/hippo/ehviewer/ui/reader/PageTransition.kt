@@ -35,6 +35,21 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+// currentPage switches halfway through a drag. Keep the departing page above the
+// destination until the turn completes, including multi-page animated seeks.
+internal fun cardFrontPage(settled: Int, current: Int, fraction: Float): Int = when {
+    current > settled && fraction < 0f -> current - 1
+    current < settled && fraction > 0f -> current + 1
+    else -> current
+}
+
+internal fun cardTilt(displacement: Float, along: Float, across: Float): Float {
+    if (across <= 0f) return 0f
+    val offset = displacement.coerceIn(-1f, 1f)
+    val peak = minOf(10f, 16f * along / across)
+    return peak * 4f * offset * (1f - kotlin.math.abs(offset))
+}
+
 /** Shared by taps, volume keys, mouse wheel, seek bar, and slideshow page advances. */
 internal object PagerTransitionHandlers {
     private val handlers = mutableMapOf<PagerState, suspend (() -> Int) -> Unit>()
@@ -127,7 +142,7 @@ private suspend fun <T> withReaderTransitionDuration(slideshow: Boolean, transit
 }
 
 internal data class PagerTransitionState(
-    val type: Int,
+    val type: PageTransitionType,
     val modifier: Modifier,
     val outgoingPage: Int?,
     val outgoingModifier: Modifier,
@@ -194,7 +209,7 @@ internal fun pagerTransitionModifier(
                                 PageTransitionType.DEFAULT -> {
                                     if (ready) pager.animateScrollToPage(target) else pager.scrollToPage(target)
                                 }
-                                PageTransitionType.SLIDE -> {
+                                PageTransitionType.SLIDE, PageTransitionType.CARD -> {
                                     if (ready) {
                                         pager.animateScrollToPage(target, animationSpec = tween(450, easing = PageTransitionEaseOut))
                                     } else {
@@ -269,7 +284,7 @@ internal fun pagerTransitionModifier(
         }
     }
     return PagerTransitionState(
-        type = transition.prefValue,
+        type = transition,
         modifier = Modifier.graphicsLayer { this.alpha = alpha.value },
         outgoingPage = outgoingPage.value,
         outgoingModifier = Modifier.graphicsLayer {
