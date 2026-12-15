@@ -14,6 +14,7 @@ import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.MpegAudioUtil
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
@@ -34,6 +35,19 @@ internal fun hasLegacyVideoHeader(bytes: ByteArray): Boolean {
         -> true
         else -> magic ushr 8 == 0x464c56 // FLV
     }
+}
+
+// AVI CBR chunks can start mid-frame, especially after a seek. FFmpeg's MP3
+// parser may return the leftover bytes and the first complete frame together.
+internal fun mp3FrameOffset(packet: ByteArray): Int {
+    val data = ByteBuffer.wrap(packet)
+    for (offset in 0..packet.size - 4) {
+        val header = data.getInt(offset)
+        if (header and 0xffe60000.toInt() != 0xffe20000.toInt()) continue
+        val size = MpegAudioUtil.getFrameSize(header)
+        if (size > 0 && (size == packet.size - offset || offset == 0 && size < packet.size)) return offset
+    }
+    return -1
 }
 
 private val movPath = listOf("moov", "trak", "mdia", "minf", "stbl", "stsd")
@@ -87,6 +101,7 @@ internal fun legacyMovVideo(length: Long, read: (Long, Int) -> ByteArray?): Bool
 internal class LegacyVideoExtractor(private val uri: Uri, private val sources: DataSource.Factory) : Extractor {
     private lateinit var output: ExtractorOutput
     private val tracks = mutableMapOf<Int, TrackOutput>()
+    private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
     private var deferredIndex = false
     private var seekUs = -1L
@@ -238,7 +253,10 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
                     format.setPcmEncoding(C.ENCODING_PCM_16BIT)
                     MimeTypes.AUDIO_RAW
                 }
-                "mp3" -> MimeTypes.AUDIO_MPEG
+                "mp3" -> {
+                    mp3Tracks.add(id)
+                    MimeTypes.AUDIO_MPEG
+                }
                 "aac" -> MimeTypes.AUDIO_AAC
                 "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
                 else -> return
@@ -252,8 +270,11 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
 
     private fun sample(id: Int, timeUs: Long, key: Boolean, bytes: ByteArray) {
         val track = tracks[id] ?: return
-        track.sampleData(ParsableByteArray(bytes), bytes.size)
-        track.sampleMetadata(timeUs, if (key) C.BUFFER_FLAG_KEY_FRAME else 0, bytes.size, 0, null)
+        val offset = if (id in mp3Tracks) mp3FrameOffset(bytes) else 0
+        if (offset < 0) return
+        val size = bytes.size - offset
+        track.sampleData(ParsableByteArray(bytes).apply { setPosition(offset) }, size)
+        track.sampleMetadata(timeUs, if (key) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
     }
 
     private external fun open(size: Long, info: LongArray): Long
