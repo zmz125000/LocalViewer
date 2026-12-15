@@ -238,6 +238,7 @@ import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.dialog
 import eu.kanade.tachiyomi.ui.reader.PageIndicatorText
 import eu.kanade.tachiyomi.ui.reader.ReaderAppBars
+import eu.kanade.tachiyomi.ui.reader.collapseReaderPlayerOnOutsideInput
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.TappingInvertMode
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
@@ -2429,7 +2430,7 @@ private fun PdfReaderScreen(
             .focusable()
             .fillMaxSize()
             .background(if (isEbook) Color(ebookPaint.bg.toLong() and 0xFFFFFFFFL) else PageBackdrop)
-            .readerKeepScreenOn(keepScreenOnMode),
+            .readerKeepScreenOn(keepScreenOnMode).collapseReaderPlayerOnOutsideInput(appbarVisible),
     ) {
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()
