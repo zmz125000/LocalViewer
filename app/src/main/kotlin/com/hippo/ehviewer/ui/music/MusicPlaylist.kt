@@ -63,8 +63,8 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
             "FILE" -> {
                 if (embedded && tracks.isNotEmpty()) return emptyList()
                 if (!embedded) file = raw.substringBeforeLast(' ').trim().removeSurrounding("\"")
+                // EAC can switch files between INDEX 00 and INDEX 01 of the same track.
                 fileStart = tracks.size
-                audio = false
             }
             "TRACK" -> {
                 inTrack = true
@@ -161,14 +161,15 @@ internal fun singleFileCue(entries: List<PlaylistEntry>): Boolean {
 
 private suspend fun MusicTrack.playlistEntries(charset: Int): List<PlaylistEntry> {
     val key = folderKey
+    val cueVersion = if (name.endsWith(".cue", true)) 1 else 0
     if (key != null) {
         NetworkFolderIndexCache.musicTags(key, name)
-            ?.takeIf { it.size == size && it.modified == modified && it.charset == charset }
+            ?.takeIf { it.size == size && it.modified == modified && it.charset == charset && it.cueVersion == cueVersion }
             ?.entries?.let { return it }
     }
     val entries = readPlaylistEntries(if (name.endsWith(".cue", true)) charset else TextCharset.PREF_AUTO)
     currentCoroutineContext().ensureActive()
-    if (key != null) NetworkFolderIndexCache.musicTags(key, name, IndexedMusic(size, modified, MusicTags(), entries, charset))
+    if (key != null) NetworkFolderIndexCache.musicTags(key, name, IndexedMusic(size, modified, MusicTags(), entries, charset, cueVersion))
     return entries
 }
 

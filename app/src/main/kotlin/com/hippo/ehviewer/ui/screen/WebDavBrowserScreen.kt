@@ -320,7 +320,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
     val photoGrid = virtual == BrowseVirtualKind.PhotoGrid
     val folderId = BrowseFolderId.webDav(sourceId, relativeDirForMode)
-    val contentMode = rememberEffectiveBrowseContentMode(folderId)
+    val filterPreview = remember(folderId) { mutableStateOf<BrowseContentMode?>(null) }
+    val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
+    val contentMode = filterPreview.value ?: savedContentMode
     val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
@@ -2563,6 +2565,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             onBeforeClose = { focusManager.clearFocus() },
                         )
                         BrowseViewModeMenu(
+                            filterPreview = filterPreview,
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,

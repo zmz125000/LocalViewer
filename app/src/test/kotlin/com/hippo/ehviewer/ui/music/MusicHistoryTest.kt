@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.music
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.ui.screen.historyTransferName
 import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toPath
 import org.junit.Assert.assertEquals
@@ -54,6 +55,7 @@ class MusicHistoryTest {
         assertEquals("Album · Album Artist (cue)", info.title)
         assertEquals(info.title, musicHistoryTitle(LocalHistory.fileNameOfHistory(info), info.title))
         assertEquals(file.name, LocalHistory.fileNameOfHistory(info))
+        assertEquals(file.name, historyTransferName(info))
         assertEquals(LocalHistory.musicAlbumInfo(file.folderTarget(), file.name, "playlist:${file.name}").gid, info.gid)
     }
 

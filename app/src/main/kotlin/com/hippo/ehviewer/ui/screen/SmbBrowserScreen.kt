@@ -343,10 +343,12 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         }
     }
     val folderId = BrowseFolderId.smb(sourceId, relativeDirForMode)
-    val contentMode = rememberEffectiveBrowseContentMode(
+    val filterPreview = remember(folderId) { mutableStateOf<BrowseContentMode?>(null) }
+    val savedContentMode = rememberEffectiveBrowseContentMode(
         folder = folderId,
         skipAncestorKeys = smbModeSkipAncestors,
     )
+    val contentMode = filterPreview.value ?: savedContentMode
     val squareGridLockedOff = rememberSquareGridLockedOff(
         folder = folderId,
         skipAncestorKeys = smbModeSkipAncestors,
@@ -2670,6 +2672,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             onBeforeClose = { focusManager.clearFocus() },
                         )
                         BrowseViewModeMenu(
+                            filterPreview = filterPreview,
                             // Virtual layers: list/grid + toggles only (no content-mode persist).
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = if (virtual == BrowseVirtualKind.RpcShareRoot) null else folderId,

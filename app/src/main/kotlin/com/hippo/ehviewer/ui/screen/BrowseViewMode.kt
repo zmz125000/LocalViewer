@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -264,6 +265,7 @@ fun rememberSquareGridLockedOff(
  */
 @Composable
 fun BrowseViewModeMenu(
+    filterPreview: MutableState<BrowseContentMode?>,
     modifier: Modifier = Modifier,
     folder: BrowseFolderId? = null,
     /** Virtual folder layers still inherit this setting from their real path. */
@@ -299,7 +301,14 @@ fun BrowseViewModeMenu(
         folder?.let { BrowseModePersist.resolve(it, skipAncestorKeys) }
     }
     val realContentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
-    val contentMode = tempContentMode ?: realContentMode
+    val contentMode = tempContentMode ?: filterPreview.value ?: realContentMode
+
+    // Preview an unlocked choice in this folder until the user locks it or closes the menu.
+    fun dismissMenu() {
+        filterPreview.value?.let { BrowseModePersist.tap(folder, it, skipAncestorKeys) }
+        filterPreview.value = null
+        expanded = false
+    }
     val showContentModeLock = tempContentMode == null && match?.showLock == true
     val squareGridMode = rememberEffectiveSquareGridMode(virtualGalleriesFolder, skipAncestorKeys)
     val squareGridRevision by BrowseSquareGridPersist.revision.collectAsState()
@@ -380,7 +389,7 @@ fun BrowseViewModeMenu(
         }
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
             if (!hideContentModes) {
@@ -396,11 +405,16 @@ fun BrowseViewModeMenu(
                         },
                         onClick = {
                             if (folder != null) tappedMode = mode
-                            BrowseModePersist.tap(folder, mode, skipAncestorKeys)
+                            if (folder != null && match == null) {
+                                filterPreview.value = mode
+                            } else {
+                                BrowseModePersist.tap(folder, mode, skipAncestorKeys)
+                            }
                         },
                         onToggleLock = folder?.let { id ->
                             {
                                 tappedMode = mode
+                                filterPreview.value = null
                                 BrowseModePersist.longPress(id, mode, skipAncestorKeys)
                             }
                         },
@@ -431,7 +445,7 @@ fun BrowseViewModeMenu(
                         } else {
                             BrowseLayoutPersist.tap(folder, layout, skipAncestorKeys)
                         }
-                        expanded = false
+                        dismissMenu()
                     },
                     onLongClick = folder?.takeIf { onEphemeralLayout == null }?.let { id ->
                         { BrowseLayoutPersist.longPress(id, layout, skipAncestorKeys) }

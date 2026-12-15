@@ -295,7 +295,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         onPathChange = { scrollBehavior.state.heightOffset = 0f },
     )
     val folderId = stack.lastOrNull()?.let { BrowseFolderId.local(it.rootId, it.relativePath) }
-    val contentMode = rememberEffectiveBrowseContentMode(folderId)
+    val filterPreview = remember(folderId) { mutableStateOf<BrowseContentMode?>(null) }
+    val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
+    val contentMode = filterPreview.value ?: savedContentMode
     val showSmallGalleries by Settings.browseShowSmallGalleries.collectAsState()
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
     val showHiddenFiles by Settings.browseShowHiddenFiles.collectAsState()
@@ -3018,6 +3020,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             onBeforeClose = { focusManager.clearFocus() },
                         )
                         BrowseViewModeMenu(
+                            filterPreview = filterPreview,
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,

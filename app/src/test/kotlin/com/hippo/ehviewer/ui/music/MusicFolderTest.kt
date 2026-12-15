@@ -185,6 +185,33 @@ class MusicFolderTest {
     }
 
     @Test
+    fun fileChangeInsideTrackKeepsEacCueInPlaylists() = runBlocking {
+        val entries = cueTracks(
+            """
+            FILE "01.wav" WAVE
+              TRACK 01 AUDIO
+                INDEX 01 00:00:00
+              TRACK 02 AUDIO
+                TITLE "Second"
+                INDEX 00 03:14:66
+            FILE "02.wav" WAVE
+                INDEX 01 00:00:00
+            """.trimIndent(),
+        )
+        assertEquals(listOf("01.wav", "02.wav"), entries.map { it.path })
+        assertEquals("Second", entries.last().title)
+        assertNull(entries.first().endUs)
+        val cue = track("album.cue")
+        val preview = requireNotNull(previewCue(entries) { error("Unexpected file probe") })
+        val folder = MusicFolder(mapOf(1 to cue), emptyList(), true, true, false, cuePreviews = mapOf(1 to preview))
+        assertEquals(listOf(1), folder.playlists)
+        assertTrue(folder.discAlbums.isEmpty())
+        val songs = listOf(track("01.flac"), track("02.flac"))
+        val playlist = requireNotNull(cue.resolveCheckedPlaylist(songs, entries) { error("Sibling probe") })
+        assertEquals(songs.map { it.source }, playlist.tracks.map { it.source })
+    }
+
+    @Test
     fun mixedAndEmptyCuesAreNotSingleFileAlbums() {
         val entries = cueTracks(
             """
