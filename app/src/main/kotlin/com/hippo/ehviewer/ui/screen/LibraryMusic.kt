@@ -30,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -38,10 +37,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE
 import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
@@ -84,12 +81,19 @@ import com.hippo.ehviewer.ui.music.musicCover
 import com.hippo.ehviewer.ui.music.readTags
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.Path
 import okio.Path.Companion.toPath
+import splitties.init.appCtx
 
 internal enum class LibraryMusicSort(val pref: Int, val label: Int) {
     Name(0, com.ehviewer.core.i18n.R.string.library_sort_name),
@@ -210,63 +214,96 @@ private suspend fun librarySongs(roots: List<LibraryRootEntity>, hidden: Boolean
     }
 }
 
-internal class MusicCatalog {
-    var started by mutableStateOf(false)
+internal data class MusicCatalogKey(
+    val sources: List<LibraryRootEntity>,
+    val hidden: Boolean,
+    val manual: Set<String>,
+    val charset: Int,
+    val live: Boolean,
+)
+
+internal class MusicCatalog(val key: MusicCatalogKey) {
     var files by mutableStateOf<List<LibrarySong>?>(null)
     val folders = mutableMapOf<Boolean, MusicFolder<LibrarySong>>()
 }
 
-// Owned by LibraryScreen so section switches can reuse the listing and completed tag scans.
+// One process-wide listing. Only the file scan and observer outlive LibraryScreen.
+internal object MusicLibrarySession {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
+    var current by mutableStateOf<MusicCatalog?>(null)
+        private set
+
+    fun invalidate() {
+        current = null
+        job?.cancel()
+        job = null
+    }
+
+    fun load(catalog: MusicCatalog) {
+        if (current?.key == catalog.key) return
+        invalidate()
+        current = catalog
+        val key = catalog.key
+        job = scope.launch {
+            if (key.live && key.sources.isNotEmpty()) launch { watch(catalog) }
+            catalog.files = withContext(Dispatchers.IO) { librarySongs(key.sources, key.hidden, key.manual) }
+        }
+    }
+
+    private suspend fun watch(catalog: MusicCatalog) {
+        val resolver = appCtx.contentResolver
+        val handler = Handler(Looper.getMainLooper())
+        // A delayed notification from an old grant must not evict its replacement.
+        val changed = Runnable { if (current === catalog) invalidate() }
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(changed)
+                handler.postDelayed(changed, 800L)
+            }
+        }
+        val uris = catalog.key.sources.mapNotNull { root ->
+            Uri.parse(root.treeUri).takeIf { it.scheme == "content" }
+        } + MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        try {
+            for (uri in uris) {
+                runCatching { resolver.registerContentObserver(uri, true, observer) }
+                    .onFailure { logcat("LibraryMusic", it) }
+            }
+            combine(Settings.libraryLiveUpdate.valueFlow(), MediaStoreWatch.pausedVolumes) { live, paused ->
+                live && paused.isEmpty()
+            }.first { !it }
+            changed.run()
+        } finally {
+            handler.removeCallbacks(changed)
+            resolver.unregisterContentObserver(observer)
+        }
+    }
+}
+
 @Composable
 internal fun rememberMusicCatalog(
     visible: Boolean,
     roots: List<LibraryRootEntity>,
-    refresh: Int,
+    rootsLoaded: Boolean,
     hidden: Boolean,
     manual: Set<String>,
 ): MusicCatalog {
     val sources = remember(roots) {
         roots.filter { it.isLibraryRole && (it.treeUri == DEVICE_MUSIC_URI || !isMediaStoreRootUri(it.treeUri)) }
     }
-    var revision by remember { mutableIntStateOf(0) }
     val charset by Settings.ebookCharset.collectAsState()
-    val catalog = remember(sources, refresh, hidden, manual, revision, charset) { MusicCatalog() }
-    if (!visible && !catalog.started) return catalog
-    LaunchedEffect(catalog) {
-        catalog.started = true
-        catalog.files = withContext(Dispatchers.IO) { librarySongs(sources, hidden, manual) }
-    }
     val live by Settings.libraryLiveUpdate.collectAsState()
     val paused by MediaStoreWatch.pausedVolumes.collectAsState()
-    var missedUpdates by remember { mutableStateOf(false) }
-    if (live && paused.isEmpty() && sources.isNotEmpty()) {
-        val resolver = LocalContext.current.contentResolver
-        LifecycleResumeEffect(sources) {
-            // Notifications can be missed while the observer is detached.
-            if (missedUpdates) {
-                missedUpdates = false
-                revision++
-            }
-            val handler = Handler(Looper.getMainLooper())
-            val invalidate = Runnable { revision++ }
-            val observer = object : ContentObserver(handler) {
-                override fun onChange(selfChange: Boolean) {
-                    handler.removeCallbacks(invalidate)
-                    handler.postDelayed(invalidate, 800L)
-                }
-            }
-            val uris = sources.mapNotNull { root ->
-                Uri.parse(root.treeUri).takeIf { it.scheme == "content" }
-            } + MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            for (uri in uris) {
-                runCatching { resolver.registerContentObserver(uri, true, observer) }
-                    .onFailure { logcat("LibraryMusic", it) }
-            }
-            onPauseOrDispose {
-                missedUpdates = true
-                handler.removeCallbacks(invalidate)
-                resolver.unregisterContentObserver(observer)
-            }
+    val key = remember(sources, hidden, manual, charset, live, paused) {
+        MusicCatalogKey(sources, hidden, manual, charset, live && paused.isEmpty())
+    }
+    val current = MusicLibrarySession.current
+    val catalog = remember(key, current) { current?.takeIf { it.key == key } ?: MusicCatalog(key) }
+    // A newly mounted Library briefly has no roots while the database emits its first snapshot.
+    if (rootsLoaded && catalog !== current) {
+        LaunchedEffect(catalog, visible) {
+            if (visible) MusicLibrarySession.load(catalog) else MusicLibrarySession.invalidate()
         }
     }
     return catalog

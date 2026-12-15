@@ -203,7 +203,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val snackbarHostState = LocalSnackBarHostState.current
     val explorer = LocalExplorerPanel.current
     var showMusic by rememberSaveable { mutableStateOf(false) }
-    var musicRefresh by remember { mutableIntStateOf(0) }
     val title = stringResource(if (showMusic) com.hippo.ehviewer.R.string.music_title else R.string.library)
     val allPhotosTitle = stringResource(R.string.library_photo_all)
     val hint = stringResource(R.string.search_bar_hint, title)
@@ -352,7 +351,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
     val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
-    val musicCatalog = rememberMusicCatalog(showMusic, roots, musicRefresh, scanHiddenFiles, manualHiddenItems)
+    val musicCatalog = rememberMusicCatalog(showMusic, roots, rootsLoaded, scanHiddenFiles, manualHiddenItems)
     val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
         manualHiddenItems
     } else {
@@ -1070,7 +1069,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         trailingIcon = {
             IconButton(
                 onClick = {
-                    musicRefresh++
+                    MusicLibrarySession.invalidate()
                     if (showMusic) MediaStoreWatch.resumeAfterManualRefresh() else refresh()
                 },
                 enabled = !scanning && !refreshing,
