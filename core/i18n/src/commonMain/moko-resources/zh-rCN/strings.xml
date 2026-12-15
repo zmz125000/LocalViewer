@@ -1178,6 +1178,7 @@
     <string name="pref_ebook_font_system">系统</string>
     <string name="pref_ebook_font_size">字号</string>
     <string name="pref_ebook_seamless_scrolling">无缝滚动</string>
+    <string name="settings_ansi_code_page">ANSI 代码页</string>
     <string name="pref_ebook_charset">代码页</string>
     <string name="ebook_charset_auto">自动</string>
     <string name="ebook_charset_auto_zh">自动（中文）</string>

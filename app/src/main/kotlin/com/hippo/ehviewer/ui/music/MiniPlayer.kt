@@ -640,6 +640,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             var historyGrid by Settings.musicHistoryGrid.asMutableState()
             option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }
+            var hideMusicHistory by Settings.hideMusicHistory.asMutableState()
+            option(com.ehviewer.core.i18n.R.string.settings_privacy_hide_music_history, hideMusicHistory) { hideMusicHistory = !hideMusicHistory }
             var showHearts by Settings.musicShowFavoriteTracks.asMutableState()
             option(R.string.music_show_favorite_tracks, showHearts) { showHearts = !showHearts }
             var showPlaylists by Settings.musicShowPlaylists.asMutableState()

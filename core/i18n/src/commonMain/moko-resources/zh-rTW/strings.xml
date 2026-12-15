@@ -1151,6 +1151,7 @@
     <string name="pref_ebook_font_system">系統</string>
     <string name="pref_ebook_font_size">字級</string>
     <string name="pref_ebook_seamless_scrolling">無縫捲動</string>
+    <string name="settings_ansi_code_page">ANSI 代碼頁</string>
     <string name="pref_ebook_charset">代碼頁</string>
     <string name="ebook_charset_auto">自動</string>
     <string name="ebook_charset_auto_zh">自動（中文）</string>

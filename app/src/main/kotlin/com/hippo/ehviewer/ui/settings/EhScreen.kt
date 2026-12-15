@@ -255,6 +255,12 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 title = stringResource(id = R.string.settings_browse_archive_page_count),
                 state = Settings.browseArchivePageCount.asMutableState(),
             )
+            SimpleMenuPreferenceInt(
+                title = stringResource(R.string.settings_ansi_code_page),
+                entry = com.hippo.ehviewer.R.array.ebook_charset,
+                entryValueRes = com.hippo.ehviewer.R.array.ebook_charset_values,
+                state = Settings.ebookCharset.asMutableState(),
+            )
             SwitchPreference(
                 title = stringResource(id = R.string.settings_ebook_check_file_change),
                 summary = stringResource(id = R.string.settings_ebook_check_file_change_summary),
