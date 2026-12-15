@@ -1,5 +1,29 @@
 package com.hippo.ehviewer.library.videothumb
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+// Millisecond-clock AVIs may use an empty chunk and a 16-byte idx1 entry for
+// every skipped tick. Avoid loading several MiB of index before the first frame.
+internal const val AVI_HEADER_BYTES = 144
+
+internal fun deferAviIndex(header: ByteArray): Boolean {
+    if (header.size < AVI_HEADER_BYTES) return false
+    val data = ByteBuffer.wrap(header)
+    if (data.getInt(0) != 0x52494646 || data.getInt(8) != 0x41564920 ||
+        data.getInt(20) != 0x6864726c || data.getInt(24) != 0x61766968
+    ) return false
+    data.order(ByteOrder.LITTLE_ENDIAN)
+    val flags = data.getInt(44)
+    // AVIF_MUSTUSEINDEX and non-interleaved files require the index for playback.
+    if (flags and 0x20 != 0 || flags and 0x100 == 0) return false
+    if (data.getInt(32) in 1..5000 && data.getInt(48) >= 131072) return true
+    // Some writers put the actual frame rate in avih and the tick rate in strh.
+    if (data.getInt(100) != 0x68727473 || data.getInt(108) != 0x73646976) return false
+    val scale = data.getInt(128)
+    return scale > 0 && data.getInt(132) >= 200L * scale && data.getInt(140) >= 131072
+}
+
 object VideoContainers {
     private const val LARGE_FILE_BYTES = 100L * 1024L * 1024L
     private const val SNIFF_BYTES = 4096

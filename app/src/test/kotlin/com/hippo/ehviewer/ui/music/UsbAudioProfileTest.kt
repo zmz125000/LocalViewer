@@ -5,6 +5,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsbAudioProfileTest {
+    @Test
+    fun startupVolumeWaitsForControlAndConfirmsReset() {
+        val attempts = listOf(null, -2560, null, -2560, -2560).iterator()
+        var elapsed = 0L
+        assertEquals(-2560, establishUsbVolume(true, { elapsed += it }) { attempts.next() })
+        assertEquals(400L, elapsed)
+        assertEquals(-1280, establishUsbVolume(false, { error("unnecessary wait") }) { -1280 })
+        var tries = 0
+        val failed = establishUsbVolume(true, {}) {
+            tries++
+            null
+        }
+        assertEquals(null, failed)
+        assertEquals(6, tries)
+    }
+
     private fun descriptors(v3: Boolean): ByteArray {
         val protocol: Byte = if (v3) 0x30 else 0x20
         val control = byteArrayOf(9, 4, 0, 0, 0, 1, 1, protocol, 0)

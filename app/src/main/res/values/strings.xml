@@ -38,6 +38,7 @@
     <string name="music_add_to_playlist">Add to playlist</string>
     <string name="music_create_playlist">New playlist</string>
     <string name="music_edit_playlist">Edit playlist</string>
+    <string name="music_new">New</string>
     <string name="music_new_playlist">New playlist from queue</string>
     <string name="music_folder_hint">Add folders from the folder menu.</string>
     <string name="music_queue_action">Queue</string>
@@ -88,6 +89,7 @@
     <string name="music_dock">Dock to side panel</string>
     <string name="music_player">Music player</string>
     <string name="music_show_in_reader">Show in reader</string>
+    <string name="music_history_grid">History grid</string>
     <string name="music_show_favorite_tracks">Favorite tracks</string>
     <string name="music_show_playlists">Show playlists in side panel</string>
     <string name="music_play_all">Play all playlists</string>
@@ -95,8 +97,16 @@
     <string name="music_auto_dock">Auto-dock on main screens</string>
     <string name="music_pause_video">Pause music during videos</string>
     <string name="music_resume_progress">Resume from saved progress</string>
-    <string name="music_play_history">Play history after playlist</string>
+    <string name="music_sort_artist">Artist</string>
+    <string name="music_sort_year">Year</string>
+    <string name="music_after_playback">After playback</string>
+    <string name="music_after_stop">Stop</string>
+    <string name="music_after_repeat">Repeat</string>
+    <string name="music_after_next">Next</string>
+    <string name="music_after_history">History</string>
+    <string name="music_after_next_history">Next and history</string>
     <string name="music_open_mode">When opening a music file</string>
+    <string name="music_dac_startup_volume">Reset USB DAC volume on startup</string>
     <string name="music_dac_default_volume">USB DAC default volume</string>
     <string name="music_play_album">Play album</string>
     <string name="music_add_album">Add album to queue</string>
@@ -126,4 +136,5 @@
     <string name="video_field_order_auto">Auto</string>
     <string name="video_field_order_top">Top field first</string>
     <string name="video_field_order_bottom">Bottom field first</string>
+    <string name="open_as_text_file">Open as text file</string>
 </resources>

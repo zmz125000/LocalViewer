@@ -105,6 +105,7 @@ object Settings : DataStorePreferences(null) {
      * folder-thumb / open-gallery name order. Default Name.
      */
     val browseSortMode = intPref("browse_sort_mode", 0)
+    internal val musicTagSort = intPref("music_artist_sort", 0) // 0 follows folder sort, ±1 artist, ±2 year
 
     /**
      * Folder-view UI listing direction for [browseSortMode].
@@ -510,7 +511,12 @@ object Settings : DataStorePreferences(null) {
     /** Per-folder List (0) and Grid (1) locks, inherited by descendants. */
     val persistBrowseLayouts = stringSetPref("persist_browse_layouts", emptySet())
 
-    /** Per-folder virtual-gallery on/off locks, inherited by descendants. */
+    const val HIDDEN_INDICATOR_OFF = 0
+    const val HIDDEN_INDICATOR_ALL = 2
+    val hiddenIndicator = intPref("hidden_indicator_mode", HIDDEN_INDICATOR_ALL)
+
+    /** Per-folder hidden-file and virtual-gallery locks, inherited by descendants. */
+    val persistHiddenFiles = stringSetPref("persist_hidden_files", emptySet())
     val persistVirtualGalleries = stringSetPref("persist_virtual_galleries", emptySet())
 
     /** Per-folder square-grid Off locks (`{lf|sf|wf}:{id}:{rel}`), inherited by descendants. */
@@ -521,6 +527,7 @@ object Settings : DataStorePreferences(null) {
      * (off / hide from History screen / do not record). See [com.hippo.ehviewer.library.HistoryHidePersist].
      */
     val historyHideFolders = stringSetPref("history_hide_folders", emptySet())
+    val hideMusicHistory = boolPref("hide_music_history", false)
     val showVoteStatus = boolPref("show_vote_status", false)
     val showComments = boolPref("show_gallery_comments", true)
     val commentThreshold = intPref("comment_threshold", -100)
@@ -738,6 +745,8 @@ object Settings : DataStorePreferences(null) {
 
     /** Library gallery/video caption overflow menu: off = long-press caption, on = tap caption. */
     val libraryOverflowMenu = boolPref("library_overflow_menu", false)
+    val folderOverflowMenu = intPref("folder_overflow_menu", 2)
+    val musicOverflowMenu = intPref("music_overflow_menu", 2)
 
     /**
      * Long-press of the Library Favorites menu item. On (lock): the strip starts fully
@@ -1030,6 +1039,7 @@ object Settings : DataStorePreferences(null) {
      * GBK / GB18030 / Big5 / Shift_JIS / EUC-KR / Windows-1252.
      * Language-biased auto still prefers UTF-8 when the sample is well-formed.
      */
+    val ebookSeamlessScrolling = boolPref("pref_ebook_seamless_scrolling", true)
     val ebookCharset = intPref("pref_ebook_charset", 0)
 
     /** 0=auto, 1=hard-wrap join, 2=one paragraph per line (extra blanks collapse). */
@@ -1186,12 +1196,14 @@ object Settings : DataStorePreferences(null) {
     internal val musicPauseForVideo = boolPref("music_pause_for_video", true)
     internal val musicSeamless = boolPref("music_seamless", true)
     internal val musicResumeProgress = boolPref("music_resume_progress", true)
-    internal val musicPlayHistory = boolPref("music_play_history", false)
+    internal val musicAfterPlayback = stringPref("music_after_playback", "Stop")
+    internal val musicHistoryGrid = boolPref("music_history_grid", true)
     internal val musicShowFavoriteTracks = boolPref("music_show_favorite_tracks", true)
     internal val musicShowPlaylists = boolPref("music_show_playlists", true)
     internal val musicShelf = stringPref("music_shelf", "")
     internal val musicOpenMode = stringPref("music_open_mode", "PlayAlbum")
     internal val musicPlayFolder = boolPref("music_play_folder", false)
+    val musicDacStartupVolume = boolPref("music_dac_startup_volume", false)
     val musicDacDefaultVolume = intPref("music_dac_default_volume", -10)
     internal fun musicDacVolume(vendorId: Int, productId: Int) = intPref("music_dac_volume_${vendorId}_$productId", musicDacDefaultVolume.value * 256)
     internal val musicSkipHostWarning = boolPref("music_skip_host_warning", false)

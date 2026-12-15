@@ -17,7 +17,7 @@ class MkvIndex private constructor(
     override val durationUs: Long?,
 ) : ContainerIndex {
 
-    private class Cue(val time: Long, val clusterPosition: Long, val relativePosition: Long)
+    internal class Cue(val time: Long, val clusterPosition: Long, val relativePosition: Long)
 
     override suspend fun keyframeNear(timeUs: Long): EncodedKeyframe? {
         val ticks = timeUs * 1_000L / timecodeScaleNs
@@ -346,7 +346,7 @@ class MkvIndex private constructor(
             return prefix
         }
 
-        private fun parseCues(body: ByteArray, track: Long): List<Cue> {
+        internal fun parseCues(body: ByteArray, track: Long): List<Cue> {
             val forTrack = ArrayList<Cue>()
             val any = ArrayList<Cue>()
             Ebml.children(body, 0, body.size) { id, at, len ->

@@ -468,12 +468,17 @@ object WebDavGateway {
         source: WebDavSourceEntity,
         password: String,
         relativeDir: String,
-    ): List<String> = withIOContext {
+    ): List<String> = listChildFiles(source, password, relativeDir).map { it.name }
+
+    suspend fun listChildFiles(
+        source: WebDavSourceEntity,
+        password: String,
+        relativeDir: String,
+    ): List<RemoteChild> = withIOContext {
         if (ZipAsDirListing.splitZipBrowsePath(relativeDir) != null) return@withIOContext emptyList()
         WebDavClient.listChildren(source, password, relativeDir)
             .asSequence()
             .filterNot { it.isDirectory || it.name.startsWith('.') || isProtectedSystemName(it.name) }
-            .map { it.name }
             .toList()
     }
 
@@ -538,7 +543,7 @@ object WebDavGateway {
         } else {
             emptySet()
         }
-        val deepHidden = if (com.hippo.ehviewer.Settings.browseShowHiddenFiles.value) {
+        val deepHidden = if (com.hippo.ehviewer.library.BrowseHiddenFilesPersist.effective(com.hippo.ehviewer.library.BrowseFolderId.webDav(source.id, relativeDir))) {
             hiddenDirectoriesNeedingDeepScan(retained, children)
         } else {
             emptyList()
@@ -611,7 +616,7 @@ object WebDavGateway {
         zipInteriors: MutableMap<String, List<BrowseEntryRemote>>? = null,
         onPartial: (suspend (List<BrowseEntryRemote>) -> Unit)? = null,
     ): List<BrowseEntryRemote> {
-        val deepScanHidden = com.hippo.ehviewer.Settings.browseShowHiddenFiles.value
+        val deepScanHidden = com.hippo.ehviewer.library.BrowseHiddenFilesPersist.effective(com.hippo.ehviewer.library.BrowseFolderId.webDav(source.id, relativeDir))
         // Dot folders stay tag-only while Hidden files is off. The toggle peeks them
         // so a `.folder` (and its subdirs) get a real classify, not an Empty shell.
         val dirsToPeek = children.filter { c ->

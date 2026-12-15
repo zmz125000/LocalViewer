@@ -238,6 +238,7 @@ import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.dialog
 import eu.kanade.tachiyomi.ui.reader.PageIndicatorText
 import eu.kanade.tachiyomi.ui.reader.ReaderAppBars
+import eu.kanade.tachiyomi.ui.reader.collapseReaderPlayerOnOutsideInput
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.TappingInvertMode
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
@@ -380,14 +381,16 @@ class PdfReaderActivity : AppCompatActivity() {
             var opened: PdfDocumentModel? = null
             var direct: ArchiveByteSource? = null
             try {
-                val cacheKey = pdfCacheKeyFromIntent(intent)
+                val plainText = intent.getBooleanExtra(EXTRA_PLAIN_TEXT, false)
+                // Raw source and rendered books must never share extracted chapters.
+                val cacheKey = if (plainText) null else pdfCacheKeyFromIntent(intent)
                 val directImage = Settings.pdfDirectImage.value
                 val comicDirect = Settings.comicEbookDirectImage.value
                 withContext(Dispatchers.IO) {
                     var created: PdfDocumentModel? = null
                     try {
-                        val docName = documentNameFromIntent(intent, nextTitle)
-                        if (isEbookFileName(docName)) {
+                        val docName = if (plainText) "$nextTitle.txt" else documentNameFromIntent(intent, nextTitle)
+                        if (plainText || isEbookFileName(docName)) {
                             if (comicDirect && isMobiContainerFileName(docName)) {
                                 val images = tryOpenMobiDirect(intent, token)
                                 if (images != null) {
@@ -653,6 +656,7 @@ class PdfReaderActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_STREAM_TOKEN = "stream_token"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_PLAIN_TEXT = "plain_text"
         const val EXTRA_PROGRESS_GID = "progress_gid"
         const val EXTRA_START_PAGE = "start_page"
         const val EXTRA_SOURCE_KIND = "source_kind"
@@ -1583,7 +1587,7 @@ private fun drawEbookPage(
     val w = bitmap.width.toFloat().coerceAtLeast(1f)
     val h = bitmap.height.toFloat().coerceAtLeast(1f)
     val padX = w * style.margin
-    val padY = if (colors.seamless) 0f else h * style.verticalMargin
+    val padY = if (colors.seamless) w * EbookPaginator.seamlessTopInset(page, style) else h * style.verticalMargin
     val contentW = (w - 2f * padX).coerceAtLeast(1f)
     val fontSize = w * style.fontFraction
     val baseFace = ebookTypeface(colors.font)
@@ -2030,7 +2034,8 @@ private fun PdfReaderScreen(
     val readingMode by Settings.readingMode.collectAsState {
         ReadingModeType.fromPdfPreference(it)
     }
-    val seamless = !isLandscape && readingMode == ReadingModeType.WEBTOON
+    val seamlessScrolling by Settings.ebookSeamlessScrolling.collectAsState()
+    val seamless = seamlessScrolling && !isLandscape && readingMode == ReadingModeType.WEBTOON
     val ebookPaint = remember(ebookFont, ebookTheme, appDarkTheme, seamless) {
         val (bg, fg) = ebookPageColors(ebookTheme, appDarkTheme)
         EbookPaint(seamless = seamless, font = ebookFont, bg = bg, fg = fg)
@@ -2425,7 +2430,7 @@ private fun PdfReaderScreen(
             .focusable()
             .fillMaxSize()
             .background(if (isEbook) Color(ebookPaint.bg.toLong() and 0xFFFFFFFFL) else PageBackdrop)
-            .readerKeepScreenOn(keepScreenOnMode),
+            .readerKeepScreenOn(keepScreenOnMode).collapseReaderPlayerOnOutsideInput(appbarVisible),
     ) {
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()

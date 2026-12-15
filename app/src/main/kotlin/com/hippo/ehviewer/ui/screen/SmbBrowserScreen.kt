@@ -81,7 +81,9 @@ import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseFilteredEntries
 import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
 import com.hippo.ehviewer.library.BrowseSession
+import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
 import com.hippo.ehviewer.library.EmptyArchiveRegistry
 import com.hippo.ehviewer.library.ExplorerWindows
@@ -180,6 +182,7 @@ import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.browseZipAsDirTypeLabel
+import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.main.manualHideable
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
@@ -343,10 +346,12 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         }
     }
     val folderId = BrowseFolderId.smb(sourceId, relativeDirForMode)
-    val contentMode = rememberEffectiveBrowseContentMode(
+    val filterPreview = remember(folderId) { BrowseFilterPreview() }
+    val savedContentMode = rememberEffectiveBrowseContentMode(
         folder = folderId,
         skipAncestorKeys = smbModeSkipAncestors,
     )
+    val contentMode = filterPreview.mode ?: savedContentMode
     val squareGridLockedOff = rememberSquareGridLockedOff(
         folder = folderId,
         skipAncestorKeys = smbModeSkipAncestors,
@@ -446,9 +451,11 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     )
     val showSmallGalleries by Settings.browseShowSmallGalleries.collectAsState()
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
-    val showHiddenFiles by Settings.browseShowHiddenFiles.collectAsState()
+    val savedHiddenFiles = BrowseHiddenFilesPersist.rememberEffective(folderId, smbModeSkipAncestors)
+    val showHiddenFiles = filterPreview.hiddenFiles ?: savedHiddenFiles
     val manualHiddenKeys by Settings.browseManualHiddenItems.collectAsState()
-    val showVirtualGalleries = rememberEffectiveVirtualGalleries(folderId, smbModeSkipAncestors)
+    val savedVirtualGalleries = BrowseVirtualGalleryPersist.rememberEffective(folderId, smbModeSkipAncestors)
+    val showVirtualGalleries = filterPreview.virtualGalleries ?: savedVirtualGalleries
     val effectiveSquareGridMode = rememberEffectiveSquareGridMode(
         if (virtual == BrowseVirtualKind.RpcShareRoot) null else folderId,
         smbModeSkipAncestors,
@@ -523,10 +530,15 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                 )
         }
         BrowseFilteredEntries(
-            result.entries.filterByBrowseSearch(search.keyword) { it.name }.filterNot { entry ->
-                val origin = (entry as? BrowseEntryRemote.RegularFile)?.promotedMusic
-                origin != null && !showHiddenFiles &&
-                    com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)
+            result.entries.filterByBrowseSearch(search.keyword) { it.name }.mapNotNull { entry ->
+                val origin = (entry as? BrowseEntryRemote.RegularFile)?.promotedMusic ?: return@mapNotNull entry
+                if (!com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)) {
+                    entry
+                } else if (showHiddenFiles) {
+                    entry.copy(manualHidden = true)
+                } else {
+                    null
+                }
             },
             result.effectiveMode,
         )
@@ -817,9 +829,9 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
 
     // Turning Hidden files on: mark listing non-current so slim quick-scan deep-scans
     // shallow-tagged `.nomedia` / dot directories (parity with FolderBrowserScreen).
-    var prevShowHidden by remember { mutableStateOf(showHiddenFiles) }
-    LaunchedEffect(showHiddenFiles, sourceId, relativeDir) {
-        if (showHiddenFiles && !prevShowHidden) {
+    var prevShowHidden by remember { mutableStateOf(savedHiddenFiles) }
+    LaunchedEffect(savedHiddenFiles, sourceId, relativeDir) {
+        if (savedHiddenFiles && !prevShowHidden) {
             BrowseSession.getSmbCachedListing(sourceId, relativeDir)?.let { cached ->
                 BrowseSession.putSmbListing(
                     sourceId,
@@ -831,7 +843,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
             activeListingRequest = null
             refreshToken++
         }
-        prevShowHidden = showHiddenFiles
+        prevShowHidden = savedHiddenFiles
     }
 
     // Path and photo-grid mode both own a listing: the grid can contain only images,
@@ -2670,6 +2682,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             onBeforeClose = { focusManager.clearFocus() },
                         )
                         BrowseViewModeMenu(
+                            filterPreview = filterPreview,
                             // Virtual layers: list/grid + toggles only (no content-mode persist).
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = if (virtual == BrowseVirtualKind.RpcShareRoot) null else folderId,
@@ -2896,9 +2909,10 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
                             files = files,
                             fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            musicMode = effectiveContentMode == BrowseContentMode.Music,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
                             promotion = { it.promotedMusic },
-                            covers = (if (effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
+                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
                             enabled = allowRemoteThumbs,
                             name = { it.name },
                             source = { imageCoverFor(it) },
@@ -3004,7 +3018,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             is BrowseEntryRemote.VideoFile -> "v-${entry.fileName}"
                             is BrowseEntryRemote.RegularFile -> "f-${entry.fileName}"
                         }
-                        val renderBrowseRow: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, itemMod ->
+                        val renderBrowseRow: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
+                            val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> if (grid) {
                                     BrowseDirectoryGridItem(
@@ -3183,6 +3198,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             music.queueFor(song),
                                             grid,
                                             itemMod,
+                                            browser = music,
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
                                             folderTracks = music.siblings(song),
@@ -3355,7 +3371,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     searchSection(grid = false)
                                     items(photoGridImages, key = { "pg-${it.fileName}" }) { file ->
                                         BrowseFileRow(
-                                            modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                            modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                             name = file.name,
                                             cover = imageCoverFor(file),
                                             showPhotoThumb = true,
@@ -3401,7 +3417,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 searchSection(grid = true)
                                 itemsIndexed(photoGridImages, key = { _, file -> "pg-${file.fileName}" }) { index, file ->
                                     BrowsePhotoGridImageItem(
-                                        modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                        modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
                                         cover = imageCoverFor(file),
                                         highlighted = index == progressIndex,
@@ -3421,6 +3437,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                browser = music,
+                                hidden = { song -> music.fileFor(song)?.isHidden == true },
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.fileName, it.size, it.lastModifiedMs) } },
                             )
                         } else if (useGrid) {
@@ -3457,7 +3475,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                                     name = file.name,
                                                     cover = imageCoverFor(file),
                                                     showPhotoThumb = true,
@@ -3469,7 +3487,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                                 )
                                             } else {
                                                 BrowseFileGridItem(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                                     name = file.name,
                                                     onClick = { openExternalFile(file.fileName) },
                                                     onLongClick = { openExternalFile(file.fileName) },
@@ -3508,7 +3526,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                                     name = file.name,
                                                     cover = if (isImage) imageCoverFor(file) else null,
                                                     showPhotoThumb = isImage,

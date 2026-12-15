@@ -129,11 +129,19 @@ internal fun updateVideoSubtitleHistory(history: String, choice: String): String
 }
 
 @UnstableApi
-internal fun TrackSelectionParameters.Builder.applyVideoSubtitleHistory(player: Player, history: String): Boolean {
-    if (history.isEmpty()) return false
-    val tracks = videoTrackOverrides(player, C.TRACK_TYPE_TEXT).map { it.second }.toList()
+internal fun TrackSelectionParameters.Builder.applyVideoSubtitleDefault(player: Player, history: String): Boolean {
+    val sidecars = player.currentMediaItem?.localConfiguration?.subtitleConfigurations.orEmpty()
+    if (history.isEmpty() && sidecars.isEmpty()) return false
+    val supported = videoTrackOverrides(player, C.TRACK_TYPE_TEXT).map { it.second }.toList()
+    // Media3 can prefix track IDs when merging sources. Labels retain the sidecar filename.
+    val external = supported.filter { track ->
+        val format = track.format()
+        sidecars.any { (it.label != null && it.label == format.label) || (it.id != null && it.id == format.id) }
+    }
+    val tracks = external.ifEmpty { supported }
     for (language in history.split(',')) {
         if (language == NO_SUBTITLE_LANGUAGE) {
+            if (external.isNotEmpty()) continue
             hideVideoSubtitles()
             return true
         }
@@ -152,7 +160,10 @@ internal fun TrackSelectionParameters.Builder.applyVideoSubtitleHistory(player: 
         selectVideoTrack(match)
         return true
     }
-    return false
+    val fallback = external.firstOrNull { it.format().selectionFlags and C.SELECTION_FLAG_DEFAULT != 0 }
+        ?: external.firstOrNull() ?: return false
+    selectVideoTrack(fallback)
+    return true
 }
 
 @UnstableApi

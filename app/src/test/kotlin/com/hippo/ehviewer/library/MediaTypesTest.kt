@@ -7,6 +7,17 @@ import org.junit.Test
 
 class MediaTypesTest {
     @Test
+    fun textOverrideIncludesPlaylistSourcesWithoutChangingTheirDefaultHandler() {
+        for (name in listOf("mix.M3U8", "album.cue", "log.LOG", "a.xspf", "sub.srt", "a.json", "a.kt", "README")) {
+            assertTrue(name, canOpenAsText(name))
+            assertFalse(name, isEbookFileName(name))
+        }
+        for (name in listOf("album.iso", "track.flac", "clip.ts", "art.jpg", "book.pdf", "album.cue.bin")) {
+            assertFalse(name, canOpenAsText(name))
+        }
+    }
+
+    @Test
     fun knownNonVideoNonPdfTypesAreSpecific() {
         assertEquals("audio/mpeg", mimeTypeForFileName("track.mp3"))
         assertEquals("audio/flac", mimeTypeForFileName("album.FLAC"))

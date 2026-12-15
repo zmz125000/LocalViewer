@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.music
 
 import android.os.Build
 import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +49,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Slider
@@ -124,6 +127,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     val track = queue.getOrNull(player.index)
     val expanded = player.expanded
+    BackHandler(enabled = expanded && !docked) { player.expanded = false }
     var shelf by remember(player) { mutableStateOf(false) }
     LaunchedEffect(expanded) { if (!expanded) shelf = false }
     val musicTap = Modifier.clickable(interactionSource = null, indication = null) {
@@ -136,7 +140,40 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         }
     }.padding(vertical = 12.dp, horizontal = 6.dp)
     val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
+    // Keep each history position when AnimatedContent disposes the inactive tab.
+    val historyListState = rememberLazyListState()
+    val historyGridState = rememberLazyGridState()
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
+    var swipeTarget by remember(player) { mutableStateOf<PlayerList?>(null) }
+    var swipeLeft by remember(player) { mutableStateOf(false) }
+    // Claim list swipes before the card's dock/dismiss gesture, even with no track loaded.
+    val listSwipe = Modifier.fillMaxWidth().pointerInput(player, track == null) {
+        var distance = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { distance = 0f },
+            onDragEnd = {
+                if (kotlin.math.abs(distance) >= 40.dp.toPx()) {
+                    swipeLeft = distance < 0
+                    val target = when {
+                        track == null -> if (shelf) PlayerList.History else PlayerList.Music
+                        shelf || player.showAlbums -> PlayerList.Queue
+                        else -> PlayerList.History
+                    }
+                    swipeTarget = target
+                    shelf = target == PlayerList.Music
+                    player.showAlbums = target == PlayerList.History
+                }
+            },
+        ) { change, delta ->
+            change.consume()
+            distance += delta
+        }
+    }
+    val listTransition: AnimatedContentTransitionScope<PlayerList>.() -> androidx.compose.animation.ContentTransform = {
+        val left = if (targetState == swipeTarget) swipeLeft else targetState == PlayerList.History
+        val direction = if (left) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
+        slideIntoContainer(direction, tween(256)) togetherWith slideOutOfContainer(direction, tween(256))
+    }
     val engine = player.engine
     val tags = key(track) { if (track == null) MusicTags() else rememberTags(track, priority = ProbePriority.Playback) }
     var position by remember(engine) { mutableStateOf(0L) }
@@ -252,16 +289,21 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (track == null) 4.dp else 12.dp, bottom = 4.dp)) {
             if (track == null) {
+                if (player.loadingAlbum || (expanded && !shelf && player.showAlbums && albums == null)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
                 AnimatedVisibility(visible = expanded && (shelf || player.showAlbums), modifier = Modifier.weight(1f, fill = false)) {
-                    AnimatedContent(shelf, label = "Empty player lists") { music ->
-                        if (music) {
+                    AnimatedContent(
+                        targetState = if (shelf) PlayerList.Music else PlayerList.History,
+                        modifier = listSwipe.padding(top = 12.dp),
+                        transitionSpec = listTransition,
+                        label = "Empty player lists",
+                    ) { list ->
+                        if (list == PlayerList.Music) {
                             MusicShelf(player, listModifier)
                         } else {
-                            val rows = albums
-                            if (rows == null) {
-                                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                            } else {
-                                AlbumHistoryList(player, rows, listModifier)
+                            albums?.let { rows ->
+                                AlbumHistoryList(player, rows, listModifier, historyListState, historyGridState)
                             }
                         }
                     }
@@ -350,8 +392,6 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
-                    var swipeToHistory by remember { mutableStateOf<Boolean?>(null) }
-                    var swipeLeft by remember { mutableStateOf(false) }
                     AnimatedContent(
                         targetState = if (shelf) {
                             PlayerList.Music
@@ -360,34 +400,17 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         } else {
                             PlayerList.Queue
                         },
-                        modifier = Modifier.fillMaxWidth().pointerInput(player) {
-                            // Claim horizontal list drags before the card's dock/dismiss gesture.
-                            var distance = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { distance = 0f },
-                                onDragEnd = {
-                                    if (kotlin.math.abs(distance) >= 40.dp.toPx()) {
-                                        swipeLeft = distance < 0
-                                        swipeToHistory = !player.showAlbums
-                                        if (shelf) shelf = false else player.showAlbums = !player.showAlbums
-                                    }
-                                },
-                            ) { change, delta ->
-                                change.consume()
-                                distance += delta
-                            }
-                        },
-                        transitionSpec = {
-                            val left = if ((targetState == PlayerList.History) == swipeToHistory) swipeLeft else targetState == PlayerList.History
-                            val direction = if (left) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
-                            slideIntoContainer(direction, tween(256)) togetherWith slideOutOfContainer(direction, tween(256))
-                        },
+                        modifier = listSwipe.padding(top = 8.dp),
+                        transitionSpec = listTransition,
                         label = "Music queue and history",
                     ) { list ->
                         if (list == PlayerList.Music) {
                             MusicShelf(player, listModifier)
                         } else if (list == PlayerList.History) {
-                            AlbumHistoryList(player, requireNotNull(albums), listModifier)
+                            Column {
+                                if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                AlbumHistoryList(player, requireNotNull(albums), listModifier, historyListState, historyGridState)
+                            }
                         } else {
                             BoxWithConstraints(listModifier) {
                                 val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
@@ -501,7 +524,7 @@ internal fun UsbHostWarning(player: MusicPlayer) {
 
 private enum class PlayerList { Queue, History, Music }
 
-private enum class PlayerMenu { Settings, Audio, File, DacVolume }
+private enum class PlayerMenu { Settings, Audio, File, DacVolume, AfterPlayback }
 
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
@@ -561,6 +584,12 @@ private fun PlayerSettings(player: MusicPlayer) {
                 }
                 return@DropdownMenu
             }
+            if (menu == PlayerMenu.AfterPlayback) {
+                AfterPlayback.entries.forEach { mode ->
+                    option(mode.label, player.afterPlayback == mode) { player.changeAfterPlayback(mode) }
+                }
+                return@DropdownMenu
+            }
             var defaultVolume by Settings.musicDacDefaultVolume.asMutableState()
             if (menu == PlayerMenu.DacVolume) {
                 for (db in 0 downTo -40 step 5) {
@@ -605,7 +634,14 @@ private fun PlayerSettings(player: MusicPlayer) {
             selector(R.string.music_audio_output, stringResource(player.output.label), PlayerMenu.Audio)
             selector(R.string.music_open_mode, stringResource(player.openMode.label), PlayerMenu.File)
             selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
+            selector(R.string.music_after_playback, stringResource(player.afterPlayback.label), PlayerMenu.AfterPlayback)
+            var startupVolume by Settings.musicDacStartupVolume.asMutableState()
+            option(R.string.music_dac_startup_volume, startupVolume) { startupVolume = !startupVolume }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
+            var historyGrid by Settings.musicHistoryGrid.asMutableState()
+            option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }
+            var hideMusicHistory by Settings.hideMusicHistory.asMutableState()
+            option(com.ehviewer.core.i18n.R.string.settings_privacy_hide_music_history, hideMusicHistory) { hideMusicHistory = !hideMusicHistory }
             var showHearts by Settings.musicShowFavoriteTracks.asMutableState()
             option(R.string.music_show_favorite_tracks, showHearts) { showHearts = !showHearts }
             var showPlaylists by Settings.musicShowPlaylists.asMutableState()
@@ -614,7 +650,6 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
-            option(R.string.music_play_history, player.playHistory, action = player::togglePlayHistory)
             option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             option(R.string.music_background, player.background, action = player::toggleBackground)

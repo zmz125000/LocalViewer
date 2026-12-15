@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.music
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.ui.screen.historyTransferName
 import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toPath
 import org.junit.Assert.assertEquals
@@ -10,6 +11,29 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class MusicHistoryTest {
+    @Test
+    fun historyReopensTheWholeAlbumAcrossInterleavedFilenames() = runBlocking {
+        for (source in listOf<(String) -> BrowseCover>(
+            { BrowseCover.Local("/Music/$it".toPath()) },
+            { BrowseCover.Smb(1, "Music/$it") },
+            { BrowseCover.WebDav(2, "Music/$it") },
+        )) {
+            val files = (1..5).map { MusicTrack("$it.flac", source("$it.flac"), 0, 0) }
+            val info = LocalHistory.musicAlbumInfo(files[2].folderTarget(), "Album", "album:Album\u0000Band")
+            val reads = mutableListOf<String>()
+            val album = MusicHistory.reopenAlbum(info, files) {
+                reads += it.name
+                when (it.name) {
+                    "2.flac", "4.flac" -> MusicTags(album = "Other")
+                    "1.flac" -> MusicTags(album = " album ", albumArtist = "band", disc = 2)
+                    else -> MusicTags(album = "Album", albumArtist = "Band", number = if (it.name == "5.flac") 1 else 2)
+                }
+            }
+            assertEquals(listOf("5.flac", "3.flac", "1.flac"), album.map { it.name })
+            assertEquals(files.map { it.name }, reads.sorted())
+        }
+    }
+
     @Test
     fun folderTargetUsesTheAlbumSourceWithoutReadingTags() {
         val track = MusicTrack("01.flac", BrowseCover.Local("/Music/Album/01.flac".toPath()), 0, 0)
@@ -54,7 +78,18 @@ class MusicHistoryTest {
         assertEquals("Album · Album Artist (cue)", info.title)
         assertEquals(info.title, musicHistoryTitle(LocalHistory.fileNameOfHistory(info), info.title))
         assertEquals(file.name, LocalHistory.fileNameOfHistory(info))
+        assertEquals(file.name, historyTransferName(info))
         assertEquals(LocalHistory.musicAlbumInfo(file.folderTarget(), file.name, "playlist:${file.name}").gid, info.gid)
+    }
+
+    @Test
+    fun historyKeepsMixedFolderArtworkPreferenceAlongsideCueBadge() = runBlocking {
+        val cue = MusicTrack("Album.cue", BrowseCover.Smb(2, "Music/Album.cue"), 0, 0, multiFileCue = true)
+        val song = MusicTrack("01.flac", BrowseCover.Smb(2, "Music/01.flac"), 0, 0)
+        val info = song.copy(playlist = cue, streamUrl = "https://example.org/audio", preferEmbedded = true).albumInfo()
+        assertEquals(false, info.musicDiscBadge())
+        assertEquals(true, MusicHistory.prefersEmbedded(info, listOf(song, song.copy(name = "02.flac"))))
+        assertEquals(false, MusicHistory.prefersEmbedded(info, listOf(song)))
     }
 
     @Test

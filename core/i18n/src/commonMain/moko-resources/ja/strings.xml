@@ -103,6 +103,10 @@
     <string name="browse_folder_thumbs">フォルダサムネイル</string>
     <string name="settings_browse_folder_thumbs_summary">フォルダ一覧で表紙サムネイルを表示します（ギャラリー表紙と同じキャッシュを使用）。</string>
     <string name="settings_video_folder_cover">動画をフォルダ表紙にする</string>
+    <string name="settings_folder_overflow_menu">フォルダのオーバーフローメニュー</string>
+    <string name="settings_music_overflow_menu">音楽のオーバーフローメニュー</string>
+    <string name="settings_overflow_long_caption">長いキャプション</string>
+    <string name="settings_overflow_caption_summary">「長いキャプション」では、3行以下ならタップ、4行以上なら長押しでメニューを開きます。</string>
     <string name="settings_library_overflow_menu">ライブラリのオーバーフローメニュー</string>
     <string name="settings_library_overflow_menu_summary">キャプションをタップしてメニューを開く（オフ時は長押し）</string>
     <string name="settings_video_folder_cover_summary">オンのとき、画像がないフォルダは動画を表紙にします。オフではそのサムネイルを表示しません（表紙パスは保持）。</string>
@@ -362,6 +366,9 @@
     <string name="settings_privacy_save_file_history_summary">開いたアーカイブと、動画・電子書籍以外のファイルを記録します。オフのときは親フォルダも記録しません。</string>
     <string name="settings_privacy_save_video_history">動画履歴を保存</string>
     <string name="settings_privacy_save_video_history_summary">開いた動画を記録します。オフのときは親フォルダも記録しません。</string>
+    <string name="settings_privacy_hidden_indicator_all">フォルダとライブラリ</string>
+    <string name="settings_privacy_hidden_indicator">非表示アイコンを表示</string>
+    <string name="settings_privacy_hide_music_history">履歴画面で音楽を非表示にする</string>
     <string name="settings_privacy_save_ebook_history">電子書籍の履歴を保存</string>
     <string name="settings_privacy_save_ebook_history_summary">開いたテキスト電子書籍（TXT、EPUB、HTML、FB2、Markdown）を記録します。オフのときは親フォルダも記録しません。</string>
     <string name="settings_privacy_history_listing">履歴の表示モード</string>
@@ -1108,6 +1115,8 @@
     <string name="pref_ebook_font_sans">ゴシック</string>
     <string name="pref_ebook_font_system">システム</string>
     <string name="pref_ebook_font_size">サイズ</string>
+    <string name="pref_ebook_seamless_scrolling">シームレススクロール</string>
+    <string name="settings_ansi_code_page">ANSI コードページ</string>
     <string name="pref_ebook_charset">コードページ</string>
     <string name="ebook_charset_auto">自動</string>
     <string name="ebook_charset_auto_zh">自動（中国語）</string>

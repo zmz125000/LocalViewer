@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- USB AudioStreaming interfaces for UAC 1, 2 and 3. -->
+    <usb-device class="1" subclass="2" protocol="0" />
+    <usb-device class="1" subclass="2" protocol="32" />
+    <usb-device class="1" subclass="2" protocol="48" />
+</resources>

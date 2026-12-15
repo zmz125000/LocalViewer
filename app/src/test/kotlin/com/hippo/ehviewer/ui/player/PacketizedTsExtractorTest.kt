@@ -1,13 +1,48 @@
 package com.hippo.ehviewer.ui.player
 
 import androidx.media3.common.DataReader
+import com.hippo.ehviewer.library.videothumb.BlockCache
+import com.hippo.ehviewer.library.videothumb.RangeSource
 import com.hippo.ehviewer.library.videothumb.TsIndex
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PacketizedTsExtractorTest {
+    @Test
+    fun selectsAvchdWithAvcAc3AndPresentationGraphicsOnlyWhenClocked() {
+        val head = ByteArray(192 * 5)
+        repeat(5) { head[it * 192 + 4] = 0x47 }
+        fun packet(index: Int, vararg bytes: Int) {
+            bytes.forEachIndexed { i, value -> head[index * 192 + 5 + i] = value.toByte() }
+        }
+        packet(0, 0x40, 0, 0x10, 0, 0, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe1, 0)
+        packet(
+            1, 0x41, 0, 0x10, 0, 2, 0xb0, 28, 0, 1, 0xc1, 0, 0, 0xf0, 0x11, 0xf0, 0,
+            0x1b, 0xf0, 0x11, 0xf0, 0, 0x81, 0xf1, 0, 0xf0, 0, 0x90, 0xf2, 0, 0xf0, 0,
+        )
+        assertEquals(false, TsIndex.isClockedAvchd(head))
+        packet(2, 0x50, 0x11, 0x30, 7, 0x10)
+        assertEquals(true, TsIndex.isClockedAvchd(head))
+        head[192 + 4 + 5 + 12] = 0x24 // HEVC
+        assertEquals(false, TsIndex.isClockedAvchd(head))
+    }
+
+    @Test
+    fun estimatesPhysicalPacketOffsetsForMissingTransportClock() {
+        for (stride in listOf(188, 192, 204)) {
+            val prefix = if (stride == 192) 4 else 0
+            val length = stride * 20000000L
+            val map = TsEstimatedSeekMap(length, 1368000000L, TsPackets(stride))
+            assertEquals(0L, map.getSeekPoints(0).first.position)
+            assertEquals(length / 2 + prefix, map.getSeekPoints(685500000L).first.position)
+            assertEquals(0L, map.getSeekPoints(1000000L).first.position)
+            assertEquals(map.durationUs, map.getSeekPoints(map.durationUs).first.timeUs)
+        }
+    }
+
     @Test
     fun normalizesFragmentedReadsAndSeeks() {
         val expected = ByteArray(188 * 41) { if (it % 188 == 0) 0x47 else (it % 61).toByte() }
@@ -38,6 +73,26 @@ class PacketizedTsExtractorTest {
         assertEquals(188, TsIndex.detectStride(normalized))
         assertEquals(raw.size / 192 * 188, normalized.size)
         for (i in normalized.indices) assertEquals(raw[i / 188 * 192 + 4 + i % 188], normalized[i])
+    }
+
+    @Test
+    fun refinesVariableBitrateSeekWithVideoTimestamps() {
+        val file = System.getenv("LV_MTS_SAMPLE") ?: return
+        val raw = File(file).readBytes()
+        val ranges = object : RangeSource {
+            override val size = raw.size.toLong()
+
+            override suspend fun read(offset: Long, len: Int) = raw.copyOfRange(offset.toInt(), offset.toInt() + len)
+        }
+        runBlocking {
+            val index = TsIndex.open(BlockCache(ranges))
+            val duration = checkNotNull(index.durationUs)
+            assertEquals(0L, index.positionBefore(0))
+            val middle = index.positionBefore(duration / 2)
+            check(middle in 1 until ranges.size)
+            assertEquals(0L, middle % 192)
+            check(index.positionBefore(duration / 4) < middle)
+        }
     }
 
     private fun unpack(raw: ByteArray, start: Int, stride: Int, chunk: Int): ByteArray {

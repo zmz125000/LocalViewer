@@ -63,8 +63,8 @@ internal fun cueTracks(text: String, embedded: Boolean = false): List<PlaylistEn
             "FILE" -> {
                 if (embedded && tracks.isNotEmpty()) return emptyList()
                 if (!embedded) file = raw.substringBeforeLast(' ').trim().removeSurrounding("\"")
+                // EAC can switch files between INDEX 00 and INDEX 01 of the same track.
                 fileStart = tracks.size
-                audio = false
             }
             "TRACK" -> {
                 inTrack = true
@@ -279,7 +279,8 @@ internal fun MusicTrack.resolvePlaylist(siblings: List<MusicTrack>, entries: Lis
     require(tracks.isNotEmpty())
     val fallback = name.substringBeforeLast('.')
     val title = if (extension == "cue") MusicTags().albumTitle(fallback, tracks.first().entry) else fallback
-    return MusicAlbum(title, tracks.map { it.copy(playlist = this) })
+    val playlist = if (extension == "cue" && !singleFileCue(entries)) copy(multiFileCue = true) else this
+    return MusicAlbum(title, tracks.map { it.copy(playlist = playlist) })
 }
 
 private fun MusicTrack.resolveSong(path: String): BrowseCover? {

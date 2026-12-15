@@ -58,9 +58,6 @@ object NetworkFolderIndexCache {
 
     internal data class MusicFolderKey(val protocol: String, val sourceId: Long, val dir: String)
 
-    internal suspend fun musicFiles(folder: MusicFolderKey) = load(folder.protocol, folder.sourceId, "", folder.dir).orEmpty()
-        .filterIsInstance<BrowseEntryRemote.RegularFile>().associateBy { it.name }
-
     private val musicWrites = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     private class MusicRows(val entries: MutableMap<String, IndexedMusic>) {
         var pending = false
@@ -81,7 +78,7 @@ object NetworkFolderIndexCache {
         return exists
     }
 
-    internal suspend fun musicGroups(folder: MusicFolderKey, files: List<MusicStamp>, update: List<List<Int>>? = null): List<List<Int>>? {
+    internal suspend fun musicGroups(folder: MusicFolderKey, files: List<MusicStamp>, update: List<List<Int>>? = null, allowReorder: Boolean = false): List<List<Int>>? {
         if (!Settings.networkFolderIndexCache.value) return null
         return lock.withLock {
             val idx = existingMemory(folder.protocol, folder.sourceId, "") ?: return@withLock null
@@ -102,7 +99,7 @@ object NetworkFolderIndexCache {
                 return@withLock update
             }
             val saved = rows.groups ?: idx.disk.readGroups(dir)?.also { rows.groups = it }
-            saved?.takeIf { it.matches(files) }?.groups
+            saved?.groupsFor(files, allowReorder)
         }
     }
 

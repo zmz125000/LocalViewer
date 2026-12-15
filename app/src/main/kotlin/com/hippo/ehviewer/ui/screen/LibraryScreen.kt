@@ -96,6 +96,8 @@ import com.hippo.ehviewer.coil.CoverThumb
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.ArchiveCoverCache
 import com.hippo.ehviewer.library.BrowseFavorites
+import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.BrowseHiddenRegistry
 import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.ExternalStorageKind
@@ -159,6 +161,7 @@ import com.hippo.ehviewer.ui.main.browseListSupportingLine
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.collectTransferFilesForAction
 import com.hippo.ehviewer.ui.main.coverCaptionScrim
+import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.main.libraryCaptionMaxLines
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
@@ -381,6 +384,23 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         hiddenRecent != null -> hiddenRecent
         else -> LibraryStripMemory.recents()
     }
+    val hiddenRecents = rememberHiddenHistoryIndicators(recentHistory)
+    val indicatorMode by Settings.hiddenIndicator.collectAsState()
+    fun hiddenPath(folder: BrowseFolderId) = BrowseManualHidePersist.hasDotHiddenSegment(folder.relativePath) ||
+        BrowseManualHidePersist.isPathHidden(folder, manualHiddenItems) || BrowseHiddenRegistry.isPathHidden(folder)
+
+    fun hiddenGallery(gallery: LocalGalleryEntity) = indicatorMode == Settings.HIDDEN_INDICATOR_ALL &&
+        (BrowseManualHidePersist.isLocalGalleryHidden(gallery, manualHiddenItems) ||
+            hiddenPath(BrowseFolderId.local(gallery.rootId, gallery.relativePath)))
+
+    fun hiddenFavorite(fav: FavoriteBrowseSource) = indicatorMode == Settings.HIDDEN_INDICATOR_ALL && when (fav) {
+        is FavoriteBrowseSource.Gallery -> hiddenGallery(fav.gallery)
+        is FavoriteBrowseSource.LocalFolder -> hiddenPath(BrowseFolderId.local(fav.root.id, fav.relativePath))
+        is FavoriteBrowseSource.SmbFolder -> hiddenPath(BrowseFolderId.smb(fav.source.id, fav.relativePath))
+        is FavoriteBrowseSource.WebDavFolder -> hiddenPath(BrowseFolderId.webDav(fav.source.id, fav.relativePath))
+        else -> false
+    }
+
     val rawForList = if (galleriesLoaded || rawGalleries.isNotEmpty()) {
         rawGalleries
     } else {
@@ -1096,7 +1116,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 recentHistory.take(previewLimit)
             }
             items(shown, key = { "recent-${it.gid}" }) { info ->
-                val itemMod = Modifier.thenIf(animateItems) { animateItem() }
+                val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenRecents, grid)
                 if (grid) {
                     HistorySquareGridItem(
                         info = info,
@@ -1158,7 +1178,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 favorites.take(previewLimit)
             }
             items(shown, key = { "fav-${it.key}" }) { fav ->
-                val itemMod = Modifier.thenIf(animateItems) { animateItem() }
+                val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(hiddenFavorite(fav), grid)
                 if (grid) {
                     FavoriteSourceGridCell(
                         fav = fav,
@@ -1241,7 +1261,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                     captionMenu = libraryItemCaptionMenu(gallery),
                                     modifier = Modifier
                                         .thenIf(animateItems) { animateItem() }
-                                        .fillMaxWidth(),
+                                        .fillMaxWidth()
+                                        .hiddenBadge(hiddenGallery(gallery), grid = false),
                                 )
                             }
                         }
@@ -1278,7 +1299,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 showPages = showPages,
                                 showProgress = showProgress,
                                 captionMenu = libraryItemCaptionMenu(gallery),
-                                modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(hiddenGallery(gallery), grid = true),
                             )
                         }
                     }
