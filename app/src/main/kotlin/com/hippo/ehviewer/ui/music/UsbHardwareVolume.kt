@@ -75,6 +75,40 @@ internal class UsbHardwareVolume private constructor(
 
         fun open(usb: UsbDeviceConnection, device: UsbDevice, profile: UsbAudioProfile): UsbHardwareVolume? {
             val unit = profile.volumeUnit ?: return null
+            val key = device.vendorId to device.productId
+            val preference = Settings.musicDacVolume(device.vendorId, device.productId)
+            val reset = Settings.musicDacStartupVolume.value
+            if (!reset) sessionVolumes.remove(key)
+            val session = sessionVolumes[key]
+            val firstReset = reset && session == null
+            val requested = if (reset) session ?: (Settings.musicDacDefaultVolume.value * 256) else preference.value
+
+            // Some devices expose the Feature Unit only after the streaming interface settles.
+            // Keep the first audio buffer out of the DAC until the reset is confirmed.
+            var control: UsbHardwareVolume? = null
+            val start = establishUsbVolume(firstReset, Thread::sleep) { verifying ->
+                val volume = control ?: connect(usb, profile, unit) {
+                    if (reset) sessionVolumes[key] = it
+                    preference.value = it
+                }?.also { control = it } ?: return@establishUsbVolume null
+                val target = (volume.min..volume.max step volume.step).startupVolume(requested)
+                val actual = volume.read() ?: return@establishUsbVolume null
+                if (actual == target) {
+                    volume.current = actual
+                } else if (!volume.write(target) || verifying) {
+                    return@establishUsbVolume null
+                }
+                target
+            }
+            if (start == null) {
+                check(control == null && !reset) { "DAC startup volume unavailable or readback failed" }
+                return null
+            }
+            if (reset) sessionVolumes[key] = start
+            return control
+        }
+
+        private fun connect(usb: UsbDeviceConnection, profile: UsbAudioProfile, unit: Int, save: (Int) -> Unit): UsbHardwareVolume? {
             val index = (unit shl 8) or profile.control
             val legacy = profile.legacy != null
             val limits = if (legacy) {
@@ -89,23 +123,9 @@ internal class UsbHardwareVolume private constructor(
             val (min, max, step) = limits
             val current = usb.volumeValue(index, if (legacy) 0x81 else 1) ?: return null
             if (min == Short.MIN_VALUE.toInt() || min >= 0 || min >= max || current !in min..max || current == Short.MIN_VALUE.toInt() || step !in 1..(max - min)) return null
-            val preference = Settings.musicDacVolume(device.vendorId, device.productId)
             val levels = usbVolumeLevels(min, max, step)
             if (levels.isEmpty()) return null
-            val key = device.vendorId to device.productId
-            val control = UsbHardwareVolume(usb, index, legacy, levels.first, levels.last, step, current) {
-                sessionVolumes[key] = it
-                preference.value = it
-            }
-            val requested = if (Settings.musicDacStartupVolume.value) {
-                sessionVolumes[key] ?: (Settings.musicDacDefaultVolume.value * 256)
-            } else {
-                preference.value
-            }
-            val start = levels.startupVolume(requested)
-            if (start != current) check(control.write(start)) { "DAC volume readback failed" }
-            sessionVolumes[key] = start
-            return control
+            return UsbHardwareVolume(usb, index, legacy, levels.first, levels.last, step, current, save)
         }
     }
 }
@@ -118,3 +138,15 @@ internal fun usbVolumeLevels(min: Int, max: Int, step: Int): IntProgression {
 }
 
 internal fun IntProgression.startupVolume(saved: Int): Int = first + (saved.coerceIn(first, last) - first) / step * step
+
+// Require a second successful read after the first reset, since DAC startup can overwrite SET_CUR.
+internal fun establishUsbVolume(firstReset: Boolean, waitMs: (Long) -> Unit, apply: (verifying: Boolean) -> Int?): Int? {
+    var previous: Int? = null
+    repeat(if (firstReset) 6 else 3) { attempt ->
+        if (attempt > 0) waitMs(if (firstReset) 100L else 40L)
+        val volume = apply(previous != null)
+        if (volume != null && (!firstReset || previous == volume)) return volume
+        previous = volume
+    }
+    return null
+}
