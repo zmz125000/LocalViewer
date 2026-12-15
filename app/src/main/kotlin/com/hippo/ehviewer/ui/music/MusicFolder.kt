@@ -370,15 +370,17 @@ internal fun <T> rememberMusicFolder(
                 }
             }
         }
+        // Plain Folder mode shows real filenames. Defer album discovery to playback.
+        val scanAlbums = enabled && !fileListing && songs.isNotEmpty()
         val result by produceState<List<List<T>>?>(null) {
-            if (!enabled || songs.isEmpty()) return@produceState
+            if (!scanAlbums) return@produceState
             value = withContext(Dispatchers.IO) {
                 scanGroups(songs, promoted, progress)
             }
         }
         val tagSort by Settings.musicTagSort.collectAsState()
         val order = if (musicMode) tagSort else 0
-        val grouping = (enabled && songs.isNotEmpty() && result == null) || (hasCues && cuePreviews == null)
+        val grouping = (scanAlbums && result == null) || (hasCues && cuePreviews == null)
         val sortTags by produceState<Map<T, MusicSortTags>?>(null, grouping, order != 0, group, cuePreviews) {
             if (order == 0 || grouping) return@produceState
             value = withContext(Dispatchers.IO) {
@@ -516,7 +518,7 @@ internal fun MusicCell(
     playlistTitle: String? = null,
 ) {
     val player = LocalMusicPlayer.current
-    val tags = rememberTags(track, enabled || track.isDisc && track.entry != null)
+    val tags = if (useFileName) MusicTags() else rememberTags(track, enabled || track.isDisc && track.entry != null)
     val embedded = cue ?: remember(track, tags) { track.embeddedAlbum(tags) }
     val cueTags = cue?.let { rememberTags(it.tracks.first(), enabled) }
     val artwork: @Composable (Modifier) -> Unit = { mod ->
