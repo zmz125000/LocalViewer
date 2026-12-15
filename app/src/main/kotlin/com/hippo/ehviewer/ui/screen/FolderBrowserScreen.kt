@@ -101,6 +101,7 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.LocalListingJobs
 import com.hippo.ehviewer.library.MediaStoreFs
+import com.hippo.ehviewer.library.MediaStorePathQuery
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.SavedExplorerPaths
@@ -300,7 +301,11 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     val folderId = stack.lastOrNull()?.let { BrowseFolderId.local(it.rootId, it.relativePath) }
     val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
-    val contentMode = filterPreview.mode ?: savedContentMode
+    val deviceMusic = stack.lastOrNull()?.let { MediaStorePathQuery.isAudioPath(it.path) } == true
+    val contentMode = filterPreview.mode ?: when {
+        deviceMusic && savedContentMode != BrowseContentMode.Folder && savedContentMode != BrowseContentMode.Auto -> BrowseContentMode.Music
+        else -> savedContentMode
+    }
     val showSmallGalleries by Settings.browseShowSmallGalleries.collectAsState()
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
     val savedHiddenFiles = BrowseHiddenFilesPersist.rememberEffective(folderId)
@@ -3034,7 +3039,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
-                            tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
+                            tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != (filterPreview.mode ?: savedContentMode) },
                             ephemeralSort = if (photoGrid) gridSort.mode else null,
                             ephemeralAscending = gridSort.ascending,
                             onEphemeralSort = if (photoGrid) gridSort.onSelect else null,

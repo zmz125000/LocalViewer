@@ -56,6 +56,7 @@ class MusicPlaylistTest {
     @Test
     fun captionsAvoidRepeatingTrackNumbers() {
         assertEquals("2. Title", MusicTags(title = "Title", number = 2).caption("02.flac"))
+        assertEquals("Title", MusicTags(title = "Title", number = 2).caption("02.flac", showTrackNumber = false))
         assertEquals("02 - Title.flac", MusicTags(number = 2).caption("02 - Title.flac"))
         assertEquals("Title", MusicTags(title = "Title").caption("02.flac"))
     }

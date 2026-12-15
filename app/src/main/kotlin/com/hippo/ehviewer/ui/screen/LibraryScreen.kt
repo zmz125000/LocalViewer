@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -35,6 +38,9 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -50,8 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -153,6 +161,7 @@ import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.LocalGalleryCaptionMenu
 import com.hippo.ehviewer.ui.main.LocalGalleryGridItem
 import com.hippo.ehviewer.ui.main.LocalGalleryListItem
+import com.hippo.ehviewer.ui.main.LocalLibraryCaptionTap
 import com.hippo.ehviewer.ui.main.LocalSquareGridModeOverride
 import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
@@ -196,7 +205,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val context = LocalContext.current
     val snackbarHostState = LocalSnackBarHostState.current
     val explorer = LocalExplorerPanel.current
-    val title = stringResource(id = R.string.library)
+    var showMusic by rememberSaveable { mutableStateOf(false) }
+    val title = stringResource(if (showMusic) com.hippo.ehviewer.R.string.music_title else R.string.library)
     val allPhotosTitle = stringResource(R.string.library_photo_all)
     val hint = stringResource(R.string.search_bar_hint, title)
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
@@ -346,6 +356,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
     val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
+    val musicCatalog = rememberMusicCatalog(showMusic, roots, rootsLoaded, scanHiddenFiles, manualHiddenItems)
     val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
         manualHiddenItems
     } else {
@@ -1039,10 +1050,17 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         if (canCollapseFavorites) setFavoritesPreviewExpanded(false) else setRecentPreviewExpanded(false)
     }
     TabReselectHandler(LibraryScreenDestination) {
-        if (canCollapseFavorites) setFavoritesPreviewExpanded(false)
-        if (canCollapseRecent) setRecentPreviewExpanded(false)
+        if (showMusic) {
+            searchBarOffsetY = 0
+            showMusic = false
+        } else {
+            if (canCollapseFavorites) setFavoritesPreviewExpanded(false)
+            if (canCollapseRecent) setRecentPreviewExpanded(false)
+            toggleLibrarySection()
+        }
     }
 
+    BackHandler(enabled = showMusic) { showMusic = false }
     SearchBarScreen(
         onFilterChange = { keyword = it },
         onFocusChange = { searchFocused = it },
@@ -1051,11 +1069,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         searchBarOffsetY = { searchBarOffsetY },
         leadingIcon = {
             // Standalone library menu: sort / layout / display + startup scan + live update.
-            LibraryViewModeMenu()
+            LibraryViewModeMenu(showMusic = showMusic)
         },
         trailingIcon = {
             IconButton(
-                onClick = { refresh() },
+                onClick = {
+                    MusicLibrarySession.invalidate()
+                    if (showMusic) MediaStoreWatch.resumeAfterManualRefresh() else refresh()
+                },
                 enabled = !scanning && !refreshing,
                 shapes = IconButtonDefaults.shapes(),
             ) {
@@ -1219,17 +1240,19 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             !showRecent &&
             !hasGalleries &&
             !hasVideos
-        CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+        val listPadding = PaddingValues(
+            top = paddingValues.calculateTopPadding() + gridMargin,
+            bottom = paddingValues.calculateBottomPadding() + gridMargin,
+        )
+
+        @Composable
+        fun VisualLibrary() {
             Box(Modifier.fillMaxSize()) {
                 // Always keep the Lazy list/grid mounted so scroll state is not recreated when
                 // empty ↔ non-empty briefly flips (e.g. re-subscribe after pop back).
                 if (listMode == 0) {
                     // Rows stay full width. Section titles pick up the grid margin via
                     // LocalBrowseListHeaderInset, and the block starts at the same top inset as the grid.
-                    val listPadding = PaddingValues(
-                        top = paddingValues.calculateTopPadding() + gridMargin,
-                        bottom = paddingValues.calculateBottomPadding() + gridMargin,
-                    )
                     CompositionLocalProvider(LocalBrowseListHeaderInset provides gridMargin) {
                         FastScrollLazyVerticalGrid(
                             columns = GalleryGridDefaults.listColumns(),
@@ -1330,10 +1353,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             )
                         }
                         if (keyword.isBlank()) {
-                            Button(onClick = { showAddMediaSource = true }) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Text(stringResource(R.string.add_media_source), modifier = Modifier.padding(start = 8.dp))
-                            }
+                            LibraryAddSourceButton { showAddMediaSource = true }
                         }
                     }
                 }
@@ -1345,6 +1365,65 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 }
             }
         }
+
+        val pullState = rememberPullToRefreshState()
+        CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+            PullToRefreshBox(
+                state = pullState,
+                isRefreshing = false,
+                onRefresh = {
+                    searchBarOffsetY = 0
+                    showMusic = !showMusic
+                },
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    Box(
+                        Modifier.matchParentSize().padding(top = paddingValues.calculateTopPadding()).clipToBounds(),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        PullToRefreshDefaults.IndicatorBox(
+                            state = pullState,
+                            isRefreshing = false,
+                            containerColor = PullToRefreshDefaults.indicatorContainerColor.copy(alpha = 1f),
+                            elevation = 3.dp,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = (pullState.distanceFraction * 2f).coerceIn(0f, 1f)
+                            },
+                        ) {
+                            val pullingToLibrary = remember(pullState.distanceFraction > 0f) { showMusic }
+                            Icon(
+                                if (pullingToLibrary) Icons.Default.Photo else Icons.Default.MusicNote,
+                                contentDescription = stringResource(if (pullingToLibrary) R.string.library else com.hippo.ehviewer.R.string.music_title),
+                                modifier = Modifier.graphicsLayer { rotationZ = pullState.distanceFraction * 150f },
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                },
+            ) {
+                Crossfade(targetState = showMusic, label = "Library music") { music ->
+                    if (music) {
+                        CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
+                            LibraryMusic(
+                                musicCatalog, listMode != 0, if (listMode == 0) listPadding else paddingValues, keyword,
+                                Modifier.nestedScroll(searchBarConnection),
+                                onAdd = { showAddMediaSource = true },
+                            )
+                        }
+                    } else {
+                        VisualLibrary()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LibraryAddSourceButton(onClick: () -> Unit) {
+    Button(onClick = onClick) {
+        Icon(Icons.Default.Add, contentDescription = null)
+        Text(stringResource(R.string.add_media_source), modifier = Modifier.padding(start = 8.dp))
     }
 
     if (showEasyTierDialog) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -87,6 +88,7 @@ import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.ExternalStorageKind
+import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.NavTabWindows
@@ -197,6 +199,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     /** After media-permission dialog for SAF add: open picker whether granted or denied. */
     var openSafAfterMediaPerm by remember { mutableStateOf(false) }
     val permissionDenied = stringResource(id = R.string.source_media_permission_denied)
+    val deviceMusicName = stringResource(R.string.source_device_music_name)
     val deviceMediaName = stringResource(id = R.string.source_device_media_name)
 
     androidx.compose.runtime.LaunchedEffect(mediaDenied) {
@@ -208,16 +211,21 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         }
     }
 
-    fun addDeviceMediaLibrary(role: Int) {
+    fun addDeviceSource(role: Int, music: Boolean = false) {
         // Same launchIO path as SAF: never tie the MediaStore scan to LaunchedEffect keys
         // (composition cancel left an empty library until manual rescan).
         launchIO {
-            when (LocalLibrary.addMediaStoreRoot(deviceMediaName, role)) {
+            when (LocalLibrary.addMediaStoreRoot(if (music) deviceMusicName else deviceMediaName, role, music)) {
                 is AddRootResult.Created, is AddRootResult.UpgradedToLibrary -> Unit
                 is AddRootResult.AlreadyExists -> launch { snackbar(alreadyAdded) }
             }
         }
     }
+
+    val requestMusic = rememberDeviceMusicRequest(
+        onGranted = { addDeviceSource(it, music = true) },
+        onDenied = { mediaDenied = true },
+    )
 
     val pickRoot = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
         treeUri ?: return@rememberLauncherForActivityResult
@@ -257,7 +265,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 openSafAfterMediaPerm = false
                 openSafPicker()
             } else {
-                addDeviceMediaLibrary(role)
+                addDeviceSource(role)
             }
         },
         onDenied = {
@@ -463,6 +471,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
             onDismiss = { accessChooserRole = null },
             onChooseFolderMedia = { launchFolderPicker(it, LIBRARY_ROOT_ACCESS_MEDIA) },
             onChooseFolderFiles = { launchFolderPicker(it, LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE) },
+            onChooseDeviceMusic = requestMusic,
             onChooseDeviceMedia = { mediaPermission.request(it) },
         )
     }
@@ -626,10 +635,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                             favorited = favorited,
                             icon = {
                                 Icon(
-                                    if (root.isLibraryRole) {
-                                        Icons.AutoMirrored.Filled.LibraryBooks
-                                    } else {
-                                        Icons.Default.Folder
+                                    when {
+                                        root.treeUri == DEVICE_MUSIC_URI -> Icons.Default.MusicNote
+                                        root.isLibraryRole -> Icons.AutoMirrored.Filled.LibraryBooks
+                                        else -> Icons.Default.Folder
                                     },
                                     contentDescription = null,
                                 )
@@ -758,10 +767,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                                 },
                                 leadingContent = {
                                     Icon(
-                                        if (root.isLibraryRole) {
-                                            Icons.AutoMirrored.Filled.LibraryBooks
-                                        } else {
-                                            Icons.Default.Folder
+                                        when {
+                                            root.treeUri == DEVICE_MUSIC_URI -> Icons.Default.MusicNote
+                                            root.isLibraryRole -> Icons.AutoMirrored.Filled.LibraryBooks
+                                            else -> Icons.Default.Folder
                                         },
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,

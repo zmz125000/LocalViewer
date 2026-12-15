@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,6 +61,7 @@ fun LocalSourceAccessDialog(
     onChooseFolderMedia: (role: Int) -> Unit,
     onChooseFolderFiles: (role: Int) -> Unit,
     onChooseDeviceMedia: (role: Int) -> Unit,
+    onChooseDeviceMusic: (role: Int) -> Unit,
 ) {
     val isLibrary = role == LIBRARY_ROOT_ROLE_LIBRARY
     // Custom layout: one padding column so title aligns with option cards (default
@@ -91,6 +93,8 @@ fun LocalSourceAccessDialog(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
                         .fillMaxWidth()
                         .padding(top = 10.dp),
                 ) {
@@ -121,6 +125,15 @@ fun LocalSourceAccessDialog(
                             onChooseDeviceMedia(role)
                         },
                     )
+                    SourceAccessOption(
+                        icon = Icons.Default.MusicNote,
+                        title = stringResource(R.string.source_device_music_name),
+                        summary = stringResource(R.string.source_access_device_music_summary),
+                        onClick = {
+                            onDismiss()
+                            onChooseDeviceMusic(role)
+                        },
+                    )
                 }
                 Row(
                     modifier = Modifier
@@ -143,6 +156,7 @@ fun LocalSourceAccessDialog(
 fun AddMediaSourceDialog(
     onDismiss: () -> Unit,
     onChooseDeviceMedia: () -> Unit,
+    onChooseDeviceMusic: () -> Unit,
     onChooseSmb: () -> Unit,
     onChooseWebDav: () -> Unit,
     onChooseFolderMedia: () -> Unit,
@@ -193,6 +207,15 @@ fun AddMediaSourceDialog(
                         onClick = {
                             onDismiss()
                             onChooseDeviceMedia()
+                        },
+                    )
+                    SourceAccessOption(
+                        icon = Icons.Default.MusicNote,
+                        title = stringResource(R.string.add_device_music),
+                        summary = stringResource(R.string.source_access_device_music_summary),
+                        onClick = {
+                            onDismiss()
+                            onChooseDeviceMusic()
                         },
                     )
                     SourceAccessOption(
@@ -339,5 +362,18 @@ class MediaPermissionLauncher(
         } else {
             launcher.launch(MediaPermissions.required)
         }
+    }
+}
+
+@Composable
+internal fun rememberDeviceMusicRequest(onGranted: (Int) -> Unit, onDenied: () -> Unit): (Int) -> Unit {
+    val context = LocalContext.current
+    var role by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onGranted(role) else onDenied()
+    }
+    return { requestedRole ->
+        role = requestedRole
+        if (MediaPermissions.hasAudioAccess(context)) onGranted(role) else launcher.launch(MediaPermissions.audioPermission)
     }
 }
