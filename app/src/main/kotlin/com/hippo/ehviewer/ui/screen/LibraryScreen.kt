@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,9 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -50,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1036,8 +1041,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         if (canCollapseFavorites) setFavoritesPreviewExpanded(false) else setRecentPreviewExpanded(false)
     }
     TabReselectHandler(LibraryScreenDestination) {
-        if (canCollapseFavorites) setFavoritesPreviewExpanded(false)
-        if (canCollapseRecent) setRecentPreviewExpanded(false)
+        if (showMusic) {
+            searchBarOffsetY = 0
+            showMusic = false
+        } else {
+            if (canCollapseFavorites) setFavoritesPreviewExpanded(false)
+            if (canCollapseRecent) setRecentPreviewExpanded(false)
+            toggleLibrarySection()
+        }
     }
 
     BackHandler(enabled = showMusic) { showMusic = false }
@@ -1217,24 +1228,9 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             !showRecent &&
             !hasGalleries &&
             !hasVideos
-        CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
-            androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-                isRefreshing = false,
-                onRefresh = {
-                    searchBarOffsetY = 0
-                    showMusic = !showMusic
-                },
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                if (showMusic) {
-                    LibraryMusic(
-                        roots, listMode != 0, paddingValues, keyword, musicRefresh,
-                        scanHiddenFiles, manualHiddenItems, Modifier.nestedScroll(searchBarConnection),
-                        onClose = { showMusic = false },
-                        onAdd = { showAddMediaSource = true },
-                    )
-                    return@PullToRefreshBox
-                }
+        @Composable
+        fun VisualLibrary() {
+            Box(Modifier.fillMaxSize()) {
                 // Always keep the Lazy list/grid mounted so scroll state is not recreated when
                 // empty ↔ non-empty briefly flips (e.g. re-subscribe after pop back).
                 if (listMode == 0) {
@@ -1355,6 +1351,40 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 if (awaitingLibrary && (scanning || preparingList) && galleries.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularWavyProgressIndicator()
+                    }
+                }
+            }
+        }
+
+        val pullState = rememberPullToRefreshState()
+        CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+            PullToRefreshBox(
+                state = pullState,
+                isRefreshing = false,
+                onRefresh = {
+                    searchBarOffsetY = 0
+                    showMusic = !showMusic
+                },
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    Box(
+                        Modifier.matchParentSize().padding(top = paddingValues.calculateTopPadding()).clipToBounds(),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        PullToRefreshDefaults.Indicator(state = pullState, isRefreshing = false)
+                    }
+                },
+            ) {
+                Crossfade(targetState = showMusic, label = "Library music") { music ->
+                    if (music) {
+                        LibraryMusic(
+                            roots, listMode != 0, paddingValues, keyword, musicRefresh,
+                            scanHiddenFiles, manualHiddenItems, Modifier.nestedScroll(searchBarConnection),
+                            onClose = { showMusic = false },
+                            onAdd = { showAddMediaSource = true },
+                        )
+                    } else {
+                        VisualLibrary()
                     }
                 }
             }
