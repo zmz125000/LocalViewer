@@ -1,5 +1,10 @@
 package com.hippo.ehviewer.ui.screen
 
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +26,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -29,8 +38,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE
 import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
@@ -47,6 +58,7 @@ import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaStoreFs
 import com.hippo.ehviewer.library.MediaStoreVolumePath
+import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.PromotedMusic
 import com.hippo.ehviewer.library.externalStorageVolumeId
@@ -64,6 +76,7 @@ import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
+import com.hippo.ehviewer.ui.music.MusicFolder
 import com.hippo.ehviewer.ui.music.MusicTrack
 import com.hippo.ehviewer.ui.music.isMusic
 import com.hippo.ehviewer.ui.music.isPlaylist
@@ -122,7 +135,7 @@ private data class LibraryMusicRow(
     val id = files.first().file.path.toString() + (segment?.entry?.let { "#track:${it.ordinal}" } ?: "")
 }
 
-private data class LibrarySong(val file: BrowseChild, val folder: MusicFolderKey, val label: String, val cover: String?)
+internal data class LibrarySong(val file: BrowseChild, val folder: MusicFolderKey, val label: String, val cover: String?)
 
 // Match physical tracks across overlapping grants. Prefer SAF for sidecar artwork and CUEs.
 internal fun musicRootPrefix(tree: String): String? {
@@ -136,7 +149,7 @@ internal fun musicRootPrefix(tree: String): String? {
 
 private suspend fun librarySongs(roots: List<LibraryRootEntity>, hidden: Boolean, manual: Set<String>): List<LibrarySong> {
     val songs = linkedMapOf<String, LibrarySong>()
-    for (root in roots.filter { it.isLibraryRole }.sortedBy { it.treeUri == DEVICE_MUSIC_URI }) {
+    for (root in roots.sortedBy { it.treeUri == DEVICE_MUSIC_URI }) {
         val prefix = musicRootPrefix(root.treeUri)
         fun visible(relative: String) = hidden || !BrowseManualHidePersist.isPathHidden(BrowseFolderId.local(root.id, relative), manual)
         fun add(dir: String, files: List<BrowseChild>) {
@@ -197,29 +210,84 @@ private suspend fun librarySongs(roots: List<LibraryRootEntity>, hidden: Boolean
     }
 }
 
+internal class MusicCatalog {
+    var started by mutableStateOf(false)
+    var files by mutableStateOf<List<LibrarySong>?>(null)
+    val folders = mutableMapOf<Boolean, MusicFolder<LibrarySong>>()
+}
+
+// Owned by LibraryScreen so section switches can reuse the listing and completed tag scans.
 @Composable
-internal fun LibraryMusic(
+internal fun rememberMusicCatalog(
+    visible: Boolean,
     roots: List<LibraryRootEntity>,
-    grid: Boolean,
-    padding: PaddingValues,
-    query: String,
     refresh: Int,
     hidden: Boolean,
     manual: Set<String>,
+): MusicCatalog {
+    val sources = remember(roots) {
+        roots.filter { it.isLibraryRole && (it.treeUri == DEVICE_MUSIC_URI || !isMediaStoreRootUri(it.treeUri)) }
+    }
+    var revision by remember { mutableIntStateOf(0) }
+    val charset by Settings.ebookCharset.collectAsState()
+    val catalog = remember(sources, refresh, hidden, manual, revision, charset) { MusicCatalog() }
+    if (!visible && !catalog.started) return catalog
+    LaunchedEffect(catalog) {
+        catalog.started = true
+        catalog.files = withContext(Dispatchers.IO) { librarySongs(sources, hidden, manual) }
+    }
+    val live by Settings.libraryLiveUpdate.collectAsState()
+    val paused by MediaStoreWatch.pausedVolumes.collectAsState()
+    var missedUpdates by remember { mutableStateOf(false) }
+    if (live && paused.isEmpty() && sources.isNotEmpty()) {
+        val resolver = LocalContext.current.contentResolver
+        LifecycleResumeEffect(sources) {
+            // Notifications can be missed while the observer is detached.
+            if (missedUpdates) {
+                missedUpdates = false
+                revision++
+            }
+            val handler = Handler(Looper.getMainLooper())
+            val invalidate = Runnable { revision++ }
+            val observer = object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean) {
+                    handler.removeCallbacks(invalidate)
+                    handler.postDelayed(invalidate, 800L)
+                }
+            }
+            val uris = sources.mapNotNull { root ->
+                Uri.parse(root.treeUri).takeIf { it.scheme == "content" }
+            } + MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            for (uri in uris) {
+                runCatching { resolver.registerContentObserver(uri, true, observer) }
+                    .onFailure { logcat("LibraryMusic", it) }
+            }
+            onPauseOrDispose {
+                missedUpdates = true
+                handler.removeCallbacks(invalidate)
+                resolver.unregisterContentObserver(observer)
+            }
+        }
+    }
+    return catalog
+}
+
+@Composable
+internal fun LibraryMusic(
+    catalog: MusicCatalog,
+    grid: Boolean,
+    padding: PaddingValues,
+    query: String,
     modifier: Modifier,
     onAdd: () -> Unit,
 ) {
-    val files by produceState<List<LibrarySong>?>(null, roots, refresh, hidden, manual) {
-        value = null
-        value = withContext(Dispatchers.IO) { librarySongs(roots, hidden, manual) }
-    }
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var byArtist by rememberSaveable { mutableStateOf(false) }
     var artistId by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = artistId != null) { artistId = null }
     Crossfade(targetState = groupByAlbum, label = "Library album grouping") { grouped ->
         LibraryMusicContent(
-            files, grid, padding, query, modifier, grouped, byArtist, artistId,
+            catalog, grid, padding, query, modifier, grouped, byArtist, artistId,
             onHeaderClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
             onToggleGrouping = { groupByAlbum = !groupByAlbum },
             onOpenArtist = { artistId = it },
@@ -230,7 +298,7 @@ internal fun LibraryMusic(
 
 @Composable
 private fun LibraryMusicContent(
-    files: List<LibrarySong>?,
+    catalog: MusicCatalog,
     grid: Boolean,
     padding: PaddingValues,
     query: String,
@@ -244,7 +312,9 @@ private fun LibraryMusicContent(
     onAdd: () -> Unit,
 ) {
     var scanning by remember { mutableStateOf(false) }
-    val music = rememberMusicFolder(
+    val files = catalog.files
+    val cached = remember(catalog, groupByAlbum) { catalog.folders[groupByAlbum] }
+    val music = cached ?: rememberMusicFolder(
         onScanning = { scanning = it },
         folderKey = null,
         files = files.orEmpty(),
@@ -261,7 +331,10 @@ private fun LibraryMusicContent(
         modified = { it.file.lastModifiedMs },
         fileFolder = { it.folder },
     )
-    var album by remember(files, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
+    if (cached == null && files != null && !music.awaitingInitialSort) {
+        SideEffect { catalog.folders[groupByAlbum] = music }
+    }
+    var album by remember(catalog, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
     val albumState = rememberLazyGridState()
     val artistsState = rememberLazyGridState()
     val artistState = androidx.compose.runtime.key(artistId) { rememberLazyGridState() }

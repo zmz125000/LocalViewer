@@ -352,6 +352,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
     val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
+    val musicCatalog = rememberMusicCatalog(showMusic, roots, musicRefresh, scanHiddenFiles, manualHiddenItems)
     val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
         manualHiddenItems
     } else {
@@ -1068,7 +1069,10 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         },
         trailingIcon = {
             IconButton(
-                onClick = { if (showMusic) musicRefresh++ else refresh() },
+                onClick = {
+                    musicRefresh++
+                    if (showMusic) MediaStoreWatch.resumeAfterManualRefresh() else refresh()
+                },
                 enabled = !scanning && !refreshing,
                 shapes = IconButtonDefaults.shapes(),
             ) {
@@ -1397,8 +1401,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     if (music) {
                         CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
                             LibraryMusic(
-                                roots, listMode != 0, if (listMode == 0) listPadding else paddingValues, keyword, musicRefresh,
-                                scanHiddenFiles, manualHiddenItems, Modifier.nestedScroll(searchBarConnection),
+                                musicCatalog, listMode != 0, if (listMode == 0) listPadding else paddingValues, keyword,
+                                Modifier.nestedScroll(searchBarConnection),
                                 onAdd = { showAddMediaSource = true },
                             )
                         }
