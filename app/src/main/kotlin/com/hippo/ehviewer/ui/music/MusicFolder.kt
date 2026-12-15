@@ -4,6 +4,7 @@ import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -139,6 +140,16 @@ internal fun rememberTags(track: MusicTrack, enabled: Boolean = true, priority: 
     }
     val untitled = track.untitledCueNumber() ?: return tags
     return tags.copy(title = stringResource(R.string.music_track_number, untitled), number = null)
+}
+
+@Composable
+internal fun BoxScope.MusicCoverBadge(disc: Boolean) {
+    Icon(
+        if (disc) painterResource(R.drawable.ic_music_cd) else rememberVectorPainter(Icons.AutoMirrored.Filled.QueueMusic),
+        tint = GridCoverCaptionColor,
+        contentDescription = null,
+        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
+    )
 }
 
 @Composable
@@ -620,12 +631,7 @@ internal fun MusicCell(
                     if (embedded == null && open != null && queue.isNotEmpty()) {
                         com.hippo.ehviewer.ui.main.GridCountBadge(queue.size.toString(), Modifier.align(Alignment.TopEnd))
                     } else if (playlist || embedded != null) {
-                        Icon(
-                            if (embedded != null || track.isDisc) painterResource(R.drawable.ic_music_cd) else rememberVectorPainter(Icons.AutoMirrored.Filled.QueueMusic),
-                            tint = GridCoverCaptionColor,
-                            contentDescription = null,
-                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),
-                        )
+                        MusicCoverBadge(embedded != null || track.isDisc)
                     }
                 }
             },

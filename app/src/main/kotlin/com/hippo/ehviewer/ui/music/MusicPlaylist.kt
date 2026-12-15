@@ -279,7 +279,8 @@ internal fun MusicTrack.resolvePlaylist(siblings: List<MusicTrack>, entries: Lis
     require(tracks.isNotEmpty())
     val fallback = name.substringBeforeLast('.')
     val title = if (extension == "cue") MusicTags().albumTitle(fallback, tracks.first().entry) else fallback
-    return MusicAlbum(title, tracks.map { it.copy(playlist = this) })
+    val playlist = if (extension == "cue" && !singleFileCue(entries)) copy(multiFileCue = true) else this
+    return MusicAlbum(title, tracks.map { it.copy(playlist = playlist) })
 }
 
 private fun MusicTrack.resolveSong(path: String): BrowseCover? {

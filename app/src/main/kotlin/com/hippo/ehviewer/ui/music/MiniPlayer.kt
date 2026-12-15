@@ -48,6 +48,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Slider
@@ -286,6 +287,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (track == null) 4.dp else 12.dp, bottom = 4.dp)) {
             if (track == null) {
+                if (player.loadingAlbum || (expanded && !shelf && player.showAlbums && albums == null)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
                 AnimatedVisibility(visible = expanded && (shelf || player.showAlbums), modifier = Modifier.weight(1f, fill = false)) {
                     AnimatedContent(
                         targetState = if (shelf) PlayerList.Music else PlayerList.History,
@@ -296,10 +300,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         if (list == PlayerList.Music) {
                             MusicShelf(player, listModifier)
                         } else {
-                            val rows = albums
-                            if (rows == null) {
-                                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                            } else {
+                            albums?.let { rows ->
                                 AlbumHistoryList(player, rows, listModifier, historyListState, historyGridState)
                             }
                         }
@@ -404,7 +405,10 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         if (list == PlayerList.Music) {
                             MusicShelf(player, listModifier)
                         } else if (list == PlayerList.History) {
-                            AlbumHistoryList(player, requireNotNull(albums), listModifier, historyListState, historyGridState)
+                            Column {
+                                if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                AlbumHistoryList(player, requireNotNull(albums), listModifier, historyListState, historyGridState)
+                            }
                         } else {
                             BoxWithConstraints(listModifier) {
                                 val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }

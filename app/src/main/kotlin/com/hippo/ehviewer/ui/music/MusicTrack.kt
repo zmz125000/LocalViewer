@@ -35,6 +35,7 @@ internal data class MusicTrack(
     val playlist: MusicTrack? = null,
     val folderKey: com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey? = null,
     val preferEmbedded: Boolean = false,
+    val multiFileCue: Boolean = false,
 ) {
     val useFolderCover get() = cover != null && !preferEmbedded
 

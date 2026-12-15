@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.music
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,6 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,7 +67,6 @@ internal fun AlbumHistoryList(
     )
 
     Column(modifier) {
-        if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (rows.isEmpty()) Text(stringResource(R.string.music_no_albums))
         if (Settings.musicHistoryGrid.collectAsState().value) {
             val gap = GalleryGridDefaults.gutter()
@@ -81,17 +80,24 @@ internal fun AlbumHistoryList(
             ) {
                 items(rows, key = { it.gid }) { album ->
                     val title = album.title ?: LocalHistory.fileNameOfHistory(album)
-                    Column(albumClick(album, grid = true)) {
-                        MusicArt(
-                            rememberHistoryCoverKey(album),
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)),
-                            cover = null,
-                        )
+                    Column {
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).combinedClickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = { player.loadAlbum(album) },
+                                onLongClickLabel = stringResource(R.string.music_append_album),
+                                onLongClick = { player.loadAlbum(album, append = true) },
+                            ),
+                        ) {
+                            MusicArt(rememberHistoryCoverKey(album), Modifier.matchParentSize(), cover = null)
+                            album.musicDiscBadge()?.let { MusicCoverBadge(it) }
+                        }
                         MusicGridCaption(
                             title.substringBeforeLast(" · "),
                             title.substringAfterLast(" · ", ""),
                             TextAlign.Center,
-                            Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = captionBelowNameHeight()),
+                            Modifier.fillMaxWidth().then(albumClick(album, grid = true)).padding(top = 4.dp).heightIn(min = captionBelowNameHeight()),
                             mode = MusicCaptionMode.TwoLines,
                         )
                     }

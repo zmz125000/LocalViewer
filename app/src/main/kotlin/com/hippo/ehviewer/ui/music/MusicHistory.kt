@@ -32,6 +32,19 @@ internal fun MusicTrack.folderTarget(): LocalHistoryTarget = when (val location 
     else -> error("Unsupported music source")
 }
 
+private const val MULTI_FILE_CUE = "music:multi-file-cue"
+
+internal fun GalleryInfo.musicDiscBadge(): Boolean? {
+    val name = LocalHistory.fileNameOfHistory(this)
+    return when {
+        name.endsWith(".cue", true) -> MULTI_FILE_CUE !in simpleTags.orEmpty()
+        name.endsWith(".iso", true) -> true
+        isPlaylist(name) -> false
+        title.orEmpty().endsWith(" (cue)") -> true
+        else -> null
+    }
+}
+
 internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
     val target = folderTarget()
     val tags = if (streamUrl == null) copy(entry = null, playlist = null).readTags(ProbePriority.Playback) else MusicTags()
@@ -52,7 +65,10 @@ internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
             playlist.name
         }
         return LocalHistory.musicAlbumInfo(target, title, "playlist:${playlist.name}")
-            .apply { thumbKey = artwork }
+            .apply {
+                thumbKey = artwork
+                if (playlist.multiFileCue) simpleTags = listOf(MULTI_FILE_CUE)
+            }
     }
     val parent = when (target) {
         is LocalHistoryTarget.LocalFile -> target.path
