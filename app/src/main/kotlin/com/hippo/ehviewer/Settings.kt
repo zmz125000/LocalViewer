@@ -761,6 +761,7 @@ object Settings : DataStorePreferences(null) {
      */
     val librarySortMode = intPref("library_sort_mode", 1)
     internal val libraryGroupByAlbum = boolPref("library_group_by_album", true)
+    internal val libraryMusicByArtist = boolPref("library_music_by_artist", false)
     internal val libraryMusicSort = intPref("library_music_sort", 0)
 
     /**

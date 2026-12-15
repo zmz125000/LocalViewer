@@ -364,7 +364,7 @@ internal fun LibraryMusic(
         }
     }
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
-    var byArtist by rememberSaveable { mutableStateOf(false) }
+    var byArtist by Settings.libraryMusicByArtist.asMutableState()
     var artistId by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = artistId != null) { artistId = null }
     Crossfade(targetState = groupByAlbum, label = "Library album grouping") { grouped ->
