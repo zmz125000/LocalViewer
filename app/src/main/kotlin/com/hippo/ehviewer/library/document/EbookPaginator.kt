@@ -122,11 +122,22 @@ internal object EbookPaginator {
         return content / style.fontFraction.coerceAtLeast(0.01f)
     }
 
+    fun seamlessTopInset(page: EbookPage, style: EbookStyle): Float = if (page.startsChapter) {
+        style.verticalMargin.coerceIn(0f, 0.45f) / style.pageAspect.coerceIn(0.25f, 2.8f)
+    } else {
+        0f
+    }
+
     // Keep page boundaries and anchors intact, including paragraph spacers split across pages.
     fun textPageAspect(page: EbookPage, style: EbookStyle, seamless: Boolean): Float {
         if (!seamless) return style.pageAspect.coerceIn(0.25f, 2.8f)
         val heightEm = page.lines.fold(0f) { total, line -> total + line.heightEm }
-        return 1f / (heightEm.coerceAtLeast(0.01f) * style.fontFraction)
+        // Heights are fractions of page width, including margins on shortened pages.
+        val height = heightEm.coerceAtLeast(0.01f) * style.fontFraction + seamlessTopInset(page, style)
+        if (!page.endsChapter) return 1f / height
+        val fullHeight = 1f / style.pageAspect.coerceIn(0.25f, 2.8f)
+        val bottom = fullHeight * style.verticalMargin.coerceIn(0f, 0.45f)
+        return 1f / max(fullHeight, height + bottom)
     }
 
     fun contentHeightEm(style: EbookStyle = EbookStyle.DEFAULT): Float {
@@ -335,12 +346,13 @@ internal object EbookPaginator {
         budget: Float,
         pages: MutableList<EbookPage>,
     ) {
+        val firstPage = pages.size
         val chunk = ArrayList<EbookLine>()
         var used = 0f
-        fun flush() {
+        fun flush(last: Boolean = false) {
             if (chunk.isEmpty()) return
             val offset = chunk.firstOrNull { it.text.isNotEmpty() }?.offset ?: chunk.first().offset
-            pages += EbookPage(chunk.toList(), chapterIndex, offset)
+            pages += EbookPage(chunk.toList(), chapterIndex, offset, startsChapter = pages.size == firstPage, endsChapter = last)
             chunk.clear()
             used = 0f
         }
@@ -355,7 +367,7 @@ internal object EbookPaginator {
             chunk += line
             used += h
         }
-        flush()
+        flush(last = true)
     }
 
     private class ParaFlags(val index: Int, val quote: Int, val codeLine: Boolean, val bookAlign: Int)
@@ -650,4 +662,6 @@ internal data class EbookPage(
     val charOffset: Int = 0,
     /** 0 = a full-page picture whose aspect is read from the image. */
     val aspect: Float = EbookPaginator.ASPECT,
+    val startsChapter: Boolean = false,
+    val endsChapter: Boolean = false,
 )

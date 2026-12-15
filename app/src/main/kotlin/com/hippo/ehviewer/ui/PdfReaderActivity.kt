@@ -1587,7 +1587,7 @@ private fun drawEbookPage(
     val w = bitmap.width.toFloat().coerceAtLeast(1f)
     val h = bitmap.height.toFloat().coerceAtLeast(1f)
     val padX = w * style.margin
-    val padY = if (colors.seamless) 0f else h * style.verticalMargin
+    val padY = if (colors.seamless) w * EbookPaginator.seamlessTopInset(page, style) else h * style.verticalMargin
     val contentW = (w - 2f * padX).coerceAtLeast(1f)
     val fontSize = w * style.fontFraction
     val baseFace = ebookTypeface(colors.font)
