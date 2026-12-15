@@ -18,6 +18,8 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
+import com.hippo.ehviewer.library.videothumb.AVI_HEADER_BYTES
+import com.hippo.ehviewer.library.videothumb.deferAviIndex
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -86,16 +88,20 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
     private lateinit var output: ExtractorOutput
     private val tracks = mutableMapOf<Int, TrackOutput>()
     private var handle = 0L
+    private var deferredIndex = false
     private var seekUs = -1L
     private var input: ExtractorInput? = null
     private var probe: DataSource? = null
     private var probePosition = -1L
 
     override fun sniff(input: ExtractorInput): Boolean {
-        val bytes = ByteArray(12)
+        val bytes = ByteArray(if (input.length >= AVI_HEADER_BYTES) AVI_HEADER_BYTES else 12)
         if (!input.peekFully(bytes, 0, bytes.size, true)) return false
         if (!FfmpegLibrary.isAvailable()) return false
-        if (hasLegacyVideoHeader(bytes)) return true
+        if (hasLegacyVideoHeader(bytes)) {
+            deferredIndex = deferAviIndex(bytes)
+            return true
+        }
         val quickTime = when (String(bytes, 4, 4, Charsets.US_ASCII)) {
             "ftyp" -> String(bytes, 8, 4, Charsets.US_ASCII) == "qt  "
             "wide", "mdat", "moov" -> true
@@ -148,7 +154,8 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
         val position = try {
             if (handle == 0L) {
                 val info = LongArray(2)
-                handle = open(input.length, info)
+                handle = open(if (deferredIndex && seekUs < 0) C.LENGTH_UNSET.toLong() else input.length, info)
+                if (seekUs >= 0) deferredIndex = false
                 if (handle == 0L) throw IOException("No supported video stream")
                 val duration = info[0].takeIf { it > 0 } ?: C.TIME_UNSET
                 val canSeek = input.length > 0 && duration > 0
@@ -162,6 +169,13 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
                 output.endTracks()
                 info[1]
             } else {
+                if (deferredIndex && seekUs >= 0) {
+                    val indexed = open(input.length, LongArray(2))
+                    if (indexed == 0L) throw IOException("Cannot open AVI index")
+                    close(handle)
+                    handle = indexed
+                    deferredIndex = false
+                }
                 readPacket(handle, seekUs).also { seekUs = -1 }
             }
         } finally {
@@ -209,8 +223,10 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
     }
 
     private fun track(id: Int, video: Boolean, codec: String, first: Int, second: Int, extra: ByteArray, language: String, aspect: Float) {
+        if (id in tracks) return // Reopening with the AVI index keeps the same tracks.
         val format = Format.Builder().setId(id).setLanguage(language.ifEmpty { null })
-        if (extra.isNotEmpty()) format.setInitializationData(listOf(extra))
+        // AVI stores MPEGLAYER3WAVEFORMAT fields here, not MP3 codec initialization data.
+        if (extra.isNotEmpty() && codec != "mp3") format.setInitializationData(listOf(extra))
         if (video) {
             format.setSampleMimeType("video/x-lv-$codec").setWidth(first).setHeight(second).setPixelWidthHeightRatio(aspect)
         } else {
