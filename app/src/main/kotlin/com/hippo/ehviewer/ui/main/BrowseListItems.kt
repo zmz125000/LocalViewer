@@ -145,7 +145,7 @@ import okio.Path
 private const val BROWSE_LIST_SEP = " · "
 
 /** Glyph in the 56.dp list leading slot when there is no cover thumb. */
-val BrowseListLeadingIconSize = 42.dp
+val BrowseListLeadingIconSize = 28.dp
 
 /** Placeholder glyph in grid cells when there is no cover thumb. */
 val BrowseGridPlaceholderIconSize = 42.dp
