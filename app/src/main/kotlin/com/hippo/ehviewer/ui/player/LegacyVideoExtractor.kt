@@ -7,6 +7,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.NalUnitUtil
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
@@ -14,10 +15,14 @@ import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.MpegAudioUtil
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
+import com.hippo.ehviewer.library.videothumb.AVI_HEADER_BYTES
+import com.hippo.ehviewer.library.videothumb.TsIndex
+import com.hippo.ehviewer.library.videothumb.deferAviIndex
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -32,6 +37,19 @@ internal fun hasLegacyVideoHeader(bytes: ByteArray): Boolean {
         -> true
         else -> magic ushr 8 == 0x464c56 // FLV
     }
+}
+
+// AVI CBR chunks can start mid-frame, especially after a seek. FFmpeg's MP3
+// parser may return the leftover bytes and the first complete frame together.
+internal fun mp3FrameOffset(packet: ByteArray): Int {
+    val data = ByteBuffer.wrap(packet)
+    for (offset in 0..packet.size - 4) {
+        val header = data.getInt(offset)
+        if (header and 0xffe60000.toInt() != 0xffe20000.toInt()) continue
+        val size = MpegAudioUtil.getFrameSize(header)
+        if (size > 0 && (size == packet.size - offset || offset == 0 && size < packet.size)) return offset
+    }
+    return -1
 }
 
 private val movPath = listOf("moov", "trak", "mdia", "minf", "stbl", "stsd")
@@ -79,23 +97,65 @@ internal fun legacyMovVideo(length: Long, read: (Long, Int) -> ByteArray?): Bool
     return scan(0, length, 0) == true
 }
 
+// Transport streams carry Annex B parameter sets, often only in the first key packet.
+// MediaCodec needs separate, four-byte-prefixed SPS and PPS buffers after a flush.
+internal fun avchdInitializationData(data: ByteArray): List<ByteArray>? {
+    var sps: ByteArray? = null
+    var pps: ByteArray? = null
+    val prefixFlags = BooleanArray(3)
+    var start = NalUnitUtil.findNalUnit(data, 0, data.size, prefixFlags)
+    while (start + 3 < data.size) {
+        val type = NalUnitUtil.getNalUnitType(data, start)
+        if (type == NalUnitUtil.H264_NAL_UNIT_TYPE_IDR || type == NalUnitUtil.H264_NAL_UNIT_TYPE_NON_IDR) break
+        val next = NalUnitUtil.findNalUnit(data, start + 3, data.size, prefixFlags)
+        if (type == NalUnitUtil.H264_NAL_UNIT_TYPE_SPS || type == NalUnitUtil.H264_NAL_UNIT_TYPE_PPS) {
+            var end = next
+            while (end > start + 3 && data[end - 1] == 0.toByte()) end--
+            val unit = byteArrayOf(0) + data.copyOfRange(start, end)
+            if (type == NalUnitUtil.H264_NAL_UNIT_TYPE_SPS) sps = unit else pps = unit
+            if (sps != null && pps != null) return listOf(sps, pps)
+        }
+        start = next
+    }
+    return null
+}
+
 /** Sequential packets come from Media3. Only synchronous libavformat index probes need a second range. */
 @Keep
 @UnstableApi
-internal class LegacyVideoExtractor(private val uri: Uri, private val sources: DataSource.Factory) : Extractor {
+internal class LegacyVideoExtractor(
+    private val uri: Uri,
+    private val sources: DataSource.Factory,
+    private val softwareAvchd: Boolean = false,
+) : Extractor {
+    private val pendingAvchd = mutableMapOf<Int, Format>()
     private lateinit var output: ExtractorOutput
     private val tracks = mutableMapOf<Int, TrackOutput>()
+    private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
+    private var avchd = false
+    private var deferredIndex = false
     private var seekUs = -1L
     private var input: ExtractorInput? = null
     private var probe: DataSource? = null
     private var probePosition = -1L
 
     override fun sniff(input: ExtractorInput): Boolean {
-        val bytes = ByteArray(12)
+        val bytes = ByteArray(if (input.length >= AVI_HEADER_BYTES) AVI_HEADER_BYTES else 12)
         if (!input.peekFully(bytes, 0, bytes.size, true)) return false
         if (!FfmpegLibrary.isAvailable()) return false
-        if (hasLegacyVideoHeader(bytes)) return true
+        if (hasLegacyVideoHeader(bytes)) {
+            deferredIndex = deferAviIndex(bytes)
+            return true
+        }
+        if (bytes[4] == 0x47.toByte() && input.length >= 5 * 192) {
+            val head = ByteArray(minOf(input.length, 512L * 192).toInt())
+            input.resetPeekPosition()
+            input.peekFully(head, 0, head.size)
+            input.resetPeekPosition()
+            avchd = TsIndex.isClockedAvchd(head)
+            if (avchd) return true
+        }
         val quickTime = when (String(bytes, 4, 4, Charsets.US_ASCII)) {
             "ftyp" -> String(bytes, 8, 4, Charsets.US_ASCII) == "qt  "
             "wide", "mdat", "moov" -> true
@@ -148,7 +208,8 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
         val position = try {
             if (handle == 0L) {
                 val info = LongArray(2)
-                handle = open(input.length, info)
+                handle = open(if (deferredIndex && seekUs < 0) C.LENGTH_UNSET.toLong() else input.length, info)
+                if (seekUs >= 0) deferredIndex = false
                 if (handle == 0L) throw IOException("No supported video stream")
                 val duration = info[0].takeIf { it > 0 } ?: C.TIME_UNSET
                 val canSeek = input.length > 0 && duration > 0
@@ -162,6 +223,13 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
                 output.endTracks()
                 info[1]
             } else {
+                if (deferredIndex && seekUs >= 0) {
+                    val indexed = open(input.length, LongArray(2))
+                    if (indexed == 0L) throw IOException("Cannot open AVI index")
+                    close(handle)
+                    handle = indexed
+                    deferredIndex = false
+                }
                 readPacket(handle, seekUs).also { seekUs = -1 }
             }
         } finally {
@@ -180,7 +248,11 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
     }
 
     override fun seek(position: Long, timeUs: Long) {
-        seekUs = if (handle == 0L && timeUs == 0L) -1L else timeUs
+        seekUs = when {
+            handle == 0L && timeUs == 0L -> -1L
+            avchd -> (timeUs - TS_PREROLL_US).coerceAtLeast(0)
+            else -> timeUs
+        }
     }
 
     override fun release() {
@@ -209,8 +281,10 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
     }
 
     private fun track(id: Int, video: Boolean, codec: String, first: Int, second: Int, extra: ByteArray, language: String, aspect: Float) {
+        if (id in tracks) return // Reopening with the AVI index keeps the same tracks.
         val format = Format.Builder().setId(id).setLanguage(language.ifEmpty { null })
-        if (extra.isNotEmpty()) format.setInitializationData(listOf(extra))
+        // AVI stores MPEGLAYER3WAVEFORMAT fields here, not MP3 codec initialization data.
+        if (extra.isNotEmpty() && codec != "mp3") format.setInitializationData(listOf(extra))
         if (video) {
             format.setSampleMimeType("video/x-lv-$codec").setWidth(first).setHeight(second).setPixelWidthHeightRatio(aspect)
         } else {
@@ -222,7 +296,10 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
                     format.setPcmEncoding(C.ENCODING_PCM_16BIT)
                     MimeTypes.AUDIO_RAW
                 }
-                "mp3" -> MimeTypes.AUDIO_MPEG
+                "mp3" -> {
+                    mp3Tracks.add(id)
+                    MimeTypes.AUDIO_MPEG
+                }
                 "aac" -> MimeTypes.AUDIO_AAC
                 "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
                 else -> return
@@ -230,14 +307,37 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
             format.setSampleMimeType(mime).setSampleRate(first).setChannelCount(second)
         }
         val track = output.track(id, if (video) C.TRACK_TYPE_VIDEO else C.TRACK_TYPE_AUDIO)
-        track.format(format.build())
         tracks[id] = track
+        if (video && avchd && codec == "h264" && !softwareAvchd) {
+            val initialization = avchdInitializationData(extra)
+            if (initialization == null) {
+                pendingAvchd[id] = format.build()
+                return
+            }
+            format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
+        }
+        track.format(format.build())
     }
 
     private fun sample(id: Int, timeUs: Long, key: Boolean, bytes: ByteArray) {
         val track = tracks[id] ?: return
-        track.sampleData(ParsableByteArray(bytes), bytes.size)
-        track.sampleMetadata(timeUs, if (key) C.BUFFER_FLAG_KEY_FRAME else 0, bytes.size, 0, null)
+        pendingAvchd[id]?.let { fallback ->
+            if (!key) return
+            pendingAvchd.remove(id)
+            val initialization = avchdInitializationData(bytes)
+            track.format(
+                if (initialization == null) fallback else fallback.buildUpon()
+                    .setId("avchd-$id")
+                    .setSampleMimeType(MimeTypes.VIDEO_H264)
+                    .setInitializationData(initialization)
+                    .build(),
+            )
+        }
+        val offset = if (id in mp3Tracks) mp3FrameOffset(bytes) else 0
+        if (offset < 0) return
+        val size = bytes.size - offset
+        track.sampleData(ParsableByteArray(bytes).apply { setPosition(offset) }, size)
+        track.sampleMetadata(timeUs, if (key) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
     }
 
     private external fun open(size: Long, info: LongArray): Long

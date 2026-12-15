@@ -156,6 +156,7 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import eu.kanade.tachiyomi.ui.reader.PageIndicatorText
 import eu.kanade.tachiyomi.ui.reader.ReaderAppBars
 import eu.kanade.tachiyomi.ui.reader.ReaderPageSheetMeta
+import eu.kanade.tachiyomi.ui.reader.collapseReaderPlayerOnOutsideInput
 import eu.kanade.tachiyomi.ui.reader.setting.PageTransitionType
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.SlideshowPlaybackMode
@@ -1093,7 +1094,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
         ).focusRequester(focusRequester).focusable().readerKeepScreenOn(
             mode = keepScreenOnMode,
             forceOn = slideshow && slideshowKeepScreenOn,
-        ),
+        ).collapseReaderPlayerOnOutsideInput(appbarVisible),
     ) {
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()

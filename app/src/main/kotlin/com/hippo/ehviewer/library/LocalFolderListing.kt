@@ -444,9 +444,10 @@ object LocalFolderListing {
     suspend fun listDirectoryUncachedRemote(
         dir: Path,
         preferMediaStore: Boolean,
+        showHidden: Boolean = Settings.browseShowHiddenFiles.value,
     ): List<BrowseEntryRemote> {
         val children = listChildrenRemote(dir, preferMediaStore)
-        return classifyDirectoryChildren(dir, preferMediaStore, children)
+        return classifyDirectoryChildren(dir, preferMediaStore, children, deepScanHidden = showHidden)
     }
 
     internal suspend fun listDirectorySlim(
@@ -481,7 +482,8 @@ object LocalFolderListing {
         } else {
             emptySet()
         }
-        val deepHidden = if (Settings.browseShowHiddenFiles.value) {
+        val showHidden = BrowseHiddenFilesPersist.effective(BrowseFolderId.local(rootId, relativeDir))
+        val deepHidden = if (showHidden) {
             hiddenDirectoriesNeedingDeepScan(retained, children)
         } else {
             emptyList()
@@ -539,7 +541,7 @@ object LocalFolderListing {
         val addedEntries = if (toClassify.isEmpty()) {
             emptyList()
         } else {
-            classifyDirectoryChildren(dir, preferMediaStore, toClassify, zipInteriors)
+            classifyDirectoryChildren(dir, preferMediaStore, toClassify, zipInteriors, showHidden)
         }
         val merged = mergeRemoteDirectorySlimRefresh(retained, effectivePlan, addedEntries)
         val reconciled = if (preserveCachedFiles) {
@@ -652,8 +654,8 @@ object LocalFolderListing {
         preferMediaStore: Boolean,
         children: List<RemoteChild>,
         zipInteriors: MutableMap<String, List<BrowseEntryRemote>>? = null,
+        deepScanHidden: Boolean,
     ): List<BrowseEntryRemote> {
-        val deepScanHidden = Settings.browseShowHiddenFiles.value
         // Dot folders stay tag-only while Hidden files is off. The toggle peeks them
         // so a SAF `.folder` is a real directory, not a shell the content mode drops.
         val dirsToPeek = children.filter { c ->
@@ -874,6 +876,7 @@ object LocalFolderListing {
                 preferMediaStore,
                 children,
                 zipInteriors,
+                BrowseHiddenFilesPersist.effective(BrowseFolderId.local(rootId, dirKey)),
             )
             val fromRam = preferCompleteFolderGalleries(shallowMerged, deep)
             val stored = persistFinishedListing(

@@ -31,6 +31,9 @@ fixture ts mpeg2video mp2 -f mpegts
     -t 1 -vf setsar=16/15 -c:v dvvideo -threads:v 1 -pix_fmt yuv420p "$LV_THUMB_SAMPLES/test.dv.mov"
 fixture wmv wmv2 wmav2
 fixture avi mpeg4 mp3
+"${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i testsrc2=size=160x120:rate=30 \
+    -f lavfi -i sine=frequency=440:sample_rate=44100 -t 427 -c:v mpeg4 -vtag DIVX \
+    -enc_time_base:v 1:1000 -fps_mode passthrough -c:a libmp3lame "$LV_THUMB_SAMPLES/test.sparse.avi"
 fixture mjpg.avi mjpeg pcm_s16le -threads:v 1
 fixture mov libx264 aac -profile:v baseline -level:v 3.0
 # Reproduce a High@1.3 container header around a Baseline@3 AVC stream.

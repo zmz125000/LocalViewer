@@ -2,11 +2,31 @@ package com.hippo.ehviewer.ui.player
 
 import com.hippo.ehviewer.library.videothumb.isHigh10Avc
 import java.nio.ByteBuffer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LegacyVideoExtractorTest {
+    @Test
+    fun splitsAvchdParameterSetsBeforePicture() {
+        val packet = byteArrayOf(0, 0, 1, 9, 16, 0, 0, 1, 103, 100, 0, 0, 0, 1, 104, 12, 0, 0, 1, 101, 42)
+        val config = checkNotNull(avchdInitializationData(packet))
+        assertTrue(config[0].contentEquals(byteArrayOf(0, 0, 0, 1, 103, 100)))
+        assertTrue(config[1].contentEquals(byteArrayOf(0, 0, 0, 1, 104, 12)))
+        assertEquals(null, avchdInitializationData(packet.copyOf(10)))
+        assertEquals(null, avchdInitializationData(byteArrayOf()))
+    }
+
+    @Test
+    fun recoversMp3FrameAfterMidChunkAviSeek() {
+        val frame = ByteBuffer.allocate(418).putInt(0xfffb9264.toInt()).array()
+        assertEquals(0, mp3FrameOffset(frame))
+        assertEquals(250, mp3FrameOffset(ByteArray(250) + frame))
+        assertEquals(-1, mp3FrameOffset(frame.copyOf(417)))
+        assertEquals(-1, mp3FrameOffset(ByteArray(3)))
+    }
+
     @Test
     fun movProbeSkipsMediaAndAudioBeforeVideo() {
         fun box(tag: String, data: ByteArray): ByteArray = ByteBuffer.allocate(8 + data.size)

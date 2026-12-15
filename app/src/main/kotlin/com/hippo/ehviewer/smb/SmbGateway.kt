@@ -2477,7 +2477,7 @@ object SmbGateway {
         } else {
             emptySet()
         }
-        val deepHidden = if (com.hippo.ehviewer.Settings.browseShowHiddenFiles.value) {
+        val deepHidden = if (com.hippo.ehviewer.library.BrowseHiddenFilesPersist.effective(com.hippo.ehviewer.library.BrowseFolderId.smb(source.id, relativeDir))) {
             hiddenDirectoriesNeedingDeepScan(retained, children)
         } else {
             emptyList()
@@ -2552,7 +2552,7 @@ object SmbGateway {
         zipInteriors: MutableMap<String, List<BrowseEntryRemote>>? = null,
         onPartial: (suspend (List<BrowseEntryRemote>) -> Unit)? = null,
     ): List<BrowseEntryRemote> {
-        val deepScanHidden = com.hippo.ehviewer.Settings.browseShowHiddenFiles.value
+        val deepScanHidden = com.hippo.ehviewer.library.BrowseHiddenFilesPersist.effective(com.hippo.ehviewer.library.BrowseFolderId.smb(source.id, relativeDir))
         // Dot folders stay tag-only while Hidden files is off. The toggle peeks them
         // so a `.folder` (and its subdirs) get a real classify, not an Empty shell.
         val dirsToPeek = children.filter { c ->
@@ -3000,7 +3000,13 @@ object SmbGateway {
         source: SmbSourceEntity,
         password: String,
         relativeDir: String,
-    ): List<String> = withIOContext {
+    ): List<String> = listChildFiles(source, password, relativeDir).map { it.name }
+
+    suspend fun listChildFiles(
+        source: SmbSourceEntity,
+        password: String,
+        relativeDir: String,
+    ): List<RemoteChild> = withIOContext {
         if (isServerRootSource(source) && relativeDir.isBlank()) return@withIOContext emptyList()
         // Virtual zip-as-dir paths are never real SMB directories.
         if (ZipAsDirListing.splitZipBrowsePath(relativeDir) != null) return@withIOContext emptyList()
@@ -3009,7 +3015,6 @@ object SmbGateway {
             listChildren(share, loc.pathInShare)
                 .asSequence()
                 .filterNot { it.isDirectory || isProtectedSystemName(it.name) || it.name.startsWith('.') }
-                .map { it.name }
                 .toList()
         }
     }

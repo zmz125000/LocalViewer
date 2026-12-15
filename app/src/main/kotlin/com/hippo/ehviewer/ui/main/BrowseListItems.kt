@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -56,20 +57,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -134,7 +145,7 @@ import okio.Path
 private const val BROWSE_LIST_SEP = " · "
 
 /** Glyph in the 56.dp list leading slot when there is no cover thumb. */
-val BrowseListLeadingIconSize = 42.dp
+val BrowseListLeadingIconSize = 28.dp
 
 /** Placeholder glyph in grid cells when there is no cover thumb. */
 val BrowseGridPlaceholderIconSize = 42.dp
@@ -635,7 +646,10 @@ internal fun BrowseFolderListItem(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = verticalAlignment,
     ) {
-        Box(Modifier.padding(end = 16.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.padding(end = 16.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, ShapeDefaults.Medium),
+            contentAlignment = Alignment.Center,
+        ) {
             leadingContent()
         }
         Column(Modifier.weight(1f)) {
@@ -685,6 +699,33 @@ private fun folderSelectedCardColors() = CardDefaults.elevatedCardColors(
     containerColor = MaterialTheme.colorScheme.secondaryContainer,
     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
 )
+
+@Composable
+internal fun Modifier.hiddenBadge(hidden: Boolean, grid: Boolean): Modifier {
+    if (!hidden) return this
+    val description = stringResource(R.string.browse_menu_hidden_files)
+    val described = semantics { stateDescription = description }
+    if (Settings.hiddenIndicator.collectAsState().value == Settings.HIDDEN_INDICATOR_OFF) return described
+    val icon = rememberVectorPainter(Icons.Default.VisibilityOff)
+    val selecting = grid && FolderSelectHost.current?.selecting == true
+    return described.drawWithContent {
+        drawContent()
+        val diameter = 20.dp.toPx()
+        val inset = if (grid) 4.dp.toPx() else 16.dp.toPx()
+        val x = if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset - diameter
+        val y = when {
+            selecting -> 32.dp
+            grid -> 4.dp
+            else -> 8.dp
+        }
+        translate(x, y.toPx()) {
+            drawCircle(Color.Black.copy(alpha = 0.62f), diameter / 2, Offset(diameter / 2, diameter / 2))
+            translate(3.dp.toPx(), 3.dp.toPx()) {
+                with(icon) { draw(Size(14.dp.toPx(), 14.dp.toPx()), colorFilter = ColorFilter.tint(GridCoverCaptionColor)) }
+            }
+        }
+    }
+}
 
 @Composable
 private fun BoxScope.FolderGridSelectionTick(selected: Boolean) {
@@ -1585,7 +1626,17 @@ private fun BrowseGridCell(
                 .padding(horizontal = namePadH),
         ) {
             if (overflow != null && tap == null) {
+                val mode by (if (musicDetails == null) Settings.folderOverflowMenu else Settings.musicOverflowMenu).collectAsState()
+                var longCaption by remember(mode) { mutableStateOf(false) }
+                val measure = if (mode == 1) {
+                    // Measure just the text, excluding the thumbnail gap and minimum caption band.
+                    val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toPx() }
+                    Modifier.onSizeChanged { longCaption = it.height >= 3.5f * lineHeight }
+                } else {
+                    Modifier
+                }
                 BrowseItemOverflowButton(
+                    triggerTapInsteadOfMenu = if (mode == 0 || (mode == 1 && longCaption)) onClick else null,
                     actions = overflow,
                     placement = BrowseOverflowPlacement.GridBottomEnd,
                     modifier = Modifier.fillMaxWidth(),
@@ -1595,7 +1646,7 @@ private fun BrowseGridCell(
                         null
                     },
                     triggerContent = { trigger ->
-                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth())
+                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth().then(measure))
                     },
                 )
             } else {
@@ -2571,7 +2622,18 @@ private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspe
         Text(name, modifier, style = style, maxLines = gridCaptionMaxLines(name, isGallery, aspectRatio), overflow = TextOverflow.Ellipsis, textAlign = align)
         return
     }
-    val mode = MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value)
+    MusicGridCaption(name, details, align, modifier)
+}
+
+@Composable
+internal fun MusicGridCaption(
+    name: String,
+    details: String,
+    align: TextAlign,
+    modifier: Modifier,
+    mode: MusicCaptionMode = MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value),
+) {
+    val style = MaterialTheme.typography.labelMedium
     val fixed = Modifier.fillMaxWidth()
     val scrolling = fixed.basicMarquee(iterations = Int.MAX_VALUE)
     Column(modifier) {

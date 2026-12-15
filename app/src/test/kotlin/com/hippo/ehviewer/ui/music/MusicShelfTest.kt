@@ -23,6 +23,26 @@ class MusicShelfTest {
     }
 
     @Test
+    fun newArchivesFavoritesAndKeepsTheEmptyPinnedRow() {
+        val song = SavedSong(MusicLocation(BrowseFolderId.Kind.Smb, 1, "track.flac"), null, null, null)
+        val pinned = emptyList<MusicBookmark>().withFavorites("收藏").first().appendSongs(listOf(song))
+        val first = listOf(pinned).archiveFavorites(listOf(song)).withFavorites("收藏")
+        assertEquals(listOf("收藏", "favorite-01"), first.map { it.name })
+        assertEquals(emptyList<SavedSong>(), first.first().songs)
+        assertEquals(listOf(song), first.last().songs)
+        val next = first.archiveFavorites(listOf(song)).withFavorites("Favorites")
+        assertEquals(listOf("Favorites", "favorite-01", "favorite-02"), next.map { it.name })
+    }
+
+    @Test
+    fun albumNamesUseAlbumArtistAndAvoidDuplicates() {
+        val tags = listOf("Artist", "Guest").map { MusicTags(artist = it, albumArtist = "Band", album = "Record") }
+        assertEquals("Band - Record", suggestPlaylistName(tags, emptyList()))
+        assertEquals("Band - Record-01", suggestPlaylistName(tags, listOf(MusicBookmark("1", "Band - Record"))))
+        assertEquals("Artist - Record", suggestPlaylistName(listOf(MusicTags(artist = "Artist", album = "Record")), emptyList()))
+    }
+
+    @Test
     fun suggestedNamesCombineUniqueArtistsInOrderAndAvoidUsedPlaylistNames() {
         val existing = listOf(MusicBookmark("1", "playlist-01"), MusicBookmark("2", "Artist", artist = true))
         val tags = listOf(

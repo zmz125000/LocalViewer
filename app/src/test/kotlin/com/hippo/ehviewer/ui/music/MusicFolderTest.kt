@@ -26,6 +26,22 @@ class MusicFolderTest {
     }
 
     @Test
+    fun promotedPlaylistSkipsRepeatedLabels() {
+        val files = MusicFolder(
+            mapOf(1 to track("album.m3u8"), 2 to track("Album - CD1.m3u"), 3 to track("Album.m3u"), 4 to track("Album2.m3u")),
+            emptyList(),
+            enabled = true,
+            grouped = true,
+            scanOnPlay = false,
+            promoted = mapOf(1 to "Artist/Album", 2 to "Album", 3 to "Artist - Album", 4 to "Album"),
+        )
+        assertEquals("album.m3u8", files.playlistTitle(1))
+        assertEquals("Album - CD1.m3u", files.playlistTitle(2))
+        assertEquals("Artist - Album.m3u", files.playlistTitle(3))
+        assertEquals("Album - Album2.m3u", files.playlistTitle(4))
+    }
+
+    @Test
     fun folderListingKeepsCueSheetsAndBackingFiles() {
         val audio = track("disc.flac")
         val cue = track("disc.cue")
@@ -75,6 +91,56 @@ class MusicFolderTest {
         grouped = true,
         scanOnPlay = false,
     )
+
+    @Test
+    fun yearSortUsesTheCaptionYearAndPrefersCueDates() {
+        val tags = MusicTags(year = "1998-01-15")
+        assertEquals("1998", tags.albumYear())
+        assertEquals("1964", tags.albumYear(PlaylistEntry("a.wav", year = "1964")))
+        assertEquals("1998", tags.albumYear(PlaylistEntry("a.wav", year = "0000")))
+        assertNull(MusicTags(year = "unknown").albumYear())
+    }
+
+    @Test
+    fun tagSortPreservesTrackOrderAndNextFollowsDisplayedAlbums() = runBlocking {
+        val songs = (1..5).associateWith { track("$it.mp3") }
+        fun sorted(order: Int) = MusicFolder(
+            songs,
+            listOf(listOf(1, 2), listOf(4, 3), listOf(5)),
+            enabled = true,
+            grouped = true,
+            scanOnPlay = false,
+            sortTags = mapOf(1 to MusicSortTags("Band 10", "1998"), 4 to MusicSortTags("Band 2", "2001")),
+            tagOrder = order,
+        )
+        assertEquals(listOf(listOf(1, 2), listOf(4, 3), listOf(5)), sorted(2).rows)
+        assertEquals(listOf(listOf(4, 3), listOf(1, 2), listOf(5)), sorted(-2).rows)
+        val ascending = sorted(1)
+        assertEquals(listOf(listOf(4, 3), listOf(1, 2), listOf(5)), ascending.rows)
+        assertEquals(listOf(listOf(1, 2), listOf(4, 3), listOf(5)), sorted(-1).rows)
+        assertEquals(listOf(1, 2).map(songs::getValue), ascending.nextTracks(listOf(4, 3).map(songs::getValue)))
+        assertEquals(listOf(songs.getValue(5)), ascending.nextTracks(listOf(1, 2, 4, 3).map(songs::getValue)))
+        assertTrue(ascending.nextTracks(listOf(songs.getValue(5))).isEmpty())
+        assertTrue(ascending.nextTracks(listOf(track("elsewhere.mp3"))).isEmpty())
+    }
+
+    @Test
+    fun nextFromCueUsesTheSheetAndSkipsItsBackingFile() = runBlocking {
+        val sheet = track("disc.cue")
+        val backing = track("disc.flac")
+        val next = track("next.mp3")
+        val part = backing.copy(playlist = sheet, entry = PlaylistEntry(backing.name))
+        val files = MusicFolder(
+            mapOf(1 to sheet, 2 to backing, 3 to next),
+            listOf(listOf(2), listOf(3)),
+            enabled = true,
+            grouped = false,
+            scanOnPlay = false,
+            cuePreviews = mapOf(1 to CuePreview(MusicAlbum("Disc", listOf(part)))),
+        )
+        assertEquals(listOf(next), files.nextTracks(listOf(part)))
+        assertTrue(files.nextTracks(listOf(part, next)).isEmpty())
+    }
 
     @Test
     fun standaloneSongKeepsSingleAlbumQueueWhilePlaylistCanResolveSiblings() {
@@ -182,6 +248,33 @@ class MusicFolderTest {
         assertEquals(2, album?.tracks?.size)
         assertEquals(listOf(BrowseCover.Smb(1, "album/sub/audio.flac")), probes)
         assertNull(cue.resolveCheckedPlaylist(emptyList(), entries) { false })
+    }
+
+    @Test
+    fun fileChangeInsideTrackKeepsEacCueInPlaylists() = runBlocking {
+        val entries = cueTracks(
+            """
+            FILE "01.wav" WAVE
+              TRACK 01 AUDIO
+                INDEX 01 00:00:00
+              TRACK 02 AUDIO
+                TITLE "Second"
+                INDEX 00 03:14:66
+            FILE "02.wav" WAVE
+                INDEX 01 00:00:00
+            """.trimIndent(),
+        )
+        assertEquals(listOf("01.wav", "02.wav"), entries.map { it.path })
+        assertEquals("Second", entries.last().title)
+        assertNull(entries.first().endUs)
+        val cue = track("album.cue")
+        val preview = requireNotNull(previewCue(entries) { error("Unexpected file probe") })
+        val folder = MusicFolder(mapOf(1 to cue), emptyList(), true, true, false, cuePreviews = mapOf(1 to preview))
+        assertEquals(listOf(1), folder.playlists)
+        assertTrue(folder.discAlbums.isEmpty())
+        val songs = listOf(track("01.flac"), track("02.flac"))
+        val playlist = requireNotNull(cue.resolveCheckedPlaylist(songs, entries) { error("Sibling probe") })
+        assertEquals(songs.map { it.source }, playlist.tracks.map { it.source })
     }
 
     @Test

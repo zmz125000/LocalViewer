@@ -101,6 +101,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
@@ -342,7 +343,11 @@ fun ExplorerSidePanelHost(
         }
     }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    val closeFromBack = rememberUpdatedState { closePanel() }
+    val player = LocalMusicPlayer.current
+    val closeFromBack = rememberUpdatedState {
+        player.expanded = false
+        closePanel()
+    }
     val backCallback = remember {
         object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
@@ -386,7 +391,6 @@ fun ExplorerSidePanelHost(
     val screenW = configuration.screenWidthDp.dp
     val screenH = configuration.screenHeightDp.dp
     val foldOpen = foldableUnfolded()
-    val player = LocalMusicPlayer.current
     LaunchedEffect(panelOpen, player.previewing) {
         if (panelOpen) player.hidePreview()
     }
@@ -395,12 +399,19 @@ fun ExplorerSidePanelHost(
         Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
             .pointerInput(player) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (!player.expanded || down.position + origin in player.bounds) return@awaitEachGesture
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (!player.expanded) return@awaitEachGesture
+                    val down = event.changes.firstOrNull() ?: return@awaitEachGesture
+                    if (down.position + origin in player.bounds) return@awaitEachGesture
+                    if (event.type == PointerEventType.Scroll) {
+                        player.expanded = false
+                        return@awaitEachGesture
+                    }
+                    if (event.type != PointerEventType.Press) return@awaitEachGesture
                     do {
                         val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
                             ?: return@awaitEachGesture
-                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
                     } while (change.pressed)
                     player.expanded = false
                 }
@@ -856,6 +867,7 @@ private fun ExplorerWindowList(
     val saved = remember(savedRaw, roots, smb, webDav) {
         SavedExplorerPaths.resolve(roots, smb, webDav)
     }
+    val savedKeys = remember(saved) { saved.mapTo(mutableSetOf()) { it.key } }
     val viewingBrowser = isBrowserDestination(currentDestination)
     val choosingUpload = UploadTransfers.choosingDestination
     val selectLocal = rememberUploadLocalDestinationPicker(onNavigated)
@@ -938,7 +950,8 @@ private fun ExplorerWindowList(
                 }
                 items(windows, key = { "w-${it.id}" }) { window ->
                     val source = windowSourceName(window, roots, smb, webDav)
-                    val savedAlready = SavedExplorerPaths.contains(window.kind, window.sourceId, window.relativePath)
+                    val pathKey = SavedExplorerPaths.encode(window.kind, window.sourceId, window.relativePath)
+                    val savedAlready = pathKey in savedKeys
                     ExplorerPathRow(
                         title = windowRowTitle(window, source),
                         subtitle = windowSubtitle(source, window.relativePath),
@@ -971,10 +984,14 @@ private fun ExplorerWindowList(
                             if (!choosingUpload) {
                                 ExplorerRowAction(
                                     onClick = {
-                                        SavedExplorerPaths.remember(window.kind, window.sourceId, window.relativePath)
+                                        if (savedAlready) {
+                                            SavedExplorerPaths.forget(pathKey)
+                                        } else {
+                                            SavedExplorerPaths.remember(window.kind, window.sourceId, window.relativePath)
+                                        }
                                     },
                                     icon = if (savedAlready) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                    contentDescription = stringResource(R.string.explorer_save_path),
+                                    contentDescription = stringResource(if (savedAlready) R.string.explorer_delete_saved else R.string.explorer_save_path),
                                 )
                                 ExplorerRowAction(
                                     onClick = { closeListedWindow(window.id) },

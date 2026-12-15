@@ -13,6 +13,7 @@ import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.ExplorerWindows
+import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.LocalLibrary
@@ -250,8 +251,14 @@ private class HistoryOverflowEnv(
 
 private fun historyDisplayName(info: GalleryInfo): String = info.title?.takeIf { it.isNotBlank() } ?: LocalHistory.fileNameOfHistory(info)
 
+internal fun historyTransferName(info: GalleryInfo): String = if (info.category == HISTORY_FILE_CATEGORY_MUSIC) {
+    LocalHistory.fileNameOfHistory(info)
+} else {
+    historyDisplayName(info)
+}
+
 internal suspend fun historyUploadFile(info: GalleryInfo): TransferFile? {
-    val name = historyDisplayName(info)
+    val name = historyTransferName(info)
     fun file(kind: ExplorerWindows.Kind, id: Long, path: String, directory: Boolean = false) = TransferFile(TransferLocation(kind, id, path), name, directory, -1, 0)
     suspend fun localFolder(rootId: Long, relative: String): TransferFile? = localAbsPath(rootId, relative)?.let { file(ExplorerWindows.Kind.Local, 0, it.toString(), true) }
     return when (val target = LocalHistory.parse(info)) {
@@ -300,7 +307,7 @@ private fun HistoryOverflowEnv.toggleFavorite(info: GalleryInfo) {
 }
 
 private fun HistoryOverflowEnv.saveAs(info: GalleryEntity) {
-    val name = historyDisplayName(info)
+    val name = historyTransferName(info)
     io {
         when (val target = LocalHistory.parse(info)) {
             is LocalHistoryTarget.LocalBrowseFolder -> {
@@ -346,7 +353,7 @@ private fun HistoryOverflowEnv.saveAs(info: GalleryEntity) {
 }
 
 private fun HistoryOverflowEnv.share(info: GalleryEntity) {
-    val name = historyDisplayName(info)
+    val name = historyTransferName(info)
     io {
         when (val target = LocalHistory.parse(info)) {
             is LocalHistoryTarget.LocalArchive ->
@@ -373,7 +380,7 @@ private fun HistoryOverflowEnv.share(info: GalleryEntity) {
 }
 
 private fun HistoryOverflowEnv.httpShare(info: GalleryEntity): (() -> Unit)? {
-    val name = historyDisplayName(info)
+    val name = historyTransferName(info)
     fun share(block: suspend () -> HttpShareItem): () -> Unit = {
         io {
             try {

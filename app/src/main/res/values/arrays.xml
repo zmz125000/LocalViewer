@@ -102,6 +102,16 @@
         <item>@string/settings_caption_three</item>
         <item>@string/settings_caption_full</item>
     </string-array>
+    <string-array name="caption_overflow_entries" translatable="false">
+        <item>@string/settings_square_grid_off</item>
+        <item>@string/settings_overflow_long_caption</item>
+        <item>@string/settings_square_grid_on</item>
+    </string-array>
+    <integer-array name="caption_overflow_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
     <string-array name="music_caption_mode_entries" translatable="false">
         <item>@string/settings_caption_rolling</item>
         <item>@string/settings_caption_three</item>
@@ -718,6 +728,21 @@
         <item>@string/ebook_charset_euckr</item>
         <item>@string/ebook_charset_1252</item>
     </string-array>
+    <integer-array name="ebook_charset_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+        <item>6</item>
+        <item>7</item>
+        <item>8</item>
+        <item>9</item>
+        <item>10</item>
+        <item>11</item>
+        <item>12</item>
+    </integer-array>
 
     <string-array name="reader_themes">
         <item>@string/black_background</item>
@@ -941,6 +966,17 @@
         <item>MPCVR</item>
         <item>MPCVR (GPU)</item>
     </string-array>
+    <string-array name="hidden_indicator_entries">
+        <item>@string/settings_privacy_hidden_file_history_off</item>
+        <item>@string/folder</item>
+        <item>@string/settings_privacy_hidden_indicator_all</item>
+    </string-array>
+    <integer-array name="hidden_indicator_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
+
     <string-array name="hidden_file_history_entries">
         <item>@string/settings_privacy_hidden_file_history_off</item>
         <item>@string/settings_privacy_hidden_file_history_hide</item>
