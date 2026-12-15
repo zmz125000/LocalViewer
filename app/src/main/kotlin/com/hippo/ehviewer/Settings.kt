@@ -522,6 +522,7 @@ object Settings : DataStorePreferences(null) {
      * (off / hide from History screen / do not record). See [com.hippo.ehviewer.library.HistoryHidePersist].
      */
     val historyHideFolders = stringSetPref("history_hide_folders", emptySet())
+    val hideMusicHistory = boolPref("hide_music_history", false)
     val showVoteStatus = boolPref("show_vote_status", false)
     val showComments = boolPref("show_gallery_comments", true)
     val commentThreshold = intPref("comment_threshold", -100)

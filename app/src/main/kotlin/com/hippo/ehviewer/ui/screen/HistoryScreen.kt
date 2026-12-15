@@ -97,16 +97,21 @@ import kotlinx.coroutines.withContext
 import moe.tarsin.snackbar
 import moe.tarsin.string
 
-internal fun visibleHistoryRows() = combine(
+internal fun visibleHistoryRows(forMusicPlayer: Boolean = false) = combine(
     RemovableHistory.visibleRowsFlow(),
     Settings.historyHideFolders.valueFlow(),
-    Settings.hiddenFileHistoryMode.valueFlow(),
+    combine(Settings.hiddenFileHistoryMode.valueFlow(), Settings.hideMusicHistory.valueFlow()) { mode, hideMusic ->
+        (mode != Settings.HIDDEN_FILE_HISTORY_SHOW) to (hideMusic && !forMusicPlayer)
+    },
     EhDB.hiddenHistoryGidsFlow,
     Settings.browseManualHiddenItems.valueFlow(),
-) { rows, stored, hiddenMode, hiddenGids, manualHidden ->
-    val filterHidden = hiddenMode != Settings.HIDDEN_FILE_HISTORY_SHOW
-    val afterHiddenFlag = if (filterHidden && hiddenGids.isNotEmpty()) {
-        rows.filterNot { it.gid in hiddenGids }
+) { rows, stored, filters, hiddenGids, manualHidden ->
+    val (filterHidden, hideMusic) = filters
+    val afterHiddenFlag = if (hideMusic || (filterHidden && hiddenGids.isNotEmpty())) {
+        rows.filterNot {
+            (hideMusic && it.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) ||
+                (filterHidden && it.gid in hiddenGids)
+        }
     } else {
         rows
     }
@@ -156,8 +161,12 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     }
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val filterQuery = keyword.trim()
+    // A snapshot from before the privacy setting changed can still contain music.
+    val hideMusic by Settings.hideMusicHistory.collectAsState()
     val historySource = if (historyLoaded || visibleHistory.isNotEmpty()) {
         visibleHistory
+    } else if (hideMusic) {
+        emptyList()
     } else {
         HistoryListMemory.source()
     }
@@ -166,7 +175,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         section = historySection,
         listingMode = listingMode,
     )
-    val immediateHistory = HistoryListMemory.display(historySource, historyKey)
+    val immediateHistory = if (hideMusic) HistoryListMemory.peek(historySource, historyKey) else HistoryListMemory.display(historySource, historyKey)
     var allDirectoryItems by remember { mutableStateOf(immediateHistory?.directories ?: emptyList()) }
     var allFileItems by remember { mutableStateOf(immediateHistory?.files ?: emptyList()) }
     var historyItems by remember { mutableStateOf(immediateHistory?.shownFiles ?: emptyList()) }

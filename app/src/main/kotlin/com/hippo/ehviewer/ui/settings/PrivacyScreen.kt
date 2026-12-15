@@ -138,6 +138,10 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 entryValueRes = com.hippo.ehviewer.R.array.history_listing_values,
                 state = Settings.historyListingMode.asMutableState(),
             )
+            SwitchPreference(
+                title = stringResource(id = R.string.settings_privacy_hide_music_history),
+                state = Settings.hideMusicHistory.asMutableState(),
+            )
             Media3FrameGrabPreference()
             // Turning master history off also wipes browse history and device search history.
             LaunchedEffect(saveHistory.value) {

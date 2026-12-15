@@ -392,6 +392,7 @@
     <string name="settings_privacy_save_file_history_summary">記錄開啟的壓縮檔，以及影片和電子書以外的檔案。關閉後不記錄父資料夾。</string>
     <string name="settings_privacy_save_video_history">儲存影片歷史</string>
     <string name="settings_privacy_save_video_history_summary">記錄開啟的影片。關閉後不記錄父資料夾。</string>
+    <string name="settings_privacy_hide_music_history">在歷史紀錄頁面隱藏音樂</string>
     <string name="settings_privacy_save_ebook_history">儲存電子書歷史</string>
     <string name="settings_privacy_save_ebook_history_summary">記錄開啟的文字電子書（TXT、EPUB、HTML、FB2、Markdown）。關閉後不記錄父資料夾。</string>
     <string name="settings_privacy_history_listing">歷史列表模式</string>
