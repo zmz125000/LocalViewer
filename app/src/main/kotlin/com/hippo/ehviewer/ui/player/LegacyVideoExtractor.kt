@@ -20,6 +20,7 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
 import com.hippo.ehviewer.library.videothumb.AVI_HEADER_BYTES
+import com.hippo.ehviewer.library.videothumb.TsIndex
 import com.hippo.ehviewer.library.videothumb.deferAviIndex
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -103,6 +104,7 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
     private val tracks = mutableMapOf<Int, TrackOutput>()
     private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
+    private var avchd = false
     private var deferredIndex = false
     private var seekUs = -1L
     private var input: ExtractorInput? = null
@@ -116,6 +118,14 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
         if (hasLegacyVideoHeader(bytes)) {
             deferredIndex = deferAviIndex(bytes)
             return true
+        }
+        if (bytes[4] == 0x47.toByte() && input.length >= 5 * 192) {
+            val head = ByteArray(minOf(input.length, 512L * 192).toInt())
+            input.resetPeekPosition()
+            input.peekFully(head, 0, head.size)
+            input.resetPeekPosition()
+            avchd = TsIndex.isClockedAvchd(head)
+            if (avchd) return true
         }
         val quickTime = when (String(bytes, 4, 4, Charsets.US_ASCII)) {
             "ftyp" -> String(bytes, 8, 4, Charsets.US_ASCII) == "qt  "
@@ -209,7 +219,11 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
     }
 
     override fun seek(position: Long, timeUs: Long) {
-        seekUs = if (handle == 0L && timeUs == 0L) -1L else timeUs
+        seekUs = when {
+            handle == 0L && timeUs == 0L -> -1L
+            avchd -> (timeUs - TS_PREROLL_US).coerceAtLeast(0)
+            else -> timeUs
+        }
     }
 
     override fun release() {

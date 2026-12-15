@@ -12,6 +12,25 @@ import org.junit.Test
 
 class PacketizedTsExtractorTest {
     @Test
+    fun selectsAvchdWithAvcAc3AndPresentationGraphicsOnlyWhenClocked() {
+        val head = ByteArray(192 * 5)
+        repeat(5) { head[it * 192 + 4] = 0x47 }
+        fun packet(index: Int, vararg bytes: Int) {
+            bytes.forEachIndexed { i, value -> head[index * 192 + 5 + i] = value.toByte() }
+        }
+        packet(0, 0x40, 0, 0x10, 0, 0, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe1, 0)
+        packet(
+            1, 0x41, 0, 0x10, 0, 2, 0xb0, 28, 0, 1, 0xc1, 0, 0, 0xf0, 0x11, 0xf0, 0,
+            0x1b, 0xf0, 0x11, 0xf0, 0, 0x81, 0xf1, 0, 0xf0, 0, 0x90, 0xf2, 0, 0xf0, 0,
+        )
+        assertEquals(false, TsIndex.isClockedAvchd(head))
+        packet(2, 0x50, 0x11, 0x30, 7, 0x10)
+        assertEquals(true, TsIndex.isClockedAvchd(head))
+        head[192 + 4 + 5 + 12] = 0x24 // HEVC
+        assertEquals(false, TsIndex.isClockedAvchd(head))
+    }
+
+    @Test
     fun estimatesPhysicalPacketOffsetsForMissingTransportClock() {
         for (stride in listOf(188, 192, 204)) {
             val prefix = if (stride == 192) 4 else 0

@@ -22,7 +22,7 @@ import com.hippo.ehviewer.library.videothumb.UnsupportedVideoException
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 
-private const val TS_PREROLL_US = 1500000L
+internal const val TS_PREROLL_US = 1500000L
 
 /** Expose 188-byte packets to Media3, including its duration probe and binary seeker. */
 @UnstableApi
