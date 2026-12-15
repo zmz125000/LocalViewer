@@ -468,12 +468,17 @@ object WebDavGateway {
         source: WebDavSourceEntity,
         password: String,
         relativeDir: String,
-    ): List<String> = withIOContext {
+    ): List<String> = listChildFiles(source, password, relativeDir).map { it.name }
+
+    suspend fun listChildFiles(
+        source: WebDavSourceEntity,
+        password: String,
+        relativeDir: String,
+    ): List<RemoteChild> = withIOContext {
         if (ZipAsDirListing.splitZipBrowsePath(relativeDir) != null) return@withIOContext emptyList()
         WebDavClient.listChildren(source, password, relativeDir)
             .asSequence()
             .filterNot { it.isDirectory || it.name.startsWith('.') || isProtectedSystemName(it.name) }
-            .map { it.name }
             .toList()
     }
 

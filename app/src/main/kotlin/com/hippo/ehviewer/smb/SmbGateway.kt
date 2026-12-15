@@ -3000,7 +3000,13 @@ object SmbGateway {
         source: SmbSourceEntity,
         password: String,
         relativeDir: String,
-    ): List<String> = withIOContext {
+    ): List<String> = listChildFiles(source, password, relativeDir).map { it.name }
+
+    suspend fun listChildFiles(
+        source: SmbSourceEntity,
+        password: String,
+        relativeDir: String,
+    ): List<RemoteChild> = withIOContext {
         if (isServerRootSource(source) && relativeDir.isBlank()) return@withIOContext emptyList()
         // Virtual zip-as-dir paths are never real SMB directories.
         if (ZipAsDirListing.splitZipBrowsePath(relativeDir) != null) return@withIOContext emptyList()
@@ -3009,7 +3015,6 @@ object SmbGateway {
             listChildren(share, loc.pathInShare)
                 .asSequence()
                 .filterNot { it.isDirectory || isProtectedSystemName(it.name) || it.name.startsWith('.') }
-                .map { it.name }
                 .toList()
         }
     }

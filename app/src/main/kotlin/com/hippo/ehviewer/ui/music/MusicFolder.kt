@@ -45,7 +45,6 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseVisibility
 import com.hippo.ehviewer.library.IndexedMusic
-import com.hippo.ehviewer.library.MusicStamp
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.naturalCompare
@@ -304,18 +303,7 @@ private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, S
     // The same physical album can appear in its own directory or promoted into its parent.
     for (entries in songs.entries.groupBy { promoted[it.key] }.values) {
         currentCoroutineContext().ensureActive()
-        val key = entries.first().value.folderKey
-        val files = entries.map { (_, track) -> MusicStamp(track.name, track.size, track.modified) }
-        val cached = key?.let { NetworkFolderIndexCache.musicGroups(it, files) }
-        val groups = if (cached != null) {
-            progress.advance(entries.size)
-            cached
-        } else {
-            val tags = scanMusicTags(entries.size) { index ->
-                entries[index].value.readTags(ProbePriority.Grouping).also { progress.advance() }
-            }
-            groupMusicTags(entries.indices.associateWith(tags::get)).also { if (key != null) NetworkFolderIndexCache.musicGroups(key, files, it) }
-        }
+        val groups = albumGroups(entries.map { it.value }, progress)
         for (group in groups) add(group.map { entries[it].key })
     }
 }
@@ -634,7 +622,7 @@ internal fun MusicCell(
                 if (mode != MusicOpenMode.PlayAlbum) {
                     val tracks = when {
                         album != null -> album.tracks
-                        scanOnPlay -> withContext(Dispatchers.IO) { adjacentAlbum(queue, track) }
+                        scanOnPlay -> withContext(Dispatchers.IO) { folderAlbum(queue, track) }
                         else -> queue
                     }
                     player.appendTracks(tracks, browser)

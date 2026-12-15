@@ -12,6 +12,29 @@ import org.junit.Test
 
 class MusicHistoryTest {
     @Test
+    fun historyReopensTheWholeAlbumAcrossInterleavedFilenames() = runBlocking {
+        for (source in listOf<(String) -> BrowseCover>(
+            { BrowseCover.Local("/Music/$it".toPath()) },
+            { BrowseCover.Smb(1, "Music/$it") },
+            { BrowseCover.WebDav(2, "Music/$it") },
+        )) {
+            val files = (1..5).map { MusicTrack("$it.flac", source("$it.flac"), 0, 0) }
+            val info = LocalHistory.musicAlbumInfo(files[2].folderTarget(), "Album", "album:Album\u0000Band")
+            val reads = mutableListOf<String>()
+            val album = MusicHistory.reopenAlbum(info, files) {
+                reads += it.name
+                when (it.name) {
+                    "2.flac", "4.flac" -> MusicTags(album = "Other")
+                    "1.flac" -> MusicTags(album = " album ", albumArtist = "band", disc = 2)
+                    else -> MusicTags(album = "Album", albumArtist = "Band", number = if (it.name == "5.flac") 1 else 2)
+                }
+            }
+            assertEquals(listOf("5.flac", "3.flac", "1.flac"), album.map { it.name })
+            assertEquals(files.map { it.name }, reads.sorted())
+        }
+    }
+
+    @Test
     fun folderTargetUsesTheAlbumSourceWithoutReadingTags() {
         val track = MusicTrack("01.flac", BrowseCover.Local("/Music/Album/01.flac".toPath()), 0, 0)
         assertEquals(LocalHistoryTarget.LocalFile("/Music/Album/01.flac"), track.folderTarget())

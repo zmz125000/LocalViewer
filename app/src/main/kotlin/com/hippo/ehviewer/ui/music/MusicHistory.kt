@@ -11,6 +11,7 @@ import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.listBrowseChildrenRaw
+import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
@@ -47,8 +48,12 @@ internal fun GalleryInfo.musicDiscBadge(): Boolean? {
 }
 
 internal suspend fun MusicTrack.albumInfo(): BaseGalleryInfo {
-    val target = folderTarget()
     val tags = if (streamUrl == null) copy(entry = null, playlist = null).readTags(ProbePriority.Playback) else MusicTags()
+    return albumInfo(tags)
+}
+
+private fun MusicTrack.albumInfo(tags: MusicTags): BaseGalleryInfo {
+    val target = folderTarget()
     val artwork = tags.art ?: when (val image = cover) {
         is BrowseCover.Local -> image.path.toString()
         is BrowseCover.Smb -> HistoryThumbKey.smb(image.sourceId, image.remoteRelativeFile)
@@ -137,7 +142,7 @@ internal object MusicHistory {
     private fun BrowseCover.Local.siblings() = requireNotNull(path.parent)
         .listBrowseChildrenRaw(overlayMediaStore = false)
         .filterNot { it.isDirectory }
-        .associate { it.name to BrowseCover.Local(it.path) }
+        .associate { it.name to MusicTrack(it.name, BrowseCover.Local(it.path), it.size, it.lastModifiedMs) }
 
     // History can recover missing local art without listing or downloading a remote album.
     suspend fun recoverCover(info: GalleryInfo): String? {
@@ -149,7 +154,7 @@ internal object MusicHistory {
             MusicTrack(name, origin, 0, 0).readTags().art?.let { return it }
         }
         if (origin !is BrowseCover.Local) return null
-        return musicCover(origin.siblings())?.path?.toString()
+        return (musicCover(origin.siblings())?.source as? BrowseCover.Local)?.path?.toString()
     }
 
     internal suspend fun prefersEmbedded(info: GalleryInfo, songs: List<MusicTrack>): Boolean {
@@ -184,38 +189,70 @@ internal object MusicHistory {
             is BrowseCover.Local -> origin.siblings()
             is BrowseCover.Smb -> {
                 val dir = origin.remoteRelativeFile.substringBeforeLast('/', "")
-                SmbGateway.listChildFileNames(
+                SmbGateway.listChildFiles(
                     requireNotNull(SmbRepository.load(origin.sourceId)),
                     SmbPasswordStore.get(origin.sourceId),
                     dir,
-                ).associateWith { origin.copy(remoteRelativeFile = SmbGateway.joinRelativePath(dir, it)) }
+                ).associate {
+                    val location = origin.copy(remoteRelativeFile = SmbGateway.joinRelativePath(dir, it.name))
+                    it.name to MusicTrack(it.name, location, it.size, it.lastModifiedMs)
+                }
             }
             is BrowseCover.WebDav -> {
                 val dir = origin.remoteRelativeFile.substringBeforeLast('/', "")
-                WebDavGateway.listChildFileNames(
+                WebDavGateway.listChildFiles(
                     requireNotNull(WebDavRepository.load(origin.sourceId)),
                     WebDavPasswordStore.get(origin.sourceId),
                     dir,
-                ).associateWith { origin.copy(remoteRelativeFile = WebDavGateway.joinRelative(dir, it)) }
+                ).associate {
+                    val location = origin.copy(remoteRelativeFile = WebDavGateway.joinRelative(dir, it.name))
+                    it.name to MusicTrack(it.name, location, it.size, it.lastModifiedMs)
+                }
             }
             else -> error("Unknown music location")
         }
-        val cover = musicCover(files)
-        val indexed = folderKey?.let { NetworkFolderIndexCache.musicFiles(it) }
-        val audio = files.filterKeys { isMusic(it) && !isPlaylist(it) }.map { (title, location) ->
-            val row = indexed?.get(title)
-            MusicTrack(title, location, row?.size ?: 0, row?.lastModifiedMs ?: 0, cover, folderKey = folderKey.takeIf { row != null })
+        val cover = musicCover(files)?.source
+        val audio = files.values.filter { isMusic(it.name) && !isPlaylist(it.name) }
+            .map { it.copy(cover = cover, folderKey = folderKey) }
+        if (isPlaylist(name)) {
+            val mixed = cover != null && prefersEmbedded(info, audio)
+            val songs = if (mixed) audio.map { it.copy(preferEmbedded = true) } else audio
+            return file.copy(cover = cover, preferEmbedded = mixed).loadPlaylist(songs).tracks
         }
-        val mixed = cover != null && prefersEmbedded(info, audio)
-        val songs = if (mixed) audio.map { it.copy(preferEmbedded = true) } else audio
-        if (isPlaylist(name)) return file.copy(cover = cover, preferEmbedded = mixed).loadPlaylist(songs).tracks
-        songs.firstOrNull { it.name == name && it.name.endsWith(".flac", true) }?.let { track ->
-            track.embeddedAlbum(track.readTags(ProbePriority.Playback))?.let { return it.tracks }
+        return reopenAlbum(info, audio)
+    }
+
+    // A history row points at the last played file. Other albums can be interleaved
+    // in filename order, so use the same grouping and track order as folder view.
+    internal suspend fun reopenAlbum(
+        info: GalleryInfo,
+        audio: List<MusicTrack>,
+        read: suspend (MusicTrack) -> MusicTags = { it.readTags(ProbePriority.Grouping) },
+    ): List<MusicTrack> {
+        val name = LocalHistory.fileNameOfHistory(info)
+        val songs = audio.sortedWith { a, b -> naturalCompare(a.name, b.name) }
+        val recorded = songs.indexOfFirst { it.name == name }
+        val anchor = songs.getOrNull(recorded)?.let { track ->
+            val tags = read(track)
+            track.embeddedAlbum(tags)?.let {
+                return if (EMBEDDED_ART in info.simpleTags.orEmpty()) it.preferEmbeddedArt().tracks else it.tracks
+            }
+            tags
         }
-        // Prefer the recorded file. If it moved, locate another member of the album.
-        val selected = songs.firstOrNull { it.name == name }?.takeIf { it.albumInfo().gid == info.gid }
-            ?: songs.firstOrNull { it.albumInfo().gid == info.gid }
-            ?: return emptyList()
-        return adjacentAlbum(songs, selected)
+        val groups = albumGroups(songs) { song ->
+            if (song === songs.getOrNull(recorded) && anchor != null) anchor else read(song)
+        }
+        // The saved file identifies the group. Only search other groups if it moved.
+        val selected = if (anchor != null && songs[recorded].albumInfo(anchor).gid == info.gid) {
+            recorded
+        } else {
+            songs.indices.firstOrNull { i ->
+                i != recorded && songs[i].albumInfo(read(songs[i])).gid == info.gid
+            } ?: return emptyList()
+        }
+        return groups.first { selected in it }.map { index ->
+            val track = songs[index]
+            if (groups.size > 1 && track.cover != null) track.copy(preferEmbedded = true) else track
+        }
     }
 }

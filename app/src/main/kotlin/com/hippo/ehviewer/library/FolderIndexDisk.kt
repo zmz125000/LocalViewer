@@ -537,6 +537,17 @@ internal data class MusicStamp(val name: String, val size: Long, val modified: L
 
 @Serializable
 internal data class IndexedGroups(val files: List<MusicStamp>, val groups: List<List<Int>>) {
+    // Playback can receive the same directory in server or natural filename order.
+    // Preserve the saved disc/track order while translating indices to this listing.
+    fun groupsFor(current: List<MusicStamp>, allowReorder: Boolean): List<List<Int>>? {
+        if (files == current) return groups.takeIf { matches(current) }
+        if (!allowReorder || files.size != current.size || !matches(files)) return null
+        val indices = current.withIndex().associate { it.value to it.index }
+        if (indices.size != current.size) return null
+        val remap = files.map { indices[it] ?: return null }
+        return groups.map { group -> group.map(remap::get) }
+    }
+
     fun matches(current: List<MusicStamp>): Boolean {
         if (files != current) return false
         val seen = BooleanArray(files.size)

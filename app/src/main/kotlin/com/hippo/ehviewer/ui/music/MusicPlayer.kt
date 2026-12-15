@@ -631,7 +631,7 @@ internal class MusicPlayer(
             val position = if (previous == next) saved?.page?.toLong() ?: 0L else 0L
             startPlayer(next, position, autoplay)
             if (folder != null) {
-                val album = withContext(Dispatchers.IO) { adjacentAlbum(folder, track) }
+                val album = withContext(Dispatchers.IO) { folderAlbum(folder, track) }
                 val player = engine ?: return@launch
                 if (album.size == 1) return@launch
                 // The selected file is already playing. Move its handle with it.
