@@ -82,7 +82,7 @@ import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import com.hippo.ehviewer.ui.player.VideoLevelAdjustment
 import com.hippo.ehviewer.ui.player.VideoLevelControl
 import com.hippo.ehviewer.ui.player.VideoLoopMode
-import com.hippo.ehviewer.ui.player.applyVideoSubtitleHistory
+import com.hippo.ehviewer.ui.player.applyVideoSubtitleDefault
 import com.hippo.ehviewer.ui.player.audioBoostFolder
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.progressGid
@@ -1405,7 +1405,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 subtitleChoiceFromHistory = when {
                     parameters.restoreSiblingTrack(exo, C.TRACK_TYPE_TEXT, siblingSubtitleChoice) -> siblingSubtitleFromHistory
                     parameters.restoreVideoTrack(exo, C.TRACK_TYPE_TEXT, saved?.subtitleTrack) -> false
-                    else -> parameters.applyVideoSubtitleHistory(exo, subtitleHistory)
+                    else -> parameters.applyVideoSubtitleDefault(exo, subtitleHistory)
                 }
             }
             siblingAudioChoice = null
