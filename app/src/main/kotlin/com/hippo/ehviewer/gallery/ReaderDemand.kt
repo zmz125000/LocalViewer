@@ -126,10 +126,12 @@ enum class ReadingDirection {
 data class ReaderLoadPolicy(
     val sourceAhead: Int,
     val decodeAhead: Int,
+    val decodeBehind: Int = 0,
 ) {
     init {
         require(sourceAhead >= 0)
         require(decodeAhead >= 0)
+        require(decodeBehind >= 0)
     }
 }
 
@@ -217,7 +219,12 @@ class ReaderDemandPlanner(
             }
         }
 
-        val decode = ahead(policy.decodeAhead)
+        // A card swipe can expose either neighbour before the anchor crosses halfway.
+        val behind = when (direction) {
+            ReadingDirection.Forward -> visibleStart - 1 downTo maxOf(0, visibleStart - policy.decodeBehind)
+            ReadingDirection.Backward -> (visibleEnd + 1)..minOf(lastPage, visibleEnd + policy.decodeBehind)
+        }
+        val decode = ahead(policy.decodeAhead) + behind
         val decoded = (visible + decode).toHashSet()
         val sourceOnly = ahead(policy.sourceAhead).filterNot(decoded::contains)
         return ReaderDemand(

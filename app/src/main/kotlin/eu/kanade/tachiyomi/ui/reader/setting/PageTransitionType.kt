@@ -13,7 +13,7 @@ enum class PageTransitionType(val prefValue: Int, val stringRes: Int) {
     ;
 
     val isFade: Boolean get() = this == FADE || this == FADE_BLEND
-    fun needsPageReady(slideshow: Boolean): Boolean = slideshow || isFade
+    fun needsPageReady(slideshow: Boolean): Boolean = slideshow || isFade || this == CARD
 
     companion object {
         fun fromPreference(value: Int): PageTransitionType = entries.find { it.prefValue == value } ?: DEFAULT

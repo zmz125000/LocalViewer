@@ -59,10 +59,10 @@ class PageTransitionTypeTest {
     }
 
     @Test
-    fun bothFadesWaitForImagesAndSlideshowWaitsForEveryType() {
+    fun cardAndFadesWaitForImagesAndSlideshowWaitsForEveryType() {
         for (type in PageTransitionType.entries) {
             assertTrue(type.needsPageReady(slideshow = true))
-            if (type == PageTransitionType.FADE || type == PageTransitionType.FADE_BLEND) {
+            if (type == PageTransitionType.CARD || type == PageTransitionType.FADE || type == PageTransitionType.FADE_BLEND) {
                 assertTrue(type.needsPageReady(slideshow = false))
             } else {
                 assertFalse(type.needsPageReady(slideshow = false))

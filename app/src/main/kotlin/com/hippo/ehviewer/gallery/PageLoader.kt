@@ -981,16 +981,20 @@ abstract class PageLoader(
     @Synchronized
     override fun navigate(navigation: ReaderNavigation) {
         if (size <= 0) return
-        val slideshow = Settings.readingMode.value == ReadingModeType.SLIDESHOW.prefValue
+        val mode = ReadingModeType.fromPreference(Settings.readingMode.value)
+        val slideshow = mode == ReadingModeType.SLIDESHOW
+        val transition = PageTransitionType.fromPreference(Settings.effectivePageTransition(slideshow))
+        val card = transition == PageTransitionType.CARD && !slideshow && !ReadingModeType.isWebtoon(mode)
         val policy = ReaderLoadPolicy(
             sourceAhead = Settings.preloadImage.value.coerceIn(0, 6),
             decodeAhead = if (slideshow) {
                 1
             } else {
                 Settings.readerDecodeAhead.value.coerceAtLeast(
-                    if (PageTransitionType.fromPreference(Settings.effectivePageTransition()).isFade) slideshowPagesPerSlide else 0,
+                    if (transition.isFade || card) slideshowPagesPerSlide else 0,
                 )
             },
+            decodeBehind = if (card) slideshowPagesPerSlide else 0,
         )
         val sequential = demandPlanner.plan(navigation, size, policy, forceForward = slideshow)
         val demand = (slideshowShuffle?.plan(sequential, size, policy) ?: sequential)

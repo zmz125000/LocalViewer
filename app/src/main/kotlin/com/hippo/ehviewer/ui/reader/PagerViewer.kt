@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,23 +176,14 @@ fun PagerViewer(
         }
     }
 
-    val transitionModifier = pagerTransitionModifier(pagerState, pageLoader, dualPage, landscapeCover)
+    val transitionModifier = pagerTransitionModifier(pagerState, pageLoader, dualPage, landscapeCover, isVertical, dualRtl)
     val background by collectBackgroundColorAsState()
     val card = transitionModifier.type == PageTransitionType.CARD
     val liveDrag = card || (!slideshow && transitionModifier.type == PageTransitionType.DEFAULT)
     val pivot = remember(pagerState, isVertical) { mutableStateOf(TransformOrigin.Center) }
-    // A drag and its fling can be separate scrolls. Only change the origin at a
-    // page boundary, never when the pager switches currentPage midway through.
-    var origin by remember(pagerState, card) { mutableStateOf(pagerState.currentPage) }
-    LaunchedEffect(pagerState, card) {
-        if (!card) return@LaunchedEffect
-        snapshotFlow {
-            pagerState.currentPage.takeIf { pagerState.currentPageOffsetFraction == 0f }
-        }.collect { page -> if (page != null) origin = page }
-    }
-    val front by remember(pagerState, card) {
+    val front by remember(pagerState) {
         derivedStateOf {
-            cardFrontPage(origin, pagerState.currentPage, pagerState.currentPageOffsetFraction)
+            cardFrontPage(pagerState.settledPage, pagerState.currentPage, pagerState.currentPageOffsetFraction)
         }
     }
     val slotContents = remember(pagerState, pageLoader) { mutableMapOf<Int, @Composable () -> Unit>() }
@@ -202,7 +192,7 @@ fun PagerViewer(
     @Composable
     fun SpreadOrPage(index: Int) {
         val content = slotContents.getOrPut(index) { movableContentOf { currentRenderSlot(index) } }
-        if (!card) {
+        if (!card || transitionModifier.outgoingPage == index) {
             content()
             return
         }
@@ -264,7 +254,7 @@ fun PagerViewer(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().then(transitionModifier.modifier),
                 beyondViewportPageCount = 1,
-                userScrollEnabled = canScroll && liveDrag,
+                userScrollEnabled = canScroll && liveDrag && transitionModifier.outgoingPage == null,
                 key = { if (dualPage) dualFirstPageIndex(it, landscapeCover) else it },
             ) { index ->
                 if (transitionModifier.outgoingPage != index) SpreadOrPage(index)
@@ -276,7 +266,7 @@ fun PagerViewer(
                 modifier = Modifier.fillMaxSize().then(transitionModifier.modifier),
                 beyondViewportPageCount = 1,
                 reverseLayout = isRtl xor isRtlLayout,
-                userScrollEnabled = canScroll && liveDrag,
+                userScrollEnabled = canScroll && liveDrag && transitionModifier.outgoingPage == null,
                 key = { if (dualPage) dualFirstPageIndex(it, landscapeCover) else it },
             ) { index ->
                 if (transitionModifier.outgoingPage != index) SpreadOrPage(index)
@@ -284,7 +274,7 @@ fun PagerViewer(
         }
         transitionModifier.outgoingPage?.let { outgoing ->
             Box(
-                modifier = Modifier.matchParentSize().then(transitionModifier.outgoingModifier).background(background),
+                modifier = Modifier.matchParentSize().then(transitionModifier.outgoingModifier).then(if (card) Modifier else Modifier.background(background)),
             ) {
                 SpreadOrPage(outgoing)
             }

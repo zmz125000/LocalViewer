@@ -128,7 +128,7 @@ internal class SlideshowMotionDurationScale(
     override val scaleFactor: Float get() = (parent?.scaleFactor ?: 1f) * 3f
 }
 
-/** Finish each fade before resolving the next relative destination. */
+/** Finish each queued turn before resolving the next relative destination. */
 internal class FadeTransitionQueue {
     private val mutex = Mutex()
 
@@ -156,6 +156,8 @@ internal fun pagerTransitionModifier(
     loader: ReaderSession,
     dualPage: Boolean,
     landscapeCover: Boolean,
+    vertical: Boolean,
+    rtl: Boolean,
 ): PagerTransitionState {
     val readingMode by Settings.readingMode.collectAsState()
     val general by Settings.pageTransition.collectAsState()
@@ -164,11 +166,12 @@ internal fun pagerTransitionModifier(
     val transition = PageTransitionType.resolve(general, override, slideshow)
     val alpha = remember(pager, loader, transition, readingMode, dualPage, landscapeCover) { Animatable(1f) }
     val outgoingAlpha = remember(pager, loader, transition, readingMode, dualPage, landscapeCover) { Animatable(1f) }
+    val cardOffset = remember(pager, loader, transition, readingMode, dualPage, landscapeCover) { Animatable(0f) }
     val outgoingPage = remember(pager, loader, transition, readingMode, dualPage, landscapeCover) { mutableStateOf<Int?>(null) }
     LaunchedEffect(loader, transition) { loader.replan() }
     DisposableEffect(pager, loader, transition, readingMode, dualPage, landscapeCover) {
         val mutex = MutatorMutex()
-        val fadeQueue = FadeTransitionQueue()
+        val turnQueue = FadeTransitionQueue()
         var running: Job? = null
         var disposed = false
         fun realPages(slot: Int): List<Page> {
@@ -211,10 +214,9 @@ internal fun pagerTransitionModifier(
                                 PageTransitionType.DEFAULT -> {
                                     if (ready) pager.animateScrollToPage(target) else pager.scrollToPage(target)
                                 }
-                                PageTransitionType.SLIDE, PageTransitionType.CARD -> {
+                                PageTransitionType.SLIDE -> {
                                     if (ready) {
-                                        val spec = if (transition == PageTransitionType.CARD) CardTurnSpec else tween<Float>(450, easing = PageTransitionEaseOut)
-                                        pager.animateScrollToPage(target, animationSpec = spec)
+                                        pager.animateScrollToPage(target, animationSpec = tween(450, easing = PageTransitionEaseOut))
                                     } else {
                                         pager.scrollToPage(target)
                                     }
@@ -232,8 +234,10 @@ internal fun pagerTransitionModifier(
                                         alpha.animateTo(1f, tween(350, easing = PageFadeEasing))
                                     }
                                 }
-                                PageTransitionType.FADE_BLEND -> {
+                                PageTransitionType.CARD, PageTransitionType.FADE_BLEND -> {
                                     if (ready && currentReady) {
+                                        val direction = target.compareTo(pager.currentPage).toFloat()
+                                        cardOffset.snapTo(0f)
                                         outgoingAlpha.snapTo(1f)
                                         outgoingPage.value = pager.currentPage
                                         // Move the existing page content above the pager, keeping its
@@ -241,21 +245,25 @@ internal fun pagerTransitionModifier(
                                         awaitPaint(current)
                                         pager.scrollToPage(target)
                                         if (awaitPaint(destination)) {
-                                            // Source-over on the fully opaque destination gives exact
-                                            // complementary image weights, with no dark midpoint.
-                                            outgoingAlpha.animateTo(0f, tween(500, easing = PageFadeEasing))
+                                            if (transition == PageTransitionType.CARD) {
+                                                // Only the overlay moves. Pager placement and lazy item
+                                                // order cannot slide the destination or obscure the card.
+                                                cardOffset.animateTo(direction, CardTurnSpec)
+                                            } else {
+                                                outgoingAlpha.animateTo(0f, tween(500, easing = PageFadeEasing))
+                                            }
                                         }
                                     } else {
-                                        if (ready) alpha.snapTo(0f)
+                                        if (ready && transition.isFade) alpha.snapTo(0f)
                                         pager.scrollToPage(target)
-                                        if (ready && awaitPaint(destination)) {
+                                        if (ready && awaitPaint(destination) && transition.isFade) {
                                             alpha.animateTo(1f, tween(350, easing = PageFadeEasing))
                                         }
                                     }
                                 }
                                 PageTransitionType.NONE -> pager.scrollToPage(target)
                             }
-                            if (ready && waitForReady && !transition.isFade) awaitPaint(destination)
+                            if (ready && waitForReady && !transition.isFade && transition != PageTransitionType.CARD) awaitPaint(destination)
                         }
                     } finally {
                         if (!disposed) {
@@ -272,8 +280,8 @@ internal fun pagerTransitionModifier(
             }
         }
         PagerTransitionHandlers[pager] = { target ->
-            if (transition.isFade) {
-                fadeQueue.navigate(target, ::navigate)
+            if (transition.isFade || transition == PageTransitionType.CARD) {
+                turnQueue.navigate(target, ::navigate)
             } else {
                 navigate(target())
             }
@@ -291,7 +299,13 @@ internal fun pagerTransitionModifier(
         modifier = Modifier.graphicsLayer { this.alpha = alpha.value },
         outgoingPage = outgoingPage.value,
         outgoingModifier = Modifier.graphicsLayer {
-            this.alpha = outgoingAlpha.value
+            if (transition == PageTransitionType.CARD) {
+                val distance = cardOffset.value * if (rtl && !vertical) 1f else -1f
+                if (vertical) translationY = distance * size.height else translationX = distance * size.width
+                rotationZ = if (vertical) cardTilt(distance, size.height, size.width) else cardTilt(distance, size.width, size.height)
+            } else {
+                this.alpha = outgoingAlpha.value
+            }
             clip = true
         },
     )
