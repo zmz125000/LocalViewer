@@ -11,6 +11,17 @@ import org.junit.Test
 
 class LibraryMusicTest {
     @Test
+    fun albumSortIsOnlyAvailableForTracks() {
+        val album = LibraryMusicSort.Album
+        assertEquals(album, LibraryMusicSort.resolve(album.pref, grouped = false))
+        assertEquals(LibraryMusicSort.Name, LibraryMusicSort.resolve(album.pref, grouped = true))
+        assertEquals(LibraryMusicSort.Artist, LibraryMusicSort.resolve(1, grouped = false))
+        val first = LibraryAlbumKey("Z", "Band", null, 1, "Album 2")
+        val second = first.copy(name = "A", album = "Album 10")
+        assertEquals(listOf(first, second), listOf(second, first).sortedWith { a, b -> a.compare(b, album) })
+    }
+
+    @Test
     fun artistFoldersIgnoreCaseAndWhitespace() {
         val first = LibraryAlbumKey("First", " Band ", "1990", 2)
         val second = LibraryAlbumKey("Second", "BAND", "2002", 1)

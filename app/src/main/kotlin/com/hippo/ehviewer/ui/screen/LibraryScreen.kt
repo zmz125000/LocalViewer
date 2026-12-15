@@ -158,6 +158,7 @@ import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.LocalGalleryCaptionMenu
 import com.hippo.ehviewer.ui.main.LocalGalleryGridItem
 import com.hippo.ehviewer.ui.main.LocalGalleryListItem
+import com.hippo.ehviewer.ui.main.LocalLibraryCaptionTap
 import com.hippo.ehviewer.ui.main.LocalSquareGridModeOverride
 import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
@@ -1393,11 +1394,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             ) {
                 Crossfade(targetState = showMusic, label = "Library music") { music ->
                     if (music) {
-                        LibraryMusic(
-                            roots, listMode != 0, paddingValues, keyword, musicRefresh,
-                            scanHiddenFiles, manualHiddenItems, Modifier.nestedScroll(searchBarConnection),
-                            onAdd = { showAddMediaSource = true },
-                        )
+                        CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
+                            LibraryMusic(
+                                roots, listMode != 0, paddingValues, keyword, musicRefresh,
+                                scanHiddenFiles, manualHiddenItems, Modifier.nestedScroll(searchBarConnection),
+                                onAdd = { showAddMediaSource = true },
+                            )
+                        }
                     } else {
                         VisualLibrary()
                     }

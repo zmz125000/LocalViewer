@@ -96,6 +96,7 @@
     <string name="music_pause_video">動画の再生中は音楽を一時停止</string>
     <string name="music_resume_progress">前回の続きから再生</string>
     <string name="music_group_by_album">アルバムごとにまとめる</string>
+    <string name="music_sort_album">アルバム</string>
     <string name="music_sort_artist">アーティスト</string>
     <string name="music_sort_year">年</string>
     <string name="music_after_playback">再生終了後</string>

@@ -425,6 +425,7 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
     var sortModePref by Settings.librarySortMode.asMutableState()
     val sortMode = LibrarySortMode.fromPref(sortModePref)
     var musicSort by Settings.libraryMusicSort.asMutableState()
+    var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var libraryRecentOpen by Settings.libraryRecentOpen.asMutableState()
     var libraryShowRecent by Settings.libraryShowRecent.asMutableState()
     var libraryRecentExpanded by Settings.libraryRecentExpanded.asMutableState()
@@ -478,12 +479,14 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
             onDismissRequest = { expanded = false },
         ) {
             if (showMusic) {
+                val selectedSort = LibraryMusicSort.resolve(musicSort, groupByAlbum)
                 for (mode in LibraryMusicSort.entries) {
+                    if (groupByAlbum && mode == LibraryMusicSort.Album) continue
                     LibraryMenuSelectItem(
                         label = stringResource(mode.label),
-                        selected = musicSort == mode.ordinal,
+                        selected = selectedSort == mode,
                         onClick = {
-                            musicSort = mode.ordinal
+                            musicSort = mode.pref
                             expanded = false
                         },
                     )
@@ -548,7 +551,6 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                 },
             )
             if (showMusic) {
-                var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
                 LibraryMenuToggleItem(
                     label = stringResource(com.hippo.ehviewer.R.string.music_group_by_album),
                     checked = groupByAlbum,

@@ -70,6 +70,7 @@
     <string name="music_pause_video">播放影片時暫停音樂</string>
     <string name="music_resume_progress">從上次播放位置繼續</string>
     <string name="music_group_by_album">依專輯分組</string>
+    <string name="music_sort_album">專輯</string>
     <string name="music_sort_artist">演出者</string>
     <string name="music_sort_year">年份</string>
     <string name="music_after_playback">播放結束後</string>
