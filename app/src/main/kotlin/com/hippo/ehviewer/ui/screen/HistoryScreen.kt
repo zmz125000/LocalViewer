@@ -77,6 +77,7 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.HistoryDirectoryGridItem
 import com.hippo.ehviewer.ui.main.HistoryGridItem
 import com.hippo.ehviewer.ui.main.HistoryListItem
+import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.navToSmbStreamArchiveReader
 import com.hippo.ehviewer.ui.navToWebDavStreamArchiveReader
@@ -96,6 +97,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.tarsin.snackbar
 import moe.tarsin.string
+
+@Composable
+internal fun rememberHiddenHistoryIndicators(rows: List<GalleryEntity>): Set<Long> {
+    val mode by Settings.hiddenIndicator.collectAsState()
+    val historyMode by Settings.hiddenFileHistoryMode.collectAsState()
+    if (mode != Settings.HIDDEN_INDICATOR_ALL || historyMode != Settings.HIDDEN_FILE_HISTORY_SHOW || rows.isEmpty()) return emptySet()
+    val marks by Settings.browseManualHiddenItems.collectAsState()
+    val hidden by androidx.compose.runtime.produceState(emptySet<Long>(), rows, marks) {
+        val manual = HistoryHidePersist.rowsHiddenByManualMarks(rows, marks).mapTo(mutableSetOf()) { it.gid }
+        EhDB.hiddenHistoryGidsFlow.collect { value = it + manual }
+    }
+    return hidden
+}
 
 internal fun visibleHistoryRows(forMusicPlayer: Boolean = false) = combine(
     RemovableHistory.visibleRowsFlow(),
@@ -170,6 +184,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     } else {
         HistoryListMemory.source()
     }
+    val hiddenIndicators = rememberHiddenHistoryIndicators(historySource)
     val historyKey = HistoryListKey(
         keyword = filterQuery,
         section = historySection,
@@ -457,7 +472,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                 info = info,
                                 showPages = showPages,
                                 showProgress = showProgress,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
                                 overflow = overflowFor(info),
                             )
                         }
@@ -491,7 +506,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             info = info,
                             showPages = showPages,
                             showProgress = showProgress,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
                             overflow = overflowFor(info),
                         )
                     }
@@ -515,7 +530,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             onClick = { openEntry(info) },
                             onLongClick = { deleteEntry(info) },
                             onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
-                            modifier = Modifier.thenIf(animateItems) { animateItem() },
+                            modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
                             overflow = overflowFor(info),
                         )
                     }
@@ -540,7 +555,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                         onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
                         showPages = showPages,
                         showProgress = showProgress,
-                        modifier = Modifier.thenIf(animateItems) { animateItem() },
+                        modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
                         overflow = overflowFor(info),
                     )
                 }

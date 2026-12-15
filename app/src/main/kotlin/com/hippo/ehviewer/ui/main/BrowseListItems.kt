@@ -703,10 +703,12 @@ private fun folderSelectedCardColors() = CardDefaults.elevatedCardColors(
 @Composable
 internal fun Modifier.hiddenBadge(hidden: Boolean, grid: Boolean): Modifier {
     if (!hidden) return this
-    val icon = rememberVectorPainter(Icons.Default.VisibilityOff)
     val description = stringResource(R.string.browse_menu_hidden_files)
+    val described = semantics { stateDescription = description }
+    if (Settings.hiddenIndicator.collectAsState().value == Settings.HIDDEN_INDICATOR_OFF) return described
+    val icon = rememberVectorPainter(Icons.Default.VisibilityOff)
     val selecting = grid && FolderSelectHost.current?.selecting == true
-    return semantics { stateDescription = description }.drawWithContent {
+    return described.drawWithContent {
         drawContent()
         val diameter = 20.dp.toPx()
         val inset = if (grid) 4.dp.toPx() else 16.dp.toPx()

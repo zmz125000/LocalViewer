@@ -638,6 +638,8 @@
     <string name="settings_privacy_save_file_history_summary">记录打开的压缩包，以及视频和电子书以外的文件。关闭后不记录父文件夹。</string>
     <string name="settings_privacy_save_video_history">保存视频历史</string>
     <string name="settings_privacy_save_video_history_summary">记录打开的视频。关闭后不记录父文件夹。</string>
+    <string name="settings_privacy_hidden_indicator_all">文件夹和媒体库</string>
+    <string name="settings_privacy_hidden_indicator">隐藏标识</string>
     <string name="settings_privacy_hide_music_history">在历史记录页面隐藏音乐</string>
     <string name="settings_privacy_save_ebook_history">保存电子书历史</string>
     <string name="settings_privacy_save_ebook_history_summary">记录打开的文本电子书（TXT、EPUB、HTML、FB2、Markdown）。关闭后不记录父文件夹。</string>
