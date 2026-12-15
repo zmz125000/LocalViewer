@@ -1,12 +1,16 @@
 package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -209,8 +213,37 @@ internal fun LibraryMusic(
         value = null
         value = withContext(Dispatchers.IO) { librarySongs(roots, hidden, manual) }
     }
-    var scanning by remember { mutableStateOf(false) }
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
+    var byArtist by rememberSaveable { mutableStateOf(false) }
+    var artistId by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = artistId != null) { artistId = null }
+    Crossfade(targetState = groupByAlbum, label = "Library album grouping") { grouped ->
+        LibraryMusicContent(
+            files, grid, padding, query, modifier, grouped, byArtist, artistId,
+            onHeaderClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
+            onToggleGrouping = { groupByAlbum = !groupByAlbum },
+            onOpenArtist = { artistId = it },
+            onAdd = onAdd,
+        )
+    }
+}
+
+@Composable
+private fun LibraryMusicContent(
+    files: List<LibrarySong>?,
+    grid: Boolean,
+    padding: PaddingValues,
+    query: String,
+    modifier: Modifier,
+    groupByAlbum: Boolean,
+    byArtist: Boolean,
+    artistId: String?,
+    onHeaderClick: () -> Unit,
+    onToggleGrouping: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onAdd: () -> Unit,
+) {
+    var scanning by remember { mutableStateOf(false) }
     val music = rememberMusicFolder(
         onScanning = { scanning = it },
         folderKey = null,
@@ -229,8 +262,6 @@ internal fun LibraryMusic(
         fileFolder = { it.folder },
     )
     var album by remember(files, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
-    var byArtist by rememberSaveable { mutableStateOf(false) }
-    var artistId by rememberSaveable { mutableStateOf<String?>(null) }
     val albumState = rememberLazyGridState()
     val artistsState = rememberLazyGridState()
     val artistState = androidx.compose.runtime.key(artistId) { rememberLazyGridState() }
@@ -240,7 +271,6 @@ internal fun LibraryMusic(
         byArtist -> artistState
         else -> albumState
     }
-    BackHandler(enabled = artistId != null) { artistId = null }
     album?.let {
         BackHandler { album = null }
         MusicAlbumList(it, rememberLazyGridState(), modifier.padding(padding), music, { false }, { null })
@@ -340,19 +370,25 @@ internal fun LibraryMusic(
             horizontalArrangement = spacing,
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
+                val actionWidth = 36.dp
+                Box(Modifier.padding(horizontal = inset)) {
                     BrowseSectionHeader(
                         header,
-                        modifier = Modifier.weight(1f),
-                        onClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
-                        onLongClick = { groupByAlbum = !groupByAlbum },
+                        modifier = Modifier.padding(end = actionWidth * 2),
+                        onClick = onHeaderClick,
+                        onLongClick = onToggleGrouping,
                     )
-                    val playable = visible.isNotEmpty() && !scanning
-                    IconButton(onClick = { playAll(false) }, enabled = playable) {
-                        Icon(Icons.Rounded.PlayArrow, stringResource(R.string.music_play_all))
-                    }
-                    IconButton(onClick = { playAll(true) }, enabled = playable) {
-                        Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle_all))
+                    // Let the shared section title determine the header height.
+                    Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
+                        val playable = visible.isNotEmpty() && !scanning
+                        val actionSize = Modifier.width(actionWidth).fillMaxHeight()
+                        IconButton(onClick = { playAll(false) }, modifier = actionSize, enabled = playable) {
+                            Icon(Icons.Rounded.PlayArrow, stringResource(R.string.music_play_all))
+                        }
+                        IconButton(onClick = { playAll(true) }, modifier = actionSize, enabled = playable) {
+                            Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle_all), Modifier.size(20.dp))
+                        }
                     }
                 }
             }
@@ -363,7 +399,7 @@ internal fun LibraryMusic(
             }
             if (artistIndex) {
                 items(visibleArtists, key = { "artist:${it.first}" }) { (id, name) ->
-                    val open = { artistId = id }
+                    val open = { onOpenArtist(id) }
                     val cover = rememberArtistCover(artistCovers.getValue(id))
                     if (grid) {
                         BrowseDirectoryGridItem(name, onClick = open, cover = cover, showFolderThumb = true)

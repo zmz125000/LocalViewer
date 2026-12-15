@@ -1232,6 +1232,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             !showRecent &&
             !hasGalleries &&
             !hasVideos
+        val listPadding = PaddingValues(
+            top = paddingValues.calculateTopPadding() + gridMargin,
+            bottom = paddingValues.calculateBottomPadding() + gridMargin,
+        )
+
         @Composable
         fun VisualLibrary() {
             Box(Modifier.fillMaxSize()) {
@@ -1240,10 +1245,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 if (listMode == 0) {
                     // Rows stay full width. Section titles pick up the grid margin via
                     // LocalBrowseListHeaderInset, and the block starts at the same top inset as the grid.
-                    val listPadding = PaddingValues(
-                        top = paddingValues.calculateTopPadding() + gridMargin,
-                        bottom = paddingValues.calculateBottomPadding() + gridMargin,
-                    )
                     CompositionLocalProvider(LocalBrowseListHeaderInset provides gridMargin) {
                         FastScrollLazyVerticalGrid(
                             columns = GalleryGridDefaults.listColumns(),
@@ -1396,7 +1397,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     if (music) {
                         CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
                             LibraryMusic(
-                                roots, listMode != 0, paddingValues, keyword, musicRefresh,
+                                roots, listMode != 0, if (listMode == 0) listPadding else paddingValues, keyword, musicRefresh,
                                 scanHiddenFiles, manualHiddenItems, Modifier.nestedScroll(searchBarConnection),
                                 onAdd = { showAddMediaSource = true },
                             )
