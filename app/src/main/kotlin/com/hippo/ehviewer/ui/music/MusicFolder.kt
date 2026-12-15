@@ -80,7 +80,7 @@ internal suspend fun MusicTrack.readTags(priority: ProbePriority = ProbePriority
 
 private suspend fun MusicTrack.cachedTags(priority: ProbePriority): MusicTags? {
     val memory = cache.get(this) ?: if (preferEmbedded) cache.get(copy(preferEmbedded = false)) else null
-    val cached = memory ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
+    val cached = memory ?: indexedTags ?: folderKey?.let { NetworkFolderIndexCache.musicTags(it, name) }
         ?.takeIf { it.size == size && it.modified == modified }?.tags ?: return null
     if (priority == ProbePriority.Grouping) return cached
     val reuse = Settings.musicReuseAlbumCover.value
@@ -134,7 +134,8 @@ private fun MusicTrack.withEntryTags(tags: MusicTags): MusicTags {
 internal fun rememberTags(track: MusicTrack, enabled: Boolean = true, priority: ProbePriority = ProbePriority.Visible): MusicTags {
     val reuse by Settings.musicReuseAlbumCover.collectAsState()
     val tags by androidx.compose.runtime.key(track, enabled, priority, reuse) {
-        produceState(track.withEntryTags(if (enabled) cache.get(track) ?: MusicTags() else MusicTags())) {
+        val initial = if (enabled && !track.name.endsWith(".cue", true)) cache.get(track) ?: track.indexedTags else null
+        produceState(track.withEntryTags(initial ?: MusicTags())) {
             value = if (enabled) track.displayTags(priority) else MusicTags()
         }
     }
@@ -310,8 +311,13 @@ private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, S
     // The same physical album can appear in its own directory or promoted into its parent.
     for (entries in songs.entries.groupBy { promoted[it.key] }.values) {
         currentCoroutineContext().ensureActive()
-        val groups = albumGroups(entries.map { it.value }, progress)
-        for (group in groups) add(group.map { entries[it].key })
+        if (entries.all { it.value.indexedTags != null }) {
+            addAll(groupMusicTags(entries.associate { it.key to requireNotNull(it.value.indexedTags) }))
+            progress.advance(entries.size)
+        } else {
+            val groups = albumGroups(entries.map { it.value }, progress)
+            for (group in groups) add(group.map { entries[it].key })
+        }
     }
 }
 
@@ -377,9 +383,10 @@ internal fun <T> rememberMusicFolder(
     modified: (T) -> Long,
     fileFolder: ((T) -> MusicFolderKey)? = null,
     collectAlbumTags: Boolean = false,
+    indexedTags: ((T) -> MusicTags?)? = null,
 ): MusicFolder<T> {
     val promoted = remember(files) { files.mapNotNull { file -> promotion(file)?.let { file to it.folder } }.toMap() }
-    val tracks = remember(files, source, covers, folderKey, fileFolder) {
+    val tracks = remember(files, source, covers, folderKey, fileFolder, indexedTags) {
         val cover = musicCover(covers.associateBy(name))?.let(source)
         files.filter { isMusic(name(it)) || isPlaylist(name(it)) }.mapNotNull {
             val location = source(it)
@@ -387,7 +394,7 @@ internal fun <T> rememberMusicFolder(
                 val origin = promotion(it)
                 val key = fileFolder?.invoke(it) ?: if (origin == null) folderKey else folderKey?.copy(dir = listOf(folderKey.dir, origin.folder).filter(String::isNotEmpty).joinToString("/"))
                 val artwork = if (origin == null) cover else origin.cover?.let { location.sibling(it) }
-                it to MusicTrack(name(it), location, size(it), modified(it), artwork, folderKey = key)
+                it to MusicTrack(name(it), location, size(it), modified(it), artwork, folderKey = key, indexedTags = indexedTags?.invoke(it))
             } else {
                 null
             }
@@ -459,7 +466,7 @@ internal fun <T> rememberMusicFolder(
                     val key = keys[i]
                     val track = tracks.getValue(key)
                     val cue = previews[key]?.album?.tracks?.firstOrNull()
-                    val tags = cue?.displayTags(ProbePriority.Grouping) ?: track.readTags(ProbePriority.Grouping)
+                    val tags = cue?.displayTags(ProbePriority.Grouping) ?: track.indexedTags ?: track.readTags(ProbePriority.Grouping)
                     val album = cue != null || track.isDisc || grouped || collectAlbumTags
                     val entry = cue?.entry ?: tags.cue?.firstOrNull()
                     val artist = if (album) {
