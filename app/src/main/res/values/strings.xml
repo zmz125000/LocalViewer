@@ -96,7 +96,13 @@
     <string name="music_auto_dock">Auto-dock on main screens</string>
     <string name="music_pause_video">Pause music during videos</string>
     <string name="music_resume_progress">Resume from saved progress</string>
-    <string name="music_play_history">Play history after playlist</string>
+    <string name="music_sort_artist">Artist</string>
+    <string name="music_after_playback">After playback</string>
+    <string name="music_after_stop">Stop</string>
+    <string name="music_after_repeat">Repeat</string>
+    <string name="music_after_next">Next</string>
+    <string name="music_after_history">History</string>
+    <string name="music_after_next_history">Next and history</string>
     <string name="music_open_mode">When opening a music file</string>
     <string name="music_dac_default_volume">USB DAC default volume</string>
     <string name="music_play_album">Play album</string>

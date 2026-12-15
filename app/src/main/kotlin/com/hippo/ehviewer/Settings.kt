@@ -105,6 +105,7 @@ object Settings : DataStorePreferences(null) {
      * folder-thumb / open-gallery name order. Default Name.
      */
     val browseSortMode = intPref("browse_sort_mode", 0)
+    internal val musicArtistSort = intPref("music_artist_sort", 0) // 0 follows folder sort, 1 ascending, -1 descending
 
     /**
      * Folder-view UI listing direction for [browseSortMode].
@@ -1186,7 +1187,7 @@ object Settings : DataStorePreferences(null) {
     internal val musicPauseForVideo = boolPref("music_pause_for_video", true)
     internal val musicSeamless = boolPref("music_seamless", true)
     internal val musicResumeProgress = boolPref("music_resume_progress", true)
-    internal val musicPlayHistory = boolPref("music_play_history", false)
+    internal val musicAfterPlayback = stringPref("music_after_playback", "Stop")
     internal val musicShowFavoriteTracks = boolPref("music_show_favorite_tracks", true)
     internal val musicShowPlaylists = boolPref("music_show_playlists", true)
     internal val musicShelf = stringPref("music_shelf", "")

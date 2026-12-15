@@ -3295,6 +3295,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             folderKey = stack.lastOrNull()?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("local", it.rootId, it.relativePath) },
                             files = if (stack.lastOrNull()?.isZipBrowse == true) emptyList() else files,
                             fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            musicMode = effectiveContentMode == BrowseContentMode.Music,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
                             promotion = { it.promotedMusic },
                             covers = (if (effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntry.RegularFile>(),
@@ -3481,6 +3482,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             music.queueFor(song),
                                             grid,
                                             itemMod,
+                                            browser = music,
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
                                             folderTracks = music.siblings(song),
@@ -3755,6 +3757,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                browser = music,
                                 hidden = { song -> music.fileFor(song)?.isHidden == true },
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.path, it.relativeName, it.size, it.lastModifiedMs) } },
                             )

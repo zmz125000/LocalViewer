@@ -715,7 +715,7 @@ internal fun Modifier.hiddenBadge(hidden: Boolean, grid: Boolean): Modifier {
         translate(x, y.toPx()) {
             drawCircle(Color.Black.copy(alpha = 0.62f), diameter / 2, Offset(diameter / 2, diameter / 2))
             translate(3.dp.toPx(), 3.dp.toPx()) {
-                with(icon) { draw(Size(14.dp.toPx(), 14.dp.toPx()), colorFilter = ColorFilter.tint(Color.White)) }
+                with(icon) { draw(Size(14.dp.toPx(), 14.dp.toPx()), colorFilter = ColorFilter.tint(GridCoverCaptionColor)) }
             }
         }
     }

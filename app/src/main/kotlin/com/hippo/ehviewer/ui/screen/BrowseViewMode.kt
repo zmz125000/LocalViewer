@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -354,7 +353,9 @@ internal fun BrowseViewModeMenu(
     }
     val haptic = LocalHapticFeedback.current
 
-    val sortMode = ephemeralSort ?: browseSortMode
+    var artistSort by Settings.musicArtistSort.asMutableState()
+    val musicSort = contentMode == BrowseContentMode.Music && !hideContentModes && onEphemeralSort == null
+    val sortMode = if (musicSort && artistSort != 0) null else ephemeralSort ?: browseSortMode
     val sortAscending = if (onEphemeralSort != null) ephemeralAscending else browseSortAscending
 
     fun selectBrowseSort(mode: BrowseSortMode) {
@@ -362,7 +363,8 @@ internal fun BrowseViewModeMenu(
             onEphemeralSort(mode)
             return
         }
-        if (browseSortMode == mode) {
+        if (musicSort) artistSort = 0
+        if (sortMode == mode) {
             browseSortAscending = !browseSortAscending
         } else {
             browseSortModePref = mode.prefValue
@@ -499,6 +501,14 @@ internal fun BrowseViewModeMenu(
                 ascending = sortAscending,
                 onClick = { selectBrowseSort(BrowseSortMode.Size) },
             )
+            if (musicSort) {
+                SortMenuItem(
+                    label = stringResource(com.hippo.ehviewer.R.string.music_sort_artist),
+                    selected = artistSort != 0,
+                    ascending = artistSort > 0,
+                    onClick = { artistSort = if (artistSort > 0) -1 else 1 },
+                )
+            }
             // Tap shows or hides Recent and does not change the lock.
             // Long-press sets the default for a newly opened folder: lock = full list, tick = preview rows.
             ContentModeItem(
@@ -562,11 +572,10 @@ internal fun BrowseViewModeMenu(
                 label = stringResource(R.string.browse_menu_virtual_galleries),
                 mark = when {
                     virtualMatch?.showLock == true -> ModeMark.Lock
+                    !showVirtualGalleries -> ModeMark.None
                     tappedVirtual -> ModeMark.OpenLock
-                    showVirtualGalleries -> ModeMark.Tick
-                    else -> ModeMark.None
+                    else -> ModeMark.Tick
                 },
-                markEnabled = showVirtualGalleries,
                 onClick = {
                     tappedVirtual = virtualGalleriesFolder != null
                     if (virtualGalleriesFolder != null && virtualMatch == null) {
@@ -601,7 +610,6 @@ private fun ContentModeItem(
     onClick: () -> Unit,
     onToggleLock: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = onToggleLock,
-    markEnabled: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
     // Do not use DropdownMenuItem — its clickable consumes the press and
@@ -632,7 +640,7 @@ private fun ContentModeItem(
         if (onToggleLock != null && (mark == ModeMark.Lock || mark == ModeMark.OpenLock)) {
             val action = if (mark == ModeMark.Lock) R.string.browse_unlock else R.string.browse_lock
             Box(
-                modifier = Modifier.size(24.dp).alpha(if (markEnabled) 1f else 0.5f).combinedClickable(
+                modifier = Modifier.size(24.dp).combinedClickable(
                     interactionSource = null,
                     indication = null,
                     onClickLabel = stringResource(action, label),

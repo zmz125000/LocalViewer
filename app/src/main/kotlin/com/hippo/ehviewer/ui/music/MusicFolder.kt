@@ -47,6 +47,7 @@ import com.hippo.ehviewer.library.IndexedMusic
 import com.hippo.ehviewer.library.MusicStamp
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
+import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.main.BrowseCoverThumb
 import com.hippo.ehviewer.ui.main.BrowseFileGridItem
@@ -169,6 +170,8 @@ internal class MusicFolder<T>(
     val promoted: Map<T, String> = emptyMap(),
     cuePreviews: Map<T, CuePreview> = emptyMap(),
     val fileListing: Boolean = false,
+    artists: Map<T, String> = emptyMap(),
+    artistOrder: Int = 0,
 ) {
     val cueAlbums = if (fileListing) emptyMap() else cuePreviews.mapNotNull { (file, preview) -> preview.album?.let { file to it } }.toMap()
 
@@ -191,7 +194,51 @@ internal class MusicFolder<T>(
         return "${folder.substringAfterLast('/')} - ${track.name}"
     }
 
-    val queue = (this.albums.singleOrNull() ?: this.albums.flatten()).map { tracks.getValue(it) }
+    // The player follows the same rows the browser displays. Keep track order inside each album.
+    val rows = (discAlbums.map { listOf(it) } + if (grouped) this.albums else this.albums.flatten().map { listOf(it) }).let { rows ->
+        if (artistOrder == 0 || artists.isEmpty()) {
+            rows
+        } else {
+            rows.sortedWith { a, b ->
+                val left = artists[a.first()].orEmpty()
+                val right = artists[b.first()].orEmpty()
+                when {
+                    left.isBlank() != right.isBlank() -> left.isBlank().compareTo(right.isBlank())
+                    artistOrder > 0 -> naturalCompare(left, right)
+                    else -> naturalCompare(right, left)
+                }
+            }
+        }
+    }
+
+    val queue = rows.flatten().filterNot { it in discAlbums }.map { tracks.getValue(it) }
+
+    suspend fun nextTracks(played: List<MusicTrack>): List<MusicTrack> {
+        val last = played.lastOrNull() ?: return emptyList()
+        val file = fileFor(last.playlist ?: last) ?: return emptyList()
+        val section = if (file in playlists) playlists.map { listOf(it) } else rows
+        val current = section.indexOfFirst { file in it }
+        if (current < 0) return emptyList()
+        val seen = played.mapTo(mutableSetOf()) { (it.playlist ?: it).source }
+        for (i in current + 1 until section.size) {
+            val files = section[i].filterNot { tracks.getValue(it).source in seen }
+            if (files.isEmpty()) continue
+            val first = files.first()
+            val track = tracks.getValue(first)
+            cueAlbums[first]?.let { return it.tracks }
+            if (isPlaylist(track.name)) {
+                val album = runCatching { track.loadPlaylist(queueFor(track)) }.getOrNull()
+                currentCoroutineContext().ensureActive()
+                if (album != null) return album.tracks
+                continue
+            }
+            if (files.size == 1 && track.name.endsWith(".flac", true)) {
+                track.embeddedAlbum(track.readTags(ProbePriority.Playback))?.let { return it.tracks }
+            }
+            return files.map(tracks::getValue)
+        }
+        return emptyList()
+    }
 
     private val byFolder by lazy { queue.groupBy { promoted[fileFor(it)] } }
 
@@ -255,6 +302,7 @@ internal fun <T> rememberMusicFolder(
     files: List<T>,
     group: Boolean,
     fileListing: Boolean,
+    musicMode: Boolean,
     promotion: (T) -> com.hippo.ehviewer.library.PromotedMusic?,
     covers: List<T>,
     enabled: Boolean,
@@ -304,7 +352,39 @@ internal fun <T> rememberMusicFolder(
                 scanGroups(songs, promoted, progress)
             }
         }
-        val scanning = (enabled && songs.isNotEmpty() && result == null) || (hasCues && cuePreviews == null)
+        val artistSort by Settings.musicArtistSort.collectAsState()
+        val order = if (musicMode) artistSort else 0
+        val grouping = (enabled && songs.isNotEmpty() && result == null) || (hasCues && cuePreviews == null)
+        val artists by produceState<Map<T, String>?>(null, grouping, order != 0, group, cuePreviews) {
+            if (order == 0 || grouping) return@produceState
+            value = withContext(Dispatchers.IO) {
+                val grouped = group && (promoted.isNotEmpty() || (result?.size ?: 0) > 1)
+                val previews = cuePreviews.orEmpty()
+                val backing = previews.values.mapNotNullTo(mutableSetOf()) { it.album?.tracks?.firstOrNull()?.source }
+                val keys = buildList {
+                    for (files in result.orEmpty()) {
+                        for (file in files) {
+                            if (tracks.getValue(file).source in backing) continue
+                            add(file)
+                            if (grouped) break
+                        }
+                    }
+                    tracks.filterValues { it.isDisc }.keys.forEach(::add)
+                    previews.filterValues { it.album != null }.keys.forEach(::add)
+                }
+                val names = scanMusicTags(keys.size) { i ->
+                    val key = keys[i]
+                    val track = tracks.getValue(key)
+                    val cue = previews[key]?.album?.tracks?.firstOrNull()
+                    val tags = cue?.displayTags(ProbePriority.Grouping) ?: track.readTags(ProbePriority.Grouping)
+                    val album = cue != null || track.isDisc || grouped
+                    val artist = if (album) tags.albumArtist ?: tags.artist else tags.artist ?: tags.albumArtist
+                    artist.orEmpty().trim()
+                }
+                keys.indices.associate { keys[it] to names[it] }
+            }
+        }
+        val scanning = grouping || (order != 0 && artists == null)
         if (scanning) {
             LaunchedEffect(folderKey) {
                 // Avoid flashing the refresh indicator when restoring a cached album.
@@ -329,7 +409,7 @@ internal fun <T> rememberMusicFolder(
             }
         }
         val resolved = remember(result) { result?.let { tracks.withAlbumCovers(it) } ?: tracks }
-        remember(group, result, cuePreviews) {
+        remember(group, result, cuePreviews, artists, order) {
             val groups = if (group) result ?: initial else initial
             val ready = (group && result != null) || songs.size <= 1
             val grouped = preview || (group && ready && groups.size > 1)
@@ -338,7 +418,7 @@ internal fun <T> rememberMusicFolder(
                 if (album == null || resolved[file]?.preferEmbedded != true) return@mapValues preview
                 CuePreview(album.preferEmbeddedArt())
             }
-            MusicFolder(resolved, groups, enabled, grouped, !ready, promoted, previews, fileListing)
+            MusicFolder(resolved, groups, enabled, grouped, !ready, promoted, previews, fileListing, artists.orEmpty(), order)
         }
     }
 }
@@ -369,26 +449,23 @@ internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
         )
     }
     if (section in collapsed) return
-    items(folder.discAlbums.toList()) { render(it, grid, false, Modifier) }
-    if (!folder.grouped) {
-        items(folder.albums.flatten()) { render(it, grid, false, Modifier) }
-    } else {
-        items(folder.albums) { entries ->
-            if (entries.size == 1 && entries.first() !in folder.promoted) {
-                render(entries.single(), grid, false, Modifier)
-            } else {
-                val tracks = entries.map { folder.tracks.getValue(it) }
-                MusicCell(
-                    tracks.first(),
-                    tracks,
-                    grid,
-                    modifier = Modifier.hiddenBadge(entries.all { it.isHidden }, grid),
-                    open = open,
-                    scanOnPlay = folder.scanOnPlay,
-                    folderTracks = folder.siblings(tracks.first()),
-                    albumFallback = folder.promoted[entries.first()],
-                )
-            }
+    items(folder.rows) { entries ->
+        val first = entries.first()
+        if (!folder.grouped || first in folder.discAlbums || (entries.size == 1 && first !in folder.promoted)) {
+            render(first, grid, false, Modifier)
+        } else {
+            val tracks = entries.map(folder.tracks::getValue)
+            MusicCell(
+                tracks.first(),
+                tracks,
+                grid,
+                modifier = Modifier.hiddenBadge(entries.all { it.isHidden }, grid),
+                browser = folder,
+                open = open,
+                scanOnPlay = folder.scanOnPlay,
+                folderTracks = folder.siblings(tracks.first()),
+                albumFallback = folder.promoted[first],
+            )
         }
     }
 }
@@ -399,6 +476,7 @@ internal fun MusicCell(
     queue: List<MusicTrack>,
     grid: Boolean,
     modifier: Modifier = Modifier,
+    browser: MusicFolder<*>,
     open: ((MusicAlbum) -> Unit)? = null,
     enabled: Boolean = true,
     overflow: BrowseOverflowActions? = null,
@@ -447,9 +525,9 @@ internal fun MusicCell(
             } else if (mode == null) {
                 openPlaylist?.invoke(album)
             } else if (mode == MusicOpenMode.PlayAlbum) {
-                player.playFromBrowser(album.tracks, 0, resumeAlbum = true)
+                player.playFromBrowser(album.tracks, 0, resumeAlbum = true, browser = browser)
             } else {
-                player.appendTracks(album.tracks)
+                player.appendTracks(album.tracks, browser)
             }
         }
     }
@@ -457,7 +535,7 @@ internal fun MusicCell(
     val singleTrack = open == null && !playlist && embedded == null
     fun openMusic(mode: MusicOpenMode) {
         if (mode == MusicOpenMode.AddTrack && singleTrack) {
-            player.appendTrack(track)
+            player.appendTrack(track, browser)
         } else if (playlist) {
             load(mode)
         } else {
@@ -474,15 +552,15 @@ internal fun MusicCell(
                         scanOnPlay -> withContext(Dispatchers.IO) { adjacentAlbum(queue, track) }
                         else -> queue
                     }
-                    player.appendTracks(tracks)
+                    player.appendTracks(tracks, browser)
                 } else if (album != null) {
-                    player.playFromBrowser(album.tracks, 0, resumeAlbum = true)
+                    player.playFromBrowser(album.tracks, 0, resumeAlbum = true, browser = browser)
                 } else if (player.playFolder && open == null && track.entry == null) {
-                    player.playFolderTracks(folderTracks, track)
+                    player.playFolderTracks(folderTracks, track, browser)
                 } else if (scanOnPlay) {
-                    player.playFromBrowser(listOf(track), 0, folder = queue)
+                    player.playFromBrowser(listOf(track), 0, folder = queue, browser = browser)
                 } else {
-                    player.playFromBrowser(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null)
+                    player.playFromBrowser(queue, queue.indexOf(track).coerceAtLeast(0), resumeAlbum = open != null, browser = browser)
                 }
             }
         }
@@ -569,7 +647,7 @@ internal fun MusicCell(
 }
 
 @Composable
-internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, hidden: (MusicTrack) -> Boolean, fileOverflow: (MusicTrack) -> BrowseOverflowActions?) {
+internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, browser: MusicFolder<*>, hidden: (MusicTrack) -> Boolean, fileOverflow: (MusicTrack) -> BrowseOverflowActions?) {
     FastScrollLazyVerticalGrid(
         columns = GalleryGridDefaults.listColumns(),
         state = state,
@@ -582,6 +660,7 @@ internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: M
                 album.tracks,
                 false,
                 modifier = Modifier.hiddenBadge(hidden(song), grid = false),
+                browser = browser,
                 overflow = fileOverflow(song),
                 folderTracks = album.folderTracks,
             )

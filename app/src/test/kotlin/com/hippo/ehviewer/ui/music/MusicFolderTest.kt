@@ -77,6 +77,45 @@ class MusicFolderTest {
     )
 
     @Test
+    fun artistSortPreservesTrackOrderAndNextFollowsDisplayedAlbums() = runBlocking {
+        val songs = (1..5).associateWith { track("$it.mp3") }
+        fun sorted(order: Int) = MusicFolder(
+            songs,
+            listOf(listOf(1, 2), listOf(4, 3), listOf(5)),
+            enabled = true,
+            grouped = true,
+            scanOnPlay = false,
+            artists = mapOf(1 to "Band 10", 4 to "Band 2"),
+            artistOrder = order,
+        )
+        val ascending = sorted(1)
+        assertEquals(listOf(listOf(4, 3), listOf(1, 2), listOf(5)), ascending.rows)
+        assertEquals(listOf(listOf(1, 2), listOf(4, 3), listOf(5)), sorted(-1).rows)
+        assertEquals(listOf(1, 2).map(songs::getValue), ascending.nextTracks(listOf(4, 3).map(songs::getValue)))
+        assertEquals(listOf(songs.getValue(5)), ascending.nextTracks(listOf(1, 2, 4, 3).map(songs::getValue)))
+        assertTrue(ascending.nextTracks(listOf(songs.getValue(5))).isEmpty())
+        assertTrue(ascending.nextTracks(listOf(track("elsewhere.mp3"))).isEmpty())
+    }
+
+    @Test
+    fun nextFromCueUsesTheSheetAndSkipsItsBackingFile() = runBlocking {
+        val sheet = track("disc.cue")
+        val backing = track("disc.flac")
+        val next = track("next.mp3")
+        val part = backing.copy(playlist = sheet, entry = PlaylistEntry(backing.name))
+        val files = MusicFolder(
+            mapOf(1 to sheet, 2 to backing, 3 to next),
+            listOf(listOf(2), listOf(3)),
+            enabled = true,
+            grouped = false,
+            scanOnPlay = false,
+            cuePreviews = mapOf(1 to CuePreview(MusicAlbum("Disc", listOf(part)))),
+        )
+        assertEquals(listOf(next), files.nextTracks(listOf(part)))
+        assertTrue(files.nextTracks(listOf(part, next)).isEmpty())
+    }
+
+    @Test
     fun standaloneSongKeepsSingleAlbumQueueWhilePlaylistCanResolveSiblings() {
         assertEquals(listOf(song), folder.queueFor(song))
         assertEquals(folder.queue, folder.queueFor(playlist))

@@ -53,6 +53,14 @@ import kotlinx.coroutines.withContext
 internal val LocalOpenMusicFolder = androidx.compose.runtime.compositionLocalOf<((com.hippo.ehviewer.library.LocalHistoryTarget) -> Unit)?> { null }
 internal val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> { error("Missing music player") }
 
+internal enum class AfterPlayback(val label: Int, val next: Boolean = false, val history: Boolean = false) {
+    Stop(R.string.music_after_stop),
+    Repeat(R.string.music_after_repeat),
+    Next(R.string.music_after_next, next = true),
+    History(R.string.music_after_history, history = true),
+    NextAndHistory(R.string.music_after_next_history, next = true, history = true),
+}
+
 internal enum class MusicOpenMode(val label: Int) {
     PlayAlbum(R.string.music_play_album),
     AddAlbum(R.string.music_add_album),
@@ -277,18 +285,18 @@ internal class MusicPlayer(
         Settings.musicResumeProgress.value = resumeProgress
     }
 
-    var playHistory by mutableStateOf(initial[Settings.musicPlayHistory])
+    var afterPlayback by mutableStateOf(AfterPlayback.entries.firstOrNull { it.name == initial[Settings.musicAfterPlayback] } ?: AfterPlayback.Stop)
         private set
     private var continuation: Job? = null
     private var remainingHistory: Set<Long>? = null
+    private var browserFolder: MusicFolder<*>? = null
 
-    fun togglePlayHistory() {
-        playHistory = !playHistory
-        Settings.musicPlayHistory.value = playHistory
-        if (!playHistory) {
-            continuation?.cancel()
-            remainingHistory = null
-        }
+    fun changeAfterPlayback(mode: AfterPlayback) {
+        if (afterPlayback == mode) return
+        continuation?.cancel()
+        remainingHistory = null
+        afterPlayback = mode
+        Settings.musicAfterPlayback.value = mode.name
     }
 
     var openMode by mutableStateOf(MusicOpenMode.entries.firstOrNull { it.name == initial[Settings.musicOpenMode] } ?: MusicOpenMode.PlayAlbum)
@@ -500,36 +508,37 @@ internal class MusicPlayer(
         }
     }
 
-    fun appendTrack(track: MusicTrack) {
-        scope.launch { appendTracks(listOf(track)) }
+    fun appendTrack(track: MusicTrack, browser: MusicFolder<*>? = null) {
+        scope.launch { appendTracks(listOf(track), browser) }
     }
 
-    suspend fun appendTracks(tracks: List<MusicTrack>) {
+    suspend fun appendTracks(tracks: List<MusicTrack>, browser: MusicFolder<*>? = null) {
         if (tracks.isEmpty()) return
         if (queue.isEmpty()) {
-            play(tracks, 0, autoplay = false)
+            play(tracks, 0, autoplay = false, browser = browser)
             return
         }
         // Initial album discovery can still replace the provisional single-track queue.
         val pending = opening
         pending?.join()
         if (pending !== opening || queue.isEmpty()) return
+        browserFolder = browser
         queue = queue + tracks
         engine?.let(::updateNextTrack)
         showAlbums = false
         hiddenByScroll = false
     }
 
-    fun playFolderTracks(files: List<MusicTrack>, selected: MusicTrack) {
+    fun playFolderTracks(files: List<MusicTrack>, selected: MusicTrack, browser: MusicFolder<*>) {
         // MusicFolder.queue already excludes standalone playlists and CUE sheets.
         val start = files.indexOf(selected)
         if (start < 0) return
-        playFromBrowser(files, start)
+        playFromBrowser(files, start, browser = browser)
     }
 
-    fun playFromBrowser(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, folder: List<MusicTrack>? = null) {
+    fun playFromBrowser(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, folder: List<MusicTrack>? = null, browser: MusicFolder<*>? = null) {
         if (start !in tracks.indices) return
-        play(tracks, start, resumeAlbum, folder = folder)
+        play(tracks, start, resumeAlbum, folder = folder, browser = browser)
         if (!docked) return
         hidePreview()
         previewJob = scope.launch {
@@ -539,7 +548,7 @@ internal class MusicPlayer(
         }
     }
 
-    fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true, folder: List<MusicTrack>? = null) {
+    fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true, folder: List<MusicTrack>? = null, browser: MusicFolder<*>? = null) {
         val track = tracks.getOrNull(start) ?: return
         remainingHistory = null
         cancelAlbumLoad()
@@ -549,6 +558,7 @@ internal class MusicPlayer(
         hiddenByScroll = false
         visible = true
         saveSession(show = true, cleared = false)
+        browserFolder = browser
         queue = tracks
         index = start
         if (autoplay) ensureService()
@@ -804,7 +814,8 @@ internal class MusicPlayer(
             select(index + 1)
             return
         }
-        if (!playHistory || continuation?.isActive == true) return
+        val mode = afterPlayback
+        if (mode == AfterPlayback.Stop || continuation?.isActive == true) return
         continuation = scope.launch {
             // A folder scan or a manual append may still be extending this queue.
             opening?.join()
@@ -814,19 +825,38 @@ internal class MusicPlayer(
                 select(index + 1)
                 return@launch
             }
+            if (mode == AfterPlayback.Repeat) {
+                select(0)
+                return@launch
+            }
+            val browser = browserFolder
+            if (mode.next && browser != null) {
+                val queued = queue
+                val next = withContext(Dispatchers.IO) { browser.nextTracks(queued) }
+                if (!finished()) return@launch
+                if (index < queue.lastIndex || next.isNotEmpty()) {
+                    if (index == queue.lastIndex) queue = queue + next
+                    select(index + 1)
+                    return@launch
+                }
+            }
+            if (!mode.history) return@launch
             val rows = MusicHistory.albums().first()
             val pending = remainingHistory ?: rows.mapTo(linkedSetOf()) { it.gid }
             val candidates = historyCandidates(rows, queue, pending)
             remainingHistory = candidates.mapTo(mutableSetOf()) { it.gid }
             for (row in candidates) {
-                if (!finished() || index != queue.lastIndex || !playHistory) return@launch
+                if (!finished() || index != queue.lastIndex) return@launch
                 val tracks = withContext(Dispatchers.IO) {
                     runCatching { MusicHistory.reopen(row) }.getOrNull()
                 }
                 remainingHistory = remainingHistory.orEmpty() - row.gid
                 if (tracks.isNullOrEmpty()) continue
-                if (!finished() || !playHistory) return@launch
-                if (index == queue.lastIndex) queue = queue + tracks
+                if (!finished()) return@launch
+                if (index == queue.lastIndex) {
+                    browserFolder = null
+                    queue = queue + tracks
+                }
                 select(index + 1)
                 return@launch
             }
@@ -1138,6 +1168,7 @@ internal class MusicPlayer(
         serviceStarted = false
         opening?.cancel()
         release()
+        browserFolder = null
         queue = emptyList()
         index = 0
         failure = null

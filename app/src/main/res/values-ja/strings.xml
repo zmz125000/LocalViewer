@@ -94,7 +94,13 @@
     <string name="music_auto_dock">メイン画面で自動的にサイドパネルに固定</string>
     <string name="music_pause_video">動画の再生中は音楽を一時停止</string>
     <string name="music_resume_progress">前回の続きから再生</string>
-    <string name="music_play_history">プレイリストの後に履歴を再生</string>
+    <string name="music_sort_artist">アーティスト</string>
+    <string name="music_after_playback">再生終了後</string>
+    <string name="music_after_stop">停止</string>
+    <string name="music_after_repeat">リピート</string>
+    <string name="music_after_next">次へ</string>
+    <string name="music_after_history">履歴</string>
+    <string name="music_after_next_history">次へ、続いて履歴</string>
     <string name="music_open_mode">音楽ファイルを開くとき</string>
     <string name="music_dac_default_volume">USB DAC のデフォルト音量</string>
     <string name="music_play_album">アルバムを再生</string>

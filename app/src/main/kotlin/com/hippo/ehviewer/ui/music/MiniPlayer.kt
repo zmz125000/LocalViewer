@@ -501,7 +501,7 @@ internal fun UsbHostWarning(player: MusicPlayer) {
 
 private enum class PlayerList { Queue, History, Music }
 
-private enum class PlayerMenu { Settings, Audio, File, DacVolume }
+private enum class PlayerMenu { Settings, Audio, File, DacVolume, AfterPlayback }
 
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
@@ -561,6 +561,12 @@ private fun PlayerSettings(player: MusicPlayer) {
                 }
                 return@DropdownMenu
             }
+            if (menu == PlayerMenu.AfterPlayback) {
+                AfterPlayback.entries.forEach { mode ->
+                    option(mode.label, player.afterPlayback == mode) { player.changeAfterPlayback(mode) }
+                }
+                return@DropdownMenu
+            }
             var defaultVolume by Settings.musicDacDefaultVolume.asMutableState()
             if (menu == PlayerMenu.DacVolume) {
                 for (db in 0 downTo -40 step 5) {
@@ -605,6 +611,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             selector(R.string.music_audio_output, stringResource(player.output.label), PlayerMenu.Audio)
             selector(R.string.music_open_mode, stringResource(player.openMode.label), PlayerMenu.File)
             selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
+            selector(R.string.music_after_playback, stringResource(player.afterPlayback.label), PlayerMenu.AfterPlayback)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             var showHearts by Settings.musicShowFavoriteTracks.asMutableState()
             option(R.string.music_show_favorite_tracks, showHearts) { showHearts = !showHearts }
@@ -614,7 +621,6 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
-            option(R.string.music_play_history, player.playHistory, action = player::togglePlayHistory)
             option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             option(R.string.music_background, player.background, action = player::toggleBackground)

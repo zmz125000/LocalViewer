@@ -2906,6 +2906,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
                             files = files,
                             fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            musicMode = effectiveContentMode == BrowseContentMode.Music,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
                             promotion = { it.promotedMusic },
                             covers = (if (effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
@@ -3194,6 +3195,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             music.queueFor(song),
                                             grid,
                                             itemMod,
+                                            browser = music,
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
                                             folderTracks = music.siblings(song),
@@ -3432,6 +3434,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                browser = music,
                                 hidden = { song -> music.fileFor(song)?.isHidden == true },
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.fileName, it.size, it.lastModifiedMs) } },
                             )
