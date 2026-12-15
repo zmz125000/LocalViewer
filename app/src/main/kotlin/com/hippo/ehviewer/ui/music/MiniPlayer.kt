@@ -141,6 +141,36 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val historyListState = rememberLazyListState()
     val historyGridState = rememberLazyGridState()
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
+    var swipeTarget by remember(player) { mutableStateOf<PlayerList?>(null) }
+    var swipeLeft by remember(player) { mutableStateOf(false) }
+    // Claim list swipes before the card's dock/dismiss gesture, even with no track loaded.
+    val listSwipe = Modifier.fillMaxWidth().pointerInput(player, track == null) {
+        var distance = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { distance = 0f },
+            onDragEnd = {
+                if (kotlin.math.abs(distance) >= 40.dp.toPx()) {
+                    swipeLeft = distance < 0
+                    val target = when {
+                        track == null -> if (shelf) PlayerList.History else PlayerList.Music
+                        shelf || player.showAlbums -> PlayerList.Queue
+                        else -> PlayerList.History
+                    }
+                    swipeTarget = target
+                    shelf = target == PlayerList.Music
+                    player.showAlbums = target == PlayerList.History
+                }
+            },
+        ) { change, delta ->
+            change.consume()
+            distance += delta
+        }
+    }
+    val listTransition: AnimatedContentTransitionScope<PlayerList>.() -> androidx.compose.animation.ContentTransform = {
+        val left = if (targetState == swipeTarget) swipeLeft else targetState == PlayerList.History
+        val direction = if (left) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
+        slideIntoContainer(direction, tween(256)) togetherWith slideOutOfContainer(direction, tween(256))
+    }
     val engine = player.engine
     val tags = key(track) { if (track == null) MusicTags() else rememberTags(track, priority = ProbePriority.Playback) }
     var position by remember(engine) { mutableStateOf(0L) }
@@ -257,8 +287,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (track == null) 4.dp else 12.dp, bottom = 4.dp)) {
             if (track == null) {
                 AnimatedVisibility(visible = expanded && (shelf || player.showAlbums), modifier = Modifier.weight(1f, fill = false)) {
-                    AnimatedContent(shelf, modifier = Modifier.padding(top = 12.dp), label = "Empty player lists") { music ->
-                        if (music) {
+                    AnimatedContent(
+                        targetState = if (shelf) PlayerList.Music else PlayerList.History,
+                        modifier = listSwipe.padding(top = 12.dp),
+                        transitionSpec = listTransition,
+                        label = "Empty player lists",
+                    ) { list ->
+                        if (list == PlayerList.Music) {
                             MusicShelf(player, listModifier)
                         } else {
                             val rows = albums
@@ -354,8 +389,6 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
-                    var swipeToHistory by remember { mutableStateOf<Boolean?>(null) }
-                    var swipeLeft by remember { mutableStateOf(false) }
                     AnimatedContent(
                         targetState = if (shelf) {
                             PlayerList.Music
@@ -364,28 +397,8 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         } else {
                             PlayerList.Queue
                         },
-                        modifier = Modifier.fillMaxWidth().pointerInput(player) {
-                            // Claim horizontal list drags before the card's dock/dismiss gesture.
-                            var distance = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { distance = 0f },
-                                onDragEnd = {
-                                    if (kotlin.math.abs(distance) >= 40.dp.toPx()) {
-                                        swipeLeft = distance < 0
-                                        swipeToHistory = !player.showAlbums
-                                        if (shelf) shelf = false else player.showAlbums = !player.showAlbums
-                                    }
-                                },
-                            ) { change, delta ->
-                                change.consume()
-                                distance += delta
-                            }
-                        },
-                        transitionSpec = {
-                            val left = if ((targetState == PlayerList.History) == swipeToHistory) swipeLeft else targetState == PlayerList.History
-                            val direction = if (left) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
-                            slideIntoContainer(direction, tween(256)) togetherWith slideOutOfContainer(direction, tween(256))
-                        },
+                        modifier = listSwipe,
+                        transitionSpec = listTransition,
                         label = "Music queue and history",
                     ) { list ->
                         if (list == PlayerList.Music) {
