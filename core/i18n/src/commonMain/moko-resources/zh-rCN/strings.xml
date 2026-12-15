@@ -96,6 +96,10 @@
     <string name="browse_folder_thumbs">文件夹缩略图</string>
     <string name="settings_browse_folder_thumbs_summary">在浏览中为文件夹显示封面缩略图（复用画廊封面的缩略图缓存）。</string>
     <string name="settings_video_folder_cover">视频文件夹封面</string>
+    <string name="settings_folder_overflow_menu">文件夹溢出菜单</string>
+    <string name="settings_music_overflow_menu">音乐溢出菜单</string>
+    <string name="settings_overflow_long_caption">长标题</string>
+    <string name="settings_overflow_caption_summary">选择“长标题”时，三行及以下点击打开菜单，四行及以上长按打开菜单。</string>
     <string name="settings_library_overflow_menu">媒体库溢出菜单</string>
     <string name="settings_library_overflow_menu_summary">点击标题打开菜单（关闭时为长按标题）</string>
     <string name="settings_video_folder_cover_summary">开启时，没有图片的文件夹可以用视频作为封面。关闭则不显示该缩略图，但仍会记录封面路径。</string>

@@ -102,6 +102,16 @@
         <item>@string/settings_caption_three</item>
         <item>@string/settings_caption_full</item>
     </string-array>
+    <string-array name="caption_overflow_entries" translatable="false">
+        <item>@string/settings_square_grid_off</item>
+        <item>@string/settings_overflow_long_caption</item>
+        <item>@string/settings_square_grid_on</item>
+    </string-array>
+    <integer-array name="caption_overflow_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
     <string-array name="music_caption_mode_entries" translatable="false">
         <item>@string/settings_caption_rolling</item>
         <item>@string/settings_caption_three</item>

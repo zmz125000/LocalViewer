@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -38,11 +41,19 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.main.MusicCaptionMode
 import com.hippo.ehviewer.ui.main.MusicGridCaption
+import com.hippo.ehviewer.ui.main.captionBelowNameHeight
 import com.hippo.ehviewer.ui.main.rememberHistoryCoverKey
 
 @Composable
-internal fun AlbumHistoryList(player: MusicPlayer, rows: List<GalleryEntity>, modifier: Modifier) {
+internal fun AlbumHistoryList(
+    player: MusicPlayer,
+    rows: List<GalleryEntity>,
+    modifier: Modifier,
+    listState: LazyListState,
+    gridState: LazyGridState,
+) {
     val openFolder = LocalOpenMusicFolder.current
 
     @Composable
@@ -59,6 +70,7 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<GalleryEntity>, mo
             val gap = GalleryGridDefaults.gutter()
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(80.dp),
+                state = gridState,
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(gap),
@@ -66,27 +78,25 @@ internal fun AlbumHistoryList(player: MusicPlayer, rows: List<GalleryEntity>, mo
             ) {
                 items(rows, key = { it.gid }) { album ->
                     val title = album.title ?: LocalHistory.fileNameOfHistory(album)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Column(albumClick(album)) {
-                            MusicArt(
-                                rememberHistoryCoverKey(album),
-                                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)),
-                                cover = null,
-                            )
-                            MusicGridCaption(
-                                title.substringBeforeLast(" · "),
-                                title.substringAfterLast(" · ", ""),
-                                TextAlign.Center,
-                                Modifier.fillMaxWidth().padding(top = 4.dp),
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) { AlbumActions(player, album) }
+                    Column(albumClick(album)) {
+                        MusicArt(
+                            rememberHistoryCoverKey(album),
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)),
+                            cover = null,
+                        )
+                        MusicGridCaption(
+                            title.substringBeforeLast(" · "),
+                            title.substringAfterLast(" · ", ""),
+                            TextAlign.Center,
+                            Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = captionBelowNameHeight()),
+                            mode = MusicCaptionMode.TwoLines,
+                        )
                     }
                 }
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxWidth(), state = listState) {
             items(rows, key = { it.gid }) { album ->
                 Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(

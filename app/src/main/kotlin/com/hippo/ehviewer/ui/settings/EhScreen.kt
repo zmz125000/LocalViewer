@@ -201,6 +201,18 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 summary = stringResource(id = R.string.settings_library_overflow_menu_summary),
                 state = Settings.libraryOverflowMenu.asMutableState(),
             )
+            @Composable
+            fun CaptionOverflowPreference(title: Int, state: androidx.compose.runtime.MutableState<Int>) {
+                SimpleMenuPreferenceInt(
+                    title = stringResource(title),
+                    summary = if (state.value == 1) stringResource(R.string.settings_overflow_caption_summary) else null,
+                    entry = com.hippo.ehviewer.R.array.caption_overflow_entries,
+                    entryValueRes = com.hippo.ehviewer.R.array.caption_overflow_values,
+                    state = state,
+                )
+            }
+            CaptionOverflowPreference(R.string.settings_folder_overflow_menu, Settings.folderOverflowMenu.asMutableState())
+            CaptionOverflowPreference(R.string.settings_music_overflow_menu, Settings.musicOverflowMenu.asMutableState())
             val alwaysExitToDir = Settings.alwaysExitToDir.asMutableState()
             val historyDirBackToUpper = Settings.historyDirBackToUpper.asMutableState()
             val sidePanelDirBackToUpper = Settings.sidePanelDirBackToUpper.asMutableState()

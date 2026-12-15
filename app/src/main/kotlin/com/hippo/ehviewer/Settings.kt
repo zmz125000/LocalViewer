@@ -741,6 +741,8 @@ object Settings : DataStorePreferences(null) {
 
     /** Library gallery/video caption overflow menu: off = long-press caption, on = tap caption. */
     val libraryOverflowMenu = boolPref("library_overflow_menu", false)
+    val folderOverflowMenu = intPref("folder_overflow_menu", 2)
+    val musicOverflowMenu = intPref("music_overflow_menu", 2)
 
     /**
      * Long-press of the Library Favorites menu item. On (lock): the strip starts fully
@@ -1197,6 +1199,7 @@ object Settings : DataStorePreferences(null) {
     internal val musicShelf = stringPref("music_shelf", "")
     internal val musicOpenMode = stringPref("music_open_mode", "PlayAlbum")
     internal val musicPlayFolder = boolPref("music_play_folder", false)
+    val musicDacStartupVolume = boolPref("music_dac_startup_volume", false)
     val musicDacDefaultVolume = intPref("music_dac_default_volume", -10)
     internal fun musicDacVolume(vendorId: Int, productId: Int) = intPref("music_dac_volume_${vendorId}_$productId", musicDacDefaultVolume.value * 256)
     internal val musicSkipHostWarning = boolPref("music_skip_host_warning", false)

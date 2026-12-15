@@ -145,6 +145,7 @@ fun BrowseItemOverflowButton(
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
     triggerContent: (@Composable (Modifier) -> Unit)? = null,
     triggerLongClick: (() -> Unit)? = null,
+    triggerTapInsteadOfMenu: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var convertMenu by remember { mutableStateOf(false) }
@@ -224,7 +225,18 @@ fun BrowseItemOverflowButton(
     Box(modifier) {
         val interactionSource = remember { MutableInteractionSource() }
         val indication = if (triggerContent == null) ripple(bounded = false) else null
-        val triggerModifier = if (triggerLongClick != null) {
+        val triggerModifier = if (triggerTapInsteadOfMenu != null) {
+            Modifier.combinedClickable(
+                interactionSource = interactionSource,
+                indication = indication,
+                role = Role.Button,
+                onClick = triggerTapInsteadOfMenu,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    expanded = true
+                },
+            )
+        } else if (triggerLongClick != null) {
             Modifier.combinedClickable(
                 interactionSource = interactionSource,
                 indication = indication,

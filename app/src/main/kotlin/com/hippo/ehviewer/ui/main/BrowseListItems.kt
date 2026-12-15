@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1620,7 +1621,17 @@ private fun BrowseGridCell(
                 .padding(horizontal = namePadH),
         ) {
             if (overflow != null && tap == null) {
+                val mode by (if (musicDetails == null) Settings.folderOverflowMenu else Settings.musicOverflowMenu).collectAsState()
+                var longCaption by remember(mode) { mutableStateOf(false) }
+                val measure = if (mode == 1) {
+                    // Measure just the text, excluding the thumbnail gap and minimum caption band.
+                    val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toPx() }
+                    Modifier.onSizeChanged { longCaption = it.height >= 3.5f * lineHeight }
+                } else {
+                    Modifier
+                }
                 BrowseItemOverflowButton(
+                    triggerTapInsteadOfMenu = if (mode == 0 || (mode == 1 && longCaption)) onClick else null,
                     actions = overflow,
                     placement = BrowseOverflowPlacement.GridBottomEnd,
                     modifier = Modifier.fillMaxWidth(),
@@ -1630,7 +1641,7 @@ private fun BrowseGridCell(
                         null
                     },
                     triggerContent = { trigger ->
-                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth())
+                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth().then(measure))
                     },
                 )
             } else {
@@ -2610,9 +2621,14 @@ private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspe
 }
 
 @Composable
-internal fun MusicGridCaption(name: String, details: String, align: TextAlign, modifier: Modifier) {
+internal fun MusicGridCaption(
+    name: String,
+    details: String,
+    align: TextAlign,
+    modifier: Modifier,
+    mode: MusicCaptionMode = MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value),
+) {
     val style = MaterialTheme.typography.labelMedium
-    val mode = MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value)
     val fixed = Modifier.fillMaxWidth()
     val scrolling = fixed.basicMarquee(iterations = Int.MAX_VALUE)
     Column(modifier) {

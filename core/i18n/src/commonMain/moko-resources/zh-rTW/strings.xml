@@ -100,6 +100,10 @@
     <string name="browse_folder_thumbs">資料夾縮圖</string>
     <string name="settings_browse_folder_thumbs_summary">在瀏覽中為資料夾顯示封面縮圖（共用圖庫封面的縮圖快取）。</string>
     <string name="settings_video_folder_cover">影片資料夾封面</string>
+    <string name="settings_folder_overflow_menu">資料夾溢位選單</string>
+    <string name="settings_music_overflow_menu">音樂溢位選單</string>
+    <string name="settings_overflow_long_caption">長標題</string>
+    <string name="settings_overflow_caption_summary">選擇「長標題」時，三行以內點選開啟選單，四行以上長按開啟選單。</string>
     <string name="settings_library_overflow_menu">媒體庫溢位選單</string>
     <string name="settings_library_overflow_menu_summary">點擊標題開啟選單（關閉時為長按標題）</string>
     <string name="settings_video_folder_cover_summary">開啟時，沒有圖片的資料夾可以用影片作為封面。關閉則不顯示該縮圖，但仍會記錄封面路徑。</string>

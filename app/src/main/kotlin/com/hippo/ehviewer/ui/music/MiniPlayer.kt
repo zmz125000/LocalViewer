@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -136,6 +137,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         }
     }.padding(vertical = 12.dp, horizontal = 6.dp)
     val coverSize by animateDpAsState(if (expanded) 60.dp else 44.dp)
+    // Keep each history position when AnimatedContent disposes the inactive tab.
+    val historyListState = rememberLazyListState()
+    val historyGridState = rememberLazyGridState()
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
     val engine = player.engine
     val tags = key(track) { if (track == null) MusicTags() else rememberTags(track, priority = ProbePriority.Playback) }
@@ -261,7 +265,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                             if (rows == null) {
                                 androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                             } else {
-                                AlbumHistoryList(player, rows, listModifier)
+                                AlbumHistoryList(player, rows, listModifier, historyListState, historyGridState)
                             }
                         }
                     }
@@ -387,7 +391,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         if (list == PlayerList.Music) {
                             MusicShelf(player, listModifier)
                         } else if (list == PlayerList.History) {
-                            AlbumHistoryList(player, requireNotNull(albums), listModifier)
+                            AlbumHistoryList(player, requireNotNull(albums), listModifier, historyListState, historyGridState)
                         } else {
                             BoxWithConstraints(listModifier) {
                                 val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
@@ -611,6 +615,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             selector(R.string.music_audio_output, stringResource(player.output.label), PlayerMenu.Audio)
             selector(R.string.music_open_mode, stringResource(player.openMode.label), PlayerMenu.File)
             selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
+            var startupVolume by Settings.musicDacStartupVolume.asMutableState()
+            option(R.string.music_dac_startup_volume, startupVolume) { startupVolume = !startupVolume }
             selector(R.string.music_after_playback, stringResource(player.afterPlayback.label), PlayerMenu.AfterPlayback)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             var historyGrid by Settings.musicHistoryGrid.asMutableState()

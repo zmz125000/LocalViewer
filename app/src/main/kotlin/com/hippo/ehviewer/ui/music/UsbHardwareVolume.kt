@@ -64,6 +64,9 @@ internal class UsbHardwareVolume private constructor(
     }
 
     companion object {
+        // USB streams can reopen on every track. Keep adjustments until the process exits.
+        private val sessionVolumes = java.util.concurrent.ConcurrentHashMap<Pair<Int, Int>, Int>()
+
         private fun UsbDeviceConnection.volumeValue(index: Int, request: Int): Int? {
             val data = ByteArray(2)
             if (controlTransfer(0xa1, request, 0x200, index, data, 2, 200) != 2) return null
@@ -89,9 +92,19 @@ internal class UsbHardwareVolume private constructor(
             val preference = Settings.musicDacVolume(device.vendorId, device.productId)
             val levels = usbVolumeLevels(min, max, step)
             if (levels.isEmpty()) return null
-            val control = UsbHardwareVolume(usb, index, legacy, levels.first, levels.last, step, current) { preference.value = it }
-            val start = levels.startupVolume(preference.value)
+            val key = device.vendorId to device.productId
+            val control = UsbHardwareVolume(usb, index, legacy, levels.first, levels.last, step, current) {
+                sessionVolumes[key] = it
+                preference.value = it
+            }
+            val requested = if (Settings.musicDacStartupVolume.value) {
+                sessionVolumes[key] ?: (Settings.musicDacDefaultVolume.value * 256)
+            } else {
+                preference.value
+            }
+            val start = levels.startupVolume(requested)
             if (start != current) check(control.write(start)) { "DAC volume readback failed" }
+            sessionVolumes[key] = start
             return control
         }
     }

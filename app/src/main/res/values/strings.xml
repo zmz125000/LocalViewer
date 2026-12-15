@@ -106,6 +106,7 @@
     <string name="music_after_history">History</string>
     <string name="music_after_next_history">Next and history</string>
     <string name="music_open_mode">When opening a music file</string>
+    <string name="music_dac_startup_volume">USB DAC startup volume</string>
     <string name="music_dac_default_volume">USB DAC default volume</string>
     <string name="music_play_album">Play album</string>
     <string name="music_add_album">Add album to queue</string>
