@@ -26,6 +26,22 @@ class MusicFolderTest {
     }
 
     @Test
+    fun promotedPlaylistSkipsRepeatedLabels() {
+        val files = MusicFolder(
+            mapOf(1 to track("album.m3u8"), 2 to track("Album - CD1.m3u"), 3 to track("Album.m3u"), 4 to track("Album2.m3u")),
+            emptyList(),
+            enabled = true,
+            grouped = true,
+            scanOnPlay = false,
+            promoted = mapOf(1 to "Artist/Album", 2 to "Album", 3 to "Artist - Album", 4 to "Album"),
+        )
+        assertEquals("album.m3u8", files.playlistTitle(1))
+        assertEquals("Album - CD1.m3u", files.playlistTitle(2))
+        assertEquals("Artist - Album.m3u", files.playlistTitle(3))
+        assertEquals("Album - Album2.m3u", files.playlistTitle(4))
+    }
+
+    @Test
     fun folderListingKeepsCueSheetsAndBackingFiles() {
         val audio = track("disc.flac")
         val cue = track("disc.cue")

@@ -176,6 +176,11 @@ internal data class MusicSortTags(val artist: String, val year: String?) {
     fun key(order: Int) = if (kotlin.math.abs(order) == 2) year.orEmpty() else artist
 }
 
+private fun String.containsLabel(label: String): Boolean = Regex(
+    """(?<![\p{L}\p{N}])${Regex.escape(label)}(?![\p{L}\p{N}])""",
+    RegexOption.IGNORE_CASE,
+).containsMatchIn(this)
+
 internal class MusicFolder<T>(
     val tracks: Map<T, MusicTrack>,
     albums: List<List<T>>,
@@ -206,7 +211,11 @@ internal class MusicFolder<T>(
         val folder = promoted[file] ?: return null
         val track = tracks.getValue(file)
         if (!isPlaylist(track.name) || file in discAlbums) return null
-        return "${folder.substringAfterLast('/')} - ${track.name}"
+        val parent = folder.substringAfterLast('/').trim()
+        val stem = track.name.substringBeforeLast('.').trim()
+        if (parent.isEmpty() || stem.isEmpty() || stem.containsLabel(parent)) return track.name
+        if (parent.containsLabel(stem)) return "$parent.${track.name.substringAfterLast('.')}"
+        return "$parent - ${track.name}"
     }
 
     // The player follows the same rows the browser displays. Keep track order inside each album.
