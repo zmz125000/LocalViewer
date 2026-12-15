@@ -628,9 +628,9 @@ private fun PlayerSettings(player: MusicPlayer) {
             selector(R.string.music_audio_output, stringResource(player.output.label), PlayerMenu.Audio)
             selector(R.string.music_open_mode, stringResource(player.openMode.label), PlayerMenu.File)
             selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
+            selector(R.string.music_after_playback, stringResource(player.afterPlayback.label), PlayerMenu.AfterPlayback)
             var startupVolume by Settings.musicDacStartupVolume.asMutableState()
             option(R.string.music_dac_startup_volume, startupVolume) { startupVolume = !startupVolume }
-            selector(R.string.music_after_playback, stringResource(player.afterPlayback.label), PlayerMenu.AfterPlayback)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             var historyGrid by Settings.musicHistoryGrid.asMutableState()
             option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }

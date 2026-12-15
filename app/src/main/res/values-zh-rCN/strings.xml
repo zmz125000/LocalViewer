@@ -104,7 +104,7 @@
     <string name="music_after_history">历史记录</string>
     <string name="music_after_next_history">下一个和历史记录</string>
     <string name="music_open_mode">打开音乐文件时</string>
-    <string name="music_dac_startup_volume">USB DAC 启动音量</string>
+    <string name="music_dac_startup_volume">启动时重置 USB DAC 音量</string>
     <string name="music_dac_default_volume">USB DAC 默认音量</string>
     <string name="music_play_album">播放专辑</string>
     <string name="music_add_album">将专辑添加到队列</string>
