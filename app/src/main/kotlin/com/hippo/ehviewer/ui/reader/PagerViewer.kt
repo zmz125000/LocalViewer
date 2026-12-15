@@ -29,8 +29,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
@@ -40,7 +38,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.zIndex
 import arrow.core.partially1
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
@@ -48,7 +45,6 @@ import com.hippo.ehviewer.gallery.Page
 import com.hippo.ehviewer.gallery.PageStatus
 import com.hippo.ehviewer.gallery.ReaderSession
 import com.hippo.ehviewer.gallery.statusObserved
-import eu.kanade.tachiyomi.ui.reader.setting.PageTransitionType
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.NavigationRegions
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
@@ -176,73 +172,19 @@ fun PagerViewer(
         }
     }
 
-    val transitionModifier = pagerTransitionModifier(pagerState, pageLoader, dualPage, landscapeCover, isVertical, dualRtl)
+    val transitionModifier = pagerTransitionModifier(pagerState, pageLoader, dualPage, landscapeCover)
     val background by collectBackgroundColorAsState()
-    val card = transitionModifier.type == PageTransitionType.CARD
-    val liveDrag = card || (!slideshow && transitionModifier.type == PageTransitionType.DEFAULT)
-    val pivot = remember(pagerState, isVertical) { mutableStateOf(TransformOrigin.Center) }
-    val front by remember(pagerState) {
-        derivedStateOf {
-            cardFrontPage(pagerState.settledPage, pagerState.currentPage, pagerState.currentPageOffsetFraction)
-        }
-    }
     val slotContents = remember(pagerState, pageLoader) { mutableMapOf<Int, @Composable () -> Unit>() }
     val currentRenderSlot by rememberUpdatedState<@Composable (Int) -> Unit>({ RenderSlot(it) })
 
     @Composable
     fun SpreadOrPage(index: Int) {
         val content = slotContents.getOrPut(index) { movableContentOf { currentRenderSlot(index) } }
-        if (!card || transitionModifier.outgoingPage == index) {
-            content()
-            return
-        }
-        val outgoing = index == front
-        Box(
-            Modifier.fillMaxSize().zIndex(if (outgoing) 1f else 0f).graphicsLayer {
-                val distance = (pagerState.currentPage - index) + pagerState.currentPageOffsetFraction
-                val direction = if (dualRtl) 1f else -1f
-                if (outgoing) {
-                    // The pager supplies translation. Tilt around the touch point so the top leads.
-                    transformOrigin = pivot.value
-                    val along = if (isVertical) size.height else size.width
-                    val across = if (isVertical) size.width else size.height
-                    rotationZ = cardTilt(distance * direction, along, across)
-                    clip = true
-                } else if (abs(distance) >= 1f) {
-                    alpha = 0f
-                } else {
-                    // Reveal the image behind transparent letterboxing without a flash at rest.
-                    alpha = ((1f - abs(distance)) * 8f).coerceIn(0f, 1f)
-                    // Cancel the adjacent page's placement so it stays still beneath the card.
-                    if (isVertical) {
-                        translationY = distance * size.height
-                    } else {
-                        translationX = -direction * distance * size.width
-                    }
-                }
-            },
-        ) {
-            content()
-        }
-    }
-    val cardTouch = if (card) {
-        Modifier.pointerInput(pagerState, isVertical) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (!pagerState.isScrollInProgress && size.width > 0 && size.height > 0) {
-                    pivot.value = TransformOrigin(
-                        (down.position.x / size.width).coerceIn(0.2f, 0.8f),
-                        (down.position.y / size.height).coerceIn(0.2f, 0.8f),
-                    )
-                }
-            }
-        }
-    } else {
-        Modifier
+        content()
     }
     Box(
-        modifier = modifier.then(cardTouch).readerDiscretePageSwipes(
-            enabled = canScroll && !liveDrag,
+        modifier = modifier.readerDiscretePageSwipes(
+            enabled = canScroll && (slideshow || transitionModifier.type != 0),
             vertical = isVertical,
             rtl = isRtl,
             pager = pagerState,
@@ -254,7 +196,7 @@ fun PagerViewer(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().then(transitionModifier.modifier),
                 beyondViewportPageCount = 1,
-                userScrollEnabled = canScroll && liveDrag && transitionModifier.outgoingPage == null,
+                userScrollEnabled = canScroll && !slideshow && transitionModifier.type == 0,
                 key = { if (dualPage) dualFirstPageIndex(it, landscapeCover) else it },
             ) { index ->
                 if (transitionModifier.outgoingPage != index) SpreadOrPage(index)
@@ -266,7 +208,7 @@ fun PagerViewer(
                 modifier = Modifier.fillMaxSize().then(transitionModifier.modifier),
                 beyondViewportPageCount = 1,
                 reverseLayout = isRtl xor isRtlLayout,
-                userScrollEnabled = canScroll && liveDrag && transitionModifier.outgoingPage == null,
+                userScrollEnabled = canScroll && !slideshow && transitionModifier.type == 0,
                 key = { if (dualPage) dualFirstPageIndex(it, landscapeCover) else it },
             ) { index ->
                 if (transitionModifier.outgoingPage != index) SpreadOrPage(index)
@@ -274,7 +216,7 @@ fun PagerViewer(
         }
         transitionModifier.outgoingPage?.let { outgoing ->
             Box(
-                modifier = Modifier.matchParentSize().then(transitionModifier.outgoingModifier).then(if (card) Modifier else Modifier.background(background)),
+                modifier = Modifier.matchParentSize().then(transitionModifier.outgoingModifier).background(background),
             ) {
                 SpreadOrPage(outgoing)
             }

@@ -1435,7 +1435,7 @@ object Settings : DataStorePreferences(null) {
     val readerTwoFingerDoubleTap = intPref("reader_two_finger_double_tap", TwoFingerDoubleTapAction.FIRST_PAGE.prefValue)
     val keepScreenOnMode = intPref("reader_keep_screen_on_mode", KeepScreenOnMode.MIN_10.prefValue)
     val readerLongTapAction = boolPref("reader_long_tap", true)
-    val pageTransition = intPref("reader_page_transition", PageTransitionType.CARD.prefValue)
+    val pageTransition = intPref("reader_page_transition", 0)
 
     fun effectivePageTransition(slideshow: Boolean = readingMode.value == ReadingModeType.SLIDESHOW.prefValue): Int = PageTransitionType.resolve(pageTransition.value, slideshowPageTransition.value, slideshow).prefValue
     const val READER_VOLUME_KEYS_OFF = 0

@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.music
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,9 @@ internal fun AlbumHistoryList(
     val openFolder = LocalOpenMusicFolder.current
 
     @Composable
-    fun albumClick(album: GalleryEntity) = Modifier.combinedClickable(
+    fun albumClick(album: GalleryEntity, grid: Boolean = false) = Modifier.combinedClickable(
+        interactionSource = null,
+        indication = if (grid) null else LocalIndication.current,
         onClick = { player.loadAlbum(album) },
         onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
         onLongClick = openFolder?.let { open -> { open(LocalHistory.parse(album)) } },
@@ -78,7 +81,7 @@ internal fun AlbumHistoryList(
             ) {
                 items(rows, key = { it.gid }) { album ->
                     val title = album.title ?: LocalHistory.fileNameOfHistory(album)
-                    Column(albumClick(album)) {
+                    Column(albumClick(album, grid = true)) {
                         MusicArt(
                             rememberHistoryCoverKey(album),
                             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)),

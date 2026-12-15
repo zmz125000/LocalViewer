@@ -6,17 +6,6 @@ import org.junit.Test
 
 class ReaderTransitionDemandTest {
     @Test
-    fun cardKeepsBothSpreadsDecodedAndPrioritizesReadingDirection() {
-        val planner = ReaderDemandPlanner()
-        val policy = ReaderLoadPolicy(sourceAhead = 4, decodeAhead = 2, decodeBehind = 2)
-        fun at(page: Int) = planner.plan(ReaderNavigation(page, page..page + 1, NavigationKind.Settled), 10, policy)
-        assertEquals(listOf(6, 7, 3, 2), at(4).decodeAhead)
-        assertEquals(listOf(1, 0, 4, 5), at(2).decodeAhead)
-        assertEquals(listOf(2, 3), at(0).decodeAhead)
-        assertEquals(listOf(7, 6), at(8).decodeAhead)
-    }
-
-    @Test
     fun transitionRetainsViewportAndPrioritizesDistantDestination() {
         val demand = ReaderDemandPlanner().plan(
             ReaderNavigation(0, 0..1, NavigationKind.Settled),
