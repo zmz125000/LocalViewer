@@ -6,6 +6,8 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceUtil
+import androidx.media3.datasource.DataSpec
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.DiscardingTrackOutput
@@ -17,6 +19,7 @@ import androidx.media3.extractor.ForwardingExtractorOutput
 import androidx.media3.extractor.ForwardingExtractorsFactory
 import androidx.media3.extractor.ForwardingTrackOutput
 import androidx.media3.extractor.PositionHolder
+import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mkv.EbmlProcessor
 import androidx.media3.extractor.mkv.MatroskaExtractor
@@ -30,16 +33,16 @@ internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly
     override fun createExtractors(): Array<Extractor> = configureExtractors(super.createExtractors())
 
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
-        val defaults = configureExtractors(super.createExtractors(uri, responseHeaders))
+        val defaults = configureExtractors(super.createExtractors(uri, responseHeaders), uri)
         if (sources == null || videoOnly || !FfmpegLibrary.isAvailable()) return defaults
         return Array(defaults.size + 1) { index ->
             if (index == 0) LegacyVideoExtractor(uri, sources) else SoftwareVideoExtractor(defaults[index - 1])
         }
     }
 
-    private fun configureExtractors(extractors: Array<Extractor>): Array<Extractor> = Array(extractors.size) { index ->
+    private fun configureExtractors(extractors: Array<Extractor>, uri: Uri? = null): Array<Extractor> = Array(extractors.size) { index ->
         when (val extractor = extractors[index]) {
-            is MatroskaExtractor -> AttachmentSkippingMatroskaExtractor(subtitles, videoOnly)
+            is MatroskaExtractor -> AttachmentSkippingMatroskaExtractor(subtitles, videoOnly, uri, sources)
             is TsExtractor -> PacketizedTsExtractor(extractor).let { if (videoOnly) VideoTrackExtractor(it) else it }
             else -> if (videoOnly) VideoTrackExtractor(extractor) else extractor
         }
@@ -87,9 +90,57 @@ private class VideoTrackExtractor(extractor: Extractor) : ForwardingExtractor(ex
 
 /** Media3 ignores attachments. Request an input seek instead of reading and discarding large payloads. */
 @UnstableApi
-internal class AttachmentSkippingMatroskaExtractor(subtitles: SubtitleParser.Factory, videoOnly: Boolean) :
-    ForwardingExtractor(MatroskaWithAttachmentSeek(subtitles, videoOnly)) {
+internal class AttachmentSkippingMatroskaExtractor(
+    subtitles: SubtitleParser.Factory,
+    videoOnly: Boolean,
+    private val uri: Uri?,
+    private val sources: DataSource.Factory?,
+) : ForwardingExtractor(MatroskaWithAttachmentSeek(subtitles, videoOnly)) {
+    private val mkv get() = underlyingImplementation as MatroskaWithAttachmentSeek
+    private var length = -1L
+    private var fallback: MatroskaFallbackSeekMap? = null
+
+    override fun init(output: ExtractorOutput) {
+        super.init(object : ForwardingExtractorOutput(output) {
+            override fun seekMap(seekMap: SeekMap) {
+                if (seekMap.isSeekable || seekMap.durationUs <= 0 || length <= 0) {
+                    super.seekMap(seekMap)
+                    return
+                }
+                val map = MatroskaFallbackSeekMap(seekMap.durationUs)
+                fallback = map
+                if (uri != null && sources != null) {
+                    val size = minOf(length, 256L * 1024).toInt()
+                    val source = sources.createDataSource()
+                    try {
+                        try {
+                            source.open(DataSpec.Builder().setUri(uri).setPosition(length - size).setLength(size.toLong()).build())
+                            map.readTail(DataSourceUtil.readExactly(source, size), length, mkv.segment, mkv.scaleNs, mkv.video)
+                        } finally {
+                            source.close()
+                        }
+                    } catch (_: IOException) {
+                        // An optional tail range must not prevent sequential playback.
+                    }
+                }
+                super.seekMap(map)
+            }
+
+            override fun track(id: Int, type: Int): TrackOutput {
+                val out = super.track(id, type)
+                if (type != C.TRACK_TYPE_VIDEO) return out
+                return object : ForwardingTrackOutput(out) {
+                    override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+                        if (flags and C.BUFFER_FLAG_KEY_FRAME != 0) fallback?.record(timeUs, mkv.cluster)
+                        super.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+                    }
+                }
+            }
+        })
+    }
+
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int = try {
+        length = input.length
         super.read(input, seekPosition)
     } catch (request: AttachmentSeek) {
         seekPosition.position = request.position
@@ -101,7 +152,30 @@ internal class AttachmentSkippingMatroskaExtractor(subtitles: SubtitleParser.Fac
     private class MatroskaWithAttachmentSeek(subtitles: SubtitleParser.Factory, private val videoOnly: Boolean) : MatroskaExtractor(subtitles) {
         private var attachmentEnd = -1L
 
+        var segment = -1L
+        var cluster = -1L
+        var video = -1L
+        var scaleNs = 1_000_000L
+
+        override fun startMasterElement(id: Int, contentPosition: Long, contentSize: Long) {
+            when (id) {
+                0x18538067 -> segment = contentPosition
+                // Media3 can resume at the cluster payload, before its Timestamp.
+                0x1F43B675 -> cluster = contentPosition
+            }
+            super.startMasterElement(id, contentPosition, contentSize)
+        }
+
+        override fun integerElement(id: Int, value: Long) {
+            if (id == 0x2AD7B1) scaleNs = value
+            super.integerElement(id, value)
+        }
+
         override fun endMasterElement(id: Int) {
+            if (id == TRACK_ENTRY_ID && video < 0) {
+                val entry = getCurrentTrack(id)
+                if (entry.type == C.TRACK_TYPE_VIDEO) video = entry.number.toLong()
+            }
             if (videoOnly && id == TRACK_ENTRY_ID) {
                 val track = getCurrentTrack(id)
                 // Unsupported tracks take MatroskaExtractor's block-skip path, before sample parsing.
@@ -133,6 +207,7 @@ internal class AttachmentSkippingMatroskaExtractor(subtitles: SubtitleParser.Fac
 
         override fun seek(position: Long, timeUs: Long) {
             attachmentEnd = -1L
+            cluster = -1L
             super.seek(position, timeUs)
         }
     }
