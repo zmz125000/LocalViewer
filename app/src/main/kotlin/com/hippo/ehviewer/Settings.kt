@@ -760,6 +760,7 @@ object Settings : DataStorePreferences(null) {
      * (Legacy pref value 2 = old exclusive Last-open sort → treated as name.)
      */
     val librarySortMode = intPref("library_sort_mode", 1)
+    internal val libraryMusicSort = intPref("library_music_sort", 0)
 
     /**
      * Library gallery reader and photo-grid open order. Off (default) is name.

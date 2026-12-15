@@ -11,6 +11,26 @@ import org.junit.Test
 
 class LibraryMusicTest {
     @Test
+    fun artistFoldersIgnoreCaseAndWhitespace() {
+        val first = LibraryAlbumKey("First", " Band ", "1990", 2)
+        val second = LibraryAlbumKey("Second", "BAND", "2002", 1)
+        assertEquals(1, listOf(first, second).groupBy { it.artistId }.size)
+        assertEquals("", first.copy(artist = " ").artistId)
+    }
+
+    @Test
+    fun sortAlbumsByTagsAndPutMissingTagsLast() {
+        val first = LibraryAlbumKey("Album 2", "Band 10", "1990", 1)
+        val second = LibraryAlbumKey("Album 10", "Band 2", "1980", 2)
+        val missing = LibraryAlbumKey("Album 1", "", null, 3)
+        fun sorted(mode: LibraryMusicSort) = listOf(first, missing, second).sortedWith { a, b -> a.compare(b, mode) }
+        assertEquals(listOf(missing, first, second), sorted(LibraryMusicSort.Name))
+        assertEquals(listOf(second, first, missing), sorted(LibraryMusicSort.Artist))
+        assertEquals(listOf(second, first, missing), sorted(LibraryMusicSort.Year))
+        assertEquals(listOf(missing, second, first), sorted(LibraryMusicSort.Date))
+    }
+
+    @Test
     fun deviceMusicAndVisualMediaHaveSeparateRoots() {
         val music = mediaStoreTreeUriToPath(DEVICE_MUSIC_URI)
         assertEquals(DEVICE_MUSIC_PATH, music.toString())

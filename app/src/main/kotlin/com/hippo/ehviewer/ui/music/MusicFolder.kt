@@ -172,7 +172,7 @@ private fun BrowseCover.sibling(name: String): BrowseCover? = when (this) {
     else -> null
 }
 
-internal data class MusicSortTags(val artist: String, val year: String?) {
+internal data class MusicSortTags(val artist: String, val year: String?, val album: String? = null) {
     fun key(order: Int) = if (kotlin.math.abs(order) == 2) year.orEmpty() else artist
 }
 
@@ -190,7 +190,7 @@ internal class MusicFolder<T>(
     val promoted: Map<T, String> = emptyMap(),
     cuePreviews: Map<T, CuePreview> = emptyMap(),
     val fileListing: Boolean = false,
-    sortTags: Map<T, MusicSortTags> = emptyMap(),
+    val sortTags: Map<T, MusicSortTags> = emptyMap(),
     tagOrder: Int = 0,
     val awaitingInitialSort: Boolean = false,
 ) {
@@ -370,6 +370,7 @@ internal fun <T> rememberMusicFolder(
     size: (T) -> Long,
     modified: (T) -> Long,
     fileFolder: ((T) -> MusicFolderKey)? = null,
+    collectAlbumTags: Boolean = false,
 ): MusicFolder<T> {
     val promoted = remember(files) { files.mapNotNull { file -> promotion(file)?.let { file to it.folder } }.toMap() }
     val tracks = remember(files, source, covers, folderKey, fileFolder) {
@@ -429,9 +430,10 @@ internal fun <T> rememberMusicFolder(
         val order = if (musicMode) tagSort else 0
         // A saved tag sort needs metadata before the first frame of music rows.
         // A manual sort can keep the existing rows visible and animate into place.
-        val enteredWithTagSort = remember { order != 0 }
-        val sortTags by produceState<Map<T, MusicSortTags>?>(null, grouping, order != 0, group, cuePreviews) {
-            if (order == 0 || grouping) return@produceState
+        val needTags = collectAlbumTags || order != 0
+        val enteredWithTagSort = remember { needTags }
+        val sortTags by produceState<Map<T, MusicSortTags>?>(null, grouping, needTags, group, cuePreviews) {
+            if (!needTags || grouping) return@produceState
             value = withContext(Dispatchers.IO) {
                 val grouped = group && (promoted.isNotEmpty() || (result?.size ?: 0) > 1)
                 val previews = cuePreviews
@@ -453,13 +455,18 @@ internal fun <T> rememberMusicFolder(
                     val cue = previews[key]?.album?.tracks?.firstOrNull()
                     val tags = cue?.displayTags(ProbePriority.Grouping) ?: track.readTags(ProbePriority.Grouping)
                     val album = cue != null || track.isDisc || grouped
-                    val artist = if (album) tags.albumArtist ?: tags.artist else tags.artist ?: tags.albumArtist
-                    MusicSortTags(artist.orEmpty().trim(), tags.albumYear(cue?.entry ?: tags.cue?.firstOrNull()))
+                    val entry = cue?.entry ?: tags.cue?.firstOrNull()
+                    val artist = if (album) {
+                        sequenceOf(entry?.albumArtist, tags.albumArtist, entry?.artist, tags.artist).firstOrNull { !it.isNullOrBlank() }
+                    } else {
+                        tags.artist ?: tags.albumArtist
+                    }
+                    MusicSortTags(artist.orEmpty().trim(), tags.albumYear(entry), entry?.album ?: tags.album)
                 }
                 keys.indices.associate { keys[it] to values[it] }
             }
         }
-        val scanning = grouping || (order != 0 && sortTags == null)
+        val scanning = grouping || (needTags && sortTags == null)
         if (scanning) {
             LaunchedEffect(folderKey, progress) {
                 // Avoid flashing the refresh indicator when restoring a cached album.
@@ -495,7 +502,7 @@ internal fun <T> rememberMusicFolder(
             }
             MusicFolder(
                 resolved, groups, enabled, grouped, !ready, promoted, previews, fileListing, sortTags.orEmpty(), order,
-                awaitingInitialSort = enteredWithTagSort && order != 0 && sortTags == null,
+                awaitingInitialSort = enteredWithTagSort && needTags && sortTags == null,
             )
         }
     }

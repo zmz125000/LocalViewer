@@ -1063,7 +1063,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         searchBarOffsetY = { searchBarOffsetY },
         leadingIcon = {
             // Standalone library menu: sort / layout / display + startup scan + live update.
-            LibraryViewModeMenu()
+            LibraryViewModeMenu(showMusic = showMusic)
         },
         trailingIcon = {
             IconButton(
@@ -1388,7 +1388,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         LibraryMusic(
                             roots, listMode != 0, paddingValues, keyword, musicRefresh,
                             scanHiddenFiles, manualHiddenItems, Modifier.nestedScroll(searchBarConnection),
-                            onClose = { showMusic = false },
                             onAdd = { showAddMediaSource = true },
                         )
                     } else {

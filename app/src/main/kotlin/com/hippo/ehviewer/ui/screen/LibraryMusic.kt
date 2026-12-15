@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +26,8 @@ import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseChild
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseManualHidePersist
@@ -42,6 +45,8 @@ import com.hippo.ehviewer.library.listBrowseChildrenRaw
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.safTreeDocumentId
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.ui.main.BrowseDirectoryGridItem
+import com.hippo.ehviewer.ui.main.BrowseFolderGalleryRow
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.music.MusicAlbum
@@ -57,6 +62,28 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okio.Path
+
+internal enum class LibraryMusicSort(val label: Int) {
+    Name(com.ehviewer.core.i18n.R.string.library_sort_name),
+    Artist(R.string.music_sort_artist),
+    Year(R.string.music_sort_year),
+    Date(com.ehviewer.core.i18n.R.string.library_sort_date),
+}
+
+internal data class LibraryAlbumKey(val name: String, val artist: String, val year: String?, val modified: Long) {
+    val artistId = artist.trim().lowercase()
+
+    fun compare(other: LibraryAlbumKey, sort: LibraryMusicSort): Int {
+        val primary = when (sort) {
+            LibraryMusicSort.Name -> 0
+            LibraryMusicSort.Artist -> artistId.isEmpty().compareTo(other.artistId.isEmpty()).takeIf { it != 0 }
+                ?: naturalCompare(artistId, other.artistId)
+            LibraryMusicSort.Year -> compareValues(year ?: "9999", other.year ?: "9999")
+            LibraryMusicSort.Date -> other.modified.compareTo(modified)
+        }
+        return if (primary != 0) primary else naturalCompare(name, other.name)
+    }
+}
 
 private data class LibrarySong(val file: BrowseChild, val folder: MusicFolderKey, val label: String, val cover: String?)
 
@@ -143,7 +170,6 @@ internal fun LibraryMusic(
     hidden: Boolean,
     manual: Set<String>,
     modifier: Modifier,
-    onClose: () -> Unit,
     onAdd: () -> Unit,
 ) {
     val files by produceState<List<LibrarySong>?>(null, roots, refresh, hidden, manual) {
@@ -157,7 +183,8 @@ internal fun LibraryMusic(
         files = files.orEmpty(),
         group = true,
         fileListing = false,
-        musicMode = true,
+        musicMode = false,
+        collectAlbumTags = true,
         promotion = { PromotedMusic("${it.folder.sourceId}/${it.folder.dir}", it.cover) },
         covers = emptyList(),
         enabled = true,
@@ -168,16 +195,54 @@ internal fun LibraryMusic(
         fileFolder = { it.folder },
     )
     var album by remember(files) { mutableStateOf<MusicAlbum?>(null) }
-    val state = rememberLazyGridState()
+    var byArtist by rememberSaveable { mutableStateOf(false) }
+    var artistId by rememberSaveable { mutableStateOf<String?>(null) }
+    val albumState = rememberLazyGridState()
+    val artistsState = rememberLazyGridState()
+    val artistState = androidx.compose.runtime.key(artistId) { rememberLazyGridState() }
+    val artistIndex = byArtist && artistId == null
+    val state = when {
+        artistIndex -> artistsState
+        byArtist -> artistState
+        else -> albumState
+    }
+    BackHandler(enabled = artistId != null) { artistId = null }
     album?.let {
         BackHandler { album = null }
         MusicAlbumList(it, rememberLazyGridState(), modifier.padding(padding), music, { false }, { null })
         return
     }
-    val rows = remember(music, query) {
-        (music.rows + music.playlists.map { listOf(it) }).filter { row ->
-            query.isBlank() || row.any { it.label.contains(query, true) || it.file.name.contains(query, true) }
+    val sortPref by Settings.libraryMusicSort.collectAsState()
+    val sort = LibraryMusicSort.entries.getOrNull(sortPref) ?: LibraryMusicSort.Name
+    val unknown = stringResource(com.ehviewer.core.i18n.R.string.unknown_artists)
+    val albums = remember(music, sort) {
+        if (music.awaitingInitialSort) emptyList() else music.rows.map { row ->
+            val first = row.first()
+            val tags = music.sortTags[first]
+            val name = tags?.album?.takeIf { it.isNotBlank() } ?: first.label
+            LibraryAlbumKey(name, tags?.artist.orEmpty(), tags?.year, row.maxOf { it.file.lastModifiedMs }) to row
+        }.sortedWith { a, b -> a.first.compare(b.first, sort) }
+    }
+    val artists = remember(albums, unknown, sort) {
+        val names = albums.associate { it.first.artistId to it.first.artist.ifBlank { unknown } }.toList()
+        if (sort == LibraryMusicSort.Name) names.sortedWith { a, b -> naturalCompare(a.second, b.second) } else names
+    }
+    val rows = remember(albums, music, query, artistId, byArtist) {
+        val visible = albums.mapNotNull { (key, row) ->
+            if (artistId != null && artistId != key.artistId) return@mapNotNull null
+            row.takeIf {
+                query.isBlank() || key.name.contains(query, true) || key.artist.contains(query, true) ||
+                    row.any { it.label.contains(query, true) || it.file.name.contains(query, true) }
+            }
         }
+        if (byArtist) visible else visible + music.playlists.filter {
+            query.isBlank() || it.file.name.contains(query, true) || it.label.contains(query, true)
+        }.map { listOf(it) }
+    }
+    val header = when {
+        artistIndex -> stringResource(R.string.music_artists)
+        artistId != null -> artists.firstOrNull { it.first == artistId }?.second ?: unknown
+        else -> stringResource(R.string.music_title)
     }
     val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
     Box(modifier.fillMaxSize()) {
@@ -190,12 +255,25 @@ internal fun LibraryMusic(
             horizontalArrangement = spacing,
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                BrowseSectionHeader(stringResource(R.string.music_title), onClick = onClose)
+                BrowseSectionHeader(header, onClick = {
+                    if (artistId != null) artistId = null else byArtist = !byArtist
+                })
             }
             if (files == null || scanning) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
+            }
+            if (artistIndex) {
+                items(artists.filter { it.second.contains(query, true) }, key = { "artist:${it.first}" }) { (id, name) ->
+                    val open = { artistId = id }
+                    if (grid) {
+                        BrowseDirectoryGridItem(name, onClick = open)
+                    } else {
+                        BrowseFolderGalleryRow(name, pageCount = 0, onClick = open, showPages = false, typeLabel = stringResource(R.string.music_sort_artist))
+                    }
+                }
+                return@FastScrollLazyVerticalGrid
             }
             items(rows, key = { it.first().file.path.toString() }) { row ->
                 val file = row.first()
@@ -214,7 +292,7 @@ internal fun LibraryMusic(
                 )
             }
         }
-        if (files != null && !scanning && rows.isEmpty() && query.isBlank()) {
+        if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && query.isBlank() && artistId == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 LibraryAddSourceButton(onAdd)
             }
