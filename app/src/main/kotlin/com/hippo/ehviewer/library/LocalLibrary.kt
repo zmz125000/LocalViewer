@@ -257,7 +257,8 @@ object LocalLibrary {
     suspend fun addMediaStoreRoot(
         displayName: String,
         role: Int = LIBRARY_ROOT_ROLE_LIBRARY,
-    ): AddRootResult = addRoot(MEDIASTORE_ROOT_URI, displayName, role)
+        music: Boolean = false,
+    ): AddRootResult = addRoot(if (music) DEVICE_MUSIC_URI else MEDIASTORE_ROOT_URI, displayName, role)
 
     suspend fun removeRoot(root: LibraryRootEntity) = withNonCancellableContext {
         // NonCancellable: Manage Sources' launchIO is cancelled on back. A startup
@@ -374,6 +375,7 @@ object LocalLibrary {
         maintenance: Boolean = false,
         mediaOnlyRefresh: Boolean = false,
     ) {
+        if (root.treeUri == DEVICE_MUSIC_URI) return
         if (root.role != LIBRARY_ROOT_ROLE_LIBRARY) {
             clearRootGalleries(root.id)
             return
@@ -590,6 +592,7 @@ object LocalLibrary {
             var applied = 0
             for (root in roots) {
                 if (db.libraryRootDao().load(root.id) == null) continue
+                if (root.treeUri == DEVICE_MUSIC_URI) continue
                 val path = rootPath(root) ?: continue
                 val msRoot = when {
                     path.isMediaStorePath() -> path

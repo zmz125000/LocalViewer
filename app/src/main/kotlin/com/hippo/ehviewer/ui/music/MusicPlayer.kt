@@ -441,11 +441,11 @@ internal class MusicPlayer(
     var pausing by mutableStateOf(false)
         private set
 
-    private suspend fun rampVolume(step: (Float) -> Unit) {
+    private suspend fun rampVolume(durationMs: Float, step: (Float) -> Unit) {
         val began = android.os.SystemClock.elapsedRealtime()
         do {
             delay(10)
-            val fraction = ((android.os.SystemClock.elapsedRealtime() - began) / 70f).coerceAtMost(1f)
+            val fraction = ((android.os.SystemClock.elapsedRealtime() - began) / durationMs).coerceAtMost(1f)
             step(fraction)
         } while (fraction < 1f)
     }
@@ -471,7 +471,7 @@ internal class MusicPlayer(
         previous?.timeout?.cancel()
         val previousVolume = previous?.player?.volume ?: 0f
         fade = scope.launch {
-            rampVolume { fraction ->
+            rampVolume(if (previous != null) 140f else 70f) { fraction ->
                 player.volume = start + (target - start) * fraction
                 if (previous != null && outgoing === previous) previous.player.volume = previousVolume * (1f - fraction)
             }
@@ -1227,7 +1227,7 @@ internal class MusicPlayer(
             previous.timeout = scope.launch {
                 delay(2_000)
                 val volume = old.volume
-                rampVolume { old.volume = volume * (1f - it) }
+                rampVolume(70f) { old.volume = volume * (1f - it) }
                 finishOutgoing()
             }
         } else {

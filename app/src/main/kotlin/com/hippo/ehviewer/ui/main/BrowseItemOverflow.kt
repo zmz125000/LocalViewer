@@ -148,6 +148,7 @@ fun BrowseItemOverflowButton(
     triggerContent: (@Composable (Modifier) -> Unit)? = null,
     triggerLongClick: (() -> Unit)? = null,
     triggerTapInsteadOfMenu: (() -> Unit)? = null,
+    triggerMenuOnLongClick: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var convertMenu by remember { mutableStateOf(false) }
@@ -227,12 +228,12 @@ fun BrowseItemOverflowButton(
     Box(modifier) {
         val interactionSource = remember { MutableInteractionSource() }
         val indication = if (triggerContent == null) ripple(bounded = false) else null
-        val triggerModifier = if (triggerTapInsteadOfMenu != null) {
+        val triggerModifier = if (triggerTapInsteadOfMenu != null || triggerMenuOnLongClick) {
             Modifier.combinedClickable(
                 interactionSource = interactionSource,
                 indication = indication,
                 role = Role.Button,
-                onClick = triggerTapInsteadOfMenu,
+                onClick = triggerTapInsteadOfMenu ?: { expanded = true },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     expanded = true

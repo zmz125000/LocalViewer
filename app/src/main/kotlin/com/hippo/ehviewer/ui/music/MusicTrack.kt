@@ -193,8 +193,9 @@ internal fun MusicTrack.untitledCueNumber(): Int? {
     return number.takeIf { part.title.isNullOrBlank() || part.title == "Track $number" }
 }
 
-internal fun MusicTags.caption(fileName: String): String {
+internal fun MusicTags.caption(fileName: String, showTrackNumber: Boolean = true): String {
     val label = title ?: fileName
+    if (!showTrackNumber) return label
     val track = number?.takeIf { it > 0 } ?: return label
     if (label.takeWhile(Char::isDigit).toIntOrNull() == track) return label
     return "$track. $label"

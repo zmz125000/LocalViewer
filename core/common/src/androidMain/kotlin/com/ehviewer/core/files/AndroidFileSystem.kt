@@ -19,7 +19,6 @@ import okio.FileNotFoundException
 import okio.FileSystem
 import okio.IOException
 import okio.Path
-import okio.Path.Companion.toPath
 import okio.Sink
 import okio.Source
 
@@ -205,12 +204,13 @@ class AndroidFileSystem(context: Context) : FileSystem() {
     }
 
     /**
-     * List virtual folder children via MediaStore RELATIVE_PATH (images + videos).
+     * List virtual folder children via MediaStore RELATIVE_PATH.
      * Files use `mediastore:/…/name.jpg` so natural sort keeps real filenames.
      */
     private fun listMediaStoreVirtualChildren(dir: Path): List<Path> {
+        val audio = MediaStorePathQuery.isAudioPath(dir.toString())
         val relativeDir = dir.toString()
-            .removePrefix("mediastore:")
+            .removePrefix(if (audio) MediaStorePathQuery.AUDIO_ROOT else "mediastore:")
             .trimStart('/')
             .trimEnd('/')
         val dirs = linkedMapOf<String, Path>()
@@ -222,16 +222,20 @@ class AndroidFileSystem(context: Context) : FileSystem() {
             MediaStore.MediaColumns.DATA,
             MediaStore.MediaColumns.VOLUME_NAME,
         )
-        val collections = listOf(
-            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
-        )
+        val collections = if (audio) {
+            listOf(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+        } else {
+            listOf(
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+            )
+        }
         for (collection in collections) {
             runCatching {
                 contentResolver.query(
                     collection,
                     projection,
-                    null,
+                    if (audio) "${MediaStore.Audio.Media.IS_MUSIC} != 0" else null,
                     null,
                     "${MediaStore.MediaColumns.DISPLAY_NAME} ASC",
                 )?.use { c ->
@@ -248,34 +252,11 @@ class AndroidFileSystem(context: Context) : FileSystem() {
                                 if (dataIdx < 0) null else c.getString(dataIdx),
                             ),
                         )
-                        if (relativeDir.isEmpty()) {
-                            if (relPath.isEmpty()) {
-                                files.putIfAbsent(displayName, "mediastore:/$displayName".toPath())
-                            } else {
-                                val top = relPath.substringBefore('/')
-                                if (top.isNotEmpty()) {
-                                    dirs.putIfAbsent(top, "mediastore:/$top".toPath())
-                                }
-                            }
-                            continue
-                        }
                         if (relPath == relativeDir) {
-                            files.putIfAbsent(
-                                displayName,
-                                "mediastore:/$relativeDir/$displayName".toPath(),
-                            )
-                            continue
-                        }
-                        if (relPath.startsWith(prefix)) {
-                            val rest = relPath.removePrefix(prefix)
-                            if (rest.isEmpty()) continue
-                            val childName = rest.substringBefore('/')
-                            if (childName.isNotEmpty()) {
-                                dirs.putIfAbsent(
-                                    childName,
-                                    "mediastore:/$relativeDir/$childName".toPath(),
-                                )
-                            }
+                            files.putIfAbsent(displayName, dir / displayName)
+                        } else if (relPath.startsWith(prefix)) {
+                            val child = relPath.removePrefix(prefix).substringBefore('/')
+                            if (child.isNotEmpty()) dirs.putIfAbsent(child, dir / child)
                         }
                     }
                 }
@@ -328,6 +309,7 @@ class AndroidFileSystem(context: Context) : FileSystem() {
     }
 
     private fun resolveMediaStoreFileUri(path: Path): Uri? {
+        if (MediaStorePathQuery.isAudioPath(path.toString())) return resolveMediaStorePathToContentUri(path.toString())
         val s = path.toString().removePrefix("mediastore:").trimStart('/')
         if (s.isEmpty()) return null
         val fileName = s.substringAfterLast('/')
