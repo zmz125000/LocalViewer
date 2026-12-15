@@ -38,6 +38,9 @@
     <string name="source_access_folder_media_summary">选择文件夹，图片和视频从媒体库读取。</string>
     <string name="source_access_folder_files">文件夹选择器（文件）</string>
     <string name="source_access_folder_files_summary">选择文件夹并直接读取文件，包含压缩包。</string>
+    <string name="source_device_music_name">设备音乐</string>
+    <string name="add_device_music">添加设备音乐</string>
+    <string name="source_access_device_music_summary">通过系统音频权限读取音乐。</string>
     <string name="source_access_device_media">设备媒体</string>
     <string name="source_access_device_media_summary">通过系统媒体权限读取图片和视频。不包含压缩包。</string>
     <string name="source_device_media_name">设备媒体</string>

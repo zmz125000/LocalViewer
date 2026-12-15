@@ -1,0 +1,60 @@
+package com.hippo.ehviewer.ui.screen
+
+import com.hippo.ehviewer.library.DEVICE_MUSIC_PATH
+import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
+import com.hippo.ehviewer.library.MEDIASTORE_ROOT_URI
+import com.hippo.ehviewer.library.mediaStoreTreeUriToPath
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LibraryMusicTest {
+    @Test
+    fun albumSortIsOnlyAvailableForTracks() {
+        val album = LibraryMusicSort.Album
+        assertEquals(album, LibraryMusicSort.resolve(album.pref, grouped = false))
+        assertEquals(LibraryMusicSort.Name, LibraryMusicSort.resolve(album.pref, grouped = true))
+        assertEquals(LibraryMusicSort.Artist, LibraryMusicSort.resolve(1, grouped = false))
+        val first = LibraryAlbumKey("Z", "Band", null, 1, "Album 2")
+        val second = first.copy(name = "A", album = "Album 10")
+        assertEquals(listOf(first, second), listOf(second, first).sortedWith { a, b -> a.compare(b, album) })
+    }
+
+    @Test
+    fun artistFoldersIgnoreCaseAndWhitespace() {
+        val first = LibraryAlbumKey("First", " Band ", "1990", 2)
+        val second = LibraryAlbumKey("Second", "BAND", "2002", 1)
+        assertEquals(1, listOf(first, second).groupBy { it.artistId }.size)
+        assertEquals("", first.copy(artist = " ").artistId)
+    }
+
+    @Test
+    fun sortAlbumsByTagsAndPutMissingTagsLast() {
+        val first = LibraryAlbumKey("Album 2", "Band 10", "1990", 1)
+        val second = LibraryAlbumKey("Album 10", "Band 2", "1980", 2)
+        val missing = LibraryAlbumKey("Album 1", "", null, 3)
+        fun sorted(mode: LibraryMusicSort) = listOf(first, missing, second).sortedWith { a, b -> a.compare(b, mode) }
+        assertEquals(listOf(missing, first, second), sorted(LibraryMusicSort.Name))
+        assertEquals(listOf(second, first, missing), sorted(LibraryMusicSort.Artist))
+        assertEquals(listOf(second, first, missing), sorted(LibraryMusicSort.Year))
+        assertEquals(listOf(missing, second, first), sorted(LibraryMusicSort.Date))
+    }
+
+    @Test
+    fun deviceMusicAndVisualMediaHaveSeparateRoots() {
+        val music = mediaStoreTreeUriToPath(DEVICE_MUSIC_URI)
+        assertEquals(DEVICE_MUSIC_PATH, music.toString())
+        assertNotEquals(mediaStoreTreeUriToPath(MEDIASTORE_ROOT_URI), music)
+        assertEquals("", musicRootPrefix(DEVICE_MUSIC_URI))
+        assertNull(musicRootPrefix(MEDIASTORE_ROOT_URI))
+    }
+
+    @Test
+    fun overlappingMusicTreesUseDeviceRelativePathsOnlyForExternalStorage() {
+        val tree = "content://com.android.externalstorage.documents/tree/"
+        assertEquals("Music/Artist", musicRootPrefix("${tree}primary%3AMusic%2FArtist"))
+        assertEquals("@volume-abcd-1234/Music", musicRootPrefix("${tree}ABCD-1234%3AMusic"))
+        assertNull(musicRootPrefix("content://other.documents/tree/primary%3AMusic"))
+    }
+}

@@ -97,6 +97,8 @@
     <string name="music_auto_dock">Auto-dock on main screens</string>
     <string name="music_pause_video">Pause music during videos</string>
     <string name="music_resume_progress">Resume from saved progress</string>
+    <string name="music_group_by_album">Group by album</string>
+    <string name="music_sort_album">Album</string>
     <string name="music_sort_artist">Artist</string>
     <string name="music_sort_year">Year</string>
     <string name="music_after_playback">After playback</string>

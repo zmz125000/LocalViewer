@@ -12,6 +12,7 @@ import com.ehviewer.core.database.dao.FilterDao
 import com.ehviewer.core.database.dao.GalleryDao
 import com.ehviewer.core.database.dao.HistoryDao
 import com.ehviewer.core.database.dao.LibraryRootDao
+import com.ehviewer.core.database.dao.LibraryTrackDao
 import com.ehviewer.core.database.dao.LocalFavoritesDao
 import com.ehviewer.core.database.dao.LocalGalleryDao
 import com.ehviewer.core.database.dao.ProgressDao
@@ -29,6 +30,7 @@ import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.GalleryFtsEntity
 import com.ehviewer.core.database.model.HistoryInfo
 import com.ehviewer.core.database.model.LibraryRootEntity
+import com.ehviewer.core.database.model.LibraryTrackEntity
 import com.ehviewer.core.database.model.LocalFavoriteInfo
 import com.ehviewer.core.database.model.LocalGalleryEntity
 import com.ehviewer.core.database.model.ProgressInfo
@@ -97,11 +99,12 @@ abstract class SearchDatabase : RoomDatabase() {
 @Database(
     entities = [
         LibraryRootEntity::class,
+        LibraryTrackEntity::class,
         LocalGalleryEntity::class,
         SmbSourceEntity::class,
         WebDavSourceEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -112,10 +115,12 @@ abstract class SearchDatabase : RoomDatabase() {
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9),
+        AutoMigration(from = 9, to = 10),
     ],
 )
 abstract class LocalLibraryDatabase : RoomDatabase() {
     abstract fun libraryRootDao(): LibraryRootDao
+    abstract fun libraryTrackDao(): LibraryTrackDao
     abstract fun localGalleryDao(): LocalGalleryDao
     abstract fun smbSourceDao(): SmbSourceDao
     abstract fun webDavSourceDao(): WebDavSourceDao

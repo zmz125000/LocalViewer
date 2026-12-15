@@ -40,6 +40,9 @@
     <string name="source_access_folder_media_summary">フォルダを選び、画像と動画は MediaStore から読み取ります。</string>
     <string name="source_access_folder_files">フォルダ選択（ファイル）</string>
     <string name="source_access_folder_files_summary">フォルダを選び、アーカイブを含めてファイルを直接読み取ります。</string>
+    <string name="source_device_music_name">端末の音楽</string>
+    <string name="add_device_music">端末の音楽を追加</string>
+    <string name="source_access_device_music_summary">システムの音声アクセス権限で音楽を読み取ります。</string>
     <string name="source_access_device_media">端末メディア</string>
     <string name="source_access_device_media_summary">システムのメディア権限で画像と動画を読み取ります。アーカイブは含まれません。</string>
     <string name="source_device_media_name">端末メディア</string>

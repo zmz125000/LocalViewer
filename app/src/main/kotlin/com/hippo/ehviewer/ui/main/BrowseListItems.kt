@@ -1048,6 +1048,27 @@ fun BrowseVideoRow(
     )
 }
 
+/** Null outside Library, where folder and music caption preferences apply. */
+internal val LocalLibraryCaptionTap = compositionLocalOf<Boolean?> { null }
+
+@Composable
+private fun LibraryFileCaption(
+    actions: BrowseOverflowActions,
+    placement: BrowseOverflowPlacement,
+    tapToOpen: Boolean,
+    onClick: () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    BrowseItemOverflowButton(
+        actions = actions,
+        placement = placement,
+        modifier = Modifier.fillMaxWidth(),
+        triggerTapInsteadOfMenu = if (tapToOpen) null else onClick,
+        triggerMenuOnLongClick = true,
+        triggerContent = { content(it.fillMaxWidth()) },
+    )
+}
+
 @Composable
 fun BrowseFileRow(
     name: String,
@@ -1074,12 +1095,19 @@ fun BrowseFileRow(
     durationMs: Long? = null,
     artwork: (@Composable (Modifier) -> Unit)? = null,
 ) {
+    val libraryTap = LocalLibraryCaptionTap.current
     val longClick = onLongClick ?: onClick
     val usePhotoThumb = showPhotoThumb && cover != null
     val leadMod = GalleryGridDefaults.listLeadModifier(isGallery = false)
     val leadHeight = GalleryGridDefaults.listLeadHeight(isGallery = false)
     BrowseFolderListItem(
-        headlineContent = { Text(name) },
+        headlineContent = {
+            if (libraryTap != null && overflow != null) {
+                LibraryFileCaption(overflow, BrowseOverflowPlacement.ListTrailing, libraryTap, onClick) { Text(name, it) }
+            } else {
+                Text(name)
+            }
+        },
         supportingContent = {
             if (!musicDetails.isNullOrBlank()) Text(musicDetails)
             if (showFileMetadata) {
@@ -1109,7 +1137,7 @@ fun BrowseFileRow(
                 )
             }
         },
-        trailingContent = overflow?.let { actions ->
+        trailingContent = overflow?.takeIf { libraryTap == null }?.let { actions ->
             {
                 BrowseItemOverflowButton(actions, BrowseOverflowPlacement.ListTrailing)
             }
@@ -1625,7 +1653,12 @@ private fun BrowseGridCell(
                 .padding(top = captionGap)
                 .padding(horizontal = namePadH),
         ) {
-            if (overflow != null && tap == null) {
+            val libraryTap = LocalLibraryCaptionTap.current
+            if (overflow != null && tap == null && libraryTap != null) {
+                LibraryFileCaption(overflow, BrowseOverflowPlacement.GridBottomEnd, libraryTap, onClick) {
+                    GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, it)
+                }
+            } else if (overflow != null && tap == null) {
                 val mode by (if (musicDetails == null) Settings.folderOverflowMenu else Settings.musicOverflowMenu).collectAsState()
                 var longCaption by remember(mode) { mutableStateOf(false) }
                 val measure = if (mode == 1) {
@@ -2592,6 +2625,13 @@ private fun BrowseGridCellCard(
                         .padding(vertical = namePadBottom),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val libraryTap = LocalLibraryCaptionTap.current
+                    if (overflow != null && tap == null && libraryTap != null) {
+                        LibraryFileCaption(overflow, BrowseOverflowPlacement.GridBottomEnd, libraryTap, onClick) {
+                            GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Start, it)
+                        }
+                        return@Row
+                    }
                     val caption = if (tap == null && onCaptionLongClick != null) {
                         Modifier.weight(1f).combinedClickable(
                             interactionSource = null,
