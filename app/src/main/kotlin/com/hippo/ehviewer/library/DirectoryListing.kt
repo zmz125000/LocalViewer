@@ -41,15 +41,7 @@ enum class DirPresence {
     PromotedVideoLeaf,
 }
 
-/**
- * One level of a hierarchical browser: full tagged listing (dirs + galleries +
- * videos + regular files). UI filters by [BrowseContentMode] without re-scan.
- * Peeks one level into each child directory using [forEachBrowseChild]
- * (single SAF query with MIME — no per-file metadata round-trips).
- */
-sealed interface BrowseEntry {
-    val name: String
-
+interface BrowseVisibility {
     /** Dot name / `.nomedia` dir / SMB HIDDEN — UI filters via [Settings.browseShowHiddenFiles]. */
     val hidden: Boolean
 
@@ -58,6 +50,16 @@ sealed interface BrowseEntry {
 
     /** Effective hidden state for folder view filtering (filesystem or manual). */
     val isHidden: Boolean get() = hidden || manualHidden
+}
+
+/**
+ * One level of a hierarchical browser: full tagged listing (dirs + galleries +
+ * videos + regular files). UI filters by [BrowseContentMode] without re-scan.
+ * Peeks one level into each child directory using [forEachBrowseChild]
+ * (single SAF query with MIME — no per-file metadata round-trips).
+ */
+sealed interface BrowseEntry : BrowseVisibility {
+    val name: String
 
     /**
      * Lazy-scanner promotion (`@S` galleries / video leaves / promoted video files).
@@ -323,17 +325,8 @@ internal fun List<RemoteChild>.remoteFileAttrs(fileName: String): Pair<Long, Lon
     return child.size to child.lastModifiedMs
 }
 
-sealed interface BrowseEntryRemote {
+sealed interface BrowseEntryRemote : BrowseVisibility {
     val name: String
-
-    /** Dot name / `.nomedia` dir / SMB HIDDEN — UI filters via [Settings.browseShowHiddenFiles]. */
-    val hidden: Boolean
-
-    /** Manually hidden by the user in folder view — same UI filtering as [hidden], stored separately. */
-    val manualHidden: Boolean
-
-    /** Effective hidden state for folder view filtering (filesystem or manual). */
-    val isHidden: Boolean get() = hidden || manualHidden
 
     /**
      * Lazy-scanner promotion (`@S` galleries / video leaves / promoted video files).

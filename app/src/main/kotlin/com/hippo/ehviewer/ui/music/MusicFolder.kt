@@ -42,6 +42,7 @@ import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.BrowseVisibility
 import com.hippo.ehviewer.library.IndexedMusic
 import com.hippo.ehviewer.library.MusicStamp
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
@@ -56,6 +57,7 @@ import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.CoverImage
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.GridCoverCaptionColor
+import com.hippo.ehviewer.ui.main.hiddenBadge
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -122,6 +124,7 @@ private fun MusicTrack.withEntryTags(tags: MusicTags): MusicTags {
         durationMs = entry.playingTimeMs(tags.durationMs),
         artist = entry.artist ?: tags.artist,
         album = entry.album ?: tags.album,
+        albumArtist = entry.albumArtist ?: tags.albumArtist,
     )
 }
 
@@ -347,7 +350,7 @@ internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>, 
     }
 }
 
-internal fun <T> LazyGridScope.musicAlbums(
+internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
     folder: MusicFolder<T>,
     grid: Boolean,
     compact: Boolean,
@@ -379,6 +382,7 @@ internal fun <T> LazyGridScope.musicAlbums(
                     tracks.first(),
                     tracks,
                     grid,
+                    modifier = Modifier.hiddenBadge(entries.all { it.isHidden }, grid),
                     open = open,
                     scanOnPlay = folder.scanOnPlay,
                     folderTracks = folder.siblings(tracks.first()),
@@ -565,7 +569,7 @@ internal fun MusicCell(
 }
 
 @Composable
-internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, fileOverflow: (MusicTrack) -> BrowseOverflowActions?) {
+internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: Modifier, hidden: (MusicTrack) -> Boolean, fileOverflow: (MusicTrack) -> BrowseOverflowActions?) {
     FastScrollLazyVerticalGrid(
         columns = GalleryGridDefaults.listColumns(),
         state = state,
@@ -577,6 +581,7 @@ internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: M
                 song,
                 album.tracks,
                 false,
+                modifier = Modifier.hiddenBadge(hidden(song), grid = false),
                 overflow = fileOverflow(song),
                 folderTracks = album.folderTracks,
             )

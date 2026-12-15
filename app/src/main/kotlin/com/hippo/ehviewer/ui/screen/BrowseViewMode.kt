@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -251,6 +251,11 @@ fun rememberSquareGridLockedOff(
     }
 }
 
+internal class BrowseFilterPreview {
+    var mode by mutableStateOf<BrowseContentMode?>(null)
+    var virtualGalleries by mutableStateOf<Boolean?>(null)
+}
+
 /**
  * View-mode control for folder browsers: content filter, list/grid layout,
  * Name/Date UI sort (separate from Library), and display toggles.
@@ -264,8 +269,8 @@ fun rememberSquareGridLockedOff(
  * (RPC share list, photo grid, mixed zip folder) — virtual listings, not regular folder-view mode.
  */
 @Composable
-fun BrowseViewModeMenu(
-    filterPreview: MutableState<BrowseContentMode?>,
+internal fun BrowseViewModeMenu(
+    filterPreview: BrowseFilterPreview,
     modifier: Modifier = Modifier,
     folder: BrowseFolderId? = null,
     /** Virtual folder layers still inherit this setting from their real path. */
@@ -301,12 +306,14 @@ fun BrowseViewModeMenu(
         folder?.let { BrowseModePersist.resolve(it, skipAncestorKeys) }
     }
     val realContentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
-    val contentMode = tempContentMode ?: filterPreview.value ?: realContentMode
+    val contentMode = tempContentMode ?: filterPreview.mode ?: realContentMode
 
     // Preview an unlocked choice in this folder until the user locks it or closes the menu.
     fun dismissMenu() {
-        filterPreview.value?.let { BrowseModePersist.tap(folder, it, skipAncestorKeys) }
-        filterPreview.value = null
+        filterPreview.mode?.let { BrowseModePersist.tap(folder, it, skipAncestorKeys) }
+        filterPreview.mode = null
+        filterPreview.virtualGalleries?.let { Settings.browseShowVirtualGalleries.value = it }
+        filterPreview.virtualGalleries = null
         expanded = false
     }
     val showContentModeLock = tempContentMode == null && match?.showLock == true
@@ -328,7 +335,8 @@ fun BrowseViewModeMenu(
     var browseZipAsDir by Settings.browseZipAsDir.asMutableState()
     var showSmallGalleries by Settings.browseShowSmallGalleries.asMutableState()
     var showHiddenFiles by Settings.browseShowHiddenFiles.asMutableState()
-    val showVirtualGalleries = rememberEffectiveVirtualGalleries(virtualGalleriesFolder, skipAncestorKeys)
+    val savedVirtualGalleries = rememberEffectiveVirtualGalleries(virtualGalleriesFolder, skipAncestorKeys)
+    val showVirtualGalleries = filterPreview.virtualGalleries ?: savedVirtualGalleries
     // The effective value can stay unchanged when a lock is added or removed.
     val virtualRevision by BrowseVirtualGalleryPersist.revision.collectAsState()
     val virtualSaved by Settings.persistVirtualGalleries.collectAsState()
@@ -392,6 +400,7 @@ fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
+            var tappedVirtual by remember(expanded, virtualGalleriesFolder) { mutableStateOf(false) }
             if (!hideContentModes) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
@@ -406,7 +415,7 @@ fun BrowseViewModeMenu(
                         onClick = {
                             if (folder != null) tappedMode = mode
                             if (folder != null && match == null) {
-                                filterPreview.value = mode
+                                filterPreview.mode = mode
                             } else {
                                 BrowseModePersist.tap(folder, mode, skipAncestorKeys)
                             }
@@ -414,8 +423,12 @@ fun BrowseViewModeMenu(
                         onToggleLock = folder?.let { id ->
                             {
                                 tappedMode = mode
-                                filterPreview.value = null
-                                BrowseModePersist.longPress(id, mode, skipAncestorKeys)
+                                filterPreview.mode = null
+                                val locked = BrowseModePersist.longPress(id, mode, skipAncestorKeys)
+                                if (locked && mode == BrowseContentMode.Music) {
+                                    BrowseVirtualGalleryPersist.setLock(id, showVirtualGalleries)
+                                    filterPreview.virtualGalleries = null
+                                }
                             }
                         },
                     )
@@ -447,7 +460,7 @@ fun BrowseViewModeMenu(
                         }
                         dismissMenu()
                     },
-                    onLongClick = folder?.takeIf { onEphemeralLayout == null }?.let { id ->
+                    onToggleLock = folder?.takeIf { onEphemeralLayout == null }?.let { id ->
                         { BrowseLayoutPersist.longPress(id, layout, skipAncestorKeys) }
                     },
                 )
@@ -463,6 +476,7 @@ fun BrowseViewModeMenu(
                         else -> ModeMark.None
                     },
                     onClick = { BrowseSquareGridPersist.toggleLock(virtualGalleriesFolder, skipAncestorKeys) },
+                    onToggleLock = { BrowseSquareGridPersist.toggleLock(virtualGalleriesFolder, skipAncestorKeys) },
                     onLongClick = { BrowseSquareGridPersist.toggleGlobal() },
                 )
             }
@@ -495,7 +509,7 @@ fun BrowseViewModeMenu(
                     else -> ModeMark.Tick
                 },
                 onClick = { browseRecentOpen = !browseRecentOpen },
-                onLongClick = {
+                onToggleLock = {
                     if (!browseRecentOpen || !browseRecentExpanded) {
                         browseRecentOpen = true
                         browseRecentExpanded = true
@@ -515,7 +529,7 @@ fun BrowseViewModeMenu(
                         HistoryHideMode.NoRecord -> ModeMark.Lock
                     },
                     onClick = { HistoryHidePersist.tap(historyFolder) },
-                    onLongClick = { HistoryHidePersist.longPress(historyFolder) },
+                    onToggleLock = { HistoryHidePersist.longPress(historyFolder) },
                 )
             }
             HorizontalDivider()
@@ -548,13 +562,25 @@ fun BrowseViewModeMenu(
                 label = stringResource(R.string.browse_menu_virtual_galleries),
                 mark = when {
                     virtualMatch?.showLock == true -> ModeMark.Lock
+                    tappedVirtual -> ModeMark.OpenLock
                     showVirtualGalleries -> ModeMark.Tick
                     else -> ModeMark.None
                 },
-                lockedState = showVirtualGalleries,
-                onClick = { BrowseVirtualGalleryPersist.tap(virtualGalleriesFolder, skipAncestorKeys) },
-                onLongClick = virtualGalleriesFolder?.let { current ->
-                    { BrowseVirtualGalleryPersist.longPress(current, skipAncestorKeys) }
+                markEnabled = showVirtualGalleries,
+                onClick = {
+                    tappedVirtual = virtualGalleriesFolder != null
+                    if (virtualGalleriesFolder != null && virtualMatch == null) {
+                        filterPreview.virtualGalleries = !showVirtualGalleries
+                    } else {
+                        BrowseVirtualGalleryPersist.tap(virtualGalleriesFolder, skipAncestorKeys)
+                    }
+                },
+                onToggleLock = virtualGalleriesFolder?.let { current ->
+                    {
+                        tappedVirtual = true
+                        BrowseVirtualGalleryPersist.setLock(current, if (virtualMatch?.showLock == true) null else showVirtualGalleries)
+                        filterPreview.virtualGalleries = null
+                    }
                 },
             )
             ToggleMenuItem(
@@ -575,7 +601,7 @@ private fun ContentModeItem(
     onClick: () -> Unit,
     onToggleLock: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = onToggleLock,
-    lockedState: Boolean? = null,
+    markEnabled: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
     // Do not use DropdownMenuItem — its clickable consumes the press and
@@ -603,14 +629,10 @@ private fun ContentModeItem(
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge,
         )
-        // Keep the on/off value visible alongside the lock for a boolean option.
-        if (mark == ModeMark.Lock && lockedState != null) {
-            MenuMarkSlot(if (lockedState) ModeMark.Tick else ModeMark.None)
-        }
         if (onToggleLock != null && (mark == ModeMark.Lock || mark == ModeMark.OpenLock)) {
             val action = if (mark == ModeMark.Lock) R.string.browse_unlock else R.string.browse_lock
             Box(
-                modifier = Modifier.size(24.dp).combinedClickable(
+                modifier = Modifier.size(24.dp).alpha(if (markEnabled) 1f else 0.5f).combinedClickable(
                     interactionSource = null,
                     indication = null,
                     onClickLabel = stringResource(action, label),

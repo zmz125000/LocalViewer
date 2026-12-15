@@ -50,16 +50,14 @@ object BrowseVirtualGalleryPersist {
         changes.update { it + 1 }
     }
 
-    /** Lock the current on/off value here; pressing an active own lock removes it. */
-    fun longPress(folder: BrowseFolderId?, skipAncestorKeys: Set<String> = emptySet()) {
-        if (folder == null) return
-        val match = resolve(folder, skipAncestorKeys)
+    /** A null value removes only this folder's lock. */
+    fun setLock(folder: BrowseFolderId, value: Boolean?) {
         val prefix = "${folder.key}="
         val remaining = Settings.persistVirtualGalleries.value.filterNot { it.startsWith(prefix) }.toSet()
-        Settings.persistVirtualGalleries.value = if (match?.showLock == true) {
+        Settings.persistVirtualGalleries.value = if (value == null) {
             remaining
         } else {
-            remaining + "$prefix${effective(folder, skipAncestorKeys)}"
+            remaining + "$prefix$value"
         }
         overrides.remove(folder.key)
         changes.update { it + 1 }

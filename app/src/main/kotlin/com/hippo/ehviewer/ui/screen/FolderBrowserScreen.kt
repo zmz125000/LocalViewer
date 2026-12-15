@@ -181,6 +181,7 @@ import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.browseZipAsDirTypeLabel
 import com.hippo.ehviewer.ui.main.directoryBrowseCover
+import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.main.manualHideable
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
@@ -295,14 +296,15 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         onPathChange = { scrollBehavior.state.heightOffset = 0f },
     )
     val folderId = stack.lastOrNull()?.let { BrowseFolderId.local(it.rootId, it.relativePath) }
-    val filterPreview = remember(folderId) { mutableStateOf<BrowseContentMode?>(null) }
+    val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
-    val contentMode = filterPreview.value ?: savedContentMode
+    val contentMode = filterPreview.mode ?: savedContentMode
     val showSmallGalleries by Settings.browseShowSmallGalleries.collectAsState()
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
     val showHiddenFiles by Settings.browseShowHiddenFiles.collectAsState()
     val manualHiddenKeys by Settings.browseManualHiddenItems.collectAsState()
-    val showVirtualGalleries = rememberEffectiveVirtualGalleries(folderId)
+    val savedVirtualGalleries = rememberEffectiveVirtualGalleries(folderId)
+    val showVirtualGalleries = filterPreview.virtualGalleries ?: savedVirtualGalleries
     val effectiveSquareGridMode = rememberEffectiveSquareGridMode(folderId)
     val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
     val maxVirtualGallerySubfolders by Settings.browseVirtualGalleryMaxSubfolders.collectAsState()
@@ -381,10 +383,15 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                 )
         }
         BrowseFilteredEntries(
-            result.entries.filterByBrowseSearch(search.keyword) { it.name }.filterNot { entry ->
-                val origin = (entry as? BrowseEntry.RegularFile)?.promotedMusic
-                origin != null && !showHiddenFiles && folderId != null &&
-                    com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)
+            result.entries.filterByBrowseSearch(search.keyword) { it.name }.mapNotNull { entry ->
+                val origin = (entry as? BrowseEntry.RegularFile)?.promotedMusic ?: return@mapNotNull entry
+                if (folderId == null || !com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)) {
+                    entry
+                } else if (showHiddenFiles) {
+                    entry.copy(manualHidden = true)
+                } else {
+                    null
+                }
             },
             result.effectiveMode,
         )
@@ -3336,7 +3343,8 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             is BrowseEntry.VideoFile -> "v-${entry.path}"
                             is BrowseEntry.RegularFile -> "f-${entry.path}"
                         }
-                        val renderBrowseRow: @Composable (BrowseEntry, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, itemMod ->
+                        val renderBrowseRow: @Composable (BrowseEntry, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
+                            val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             when (entry) {
                                 is BrowseEntry.Directory -> if (grid) {
                                     BrowseDirectoryGridItem(
@@ -3666,7 +3674,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     searchSection(grid = false)
                                     items(photoGridImages, key = { "pg-${it.path}" }) { file ->
                                         BrowseFileRow(
-                                            modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                            modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                             name = file.name,
                                             cover = BrowseCover.Local(file.path),
                                             showPhotoThumb = true,
@@ -3725,7 +3733,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 searchSection(grid = true)
                                 itemsIndexed(photoGridImages, key = { _, file -> "pg-${file.path}" }) { index, file ->
                                     BrowsePhotoGridImageItem(
-                                        modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                        modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
                                         cover = BrowseCover.Local(file.path),
                                         highlighted = index == progressIndex,
@@ -3747,6 +3755,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                hidden = { song -> music.fileFor(song)?.isHidden == true },
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.path, it.relativeName, it.size, it.lastModifiedMs) } },
                             )
                         } else if (useGrid) {
@@ -3783,7 +3792,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             val isImage = isImageFileName(file.name)
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                                     name = file.name,
                                                     cover = BrowseCover.Local(file.path),
                                                     showPhotoThumb = true,
@@ -3797,7 +3806,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                                 )
                                             } else {
                                                 BrowseFileGridItem(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                                     name = file.name,
                                                     onClick = { openExternalFile(file.path) },
                                                     onLongClick = { openExternalFile(file.path) },
@@ -3840,7 +3849,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             items(visibleFiles, key = { "f-${it.path}" }) { file ->
                                                 val isImage = isImageFileName(file.name)
                                                 BrowseFileRow(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                                     name = file.name,
                                                     cover = if (isImage) BrowseCover.Local(file.path) else null,
                                                     showPhotoThumb = isImage,

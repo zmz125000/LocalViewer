@@ -198,14 +198,26 @@ internal fun List<MusicTrack>.newPlaylistTracks(existing: List<MusicTrack>): Lis
     return filter { it.streamUrl != null || seen.add(it.pathKey) }
 }
 
+private fun numberedPlaylistName(base: String, names: Set<String>): String = generateSequence(1) { it + 1 }.map { "$base-${it.toString().padStart(2, '0')}" }.first { it.lowercase() !in names }
+
+internal fun List<MusicBookmark>.archiveFavorites(songs: List<SavedSong>): List<MusicBookmark> {
+    if (songs.isEmpty()) return this
+    val name = numberedPlaylistName("favorite", mapTo(mutableSetOf()) { it.name.lowercase() })
+    val archived = MusicBookmark(java.util.UUID.randomUUID().toString(), name, songs = songs)
+    // An absent Favorites record renders as the empty pinned playlist.
+    return filterNot { it.isFavorites } + archived
+}
+
 internal fun suggestPlaylistName(tags: List<MusicTags>, existing: List<MusicBookmark>): String {
     val names = existing.filterNot { it.artist }.mapTo(mutableSetOf()) { it.name.lowercase() }
+    val album = tags.map { it.album?.trim() }.distinct().singleOrNull()?.takeIf { it.isNotBlank() }
+    val albumArtist = tags.mapNotNull { it.albumArtist?.trim()?.takeIf(String::isNotEmpty) }.distinctBy { it.lowercase() }.singleOrNull()
     val artists = tags.mapNotNull { tag ->
         listOf(tag.artist, tag.albumArtist).firstOrNull { !it.isNullOrBlank() }?.trim()
     }.distinctBy { it.lowercase() }.joinToString(", ")
-    if (artists.isNotEmpty() && artists.lowercase() !in names) return artists
-    val base = artists.ifEmpty { "Playlist" }
-    return generateSequence(1) { it + 1 }.map { "$base-${it.toString().padStart(2, '0')}" }.first { it.lowercase() !in names }
+    val title = if (album == null) artists else listOfNotNull(albumArtist ?: artists.ifEmpty { null }, album).joinToString(" - ")
+    if (title.isNotEmpty() && title.lowercase() !in names) return title
+    return numberedPlaylistName(title.ifEmpty { "Playlist" }, names)
 }
 
 internal suspend fun playlistTags(tracks: List<MusicTrack>) = withContext(Dispatchers.IO) {
@@ -495,7 +507,14 @@ private fun MusicBookmarkDialog(item: MusicBookmark, queue: List<MusicTrack>, cl
         }, enabled = name.isNotBlank() && canSave) { Text(stringResource(R.string.music_save)) }
     }, dismissButton = {
         Row {
-            if (!item.isFavorites) {
+            if (item.isFavorites) {
+                TextButton({
+                    val songs = tracks.map { requireNotNull(it.savedSong()) }
+                    val shelf = bookmarks(Settings.musicShelf.value).archiveFavorites(songs)
+                    Settings.musicShelf.value = Json.encodeToString(shelf)
+                    close()
+                }, enabled = loaded && tracks.isNotEmpty() && canSave) { Text(stringResource(R.string.music_new)) }
+            } else {
                 TextButton({
                     updateShelf(item, remove = true)
                     close()

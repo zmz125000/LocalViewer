@@ -161,15 +161,14 @@ internal fun singleFileCue(entries: List<PlaylistEntry>): Boolean {
 
 private suspend fun MusicTrack.playlistEntries(charset: Int): List<PlaylistEntry> {
     val key = folderKey
-    val cueVersion = if (name.endsWith(".cue", true)) 1 else 0
     if (key != null) {
         NetworkFolderIndexCache.musicTags(key, name)
-            ?.takeIf { it.size == size && it.modified == modified && it.charset == charset && it.cueVersion == cueVersion }
+            ?.takeIf { it.size == size && it.modified == modified && it.charset == charset }
             ?.entries?.let { return it }
     }
     val entries = readPlaylistEntries(if (name.endsWith(".cue", true)) charset else TextCharset.PREF_AUTO)
     currentCoroutineContext().ensureActive()
-    if (key != null) NetworkFolderIndexCache.musicTags(key, name, IndexedMusic(size, modified, MusicTags(), entries, charset, cueVersion))
+    if (key != null) NetworkFolderIndexCache.musicTags(key, name, IndexedMusic(size, modified, MusicTags(), entries, charset))
     return entries
 }
 

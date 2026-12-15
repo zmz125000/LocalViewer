@@ -37,6 +37,7 @@
     <string name="music_add_to_playlist">プレイリストに追加</string>
     <string name="music_create_playlist">新しいプレイリスト</string>
     <string name="music_edit_playlist">プレイリストを編集</string>
+    <string name="music_new">新規</string>
     <string name="music_new_playlist">キューからプレイリストを作成</string>
     <string name="music_folder_hint">フォルダのメニューから追加できます。</string>
     <string name="music_queue_action">キューに追加</string>

@@ -11,13 +11,14 @@ import com.ehviewer.core.ui.util.thenIf
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseContentMode
+import com.hippo.ehviewer.library.BrowseVisibility
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicFolder
 import com.hippo.ehviewer.ui.music.musicAlbums
 
-internal fun <T, F : T> LazyGridScope.browseFolderSections(
+internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     grid: Boolean,
     music: MusicFolder<F>,
     mode: BrowseContentMode,

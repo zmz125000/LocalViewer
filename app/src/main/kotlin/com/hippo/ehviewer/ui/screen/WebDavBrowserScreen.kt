@@ -176,6 +176,7 @@ import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.browseZipAsDirTypeLabel
+import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.main.manualHideable
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
@@ -320,9 +321,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
     val photoGrid = virtual == BrowseVirtualKind.PhotoGrid
     val folderId = BrowseFolderId.webDav(sourceId, relativeDirForMode)
-    val filterPreview = remember(folderId) { mutableStateOf<BrowseContentMode?>(null) }
+    val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
-    val contentMode = filterPreview.value ?: savedContentMode
+    val contentMode = filterPreview.mode ?: savedContentMode
     val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
@@ -422,7 +423,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val smallGalleryMinPages by Settings.browseSmallGalleryMinPages.collectAsState()
     val showHiddenFiles by Settings.browseShowHiddenFiles.collectAsState()
     val manualHiddenKeys by Settings.browseManualHiddenItems.collectAsState()
-    val showVirtualGalleries = rememberEffectiveVirtualGalleries(folderId)
+    val savedVirtualGalleries = rememberEffectiveVirtualGalleries(folderId)
+    val showVirtualGalleries = filterPreview.virtualGalleries ?: savedVirtualGalleries
     val effectiveSquareGridMode = rememberEffectiveSquareGridMode(folderId)
     val maxVirtualGallerySubfolders by Settings.browseVirtualGalleryMaxSubfolders.collectAsState()
     val filteredResult = remember(
@@ -489,10 +491,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 )
         }
         BrowseFilteredEntries(
-            result.entries.filterByBrowseSearch(search.keyword) { it.name }.filterNot { entry ->
-                val origin = (entry as? BrowseEntryRemote.RegularFile)?.promotedMusic
-                origin != null && !showHiddenFiles &&
-                    com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)
+            result.entries.filterByBrowseSearch(search.keyword) { it.name }.mapNotNull { entry ->
+                val origin = (entry as? BrowseEntryRemote.RegularFile)?.promotedMusic ?: return@mapNotNull entry
+                if (!com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)) {
+                    entry
+                } else if (showHiddenFiles) {
+                    entry.copy(manualHidden = true)
+                } else {
+                    null
+                }
             },
             result.effectiveMode,
         )
@@ -2895,7 +2902,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             is BrowseEntryRemote.VideoFile -> "v-${entry.fileName}"
                             is BrowseEntryRemote.RegularFile -> "f-${entry.fileName}"
                         }
-                        val renderBrowseRow: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, itemMod ->
+                        val renderBrowseRow: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
+                            val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> if (grid) {
                                     BrowseDirectoryGridItem(
@@ -3246,7 +3254,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     searchSection(grid = false)
                                     items(photoGridImages, key = { "pg-${it.fileName}" }) { file ->
                                         BrowseFileRow(
-                                            modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                            modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                             name = file.name,
                                             cover = imageCoverFor(file),
                                             showPhotoThumb = true,
@@ -3292,7 +3300,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 searchSection(grid = true)
                                 itemsIndexed(photoGridImages, key = { _, file -> "pg-${file.fileName}" }) { index, file ->
                                     BrowsePhotoGridImageItem(
-                                        modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                        modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
                                         cover = imageCoverFor(file),
                                         highlighted = index == progressIndex,
@@ -3311,6 +3319,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 album,
                                 gridState,
                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize(),
+                                hidden = { song -> music.fileFor(song)?.isHidden == true },
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.fileName, it.size, it.lastModifiedMs) } },
                             )
                         } else if (useGrid) {
@@ -3347,7 +3356,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                                     name = file.name,
                                                     cover = imageCoverFor(file),
                                                     showPhotoThumb = true,
@@ -3358,7 +3367,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                                 )
                                             } else {
                                                 BrowseFileGridItem(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                                     name = file.name,
                                                     onClick = { openExternalFile(file.fileName) },
                                                     onLongClick = { openExternalFile(file.fileName) },
@@ -3397,7 +3406,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
-                                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                                     name = file.name,
                                                     cover = if (isImage) imageCoverFor(file) else null,
                                                     showPhotoThumb = isImage,

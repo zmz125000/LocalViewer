@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -56,20 +57,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -685,6 +695,31 @@ private fun folderSelectedCardColors() = CardDefaults.elevatedCardColors(
     containerColor = MaterialTheme.colorScheme.secondaryContainer,
     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
 )
+
+@Composable
+internal fun Modifier.hiddenBadge(hidden: Boolean, grid: Boolean): Modifier {
+    if (!hidden) return this
+    val icon = rememberVectorPainter(Icons.Default.VisibilityOff)
+    val description = stringResource(R.string.browse_menu_hidden_files)
+    val selecting = grid && FolderSelectHost.current?.selecting == true
+    return semantics { stateDescription = description }.drawWithContent {
+        drawContent()
+        val diameter = 20.dp.toPx()
+        val inset = if (grid) 4.dp.toPx() else 16.dp.toPx()
+        val x = if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset - diameter
+        val y = when {
+            selecting -> 32.dp
+            grid -> 4.dp
+            else -> 8.dp
+        }
+        translate(x, y.toPx()) {
+            drawCircle(Color.Black.copy(alpha = 0.62f), diameter / 2, Offset(diameter / 2, diameter / 2))
+            translate(3.dp.toPx(), 3.dp.toPx()) {
+                with(icon) { draw(Size(14.dp.toPx(), 14.dp.toPx()), colorFilter = ColorFilter.tint(Color.White)) }
+            }
+        }
+    }
+}
 
 @Composable
 private fun BoxScope.FolderGridSelectionTick(selected: Boolean) {
