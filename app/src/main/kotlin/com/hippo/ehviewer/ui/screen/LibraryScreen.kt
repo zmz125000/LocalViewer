@@ -139,9 +139,6 @@ import com.hippo.ehviewer.ui.ExplorerGestureEnabled
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.Screen
-import com.hippo.ehviewer.ui.destinations.EasyTierScreenDestination
-import com.hippo.ehviewer.ui.easytier.EasyTierDialog
-import com.hippo.ehviewer.ui.easytier.rememberEasyTierStartButtonAction
 import com.hippo.ehviewer.ui.TabReselectHandler
 import com.hippo.ehviewer.ui.destinations.LibraryScreenDestination
 import com.hippo.ehviewer.ui.main.BrowseFolderListItem
@@ -223,8 +220,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     var keyword by rememberSaveable { mutableStateOf("") }
     var searchFocused by rememberSaveable { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
-    var showEasyTierDialog by remember { mutableStateOf(false) }
-    val startEasyTierVpn = rememberEasyTierStartButtonAction()
     var showAddMediaSource by rememberSaveable { mutableStateOf(false) }
     LibraryAddMediaSourceFlow(
         showDialog = showAddMediaSource,
@@ -1424,16 +1419,6 @@ internal fun LibraryAddSourceButton(onClick: () -> Unit) {
     Button(onClick = onClick) {
         Icon(Icons.Default.Add, contentDescription = null)
         Text(stringResource(R.string.add_media_source), modifier = Modifier.padding(start = 8.dp))
-    }
-
-    if (showEasyTierDialog) {
-        EasyTierDialog(
-            onDismiss = { showEasyTierDialog = false },
-            onOpenFullSettings = {
-                showEasyTierDialog = false
-                navigate(EasyTierScreenDestination)
-            },
-        )
     }
 }
 
