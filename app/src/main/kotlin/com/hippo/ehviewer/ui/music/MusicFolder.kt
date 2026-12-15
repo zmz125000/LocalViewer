@@ -369,15 +369,16 @@ internal fun <T> rememberMusicFolder(
     source: (T) -> BrowseCover,
     size: (T) -> Long,
     modified: (T) -> Long,
+    fileFolder: ((T) -> MusicFolderKey)? = null,
 ): MusicFolder<T> {
     val promoted = remember(files) { files.mapNotNull { file -> promotion(file)?.let { file to it.folder } }.toMap() }
-    val tracks = remember(files, source, covers, folderKey) {
+    val tracks = remember(files, source, covers, folderKey, fileFolder) {
         val cover = musicCover(covers.associateBy(name))?.let(source)
         files.filter { isMusic(name(it)) || isPlaylist(name(it)) }.mapNotNull {
             val location = source(it)
             if (location is BrowseCover.Local || location is BrowseCover.Smb || location is BrowseCover.WebDav) {
                 val origin = promotion(it)
-                val key = if (origin == null) folderKey else folderKey?.copy(dir = listOf(folderKey.dir, origin.folder).filter(String::isNotEmpty).joinToString("/"))
+                val key = fileFolder?.invoke(it) ?: if (origin == null) folderKey else folderKey?.copy(dir = listOf(folderKey.dir, origin.folder).filter(String::isNotEmpty).joinToString("/"))
                 val artwork = if (origin == null) cover else origin.cover?.let { location.sibling(it) }
                 it to MusicTrack(name(it), location, size(it), modified(it), artwork, folderKey = key)
             } else {

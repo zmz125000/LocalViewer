@@ -9,6 +9,16 @@ import org.junit.Test
 
 class MediaStorePathQueryTest {
     @Test
+    fun deviceMusicUsesPhysicalVolumeAndRelativePath() {
+        fun resolve(path: String) = MediaStorePathQuery.resolveFile(path) { volume, _, args -> volume to args.toList() }
+        val music = MediaStorePathQuery.AUDIO_ROOT
+        assertNull(resolve(music))
+        for (folder in listOf("Music", "@volume-abcd-1234/Music")) {
+            assertEquals(resolve("mediastore:/$folder/a.flac"), resolve("$music/$folder/a.flac"))
+        }
+    }
+
+    @Test
     fun `library scan filters paths without a redundant volume predicate`() {
         val (selection, args) = MediaStorePathQuery.libraryDescendantSelection("Pictures/Comics")!!
         assertFalse(selection.contains("volume_name"))

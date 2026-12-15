@@ -41,6 +41,9 @@
     <string name="source_access_folder_media_summary">選擇資料夾，圖片和影片從媒體庫讀取。</string>
     <string name="source_access_folder_files">資料夾選擇器（檔案）</string>
     <string name="source_access_folder_files_summary">選擇資料夾並直接讀取檔案，包含壓縮檔。</string>
+    <string name="source_device_music_name">裝置音樂</string>
+    <string name="add_device_music">新增裝置音樂</string>
+    <string name="source_access_device_music_summary">透過系統音訊權限讀取音樂。</string>
     <string name="source_access_device_media">裝置媒體</string>
     <string name="source_access_device_media_summary">透過系統媒體權限讀取圖片和影片。不含壓縮檔。</string>
     <string name="source_device_media_name">裝置媒體</string>

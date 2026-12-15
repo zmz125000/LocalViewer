@@ -5,16 +5,20 @@ package com.ehviewer.core.files
  * Column names match [android.provider.MediaStore.MediaColumns].
  */
 object MediaStorePathQuery {
+    const val AUDIO_ROOT = "mediastore:/@audio"
     const val ID = "_id"
     const val DISPLAY_NAME = "_display_name"
     const val RELATIVE_PATH = "relative_path"
     const val DATA = "_data"
     const val DATE_MODIFIED = "date_modified"
 
+    fun isAudioPath(path: String) = path == AUDIO_ROOT || path.startsWith("$AUDIO_ROOT/")
+
     /** Resolve a virtual file using its physical volume, then an OEM empty-path fallback. */
     fun <T> resolveFile(path: String, query: (volume: String, selection: String, args: Array<String>) -> T?): T? {
         if (!path.startsWith("mediastore:")) return null
-        val filePath = path.removePrefix("mediastore:").trimStart('/')
+        if (path == AUDIO_ROOT) return null
+        val filePath = path.removePrefix(if (isAudioPath(path)) AUDIO_ROOT else "mediastore:").trimStart('/')
         if (filePath.isEmpty() || filePath.endsWith('/')) return null
         // A removable volume root is a directory, not a primary-volume file name.
         if ('/' !in filePath && MediaStoreVolumePath.volume(filePath) != null) return null

@@ -193,7 +193,9 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val context = LocalContext.current
     val snackbarHostState = LocalSnackBarHostState.current
     val explorer = LocalExplorerPanel.current
-    val title = stringResource(id = R.string.library)
+    var showMusic by rememberSaveable { mutableStateOf(false) }
+    var musicRefresh by remember { mutableIntStateOf(0) }
+    val title = stringResource(if (showMusic) com.hippo.ehviewer.R.string.music_title else R.string.library)
     val allPhotosTitle = stringResource(R.string.library_photo_all)
     val hint = stringResource(R.string.search_bar_hint, title)
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
@@ -1038,6 +1040,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         if (canCollapseRecent) setRecentPreviewExpanded(false)
     }
 
+    BackHandler(enabled = showMusic) { showMusic = false }
     SearchBarScreen(
         onFilterChange = { keyword = it },
         onFocusChange = { searchFocused = it },
@@ -1050,7 +1053,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         },
         trailingIcon = {
             IconButton(
-                onClick = { refresh() },
+                onClick = { if (showMusic) musicRefresh++ else refresh() },
                 enabled = !scanning && !refreshing,
                 shapes = IconButtonDefaults.shapes(),
             ) {
@@ -1215,7 +1218,23 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             !hasGalleries &&
             !hasVideos
         CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
-            Box(Modifier.fillMaxSize()) {
+            androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                isRefreshing = false,
+                onRefresh = {
+                    searchBarOffsetY = 0
+                    showMusic = !showMusic
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (showMusic) {
+                    LibraryMusic(
+                        roots, listMode != 0, paddingValues, keyword, musicRefresh,
+                        scanHiddenFiles, manualHiddenItems, Modifier.nestedScroll(searchBarConnection),
+                        onClose = { showMusic = false },
+                        onAdd = { showAddMediaSource = true },
+                    )
+                    return@PullToRefreshBox
+                }
                 // Always keep the Lazy list/grid mounted so scroll state is not recreated when
                 // empty ↔ non-empty briefly flips (e.g. re-subscribe after pop back).
                 if (listMode == 0) {

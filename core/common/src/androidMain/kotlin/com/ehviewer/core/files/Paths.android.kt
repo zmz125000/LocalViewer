@@ -57,11 +57,15 @@ fun resolveMediaStorePathToContentUri(pathStr: String): Uri? {
     mediaStoreContentUriCache[pathStr]?.let { return it }
     val projection = arrayOf(MediaStore.MediaColumns._ID)
     val resolved = MediaStorePathQuery.resolveFile(pathStr) { volume, selection, args ->
-        val collections = listOf(
-            MediaStore.Images.Media.getContentUri(volume),
-            MediaStore.Video.Media.getContentUri(volume),
-            MediaStore.Files.getContentUri(volume),
-        )
+        val collections = if (MediaStorePathQuery.isAudioPath(pathStr)) {
+            listOf(MediaStore.Audio.Media.getContentUri(volume))
+        } else {
+            listOf(
+                MediaStore.Images.Media.getContentUri(volume),
+                MediaStore.Video.Media.getContentUri(volume),
+                MediaStore.Files.getContentUri(volume),
+            )
+        }
         for (collection in collections) {
             val uri = runCatching {
                 appCtx.contentResolver.query(collection, projection, selection, args, null)?.use { c ->

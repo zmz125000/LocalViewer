@@ -53,6 +53,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
     val alreadyAdded = stringResource(R.string.library_root_already_added)
     val cannotGetLocation = stringResource(R.string.settings_download_cant_get_download_location)
     val permissionDenied = stringResource(R.string.source_media_permission_denied)
+    val deviceMusicName = stringResource(R.string.source_device_music_name)
     val deviceMediaName = stringResource(R.string.source_device_media_name)
     var pendingSafAccessMode by remember { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
     var openSafAfterMediaPerm by remember { mutableStateOf(false) }
@@ -70,15 +71,20 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
         }
     }
 
-    fun addDeviceMedia() {
+    fun addDeviceSource(role: Int, music: Boolean = false) {
         launchIO {
-            when (val res = LocalLibrary.addMediaStoreRoot(deviceMediaName, LIBRARY_ROOT_ROLE_LIBRARY)) {
+            when (val res = LocalLibrary.addMediaStoreRoot(if (music) deviceMusicName else deviceMediaName, role, music)) {
                 is AddRootResult.Created -> BrowseFavorites.addLocal(res.id)
                 is AddRootResult.UpgradedToLibrary -> BrowseFavorites.addLocal(res.id)
                 is AddRootResult.AlreadyExists -> launch { snackbar(alreadyAdded) }
             }
         }
     }
+
+    val requestMusic = rememberDeviceMusicRequest(
+        onGranted = { addDeviceSource(it, music = true) },
+        onDenied = { mediaDenied = true },
+    )
 
     val pickRoot = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
         treeUri ?: return@rememberLauncherForActivityResult
@@ -119,7 +125,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
                 openSafAfterMediaPerm = false
                 openSafPicker()
             } else {
-                addDeviceMedia()
+                addDeviceSource(LIBRARY_ROOT_ROLE_LIBRARY)
             }
         },
         onDenied = {
@@ -149,6 +155,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
             onDismiss = onDismiss,
             onChooseSmb = { smbEditor = SmbEditorState() },
             onChooseWebDav = { webDavEditor = WebDavEditorState() },
+            onChooseDeviceMusic = { requestMusic(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseDeviceMedia = { mediaPermission.request(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseFolderMedia = { launchFolderPicker(LIBRARY_ROOT_ACCESS_MEDIA) },
             onChooseFolderFiles = { launchFolderPicker(LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE) },
