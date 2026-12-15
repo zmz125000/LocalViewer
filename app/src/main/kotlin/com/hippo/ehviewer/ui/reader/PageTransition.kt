@@ -115,6 +115,8 @@ private suspend fun awaitTransitionDisplay(pages: List<Page>): Boolean = combine
 /** Fast initial motion with zero speed at the final frame. */
 internal val PageTransitionEaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
+internal val CardTurnSpec = tween<Float>(450, easing = CubicBezierEasing(0.3f, 0f, 0.25f, 1f))
+
 /** Nearly uniform opacity changes with gentle acceleration and deceleration. */
 private val PageFadeEasing = CubicBezierEasing(0.2f, 0f, 0.8f, 1f)
 
@@ -211,7 +213,8 @@ internal fun pagerTransitionModifier(
                                 }
                                 PageTransitionType.SLIDE, PageTransitionType.CARD -> {
                                     if (ready) {
-                                        pager.animateScrollToPage(target, animationSpec = tween(450, easing = PageTransitionEaseOut))
+                                        val spec = if (transition == PageTransitionType.CARD) CardTurnSpec else tween<Float>(450, easing = PageTransitionEaseOut)
+                                        pager.animateScrollToPage(target, animationSpec = spec)
                                     } else {
                                         pager.scrollToPage(target)
                                     }

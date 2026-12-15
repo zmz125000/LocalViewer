@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +40,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import arrow.core.partially1
@@ -182,9 +182,18 @@ fun PagerViewer(
     val card = transitionModifier.type == PageTransitionType.CARD
     val liveDrag = card || (!slideshow && transitionModifier.type == PageTransitionType.DEFAULT)
     val pivot = remember(pagerState, isVertical) { mutableStateOf(TransformOrigin.Center) }
-    val front by remember(pagerState) {
+    // A drag and its fling can be separate scrolls. Only change the origin at a
+    // page boundary, never when the pager switches currentPage midway through.
+    var origin by remember(pagerState, card) { mutableStateOf(pagerState.currentPage) }
+    LaunchedEffect(pagerState, card) {
+        if (!card) return@LaunchedEffect
+        snapshotFlow {
+            pagerState.currentPage.takeIf { pagerState.currentPageOffsetFraction == 0f }
+        }.collect { page -> if (page != null) origin = page }
+    }
+    val front by remember(pagerState, card) {
         derivedStateOf {
-            cardFrontPage(pagerState.settledPage, pagerState.currentPage, pagerState.currentPageOffsetFraction)
+            cardFrontPage(origin, pagerState.currentPage, pagerState.currentPageOffsetFraction)
         }
     }
     val slotContents = remember(pagerState, pageLoader) { mutableMapOf<Int, @Composable () -> Unit>() }
@@ -208,9 +217,12 @@ fun PagerViewer(
                     val along = if (isVertical) size.height else size.width
                     val across = if (isVertical) size.width else size.height
                     rotationZ = cardTilt(distance * direction, along, across)
-                    shadowElevation = abs(rotationZ) * 1.5.dp.toPx()
                     clip = true
-                } else if (abs(distance) < 1f) {
+                } else if (abs(distance) >= 1f) {
+                    alpha = 0f
+                } else {
+                    // Reveal the image behind transparent letterboxing without a flash at rest.
+                    alpha = ((1f - abs(distance)) * 8f).coerceIn(0f, 1f)
                     // Cancel the adjacent page's placement so it stays still beneath the card.
                     if (isVertical) {
                         translationY = distance * size.height
@@ -218,7 +230,7 @@ fun PagerViewer(
                         translationX = -direction * distance * size.width
                     }
                 }
-            }.background(background),
+            },
         ) {
             content()
         }

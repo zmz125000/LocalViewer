@@ -29,6 +29,16 @@ class PageTransitionTypeTest {
     }
 
     @Test
+    fun cardTurnsKeepTheTiltVisibleLongerThanSlide() {
+        val card = CardTurnSpec.easing
+        assertEquals(0f, card.transform(0f), 0.0001f)
+        assertEquals(1f, card.transform(1f), 0.0001f)
+        val halfway = card.transform(0.5f)
+        assertTrue(halfway < PageTransitionEaseOut.transform(0.5f))
+        assertTrue(cardTilt(halfway, 1080f, 2400f) > 4f)
+    }
+
+    @Test
     fun cardTiltFollowsTheSwipeAndResetsAtBothEnds() {
         fun tilt(offset: Float) = cardTilt(offset, 1080f, 2400f)
         assertEquals(0f, tilt(0f), 0f)
