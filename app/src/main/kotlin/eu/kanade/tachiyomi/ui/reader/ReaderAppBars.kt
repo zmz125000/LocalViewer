@@ -25,8 +25,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -37,6 +46,27 @@ import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.ui.music.MiniPlayer
 
 private val animationSpec = tween<IntOffset>(200)
+
+@Composable
+internal fun Modifier.collapseReaderPlayerOnOutsideInput(chromeVisible: Boolean): Modifier {
+    if (!chromeVisible) return this
+    val player = (LocalContext.current.applicationContext as EhApplication).musicPlayer
+    if (!player.visible || !player.showInReader || !player.expanded) return this
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    return onGloballyPositioned { coordinates = it }.pointerInput(player) {
+        // The page hides chrome on down. Observe before children handle it, without
+        // consuming the gesture or waiting for an up that may never reach the bars.
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type != PointerEventType.Press && event.type != PointerEventType.Scroll) continue
+                val root = coordinates?.takeIf { it.isAttached } ?: continue
+                val position = event.changes.firstOrNull()?.position ?: continue
+                if (root.localToRoot(position) !in player.bounds) player.expanded = false
+            }
+        }
+    }
+}
 
 @Composable
 fun BoxScope.ReaderAppBars(

@@ -11,6 +11,7 @@
     <string name="music_add_to_playlist">加入播放清單</string>
     <string name="music_create_playlist">新增播放清單</string>
     <string name="music_edit_playlist">編輯播放清單</string>
+    <string name="music_new">新增</string>
     <string name="music_new_playlist">從佇列建立播放清單</string>
     <string name="music_folder_hint">從資料夾選單加入資料夾。</string>
     <string name="music_queue_action">加入佇列</string>
@@ -60,6 +61,7 @@
     <string name="music_dock">停靠至側邊欄</string>
     <string name="music_player">音樂播放器</string>
     <string name="music_show_in_reader">在閱讀器中顯示</string>
+    <string name="music_history_grid">歷史記錄網格檢視</string>
     <string name="music_show_favorite_tracks">收藏曲目</string>
     <string name="music_show_playlists">在側邊欄顯示播放清單</string>
     <string name="music_play_all">播放所有播放清單</string>
@@ -67,8 +69,16 @@
     <string name="music_auto_dock">在主畫面自動停靠至側邊欄</string>
     <string name="music_pause_video">播放影片時暫停音樂</string>
     <string name="music_resume_progress">從上次播放位置繼續</string>
-    <string name="music_play_history">播放清單結束後播放歷史記錄</string>
+    <string name="music_sort_artist">演出者</string>
+    <string name="music_sort_year">年份</string>
+    <string name="music_after_playback">播放結束後</string>
+    <string name="music_after_stop">停止</string>
+    <string name="music_after_repeat">重複播放</string>
+    <string name="music_after_next">下一個</string>
+    <string name="music_after_history">歷史記錄</string>
+    <string name="music_after_next_history">下一個和歷史記錄</string>
     <string name="music_open_mode">開啟音樂檔案時</string>
+    <string name="music_dac_startup_volume">啟動時重設 USB DAC 音量</string>
     <string name="music_dac_default_volume">USB DAC 預設音量</string>
     <string name="music_play_album">播放專輯</string>
     <string name="music_add_album">將專輯加入佇列</string>
@@ -98,4 +108,5 @@
     <string name="video_field_order_auto">自動</string>
     <string name="video_field_order_top">上場優先</string>
     <string name="video_field_order_bottom">下場優先</string>
+    <string name="open_as_text_file">以文字檔開啟</string>
 </resources>

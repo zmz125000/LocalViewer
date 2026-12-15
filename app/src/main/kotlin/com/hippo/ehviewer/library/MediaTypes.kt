@@ -423,6 +423,25 @@ fun mimeTypeForFileName(name: String): String {
     }
 }
 
+/** Explicit reader option only. Keep normal file and playlist routing unchanged. */
+internal fun canOpenAsText(name: String): Boolean {
+    val leaf = name.substringAfterLast('/').substringAfterLast('\\').lowercase()
+    return when (leaf.substringAfterLast('.')) {
+        "cue", "m3u", "m3u8", "pls", "xspf", "wpl", "asx", "strm", "lrc",
+        "srt", "ttml", "smi", "sami", "sbv", "scc",
+        "json", "jsonl", "json5", "xml", "fb2", "svg", "rss", "atom", "opml", "rtf",
+        "tsv", "toml", "properties", "env", "config", "desktop", "url",
+        "ics", "vcf", "sfv", "md5", "sha1", "sha256", "sha512", "asc", "pem",
+        "rst", "tex", "org", "adoc", "readme", "license", "changelog", "authors",
+        "makefile", "dockerfile", "gitignore", "gitattributes", "editorconfig",
+        "sh", "bash", "zsh", "fish", "bat", "cmd", "ps1", "py", "rb", "php", "pl", "lua",
+        "c", "h", "cpp", "hpp", "cc", "cs", "java", "kt", "kts", "gradle", "go", "rs",
+        "swift", "dart", "jsx", "tsx", "cjs", "vue", "scss", "less", "sql", "diff", "patch",
+        -> true
+        else -> mimeTypeForFileName(leaf).startsWith("text/")
+    }
+}
+
 /** Non-image / non-video / non-archive types opened as browse regular files. */
 private fun extraMimeForExtension(ext: String): String? = when (ext) {
     "txt", "text", "log", "nfo", "ini", "conf", "cfg", "yml", "yaml" -> "text/plain"

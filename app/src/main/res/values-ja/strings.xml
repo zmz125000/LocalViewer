@@ -37,6 +37,7 @@
     <string name="music_add_to_playlist">プレイリストに追加</string>
     <string name="music_create_playlist">新しいプレイリスト</string>
     <string name="music_edit_playlist">プレイリストを編集</string>
+    <string name="music_new">新規</string>
     <string name="music_new_playlist">キューからプレイリストを作成</string>
     <string name="music_folder_hint">フォルダのメニューから追加できます。</string>
     <string name="music_queue_action">キューに追加</string>
@@ -86,6 +87,7 @@
     <string name="music_dock">サイドパネルに固定</string>
     <string name="music_player">音楽プレーヤー</string>
     <string name="music_show_in_reader">リーダーに表示</string>
+    <string name="music_history_grid">履歴をグリッド表示</string>
     <string name="music_show_favorite_tracks">お気に入りの曲</string>
     <string name="music_show_playlists">サイドパネルにプレイリストを表示</string>
     <string name="music_play_all">すべてのプレイリストを再生</string>
@@ -93,8 +95,16 @@
     <string name="music_auto_dock">メイン画面で自動的にサイドパネルに固定</string>
     <string name="music_pause_video">動画の再生中は音楽を一時停止</string>
     <string name="music_resume_progress">前回の続きから再生</string>
-    <string name="music_play_history">プレイリストの後に履歴を再生</string>
+    <string name="music_sort_artist">アーティスト</string>
+    <string name="music_sort_year">年</string>
+    <string name="music_after_playback">再生終了後</string>
+    <string name="music_after_stop">停止</string>
+    <string name="music_after_repeat">リピート</string>
+    <string name="music_after_next">次へ</string>
+    <string name="music_after_history">履歴</string>
+    <string name="music_after_next_history">次へ、続いて履歴</string>
     <string name="music_open_mode">音楽ファイルを開くとき</string>
+    <string name="music_dac_startup_volume">起動時に USB DAC の音量をリセット</string>
     <string name="music_dac_default_volume">USB DAC のデフォルト音量</string>
     <string name="music_play_album">アルバムを再生</string>
     <string name="music_add_album">アルバムをキューに追加</string>
@@ -124,4 +134,5 @@
     <string name="video_field_order_auto">自動</string>
     <string name="video_field_order_top">上位フィールド優先</string>
     <string name="video_field_order_bottom">下位フィールド優先</string>
+    <string name="open_as_text_file">テキストファイルとして開く</string>
 </resources>

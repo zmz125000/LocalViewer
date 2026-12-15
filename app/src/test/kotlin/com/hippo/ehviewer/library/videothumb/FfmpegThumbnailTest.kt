@@ -56,6 +56,32 @@ class FfmpegThumbnailTest {
     }
 
     @Test
+    fun sparseDivxStartsWithoutLoadingTheTailIndex() {
+        val library = System.getenv("LV_THUMB_LIBRARY")
+        val directory = System.getenv("LV_THUMB_SAMPLES")
+        assumeTrue(library != null && directory != null)
+        System.load(requireNotNull(library))
+        RandomAccessFile(File(directory, "test.sparse.avi"), "r").use { file ->
+            val source = object : RangeSource {
+                override val size = file.length()
+                override suspend fun read(offset: Long, len: Int): ByteArray {
+                    check(offset + len <= 1024 * 1024)
+                    file.seek(offset)
+                    return ByteArray(len).also { file.readFully(it) }
+                }
+            }
+            runBlocking {
+                ByteBudget(8L shl 20).withLease(6L shl 20) { lease ->
+                    FfmpegThumbnail(BlockCache(source, 65536)).use {
+                        assertTrue(it.fetch(lease))
+                        assertEquals(160, requireNotNull(it.decode(160))[0])
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun generatedSyncPictures() {
         val library = System.getenv("LV_THUMB_LIBRARY")
         val directory = System.getenv("LV_THUMB_SAMPLES")

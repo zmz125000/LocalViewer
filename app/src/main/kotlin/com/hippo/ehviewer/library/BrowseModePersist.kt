@@ -99,18 +99,20 @@ internal open class FolderModePersist<T : Any>(
         bump()
     }
 
+    /** Return true only when this gesture sets a lock. */
     fun longPress(
         folder: BrowseFolderId?,
         mode: T,
         skipAncestorKeys: Set<String> = emptySet(),
-    ) {
-        if (folder == null) return
+    ): Boolean {
+        if (folder == null) return false
         val match = resolve(folder, skipAncestorKeys)
         if (match != null && match.showLock && match.saved == mode) {
             remove(folder)
-            return
+            return false
         }
         set(folder, mode)
+        return true
     }
 
     fun set(folder: BrowseFolderId, mode: T) {
@@ -176,6 +178,7 @@ internal object BrowseModePersist : FolderModePersist<BrowseContentMode>(
 ) {
     fun clearAll() {
         BrowseVirtualGalleryPersist.clearAll()
+        BrowseHiddenFilesPersist.clearAll()
         BrowseSquareGridPersist.clearAll()
         BrowseLayoutPersist.clear()
         clear()

@@ -1,31 +1,37 @@
 package com.hippo.ehviewer.ui.music
 
+import com.hippo.ehviewer.library.MusicStamp
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.naturalCompare
 
-/** Only inspect the contiguous album around the selected file. Probe the next
- * song first, then order the result by disc/track when tags are available. */
-internal suspend fun adjacentAlbum(
+internal suspend fun albumGroups(
+    songs: List<MusicTrack>,
+    progress: MusicScanProgress? = null,
+    read: suspend (MusicTrack) -> MusicTags = { it.readTags(ProbePriority.Grouping) },
+): List<List<Int>> {
+    val key = songs.firstOrNull()?.folderKey?.takeIf { folder -> songs.all { it.folderKey == folder } }
+    val files = songs.map { MusicStamp(it.name, it.size, it.modified) }
+    if (key != null) {
+        NetworkFolderIndexCache.musicGroups(key, files, allowReorder = progress == null)?.let {
+            progress?.advance(songs.size)
+            return it
+        }
+    }
+    val tags = scanMusicTags(songs.size) { index ->
+        read(songs[index]).also { progress?.advance() }
+    }
+    val groups = groupMusicTags(songs.indices.associateWith(tags::get))
+    if (key != null) NetworkFolderIndexCache.musicGroups(key, files, groups)
+    return groups
+}
+
+internal suspend fun folderAlbum(
     files: List<MusicTrack>,
     selected: MusicTrack,
-    tags: suspend (MusicTrack) -> MusicTags = { it.readTags() },
+    read: suspend (MusicTrack) -> MusicTags = { it.readTags(ProbePriority.Grouping) },
 ): List<MusicTrack> {
     val songs = files.sortedWith { a, b -> naturalCompare(a.name, b.name) }
     val start = songs.indexOf(selected)
     if (start < 0) return listOf(selected)
-    val anchor = tags(selected)
-    if (!anchor.cue.isNullOrEmpty()) return listOf(selected)
-    val album = mutableMapOf(selected to anchor)
-    suspend fun scan(indices: IntProgression) {
-        for (i in indices) {
-            val song = songs[i]
-            val tag = tags(song)
-            if (!tag.cue.isNullOrEmpty() || tag.album != anchor.album || tag.albumArtist != anchor.albumArtist) break
-            album[song] = tag
-        }
-    }
-    scan(start + 1 until songs.size)
-    scan(start - 1 downTo 0)
-    return songs
-        .filter { it in album }
-        .sortedWith(compareBy({ album[it]?.disc ?: 1 }, { album[it]?.number ?: Int.MAX_VALUE }))
+    return albumGroups(songs, read = read).first { start in it }.map(songs::get)
 }

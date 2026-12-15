@@ -9,9 +9,9 @@ class AlbumScanTest {
     private fun song(i: Int) = MusicTrack("$i.flac", BrowseCover.Smb(1, "$i.flac"), 0, 0)
 
     @Test
-    fun stopsAtBothBoundariesAndReadsNextFirst() = runBlocking {
+    fun groupsAcrossOtherAlbumsInBothDirections() = runBlocking {
         val reads = mutableListOf<MusicTrack>()
-        val result = adjacentAlbum((12 downTo 6).map(::song), song(9)) {
+        val result = folderAlbum((12 downTo 6).map(::song), song(9)) {
             reads.add(it)
             when (it) {
                 song(7) -> MusicTags(album = "Other")
@@ -19,13 +19,13 @@ class AlbumScanTest {
                 else -> MusicTags(album = "Same")
             }
         }
-        assertEquals(listOf(9, 10, 11, 8, 7).map(::song), reads)
-        assertEquals(listOf(8, 9, 10).map(::song), result)
+        assertEquals((6..12).map(::song).toSet(), reads.toSet())
+        assertEquals(listOf(6, 8, 9, 10, 12).map(::song), result)
     }
 
     @Test
     fun ordersByDiscAndTrackAndKeepsEmbeddedCueSeparate() = runBlocking {
-        val result = adjacentAlbum((1..4).map(::song), song(1)) {
+        val result = folderAlbum((1..4).map(::song), song(1)) {
             when (it) {
                 song(1) -> MusicTags(disc = 2, number = 1)
                 song(2) -> MusicTags(number = 2)

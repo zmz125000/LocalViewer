@@ -42,9 +42,11 @@ import com.hippo.ehviewer.image.hdr.visibleForSources
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.FileRemovalAction
+import com.hippo.ehviewer.library.canOpenAsText
 import com.hippo.ehviewer.shortcuts.FolderHomeShortcut
 import com.hippo.ehviewer.shortcuts.FolderShortcutTarget
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
+import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -145,6 +147,7 @@ fun BrowseItemOverflowButton(
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
     triggerContent: (@Composable (Modifier) -> Unit)? = null,
     triggerLongClick: (() -> Unit)? = null,
+    triggerTapInsteadOfMenu: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var convertMenu by remember { mutableStateOf(false) }
@@ -224,7 +227,18 @@ fun BrowseItemOverflowButton(
     Box(modifier) {
         val interactionSource = remember { MutableInteractionSource() }
         val indication = if (triggerContent == null) ripple(bounded = false) else null
-        val triggerModifier = if (triggerLongClick != null) {
+        val triggerModifier = if (triggerTapInsteadOfMenu != null) {
+            Modifier.combinedClickable(
+                interactionSource = interactionSource,
+                indication = indication,
+                role = Role.Button,
+                onClick = triggerTapInsteadOfMenu,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    expanded = true
+                },
+            )
+        } else if (triggerLongClick != null) {
             Modifier.combinedClickable(
                 interactionSource = interactionSource,
                 indication = indication,
@@ -590,6 +604,27 @@ fun BrowseItemOverflowButton(
                         expanded = false
                         if (!FolderHomeShortcut.request(context, shortcut)) {
                             Toast.makeText(context, shortcutUnsupported, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
+            val file = actions.uploadSource
+            val name = actions.selectTitle
+            if (!actions.selectFolder && file != null && name != null && canOpenAsText(name)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(AppR.string.open_as_text_file)) },
+                    onClick = {
+                        expanded = false
+                        actions.recordOpen?.invoke()
+                        scope.launch {
+                            try {
+                                OpenFileExternally.openAsText(context, file, name)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                logcat("OpenAsText", e)
+                                snackbar.showSnackbar(context.getString(R.string.history_unavailable))
+                            }
                         }
                     },
                 )

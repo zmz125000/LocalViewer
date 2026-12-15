@@ -27,7 +27,12 @@ internal class FfmpegThumbnail(private val cache: BlockCache) : AutoCloseable {
 
     suspend fun fetch(lease: ByteBudget.Lease): Boolean = withContext(probes) {
         job = coroutineContext.job
-        if (handle == 0L) handle = open(cache.size)
+        if (handle == 0L) {
+            val header = cache.bytes(0, AVI_HEADER_BYTES)
+            val sequential = deferAviIndex(header)
+            cache.release(header)
+            handle = open(if (sequential) -1L else cache.size)
+        }
         if (handle == 0L) return@withContext false
         val size = nextPacket(handle)
         if (size > 0) lease.reserve(size.toLong())

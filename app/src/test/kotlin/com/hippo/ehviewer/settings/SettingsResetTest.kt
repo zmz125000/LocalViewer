@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,7 +39,7 @@ class SettingsResetTest {
         val child = BrowseFolderId.webDav(1, "parent/child")
         val layouts = layoutStore()
 
-        layouts.longPress(parent, 0)
+        assertTrue(layouts.longPress(parent, 0))
         withTimeout(5_000) { settings.browseLayouts.valueFlow().first { it.isNotEmpty() } }
         assertTrue(layouts.resolve(parent)?.showLock == true)
         assertEquals(0, layouts.effective(child))
@@ -48,7 +49,7 @@ class SettingsResetTest {
         assertEquals(1, defaultLayout)
 
         val reopened = layoutStore()
-        reopened.longPress(parent, 0)
+        assertFalse(reopened.longPress(parent, 0))
         withTimeout(5_000) { settings.browseLayouts.valueFlow().first { it.isEmpty() } }
         assertEquals(null, reopened.effective(child))
         reopened.tap(parent, 0)

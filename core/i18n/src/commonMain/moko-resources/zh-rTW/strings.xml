@@ -100,6 +100,10 @@
     <string name="browse_folder_thumbs">資料夾縮圖</string>
     <string name="settings_browse_folder_thumbs_summary">在瀏覽中為資料夾顯示封面縮圖（共用圖庫封面的縮圖快取）。</string>
     <string name="settings_video_folder_cover">影片資料夾封面</string>
+    <string name="settings_folder_overflow_menu">資料夾溢位選單</string>
+    <string name="settings_music_overflow_menu">音樂溢位選單</string>
+    <string name="settings_overflow_long_caption">長標題</string>
+    <string name="settings_overflow_caption_summary">選擇「長標題」時，三行以內點選開啟選單，四行以上長按開啟選單。</string>
     <string name="settings_library_overflow_menu">媒體庫溢位選單</string>
     <string name="settings_library_overflow_menu_summary">點擊標題開啟選單（關閉時為長按標題）</string>
     <string name="settings_video_folder_cover_summary">開啟時，沒有圖片的資料夾可以用影片作為封面。關閉則不顯示該縮圖，但仍會記錄封面路徑。</string>
@@ -395,6 +399,9 @@
     <string name="settings_privacy_save_file_history_summary">記錄開啟的壓縮檔，以及影片和電子書以外的檔案。關閉後不記錄父資料夾。</string>
     <string name="settings_privacy_save_video_history">儲存影片歷史</string>
     <string name="settings_privacy_save_video_history_summary">記錄開啟的影片。關閉後不記錄父資料夾。</string>
+    <string name="settings_privacy_hidden_indicator_all">資料夾和媒體庫</string>
+    <string name="settings_privacy_hidden_indicator">隱藏標示</string>
+    <string name="settings_privacy_hide_music_history">在歷史紀錄頁面隱藏音樂</string>
     <string name="settings_privacy_save_ebook_history">儲存電子書歷史</string>
     <string name="settings_privacy_save_ebook_history_summary">記錄開啟的文字電子書（TXT、EPUB、HTML、FB2、Markdown）。關閉後不記錄父資料夾。</string>
     <string name="settings_privacy_history_listing">歷史列表模式</string>
@@ -1148,6 +1155,8 @@
     <string name="pref_ebook_font_sans">無襯線</string>
     <string name="pref_ebook_font_system">系統</string>
     <string name="pref_ebook_font_size">字級</string>
+    <string name="pref_ebook_seamless_scrolling">無縫捲動</string>
+    <string name="settings_ansi_code_page">ANSI 代碼頁</string>
     <string name="pref_ebook_charset">代碼頁</string>
     <string name="ebook_charset_auto">自動</string>
     <string name="ebook_charset_auto_zh">自動（中文）</string>

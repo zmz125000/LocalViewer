@@ -114,6 +114,10 @@
     <string name="browse_folder_thumbs">Folder cover</string>
     <string name="settings_browse_folder_thumbs_summary">Show cover thumbs for folders.</string>
     <string name="settings_video_folder_cover">Video folder cover</string>
+    <string name="settings_folder_overflow_menu">Folder overflow menu</string>
+    <string name="settings_music_overflow_menu">Music overflow menu</string>
+    <string name="settings_overflow_long_caption">Long caption</string>
+    <string name="settings_overflow_caption_summary">In Long caption mode, tap captions up to three lines long to open the menu. Long-press captions of four or more lines.</string>
     <string name="settings_library_overflow_menu">Library overflow menu</string>
     <string name="settings_library_overflow_menu_summary">Tap caption to open menu instead of long-pressing</string>
     <string name="settings_video_folder_cover_summary">When on, a folder with no image can show a video as its cover. Off hides that thumb; the cover path is still stored.</string>
@@ -870,6 +874,8 @@
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_secure">Prevent screenshots</string>
     <string name="settings_privacy_secure_summary">Prevent the content of the app from being taken screenshots of or shown in the \"Recent Apps\" list.</string>
+    <string name="settings_privacy_hidden_indicator_all">Folder and Library</string>
+    <string name="settings_privacy_hidden_indicator">Hidden indicator</string>
     <string name="settings_privacy_scan_hidden_files">Scan hidden files</string>
     <string name="settings_privacy_scan_hidden_files_summary">Include dot-prefixed names and folders that contain .nomedia in local library scans. When off, those trees are skipped. Changing this rescans library roots.</string>
     <string name="settings_privacy_hidden_file_history">Hidden file history</string>
@@ -882,6 +888,7 @@
     <string name="settings_privacy_save_file_history_summary">Record opened archives and other files that are not videos or ebooks. The parent folder is not recorded when this is off.</string>
     <string name="settings_privacy_save_video_history">Save video history</string>
     <string name="settings_privacy_save_video_history_summary">Record opened videos. The parent folder is not recorded when this is off.</string>
+    <string name="settings_privacy_hide_music_history">Hide music in History</string>
     <string name="settings_privacy_save_ebook_history">Save ebook history</string>
     <string name="settings_privacy_save_ebook_history_summary">Record opened text ebooks (TXT, EPUB, HTML, FB2, Markdown). The parent folder is not recorded when this is off.</string>
     <string name="settings_privacy_save_gallery_history">Save gallery history</string>
@@ -1219,6 +1226,8 @@
     <string name="pref_ebook_font_sans">Sans</string>
     <string name="pref_ebook_font_system">System</string>
     <string name="pref_ebook_font_size">Size</string>
+    <string name="pref_ebook_seamless_scrolling">Seamless scrolling</string>
+    <string name="settings_ansi_code_page">ANSI code page</string>
     <string name="pref_ebook_charset">Code page</string>
     <string name="ebook_charset_auto">Auto</string>
     <string name="ebook_charset_auto_zh">Auto (Chinese)</string>

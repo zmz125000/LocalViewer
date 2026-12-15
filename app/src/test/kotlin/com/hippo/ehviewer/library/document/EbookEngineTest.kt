@@ -31,6 +31,24 @@ class EbookEngineTest {
     }
 
     @Test
+    fun seamlessChaptersKeepOuterMarginsAndFillLastPage() {
+        val style = EbookStyle(verticalMarginPercent = 10, pageAspect = 0.8f)
+        val chapters = listOf(EbookChapter("First", "body ".repeat(2000), 0), EbookChapter("Second", "short", 0))
+        val pages = EbookPaginator.paginate(chapters, style).first
+        val first = pages.first()
+        val middle = pages[1]
+        val last = pages[pages.lastIndex - 1]
+        val single = pages.last()
+        fun height(page: EbookPage) = 1f / EbookPaginator.textPageAspect(page, style, true)
+        fun content(page: EbookPage) = page.lines.fold(0f) { sum, line -> sum + line.heightEm } * style.fontFraction
+        assertEquals(content(first) + 0.125f, height(first), 0.00001f)
+        assertEquals(content(middle), height(middle), 0.00001f)
+        assertEquals(1.25f, height(last), 0.00001f)
+        assertEquals(1.25f, height(single), 0.00001f)
+        assertEquals(0.125f, EbookPaginator.seamlessTopInset(single, style), 0.00001f)
+    }
+
+    @Test
     fun plainTxtRecognizesTxtAutoTocVocabulary() {
         val headings = listOf(
             "序章", "楔子", "引子", "前言", "后记", "後記", "尾声", "尾聲",

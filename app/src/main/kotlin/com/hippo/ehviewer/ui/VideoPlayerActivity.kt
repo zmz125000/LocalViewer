@@ -49,6 +49,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.StuckPlayerException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ExoTimeoutException
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -82,7 +83,7 @@ import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import com.hippo.ehviewer.ui.player.VideoLevelAdjustment
 import com.hippo.ehviewer.ui.player.VideoLevelControl
 import com.hippo.ehviewer.ui.player.VideoLoopMode
-import com.hippo.ehviewer.ui.player.applyVideoSubtitleHistory
+import com.hippo.ehviewer.ui.player.applyVideoSubtitleDefault
 import com.hippo.ehviewer.ui.player.audioBoostFolder
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.progressGid
@@ -118,6 +119,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
     private var player: ExoPlayer? = null
     private var playerUsesNetworkSource: Boolean? = null
+    private var softwareAvchdUri: Uri? = null
     private var playerHdrMode = Settings.MEDIA3_HDR
     private var requestedHdrMode = Settings.MEDIA3_HDR
     private var trackSupportsHdrToneMapping: Boolean? = null
@@ -1178,7 +1180,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val subtitles = Media3SubtitleParserFactory()
         val sources = if (network) DefaultDataSource.Factory(this, StreamDocDataSource.Factory()) else DefaultDataSource.Factory(this)
-        val mediaSourceFactory = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = sources))
+        val mediaSourceFactory = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = sources, softwareAvchdUri = softwareAvchdUri))
             .setDataSourceFactory(sources)
             .setSubtitleParserFactory(subtitles)
         val exo = builder.setMediaSourceFactory(mediaSourceFactory).build()
@@ -1251,6 +1253,22 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    val failed = (error as? ExoPlaybackException)?.rendererFormat
+                    val uri = exo.currentMediaItem?.localConfiguration?.uri
+                    if (player === exo && uri != null && uri != softwareAvchdUri &&
+                        failed?.id?.startsWith("avchd-") == true && failed.sampleMimeType == MimeTypes.VIDEO_H264 &&
+                        error.errorCode in listOf(
+                            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+                            PlaybackException.ERROR_CODE_DECODING_FAILED,
+                            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                        )
+                    ) {
+                        softwareAvchdUri = uri
+                        Log.w("VideoPlayer", "Retrying AVCHD with FFmpeg video decoding", error)
+                        if (restartCurrentMediaItem(hdrMode)) return
+                    }
                     if (player === exo && direct?.isActive == true &&
                         error.errorCode in listOf(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
                     ) {
@@ -1405,7 +1423,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 subtitleChoiceFromHistory = when {
                     parameters.restoreSiblingTrack(exo, C.TRACK_TYPE_TEXT, siblingSubtitleChoice) -> siblingSubtitleFromHistory
                     parameters.restoreVideoTrack(exo, C.TRACK_TYPE_TEXT, saved?.subtitleTrack) -> false
-                    else -> parameters.applyVideoSubtitleHistory(exo, subtitleHistory)
+                    else -> parameters.applyVideoSubtitleDefault(exo, subtitleHistory)
                 }
             }
             siblingAudioChoice = null

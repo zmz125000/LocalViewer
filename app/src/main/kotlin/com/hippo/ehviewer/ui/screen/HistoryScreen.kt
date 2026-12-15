@@ -77,6 +77,7 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.HistoryDirectoryGridItem
 import com.hippo.ehviewer.ui.main.HistoryGridItem
 import com.hippo.ehviewer.ui.main.HistoryListItem
+import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.navToSmbStreamArchiveReader
 import com.hippo.ehviewer.ui.navToWebDavStreamArchiveReader
@@ -97,16 +98,34 @@ import kotlinx.coroutines.withContext
 import moe.tarsin.snackbar
 import moe.tarsin.string
 
-internal fun visibleHistoryRows() = combine(
+@Composable
+internal fun rememberHiddenHistoryIndicators(rows: List<GalleryEntity>): Set<Long> {
+    val mode by Settings.hiddenIndicator.collectAsState()
+    val historyMode by Settings.hiddenFileHistoryMode.collectAsState()
+    if (mode != Settings.HIDDEN_INDICATOR_ALL || historyMode != Settings.HIDDEN_FILE_HISTORY_SHOW || rows.isEmpty()) return emptySet()
+    val marks by Settings.browseManualHiddenItems.collectAsState()
+    val hidden by androidx.compose.runtime.produceState(emptySet<Long>(), rows, marks) {
+        val manual = HistoryHidePersist.rowsHiddenByManualMarks(rows, marks).mapTo(mutableSetOf()) { it.gid }
+        EhDB.hiddenHistoryGidsFlow.collect { value = it + manual }
+    }
+    return hidden
+}
+
+internal fun visibleHistoryRows(forMusicPlayer: Boolean = false) = combine(
     RemovableHistory.visibleRowsFlow(),
     Settings.historyHideFolders.valueFlow(),
-    Settings.hiddenFileHistoryMode.valueFlow(),
+    combine(Settings.hiddenFileHistoryMode.valueFlow(), Settings.hideMusicHistory.valueFlow()) { mode, hideMusic ->
+        (mode != Settings.HIDDEN_FILE_HISTORY_SHOW) to (hideMusic && !forMusicPlayer)
+    },
     EhDB.hiddenHistoryGidsFlow,
     Settings.browseManualHiddenItems.valueFlow(),
-) { rows, stored, hiddenMode, hiddenGids, manualHidden ->
-    val filterHidden = hiddenMode != Settings.HIDDEN_FILE_HISTORY_SHOW
-    val afterHiddenFlag = if (filterHidden && hiddenGids.isNotEmpty()) {
-        rows.filterNot { it.gid in hiddenGids }
+) { rows, stored, filters, hiddenGids, manualHidden ->
+    val (filterHidden, hideMusic) = filters
+    val afterHiddenFlag = if (hideMusic || (filterHidden && hiddenGids.isNotEmpty())) {
+        rows.filterNot {
+            (hideMusic && it.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) ||
+                (filterHidden && it.gid in hiddenGids)
+        }
     } else {
         rows
     }
@@ -156,17 +175,22 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     }
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val filterQuery = keyword.trim()
+    // A snapshot from before the privacy setting changed can still contain music.
+    val hideMusic by Settings.hideMusicHistory.collectAsState()
     val historySource = if (historyLoaded || visibleHistory.isNotEmpty()) {
         visibleHistory
+    } else if (hideMusic) {
+        emptyList()
     } else {
         HistoryListMemory.source()
     }
+    val hiddenIndicators = rememberHiddenHistoryIndicators(historySource)
     val historyKey = HistoryListKey(
         keyword = filterQuery,
         section = historySection,
         listingMode = listingMode,
     )
-    val immediateHistory = HistoryListMemory.display(historySource, historyKey)
+    val immediateHistory = if (hideMusic) HistoryListMemory.peek(historySource, historyKey) else HistoryListMemory.display(historySource, historyKey)
     var allDirectoryItems by remember { mutableStateOf(immediateHistory?.directories ?: emptyList()) }
     var allFileItems by remember { mutableStateOf(immediateHistory?.files ?: emptyList()) }
     var historyItems by remember { mutableStateOf(immediateHistory?.shownFiles ?: emptyList()) }
@@ -448,7 +472,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                 info = info,
                                 showPages = showPages,
                                 showProgress = showProgress,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
                                 overflow = overflowFor(info),
                             )
                         }
@@ -482,7 +506,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             info = info,
                             showPages = showPages,
                             showProgress = showProgress,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
                             overflow = overflowFor(info),
                         )
                     }
@@ -506,7 +530,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             onClick = { openEntry(info) },
                             onLongClick = { deleteEntry(info) },
                             onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
-                            modifier = Modifier.thenIf(animateItems) { animateItem() },
+                            modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
                             overflow = overflowFor(info),
                         )
                     }
@@ -531,7 +555,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                         onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
                         showPages = showPages,
                         showProgress = showProgress,
-                        modifier = Modifier.thenIf(animateItems) { animateItem() },
+                        modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
                         overflow = overflowFor(info),
                     )
                 }

@@ -179,6 +179,8 @@ class MusicPlaybackService : Service() {
                 .setState(state, engine?.currentPosition ?: 0, if (state == PlaybackState.STATE_PLAYING) 1f else 0f).build(),
         )
         val builder = Notification.Builder(this, CHANNEL)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(session.controller.sessionActivity)
             .setContentTitle(title).setContentText(tags.artist)
@@ -188,7 +190,11 @@ class MusicPlaybackService : Service() {
         var count = 0
         fun button(icon: Int, label: Int, command: String) {
             count++
-            builder.addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), getString(label), action(command)).build())
+            builder.addAction(
+                Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), getString(label), action(command))
+                    .setAuthenticationRequired(false)
+                    .build(),
+            )
         }
         if (previous) button(android.R.drawable.ic_media_previous, R.string.music_previous, "previous")
         if (playing) button(android.R.drawable.ic_media_pause, R.string.music_toggle, "pause") else button(android.R.drawable.ic_media_play, R.string.music_toggle, "play")
