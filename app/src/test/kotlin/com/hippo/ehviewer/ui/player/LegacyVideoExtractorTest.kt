@@ -9,6 +9,16 @@ import org.junit.Test
 
 class LegacyVideoExtractorTest {
     @Test
+    fun splitsAvchdParameterSetsBeforePicture() {
+        val packet = byteArrayOf(0, 0, 1, 9, 16, 0, 0, 1, 103, 100, 0, 0, 0, 1, 104, 12, 0, 0, 1, 101, 42)
+        val config = checkNotNull(avchdInitializationData(packet))
+        assertTrue(config[0].contentEquals(byteArrayOf(0, 0, 0, 1, 103, 100)))
+        assertTrue(config[1].contentEquals(byteArrayOf(0, 0, 0, 1, 104, 12)))
+        assertEquals(null, avchdInitializationData(packet.copyOf(10)))
+        assertEquals(null, avchdInitializationData(byteArrayOf()))
+    }
+
+    @Test
     fun recoversMp3FrameAfterMidChunkAviSeek() {
         val frame = ByteBuffer.allocate(418).putInt(0xfffb9264.toInt()).array()
         assertEquals(0, mp3FrameOffset(frame))

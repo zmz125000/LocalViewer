@@ -7,6 +7,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.NalUnitUtil
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
@@ -96,10 +97,38 @@ internal fun legacyMovVideo(length: Long, read: (Long, Int) -> ByteArray?): Bool
     return scan(0, length, 0) == true
 }
 
+// Transport streams carry Annex B parameter sets, often only in the first key packet.
+// MediaCodec needs separate, four-byte-prefixed SPS and PPS buffers after a flush.
+internal fun avchdInitializationData(data: ByteArray): List<ByteArray>? {
+    var sps: ByteArray? = null
+    var pps: ByteArray? = null
+    val prefixFlags = BooleanArray(3)
+    var start = NalUnitUtil.findNalUnit(data, 0, data.size, prefixFlags)
+    while (start + 3 < data.size) {
+        val type = NalUnitUtil.getNalUnitType(data, start)
+        if (type == NalUnitUtil.H264_NAL_UNIT_TYPE_IDR || type == NalUnitUtil.H264_NAL_UNIT_TYPE_NON_IDR) break
+        val next = NalUnitUtil.findNalUnit(data, start + 3, data.size, prefixFlags)
+        if (type == NalUnitUtil.H264_NAL_UNIT_TYPE_SPS || type == NalUnitUtil.H264_NAL_UNIT_TYPE_PPS) {
+            var end = next
+            while (end > start + 3 && data[end - 1] == 0.toByte()) end--
+            val unit = byteArrayOf(0) + data.copyOfRange(start, end)
+            if (type == NalUnitUtil.H264_NAL_UNIT_TYPE_SPS) sps = unit else pps = unit
+            if (sps != null && pps != null) return listOf(sps, pps)
+        }
+        start = next
+    }
+    return null
+}
+
 /** Sequential packets come from Media3. Only synchronous libavformat index probes need a second range. */
 @Keep
 @UnstableApi
-internal class LegacyVideoExtractor(private val uri: Uri, private val sources: DataSource.Factory) : Extractor {
+internal class LegacyVideoExtractor(
+    private val uri: Uri,
+    private val sources: DataSource.Factory,
+    private val softwareAvchd: Boolean = false,
+) : Extractor {
+    private val pendingAvchd = mutableMapOf<Int, Format>()
     private lateinit var output: ExtractorOutput
     private val tracks = mutableMapOf<Int, TrackOutput>()
     private val mp3Tracks = mutableSetOf<Int>()
@@ -278,12 +307,32 @@ internal class LegacyVideoExtractor(private val uri: Uri, private val sources: D
             format.setSampleMimeType(mime).setSampleRate(first).setChannelCount(second)
         }
         val track = output.track(id, if (video) C.TRACK_TYPE_VIDEO else C.TRACK_TYPE_AUDIO)
-        track.format(format.build())
         tracks[id] = track
+        if (video && avchd && codec == "h264" && !softwareAvchd) {
+            val initialization = avchdInitializationData(extra)
+            if (initialization == null) {
+                pendingAvchd[id] = format.build()
+                return
+            }
+            format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
+        }
+        track.format(format.build())
     }
 
     private fun sample(id: Int, timeUs: Long, key: Boolean, bytes: ByteArray) {
         val track = tracks[id] ?: return
+        pendingAvchd[id]?.let { fallback ->
+            if (!key) return
+            pendingAvchd.remove(id)
+            val initialization = avchdInitializationData(bytes)
+            track.format(
+                if (initialization == null) fallback else fallback.buildUpon()
+                    .setId("avchd-$id")
+                    .setSampleMimeType(MimeTypes.VIDEO_H264)
+                    .setInitializationData(initialization)
+                    .build(),
+            )
+        }
         val offset = if (id in mp3Tracks) mp3FrameOffset(bytes) else 0
         if (offset < 0) return
         val size = bytes.size - offset

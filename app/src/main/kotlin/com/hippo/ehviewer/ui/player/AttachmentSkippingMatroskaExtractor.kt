@@ -30,7 +30,12 @@ import com.hippo.ehviewer.library.videothumb.isHigh10Avc
 import java.io.IOException
 
 @UnstableApi
-internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly: Boolean = false, sources: DataSource.Factory? = null) = object : ForwardingExtractorsFactory(
+internal fun videoExtractorsFactory(
+    subtitles: SubtitleParser.Factory,
+    videoOnly: Boolean = false,
+    sources: DataSource.Factory? = null,
+    softwareAvchdUri: Uri? = null,
+) = object : ForwardingExtractorsFactory(
     DefaultExtractorsFactory()
         .setSubtitleParserFactory(subtitles)
         // AVCHD open GOPs may use non-IDR I pictures and omit access unit delimiters.
@@ -44,7 +49,7 @@ internal fun videoExtractorsFactory(subtitles: SubtitleParser.Factory, videoOnly
         val defaults = configureExtractors(super.createExtractors(uri, responseHeaders), uri)
         if (sources == null || videoOnly || !FfmpegLibrary.isAvailable()) return defaults
         return Array(defaults.size + 1) { index ->
-            if (index == 0) LegacyVideoExtractor(uri, sources) else SoftwareVideoExtractor(defaults[index - 1])
+            if (index == 0) LegacyVideoExtractor(uri, sources, uri == softwareAvchdUri) else SoftwareVideoExtractor(defaults[index - 1])
         }
     }
 
