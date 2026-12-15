@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.music
 
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,13 +83,15 @@ internal fun AlbumHistoryList(
                     val title = album.title ?: LocalHistory.fileNameOfHistory(album)
                     Column {
                         Box(
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).combinedClickable(
-                                interactionSource = null,
-                                indication = null,
-                                onClick = { player.loadAlbum(album) },
-                                onLongClickLabel = stringResource(R.string.music_append_album),
-                                onLongClick = { player.loadAlbum(album, append = true) },
-                            ),
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .combinedClickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClick = { player.loadAlbum(album) },
+                                    onLongClickLabel = stringResource(R.string.music_append_album),
+                                    onLongClick = { player.loadAlbum(album, append = true) },
+                                ),
                         ) {
                             MusicArt(rememberHistoryCoverKey(album), Modifier.matchParentSize(), cover = null)
                             album.musicDiscBadge()?.let { MusicCoverBadge(it) }

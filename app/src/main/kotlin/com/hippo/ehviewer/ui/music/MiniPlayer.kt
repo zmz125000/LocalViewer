@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.music
 
 import android.os.Build
 import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -126,6 +127,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     val track = queue.getOrNull(player.index)
     val expanded = player.expanded
+    BackHandler(enabled = expanded && !docked) { player.expanded = false }
     var shelf by remember(player) { mutableStateOf(false) }
     LaunchedEffect(expanded) { if (!expanded) shelf = false }
     val musicTap = Modifier.clickable(interactionSource = null, indication = null) {
@@ -398,7 +400,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         } else {
                             PlayerList.Queue
                         },
-                        modifier = listSwipe,
+                        modifier = listSwipe.padding(top = 8.dp),
                         transitionSpec = listTransition,
                         label = "Music queue and history",
                     ) { list ->

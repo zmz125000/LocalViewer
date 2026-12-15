@@ -646,7 +646,10 @@ internal fun BrowseFolderListItem(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = verticalAlignment,
     ) {
-        Box(Modifier.padding(end = 16.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.padding(end = 16.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, ShapeDefaults.Medium),
+            contentAlignment = Alignment.Center,
+        ) {
             leadingContent()
         }
         Column(Modifier.weight(1f)) {

@@ -322,7 +322,6 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
     val itemStyle = explorerItemStyle(tablet)
     val itemIconSize = with(LocalDensity.current) { itemStyle.fontSize.toDp() }
     LazyColumn(modifier) {
-        if (player.loadingAlbum || player.savingPlaylist) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         for (artist in listOf(false, true)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
