@@ -472,7 +472,7 @@ internal fun <T> rememberMusicFolder(
                         tags.albumYear(entry),
                         entry?.album ?: tags.album,
                         tags.title,
-                        if (collectAlbumTags && !group && cue == null) track.embeddedAlbum(tags) else null,
+                        if (collectAlbumTags && cue == null) track.embeddedAlbum(tags) else null,
                     )
                 }
                 keys.indices.associate { keys[it] to values[it] }

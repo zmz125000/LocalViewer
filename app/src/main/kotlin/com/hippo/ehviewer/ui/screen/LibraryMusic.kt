@@ -4,12 +4,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +56,7 @@ import com.hippo.ehviewer.ui.main.BrowseDirectoryGridItem
 import com.hippo.ehviewer.ui.main.BrowseFolderGalleryRow
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
@@ -272,6 +279,7 @@ internal fun LibraryMusic(
         val names = entries.associate { it.key.artistId to it.key.artist.ifBlank { unknown } }.toList()
         if (sort == LibraryMusicSort.Name) names.sortedWith { a, b -> naturalCompare(a.second, b.second) } else names
     }
+    val visibleArtists = remember(artists, query) { artists.filter { it.second.contains(query, true) } }
     val artistCovers = remember(artistIndex, entries, music) {
         if (!artistIndex) emptyMap() else entries.groupBy { it.key.artistId }.mapValues { (_, rows) ->
             rows.distinctBy { it.files.first().folder to it.key.album }.map { row ->
@@ -280,14 +288,38 @@ internal fun LibraryMusic(
             }
         }
     }
-    val rows = remember(entries, music, query, artistId, byArtist, groupByAlbum) {
-        val visible = entries.filter { row ->
+    val visible = remember(entries, music, query, artistId, artistIndex, visibleArtists) {
+        if (artistIndex) {
+            val byId = entries.groupBy { it.key.artistId }
+            return@remember visibleArtists.flatMap { byId.getValue(it.first) }
+        }
+        entries.filter { row ->
             (artistId == null || artistId == row.key.artistId) && (
                 query.isBlank() || row.key.name.contains(query, true) || row.key.artist.contains(query, true) ||
                     music.sortTags[row.files.first()]?.album?.contains(query, true) == true ||
                     row.files.any { it.label.contains(query, true) || it.file.name.contains(query, true) }
                 )
         }
+    }
+    // Standalone playlists can repeat library tracks and are opened separately.
+    val player = LocalMusicPlayer.current
+    fun playAll(shuffle: Boolean) {
+        val tracks = buildList {
+            for (row in visible) {
+                val segment = row.segment
+                if (segment != null) {
+                    add(segment)
+                    continue
+                }
+                for (file in row.files) {
+                    val disc = music.cueAlbums[file] ?: music.sortTags[file]?.embedded
+                    if (disc != null) addAll(disc.tracks) else add(music.tracks.getValue(file))
+                }
+            }
+        }
+        player.playFromBrowser(if (shuffle) tracks.shuffled() else tracks, 0)
+    }
+    val rows = remember(visible, music, query, byArtist, groupByAlbum) {
         if (byArtist || !groupByAlbum) visible else visible + music.playlists.filter {
             query.isBlank() || it.file.name.contains(query, true) || it.label.contains(query, true)
         }.map { LibraryMusicRow(LibraryAlbumKey(it.file.name, "", null, it.file.lastModifiedMs), listOf(it)) }
@@ -308,11 +340,21 @@ internal fun LibraryMusic(
             horizontalArrangement = spacing,
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                BrowseSectionHeader(
-                    header,
-                    onClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
-                    onLongClick = { groupByAlbum = !groupByAlbum },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BrowseSectionHeader(
+                        header,
+                        modifier = Modifier.weight(1f),
+                        onClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
+                        onLongClick = { groupByAlbum = !groupByAlbum },
+                    )
+                    val playable = visible.isNotEmpty() && !scanning
+                    IconButton(onClick = { playAll(false) }, enabled = playable) {
+                        Icon(Icons.Rounded.PlayArrow, stringResource(R.string.music_play_all))
+                    }
+                    IconButton(onClick = { playAll(true) }, enabled = playable) {
+                        Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle_all))
+                    }
+                }
             }
             if (files == null || scanning) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -320,7 +362,7 @@ internal fun LibraryMusic(
                 }
             }
             if (artistIndex) {
-                items(artists.filter { it.second.contains(query, true) }, key = { "artist:${it.first}" }) { (id, name) ->
+                items(visibleArtists, key = { "artist:${it.first}" }) { (id, name) ->
                     val open = { artistId = id }
                     val cover = rememberArtistCover(artistCovers.getValue(id))
                     if (grid) {
