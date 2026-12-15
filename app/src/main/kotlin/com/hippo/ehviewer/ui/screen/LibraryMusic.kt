@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -182,44 +180,44 @@ internal fun LibraryMusic(
         }
     }
     val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
-    FastScrollLazyVerticalGrid(
-        columns = if (grid) GalleryGridDefaults.columns() else GalleryGridDefaults.listColumns(),
-        modifier = modifier.fillMaxSize(),
-        state = state,
-        contentPadding = if (grid) GalleryGridDefaults.contentPadding(padding) else padding,
-        verticalArrangement = spacing,
-        horizontalArrangement = spacing,
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            BrowseSectionHeader(stringResource(R.string.music_title), onClick = onClose)
-        }
-        if (files == null || scanning) {
+    Box(modifier.fillMaxSize()) {
+        FastScrollLazyVerticalGrid(
+            columns = if (grid) GalleryGridDefaults.columns() else GalleryGridDefaults.listColumns(),
+            modifier = Modifier.fillMaxSize(),
+            state = state,
+            contentPadding = if (grid) GalleryGridDefaults.contentPadding(padding) else padding,
+            verticalArrangement = spacing,
+            horizontalArrangement = spacing,
+        ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                BrowseSectionHeader(stringResource(R.string.music_title), onClick = onClose)
             }
-        } else if (rows.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(stringResource(R.string.music_empty_folder), Modifier.padding(16.dp))
+            if (files == null || scanning) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                }
             }
-            if (query.isBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
-                Button(onClick = onAdd) { Text(stringResource(com.ehviewer.core.i18n.R.string.add_media_source)) }
+            items(rows, key = { it.first().file.path.toString() }) { row ->
+                val file = row.first()
+                val track = music.tracks.getValue(file)
+                val grouped = file !in music.discAlbums && !isPlaylist(track.name)
+                MusicCell(
+                    track, if (grouped) row.map(music.tracks::getValue) else music.queueFor(track), grid,
+                    browser = music,
+                    open = if (grouped) ({ album = it }) else null,
+                    openPlaylist = { album = it },
+                    scanOnPlay = music.scanOnPlay,
+                    folderTracks = music.siblings(track),
+                    albumFallback = file.label,
+                    cue = music.cueAlbums[file],
+                    playlistTitle = music.playlistTitle(file),
+                )
             }
         }
-        items(rows, key = { it.first().file.path.toString() }) { row ->
-            val file = row.first()
-            val track = music.tracks.getValue(file)
-            val grouped = file !in music.discAlbums && !isPlaylist(track.name)
-            MusicCell(
-                track, if (grouped) row.map(music.tracks::getValue) else music.queueFor(track), grid,
-                browser = music,
-                open = if (grouped) ({ album = it }) else null,
-                openPlaylist = { album = it },
-                scanOnPlay = music.scanOnPlay,
-                folderTracks = music.siblings(track),
-                albumFallback = file.label,
-                cue = music.cueAlbums[file],
-                playlistTitle = music.playlistTitle(file),
-            )
+        if (files != null && !scanning && rows.isEmpty() && query.isBlank()) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                LibraryAddSourceButton(onAdd)
+            }
         }
     }
 }

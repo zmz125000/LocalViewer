@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -57,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -1340,10 +1343,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             )
                         }
                         if (keyword.isBlank()) {
-                            Button(onClick = { showAddMediaSource = true }) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Text(stringResource(R.string.add_media_source), modifier = Modifier.padding(start = 8.dp))
-                            }
+                            LibraryAddSourceButton { showAddMediaSource = true }
                         }
                     }
                 }
@@ -1371,7 +1371,15 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         Modifier.matchParentSize().padding(top = paddingValues.calculateTopPadding()).clipToBounds(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        PullToRefreshDefaults.Indicator(state = pullState, isRefreshing = false)
+                        PullToRefreshDefaults.IndicatorBox(state = pullState, isRefreshing = false) {
+                            val pullingToLibrary = remember(pullState.distanceFraction > 0f) { showMusic }
+                            Icon(
+                                if (pullingToLibrary) Icons.Default.Photo else Icons.Default.MusicNote,
+                                contentDescription = stringResource(if (pullingToLibrary) R.string.library else com.hippo.ehviewer.R.string.music_title),
+                                modifier = Modifier.graphicsLayer { rotationZ = pullState.distanceFraction * 360f },
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 },
             ) {
@@ -1389,6 +1397,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun LibraryAddSourceButton(onClick: () -> Unit) {
+    Button(onClick = onClick) {
+        Icon(Icons.Default.Add, contentDescription = null)
+        Text(stringResource(R.string.add_media_source), modifier = Modifier.padding(start = 8.dp))
     }
 }
 
