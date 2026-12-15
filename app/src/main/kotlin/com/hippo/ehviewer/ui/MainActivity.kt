@@ -184,7 +184,6 @@ import com.hippo.ehviewer.ui.screen.openMusicFolder
 import com.hippo.ehviewer.ui.screen.openSelectionPlace
 import com.hippo.ehviewer.ui.screen.toggleHistorySection
 import com.hippo.ehviewer.ui.screen.toggleLibraryFlattenMode
-import com.hippo.ehviewer.ui.screen.toggleLibrarySection
 import com.hippo.ehviewer.ui.settings.showNewVersion
 import com.hippo.ehviewer.ui.theme.ThemeSelectorDialog
 import com.hippo.ehviewer.ui.theme.snackbarActionContentColor
@@ -795,7 +794,6 @@ class MainActivity : AppCompatActivity() {
                         item.direction == LibraryScreenDestination &&
                             currentDestination == LibraryScreenDestination -> {
                             tabReselectActions[item.destination]?.invoke()
-                            toggleLibrarySection()
                             return
                         }
                         item.direction == HistoryScreenDestination &&

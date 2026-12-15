@@ -159,7 +159,8 @@ internal fun singleFileCue(entries: List<PlaylistEntry>): Boolean {
     return path.isNotBlank() && entries.all { it.path == path }
 }
 
-private suspend fun MusicTrack.playlistEntries(charset: Int): List<PlaylistEntry> {
+internal suspend fun MusicTrack.playlistEntries(charset: Int): List<PlaylistEntry> {
+    if (name.endsWith(".cue", true)) indexedTags?.cue?.let { return it }
     val key = folderKey
     if (key != null) {
         NetworkFolderIndexCache.musicTags(key, name)
@@ -273,7 +274,7 @@ internal fun MusicTrack.resolvePlaylist(siblings: List<MusicTrack>, entries: Lis
         } else {
             null
         }
-        val base = sibling ?: converted ?: copy(name = leaf, source = resolveSong(path) ?: return@mapIndexedNotNull null, folderKey = null, size = 0, modified = 0)
+        val base = sibling ?: converted ?: copy(indexedTags = null, name = leaf, source = resolveSong(path) ?: return@mapIndexedNotNull null, folderKey = null, size = 0, modified = 0)
         base.copy(entry = entry.copy(ordinal = i))
     }
     require(tracks.isNotEmpty())

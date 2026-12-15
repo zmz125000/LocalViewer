@@ -417,13 +417,15 @@ fun rememberLibrarySquareGridMode(): SquareGridMode {
  * Tap icon → menu. Long-press → toggle list ↔ grid.
  */
 @Composable
-fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
+fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = false) {
     val music = com.hippo.ehviewer.ui.music.LocalMusicPlayer.current
     val panel = LocalExplorerPanel.current
     var expanded by remember { mutableStateOf(false) }
     val listMode by Settings.listMode.collectAsState()
     var sortModePref by Settings.librarySortMode.asMutableState()
     val sortMode = LibrarySortMode.fromPref(sortModePref)
+    var musicSort by Settings.libraryMusicSort.asMutableState()
+    var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var libraryRecentOpen by Settings.libraryRecentOpen.asMutableState()
     var libraryShowRecent by Settings.libraryShowRecent.asMutableState()
     var libraryRecentExpanded by Settings.libraryRecentExpanded.asMutableState()
@@ -476,22 +478,37 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            LibraryMenuSelectItem(
-                label = stringResource(R.string.library_sort_name),
-                selected = sortMode == LibrarySortMode.Name,
-                onClick = {
-                    sortModePref = LibrarySortMode.Name.prefValue
-                    expanded = false
-                },
-            )
-            LibraryMenuSelectItem(
-                label = stringResource(R.string.library_sort_date),
-                selected = sortMode == LibrarySortMode.Date,
-                onClick = {
-                    sortModePref = LibrarySortMode.Date.prefValue
-                    expanded = false
-                },
-            )
+            if (showMusic) {
+                val selectedSort = LibraryMusicSort.resolve(musicSort, groupByAlbum)
+                for (mode in LibraryMusicSort.entries) {
+                    if (groupByAlbum && mode == LibraryMusicSort.Album) continue
+                    LibraryMenuSelectItem(
+                        label = stringResource(mode.label),
+                        selected = selectedSort == mode,
+                        onClick = {
+                            musicSort = mode.pref
+                            expanded = false
+                        },
+                    )
+                }
+            } else {
+                LibraryMenuSelectItem(
+                    label = stringResource(R.string.library_sort_name),
+                    selected = sortMode == LibrarySortMode.Name,
+                    onClick = {
+                        sortModePref = LibrarySortMode.Name.prefValue
+                        expanded = false
+                    },
+                )
+                LibraryMenuSelectItem(
+                    label = stringResource(R.string.library_sort_date),
+                    selected = sortMode == LibrarySortMode.Date,
+                    onClick = {
+                        sortModePref = LibrarySortMode.Date.prefValue
+                        expanded = false
+                    },
+                )
+            }
             LibraryMenuToggleItem(
                 label = stringResource(R.string.library_sort_last_open),
                 checked = libraryRecentOpen,
@@ -533,11 +550,19 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier) {
                     }
                 },
             )
-            LibraryMenuToggleItem(
-                label = stringResource(R.string.library_photo_sort_by_date),
-                checked = photoSortByDate,
-                onClick = { photoSortByDate = !photoSortByDate },
-            )
+            if (showMusic) {
+                LibraryMenuToggleItem(
+                    label = stringResource(com.hippo.ehviewer.R.string.music_group_by_album),
+                    checked = groupByAlbum,
+                    onClick = { groupByAlbum = !groupByAlbum },
+                )
+            } else {
+                LibraryMenuToggleItem(
+                    label = stringResource(R.string.library_photo_sort_by_date),
+                    checked = photoSortByDate,
+                    onClick = { photoSortByDate = !photoSortByDate },
+                )
+            }
             HorizontalDivider()
             LibraryMenuSelectItem(
                 label = stringResource(R.string.browse_layout_list),

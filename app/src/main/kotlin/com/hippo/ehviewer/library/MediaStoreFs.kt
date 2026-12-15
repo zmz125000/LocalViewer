@@ -26,6 +26,8 @@ import splitties.init.appCtx
  * Subfolder roots: `mediastore://external/Pictures/Comics`
  */
 const val MEDIASTORE_ROOT_URI = "mediastore://external"
+const val DEVICE_MUSIC_URI = "mediastore://audio"
+const val DEVICE_MUSIC_PATH = MediaStorePathQuery.AUDIO_ROOT
 
 /** Okio path root for MediaStore-backed virtual folders. */
 const val MEDIASTORE_PATH_ROOT = "mediastore:/"
@@ -47,6 +49,7 @@ fun mediaStoreTreeUriFromRelative(relativeDir: String): String {
 
 /** Okio path for a stored MediaStore treeUri (root or subfolder). */
 fun mediaStoreTreeUriToPath(treeUri: String): Path {
+    if (treeUri == DEVICE_MUSIC_URI) return DEVICE_MUSIC_PATH.toPath()
     val rel = when {
         treeUri == MEDIASTORE_ROOT_URI || treeUri == "mediastore://" || treeUri == "mediastore:/" ->
             ""
@@ -126,6 +129,7 @@ fun tryConvertSafPathToMediaStore(path: Path): Path? {
 }
 
 fun displayNameForMediaStoreTree(treeUri: String): String {
+    if (treeUri == DEVICE_MUSIC_URI) return "Device music"
     val rel = mediaStoreTreeUriToPath(treeUri).mediaStoreRelativeDir()
     if (rel.isEmpty()) return "Device media"
     return rel.substringAfterLast('/').ifEmpty { rel }
@@ -223,6 +227,11 @@ object MediaPermissions {
                 )
     }
 
+    val audioPermission: String
+        get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    fun hasAudioAccess(context: Context = appCtx) = isGranted(context, audioPermission)
+
     fun hasVideoPermission(context: Context = appCtx): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -274,6 +283,10 @@ object MediaStoreFs {
 
     fun listChildren(dir: Path): List<Child> {
         if (!dir.isMediaStorePath()) return emptyList()
+        if (MediaStorePathQuery.isAudioPath(dir.toString())) {
+            if (!MediaPermissions.hasAudioAccess()) return emptyList()
+            return listChildrenRelative(dir.toString().removePrefix(DEVICE_MUSIC_PATH).trim('/'), audio = true)
+        }
         if (!MediaPermissions.hasMediaAccess()) return emptyList()
         return listChildrenRelative(dir.mediaStoreRelativeDir())
     }
@@ -566,7 +579,14 @@ object MediaStoreFs {
         null
     }
 
-    private fun listChildrenRelative(relativeDir: String): List<Child> {
+    fun deviceMusic(): List<Child> = if (MediaPermissions.hasAudioAccess()) {
+        listChildrenRelative("", audio = true, recursive = true)
+    } else {
+        emptyList()
+    }
+
+    private fun listChildrenRelative(relativeDir: String, audio: Boolean = false, recursive: Boolean = false): List<Child> {
+        fun path(relative: String) = if (audio) "$DEVICE_MUSIC_PATH/$relative".trimEnd('/').toPath() else mediaStoreDirPath(relative)
         val dirs = linkedMapOf<String, Path>()
         // Deduplicate files that appear under both collections (unlikely) or same name.
         val files = linkedMapOf<String, Child>()
@@ -580,48 +600,12 @@ object MediaStoreFs {
             lastMod: Long,
             mime: String?,
         ) {
-            if (relativeDir.isEmpty()) {
-                if (relPath.isEmpty()) {
-                    files.putIfAbsent(
-                        displayName,
-                        Child(
-                            displayName,
-                            false,
-                            mediaStoreFilePath("", displayName),
-                            size = size,
-                            lastModifiedMs = lastMod,
-                            mimeType = mime,
-                        ),
-                    )
-                } else {
-                    val top = relPath.substringBefore('/')
-                    if (top.isNotEmpty()) {
-                        dirs.putIfAbsent(top, mediaStoreDirPath(top))
-                    }
-                }
-                return
-            }
-            if (relPath == relativeDir) {
-                files.putIfAbsent(
-                    displayName,
-                    Child(
-                        displayName,
-                        false,
-                        mediaStoreFilePath(relativeDir, displayName),
-                        size = size,
-                        lastModifiedMs = lastMod,
-                        mimeType = mime,
-                    ),
-                )
-                return
-            }
-            if (relPath.startsWith(prefix)) {
-                val rest = relPath.removePrefix(prefix)
-                if (rest.isEmpty()) return
-                val childName = rest.substringBefore('/')
-                if (childName.isNotEmpty()) {
-                    dirs.putIfAbsent(childName, mediaStoreDirPath("$relativeDir/$childName"))
-                }
+            if (recursive || relPath == relativeDir) {
+                val file = path(relPath) / displayName
+                files.putIfAbsent(file.toString(), Child(displayName, false, file, size, lastMod, mime))
+            } else if (relPath.startsWith(prefix)) {
+                val child = relPath.removePrefix(prefix).substringBefore('/')
+                if (child.isNotEmpty()) dirs.putIfAbsent(child, path(prefix + child))
             }
         }
 
@@ -695,6 +679,16 @@ object MediaStoreFs {
         }
 
         fun absorbAll(pathSelection: String?, pathArgs: Array<String>?, includeData: Boolean) {
+            if (audio) {
+                absorbCollection(
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                    extraSelection = "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                    pathSelection = pathSelection,
+                    pathArgs = pathArgs,
+                    includeData = includeData,
+                )
+                return
+            }
             if (MediaPermissions.hasImagePermission()) {
                 absorbCollection(
                     MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),

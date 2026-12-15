@@ -67,6 +67,7 @@ import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.alist.AlistServerState
 import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.library.AddRootResult
+import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
@@ -85,6 +86,7 @@ import com.hippo.ehviewer.ui.screen.SmbEditorState
 import com.hippo.ehviewer.ui.screen.WebDavEditDialog
 import com.hippo.ehviewer.ui.screen.WebDavEditorState
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
+import com.hippo.ehviewer.ui.screen.rememberDeviceMusicRequest
 import com.hippo.ehviewer.ui.screen.resolvedDisplayName
 import com.hippo.ehviewer.ui.screen.resolvedShareAndPath
 import com.hippo.ehviewer.ui.screen.toDuplicateEditorState
@@ -129,6 +131,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     val cannotGetLocation = stringResource(id = R.string.settings_download_cant_get_download_location)
     val alreadyAdded = stringResource(id = R.string.library_root_already_added)
     val permissionDenied = stringResource(id = R.string.source_media_permission_denied)
+    val deviceMusicName = stringResource(R.string.source_device_music_name)
     val deviceMediaName = stringResource(id = R.string.source_device_media_name)
     var pendingSafRole by remember { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
     var pendingSafAccessMode by remember { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
@@ -148,15 +151,20 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
         }
     }
 
-    fun addDeviceMediaLibrary(role: Int) {
+    fun addDeviceSource(role: Int, music: Boolean = false) {
         // Match SAF: IO job + non-cancellable scan in LocalLibrary (not LaunchedEffect).
         launchIO {
-            when (LocalLibrary.addMediaStoreRoot(deviceMediaName, role)) {
+            when (LocalLibrary.addMediaStoreRoot(if (music) deviceMusicName else deviceMediaName, role, music)) {
                 is AddRootResult.Created, is AddRootResult.UpgradedToLibrary -> Unit
                 is AddRootResult.AlreadyExists -> launch { snackbar(alreadyAdded) }
             }
         }
     }
+
+    val requestMusic = rememberDeviceMusicRequest(
+        onGranted = { addDeviceSource(it, music = true) },
+        onDenied = { mediaDenied = true },
+    )
 
     val pickRoot = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
         treeUri ?: return@rememberLauncherForActivityResult
@@ -202,7 +210,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                 openSafAfterMediaPerm = false
                 openSafPicker()
             } else {
-                addDeviceMediaLibrary(role)
+                addDeviceSource(role)
             }
         },
         onDenied = {
@@ -261,6 +269,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
             onDismiss = { accessChooserRole = null },
             onChooseFolderMedia = { launchFolderPicker(it, LIBRARY_ROOT_ACCESS_MEDIA) },
             onChooseFolderFiles = { launchFolderPicker(it, LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE) },
+            onChooseDeviceMusic = requestMusic,
             onChooseDeviceMedia = { mediaPermission.request(it) },
         )
     }
@@ -307,7 +316,9 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                     headlineContent = { Text(root.displayName.safFolderLabel()) },
                     supportingContent = {
                         Text(
-                            text = if (isMediaStoreRootUri(root.treeUri)) {
+                            text = if (root.treeUri == DEVICE_MUSIC_URI) {
+                                stringResource(R.string.source_device_music_name)
+                            } else if (isMediaStoreRootUri(root.treeUri)) {
                                 stringResource(R.string.source_access_device_media)
                             } else {
                                 root.treeUri.toUri().displayPath ?: root.treeUri
@@ -338,7 +349,9 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                     headlineContent = { Text(root.displayName.safFolderLabel()) },
                     supportingContent = {
                         Text(
-                            text = if (isMediaStoreRootUri(root.treeUri)) {
+                            text = if (root.treeUri == DEVICE_MUSIC_URI) {
+                                stringResource(R.string.source_device_music_name)
+                            } else if (isMediaStoreRootUri(root.treeUri)) {
                                 stringResource(R.string.source_access_device_media)
                             } else {
                                 root.treeUri.toUri().displayPath ?: root.treeUri
