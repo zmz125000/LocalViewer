@@ -2606,6 +2606,12 @@ private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspe
         Text(name, modifier, style = style, maxLines = gridCaptionMaxLines(name, isGallery, aspectRatio), overflow = TextOverflow.Ellipsis, textAlign = align)
         return
     }
+    MusicGridCaption(name, details, align, modifier)
+}
+
+@Composable
+internal fun MusicGridCaption(name: String, details: String, align: TextAlign, modifier: Modifier) {
+    val style = MaterialTheme.typography.labelMedium
     val mode = MusicCaptionMode.fromPref(Settings.musicCaptionMode.collectAsState().value)
     val fixed = Modifier.fillMaxWidth()
     val scrolling = fixed.basicMarquee(iterations = Int.MAX_VALUE)

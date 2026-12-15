@@ -118,7 +118,7 @@ internal fun historyIcon(info: GalleryInfo, kind: LocalHistory.KindLabel = Local
 }
 
 @Composable
-private fun rememberHistoryCoverKey(info: GalleryInfo): String? {
+internal fun rememberHistoryCoverKey(info: GalleryInfo): String? {
     val stored = remember(info.gid, info.thumbKey, info.token, info.uploader) { historyCoverKey(info) }
     if (info.category != com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) return stored
     return androidx.compose.runtime.key(info.gid, stored, info.uploader) {

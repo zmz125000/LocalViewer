@@ -89,6 +89,7 @@
     <string name="music_dock">Dock to side panel</string>
     <string name="music_player">Music player</string>
     <string name="music_show_in_reader">Show in reader</string>
+    <string name="music_history_grid">History grid</string>
     <string name="music_show_favorite_tracks">Favorite tracks</string>
     <string name="music_show_playlists">Show playlists in side panel</string>
     <string name="music_play_all">Play all playlists</string>

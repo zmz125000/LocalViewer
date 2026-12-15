@@ -87,6 +87,7 @@
     <string name="music_dock">停靠到侧边栏</string>
     <string name="music_player">音乐播放器</string>
     <string name="music_show_in_reader">在阅读器中显示</string>
+    <string name="music_history_grid">历史记录网格视图</string>
     <string name="music_show_favorite_tracks">收藏曲目</string>
     <string name="music_show_playlists">在侧边栏显示播放列表</string>
     <string name="music_play_all">播放所有播放列表</string>

@@ -613,6 +613,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
             selector(R.string.music_after_playback, stringResource(player.afterPlayback.label), PlayerMenu.AfterPlayback)
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
+            var historyGrid by Settings.musicHistoryGrid.asMutableState()
+            option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }
             var showHearts by Settings.musicShowFavoriteTracks.asMutableState()
             option(R.string.music_show_favorite_tracks, showHearts) { showHearts = !showHearts }
             var showPlaylists by Settings.musicShowPlaylists.asMutableState()

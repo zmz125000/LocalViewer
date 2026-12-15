@@ -87,6 +87,7 @@
     <string name="music_dock">サイドパネルに固定</string>
     <string name="music_player">音楽プレーヤー</string>
     <string name="music_show_in_reader">リーダーに表示</string>
+    <string name="music_history_grid">履歴をグリッド表示</string>
     <string name="music_show_favorite_tracks">お気に入りの曲</string>
     <string name="music_show_playlists">サイドパネルにプレイリストを表示</string>
     <string name="music_play_all">すべてのプレイリストを再生</string>
