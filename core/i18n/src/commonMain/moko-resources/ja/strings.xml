@@ -1108,6 +1108,7 @@
     <string name="pref_ebook_font_sans">ゴシック</string>
     <string name="pref_ebook_font_system">システム</string>
     <string name="pref_ebook_font_size">サイズ</string>
+    <string name="pref_ebook_seamless_scrolling">シームレススクロール</string>
     <string name="pref_ebook_charset">コードページ</string>
     <string name="ebook_charset_auto">自動</string>
     <string name="ebook_charset_auto_zh">自動（中国語）</string>

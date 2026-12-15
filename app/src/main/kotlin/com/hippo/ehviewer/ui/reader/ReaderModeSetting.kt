@@ -64,6 +64,12 @@ fun ReaderModeSetting(
         )
     }
     if (isWebtoon) {
+        if (isDocument && ReadingModeType.fromPdfPreference(readingMode.value) == ReadingModeType.WEBTOON) {
+            SwitchChoice(
+                title = stringResource(R.string.pref_ebook_seamless_scrolling),
+                field = Settings.ebookSeamlessScrolling.asMutableState(),
+            )
+        }
         if (isDocument || readingMode.value != ReadingModeType.HORIZONTAL_STRIP.prefValue) {
             val webtoonLandscapeMode = (if (isDocument) Settings.pdfWebtoonLandscapeMode else Settings.webtoonLandscapeMode).asMutableState()
             SpinnerChoice(

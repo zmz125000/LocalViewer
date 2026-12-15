@@ -353,9 +353,9 @@ internal fun BrowseViewModeMenu(
     }
     val haptic = LocalHapticFeedback.current
 
-    var artistSort by Settings.musicArtistSort.asMutableState()
+    var tagSort by Settings.musicTagSort.asMutableState()
     val musicSort = contentMode == BrowseContentMode.Music && !hideContentModes && onEphemeralSort == null
-    val sortMode = if (musicSort && artistSort != 0) null else ephemeralSort ?: browseSortMode
+    val sortMode = if (musicSort && tagSort != 0) null else ephemeralSort ?: browseSortMode
     val sortAscending = if (onEphemeralSort != null) ephemeralAscending else browseSortAscending
 
     fun selectBrowseSort(mode: BrowseSortMode) {
@@ -363,7 +363,7 @@ internal fun BrowseViewModeMenu(
             onEphemeralSort(mode)
             return
         }
-        if (musicSort) artistSort = 0
+        if (musicSort) tagSort = 0
         if (sortMode == mode) {
             browseSortAscending = !browseSortAscending
         } else {
@@ -502,12 +502,17 @@ internal fun BrowseViewModeMenu(
                 onClick = { selectBrowseSort(BrowseSortMode.Size) },
             )
             if (musicSort) {
-                SortMenuItem(
-                    label = stringResource(com.hippo.ehviewer.R.string.music_sort_artist),
-                    selected = artistSort != 0,
-                    ascending = artistSort > 0,
-                    onClick = { artistSort = if (artistSort > 0) -1 else 1 },
-                )
+                @Composable
+                fun TagSortItem(label: Int, field: Int) {
+                    SortMenuItem(
+                        label = stringResource(label),
+                        selected = kotlin.math.abs(tagSort) == field,
+                        ascending = tagSort > 0,
+                        onClick = { tagSort = if (tagSort == field) -field else field },
+                    )
+                }
+                TagSortItem(com.hippo.ehviewer.R.string.music_sort_artist, 1)
+                TagSortItem(com.hippo.ehviewer.R.string.music_sort_year, 2)
             }
             // Tap shows or hides Recent and does not change the lock.
             // Long-press sets the default for a newly opened folder: lock = full list, tick = preview rows.

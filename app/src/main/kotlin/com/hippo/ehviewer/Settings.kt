@@ -105,7 +105,7 @@ object Settings : DataStorePreferences(null) {
      * folder-thumb / open-gallery name order. Default Name.
      */
     val browseSortMode = intPref("browse_sort_mode", 0)
-    internal val musicArtistSort = intPref("music_artist_sort", 0) // 0 follows folder sort, 1 ascending, -1 descending
+    internal val musicTagSort = intPref("music_artist_sort", 0) // 0 follows folder sort, ±1 artist, ±2 year
 
     /**
      * Folder-view UI listing direction for [browseSortMode].
@@ -1031,6 +1031,7 @@ object Settings : DataStorePreferences(null) {
      * GBK / GB18030 / Big5 / Shift_JIS / EUC-KR / Windows-1252.
      * Language-biased auto still prefers UTF-8 when the sample is well-formed.
      */
+    val ebookSeamlessScrolling = boolPref("pref_ebook_seamless_scrolling", true)
     val ebookCharset = intPref("pref_ebook_charset", 0)
 
     /** 0=auto, 1=hard-wrap join, 2=one paragraph per line (extra blanks collapse). */

@@ -1214,6 +1214,7 @@
     <string name="pref_ebook_font_sans">Sans</string>
     <string name="pref_ebook_font_system">System</string>
     <string name="pref_ebook_font_size">Size</string>
+    <string name="pref_ebook_seamless_scrolling">Seamless scrolling</string>
     <string name="pref_ebook_charset">Code page</string>
     <string name="ebook_charset_auto">Auto</string>
     <string name="ebook_charset_auto_zh">Auto (Chinese)</string>

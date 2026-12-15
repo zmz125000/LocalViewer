@@ -77,7 +77,16 @@ class MusicFolderTest {
     )
 
     @Test
-    fun artistSortPreservesTrackOrderAndNextFollowsDisplayedAlbums() = runBlocking {
+    fun yearSortUsesTheCaptionYearAndPrefersCueDates() {
+        val tags = MusicTags(year = "1998-01-15")
+        assertEquals("1998", tags.albumYear())
+        assertEquals("1964", tags.albumYear(PlaylistEntry("a.wav", year = "1964")))
+        assertEquals("1998", tags.albumYear(PlaylistEntry("a.wav", year = "0000")))
+        assertNull(MusicTags(year = "unknown").albumYear())
+    }
+
+    @Test
+    fun tagSortPreservesTrackOrderAndNextFollowsDisplayedAlbums() = runBlocking {
         val songs = (1..5).associateWith { track("$it.mp3") }
         fun sorted(order: Int) = MusicFolder(
             songs,
@@ -85,9 +94,11 @@ class MusicFolderTest {
             enabled = true,
             grouped = true,
             scanOnPlay = false,
-            artists = mapOf(1 to "Band 10", 4 to "Band 2"),
-            artistOrder = order,
+            sortTags = mapOf(1 to MusicSortTags("Band 10", "1998"), 4 to MusicSortTags("Band 2", "2001")),
+            tagOrder = order,
         )
+        assertEquals(listOf(listOf(1, 2), listOf(4, 3), listOf(5)), sorted(2).rows)
+        assertEquals(listOf(listOf(4, 3), listOf(1, 2), listOf(5)), sorted(-2).rows)
         val ascending = sorted(1)
         assertEquals(listOf(listOf(4, 3), listOf(1, 2), listOf(5)), ascending.rows)
         assertEquals(listOf(listOf(1, 2), listOf(4, 3), listOf(5)), sorted(-1).rows)

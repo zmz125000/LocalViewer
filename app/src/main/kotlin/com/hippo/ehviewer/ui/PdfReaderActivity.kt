@@ -2030,7 +2030,8 @@ private fun PdfReaderScreen(
     val readingMode by Settings.readingMode.collectAsState {
         ReadingModeType.fromPdfPreference(it)
     }
-    val seamless = !isLandscape && readingMode == ReadingModeType.WEBTOON
+    val seamlessScrolling by Settings.ebookSeamlessScrolling.collectAsState()
+    val seamless = seamlessScrolling && !isLandscape && readingMode == ReadingModeType.WEBTOON
     val ebookPaint = remember(ebookFont, ebookTheme, appDarkTheme, seamless) {
         val (bg, fg) = ebookPageColors(ebookTheme, appDarkTheme)
         EbookPaint(seamless = seamless, font = ebookFont, bg = bg, fg = fg)

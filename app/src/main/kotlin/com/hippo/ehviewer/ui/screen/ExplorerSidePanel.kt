@@ -812,6 +812,7 @@ private fun ExplorerWindowList(
     val saved = remember(savedRaw, roots, smb, webDav) {
         SavedExplorerPaths.resolve(roots, smb, webDav)
     }
+    val savedKeys = remember(saved) { saved.mapTo(mutableSetOf()) { it.key } }
     val viewingBrowser = isBrowserDestination(currentDestination)
     val choosingUpload = UploadTransfers.choosingDestination
     val selectLocal = rememberUploadLocalDestinationPicker(onNavigated)
@@ -894,7 +895,8 @@ private fun ExplorerWindowList(
                 }
                 items(windows, key = { "w-${it.id}" }) { window ->
                     val source = windowSourceName(window, roots, smb, webDav)
-                    val savedAlready = SavedExplorerPaths.contains(window.kind, window.sourceId, window.relativePath)
+                    val pathKey = SavedExplorerPaths.encode(window.kind, window.sourceId, window.relativePath)
+                    val savedAlready = pathKey in savedKeys
                     ExplorerPathRow(
                         title = windowRowTitle(window, source),
                         subtitle = windowSubtitle(source, window.relativePath),
@@ -927,10 +929,14 @@ private fun ExplorerWindowList(
                             if (!choosingUpload) {
                                 ExplorerRowAction(
                                     onClick = {
-                                        SavedExplorerPaths.remember(window.kind, window.sourceId, window.relativePath)
+                                        if (savedAlready) {
+                                            SavedExplorerPaths.forget(pathKey)
+                                        } else {
+                                            SavedExplorerPaths.remember(window.kind, window.sourceId, window.relativePath)
+                                        }
                                     },
                                     icon = if (savedAlready) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                    contentDescription = stringResource(R.string.explorer_save_path),
+                                    contentDescription = stringResource(if (savedAlready) R.string.explorer_delete_saved else R.string.explorer_save_path),
                                 )
                                 ExplorerRowAction(
                                     onClick = { closeListedWindow(window.id) },
