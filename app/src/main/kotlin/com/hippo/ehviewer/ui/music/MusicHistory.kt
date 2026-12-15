@@ -4,13 +4,12 @@ import com.ehviewer.core.database.model.ProgressInfo
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.EhDB
-import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.HistoryThumbKey
-import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
+import com.hippo.ehviewer.library.listBrowseChildrenRaw
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
@@ -127,6 +126,13 @@ internal object MusicHistory {
         else -> error("Unknown music source")
     }
 
+    // Album IDs include the parent path. Keep SAF siblings on the original tree
+    // and list real files without folder-view promotion or content filters.
+    private fun BrowseCover.Local.siblings() = requireNotNull(path.parent)
+        .listBrowseChildrenRaw(overlayMediaStore = false)
+        .filterNot { it.isDirectory }
+        .associate { it.name to BrowseCover.Local(it.path) }
+
     // History can recover missing local art without listing or downloading a remote album.
     suspend fun recoverCover(info: GalleryInfo): String? {
         val origin = source(info)
@@ -137,9 +143,7 @@ internal object MusicHistory {
             MusicTrack(name, origin, 0, 0).readTags().art?.let { return it }
         }
         if (origin !is BrowseCover.Local) return null
-        val parent = origin.path.parent ?: return null
-        val files = LocalFolderListing.listDirectorySync(parent).filterIsInstance<BrowseEntry.RegularFile>()
-        return musicCover(files.associateBy { it.name })?.path?.toString()
+        return musicCover(origin.siblings())?.path?.toString()
     }
 
     suspend fun reopen(info: GalleryInfo): List<MusicTrack> {
@@ -156,8 +160,7 @@ internal object MusicHistory {
         val file = MusicTrack(name, origin, 0, 0)
         if (file.isDisc) return file.embeddedAlbum(file.readTags(ProbePriority.Playback))?.tracks.orEmpty()
         val files = when (origin) {
-            is BrowseCover.Local -> LocalFolderListing.listDirectorySync(requireNotNull(origin.path.parent))
-                .filterIsInstance<BrowseEntry.RegularFile>().associate { it.name to BrowseCover.Local(it.path) }
+            is BrowseCover.Local -> origin.siblings()
             is BrowseCover.Smb -> {
                 val dir = origin.remoteRelativeFile.substringBeforeLast('/', "")
                 SmbGateway.listChildFileNames(
