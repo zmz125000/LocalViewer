@@ -14,6 +14,7 @@ import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseVisibility
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
+import com.hippo.ehviewer.ui.main.FolderPick
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicFolder
 import com.hippo.ehviewer.ui.music.musicAlbums
@@ -23,6 +24,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     music: MusicFolder<F>,
     mode: BrowseContentMode,
     openAlbum: (MusicAlbum) -> Unit,
+    albumPicks: (List<F>) -> List<FolderPick>,
     directories: List<T>,
     galleries: List<T>,
     videos: List<T>,
@@ -59,7 +61,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     if (mode != BrowseContentMode.Music) section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
     if (mode == BrowseContentMode.Auto) videosSection()
     if (music.musicFiles.isNotEmpty()) {
-        musicAlbums(music, grid, followsGrid, collapsed, toggle, openAlbum, animateItems, key, render)
+        musicAlbums(music, grid, followsGrid, collapsed, toggle, openAlbum, albumPicks, animateItems, key, render)
         followsGrid = grid && BrowseFolderSection.Music !in collapsed
     }
     section(BrowseFolderSection.Playlists, "hdr-playlists", com.hippo.ehviewer.R.string.music_playlists, music.playlists)

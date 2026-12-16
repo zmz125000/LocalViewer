@@ -3635,6 +3635,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             music = music,
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
+                            albumPicks = ::picksFor,
                             directories = dirs,
                             galleries = galleries,
                             videos = videos,

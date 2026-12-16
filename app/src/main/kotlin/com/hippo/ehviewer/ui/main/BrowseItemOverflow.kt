@@ -325,6 +325,16 @@ fun BrowseItemOverflowButton(
                 }
                 return@DropdownMenu
             }
+            @Composable
+            fun openFolderItem() {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.browse_open_folder)) },
+                    onClick = {
+                        expanded = false
+                        actions.onOpenFolder?.invoke()
+                    },
+                )
+            }
             if (actions.onAddAlbum != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.browse_play)) },
@@ -346,6 +356,7 @@ fun BrowseItemOverflowButton(
                 actions.onFavorite?.let { add ->
                     DropdownMenuItem(text = { Text(stringResource(R.string.add_to_favourites)) }, onClick = { run(add) })
                 }
+                if (actions.onOpenFolder != null) openFolderItem()
                 if (actions.musicOnly) return@DropdownMenu
                 HorizontalDivider()
             }
@@ -592,13 +603,7 @@ fun BrowseItemOverflowButton(
                     onClick = { run(actions.onShareViaHttp) },
                 )
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.browse_open_folder)) },
-                onClick = {
-                    expanded = false
-                    actions.onOpenFolder?.invoke()
-                },
-            )
+            if (actions.onAddAlbum == null) openFolderItem()
             val shortcut = actions.shortcut
             if (shortcut != null) {
                 DropdownMenuItem(

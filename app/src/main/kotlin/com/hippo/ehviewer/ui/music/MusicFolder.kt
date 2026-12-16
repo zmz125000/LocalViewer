@@ -56,9 +56,12 @@ import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.CoverImage
+import com.hippo.ehviewer.ui.main.FolderPick
+import com.hippo.ehviewer.ui.main.FolderSelectHost
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.GridCoverCaptionColor
 import com.hippo.ehviewer.ui.main.hiddenBadge
+import com.hippo.ehviewer.ui.main.toPick
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -552,6 +555,7 @@ internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
     collapsed: Set<BrowseFolderSection>,
     toggle: (BrowseFolderSection) -> Unit,
     open: (MusicAlbum) -> Unit,
+    albumPicks: (List<T>) -> List<FolderPick>,
     animateItems: Boolean,
     key: (T) -> String,
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
@@ -583,6 +587,13 @@ internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
                 scanOnPlay = folder.scanOnPlay,
                 folderTracks = folder.siblings(tracks.first()),
                 albumFallback = folder.promoted[first],
+                selectAlbum = {
+                    FolderSelectHost.current?.apply {
+                        val items = albumPicks(entries)
+                        enter()
+                        selectThese(items)
+                    }
+                },
             )
         }
     }
@@ -606,6 +617,7 @@ internal fun MusicCell(
     useFileName: Boolean = false,
     showTrackNumber: Boolean = true,
     playlistTitle: String? = null,
+    selectAlbum: (() -> Unit)? = null,
 ) {
     val player = LocalMusicPlayer.current
     val tags = if (useFileName) MusicTags() else rememberTags(track, enabled || track.isDisc && track.entry != null)
@@ -693,8 +705,10 @@ internal fun MusicCell(
             else -> listOf(track)
         }
     }
+    val openFolder = LocalOpenMusicFolder.current
     val actions = (overflow ?: BrowseOverflowActions(onUnsupported = {}, musicOnly = true)).copy(
         onPlay = { openMusic(MusicOpenMode.PlayAlbum) },
+        onOpenFolder = openFolder?.let { navigate -> { navigate(track.folderTarget()) } } ?: overflow?.onOpenFolder,
         playlistSource = PlaylistSource(playlistTracks),
         onFavorite = { player.addFavorite(playlistTracks) },
         onAddAlbum = { openMusic(MusicOpenMode.AddAlbum) },
@@ -716,10 +730,11 @@ internal fun MusicCell(
         } else {
             null
         }
-        val openFolder = LocalOpenMusicFolder.current
         BrowseFileGridItem(
             name = caption?.first ?: title,
-            onCaptionLongClick = openFolder?.let { navigate -> { navigate(track.folderTarget()) } } ?: overflow?.onOpenFolder,
+            onCaptionLongClick = selectAlbum ?: actions.selectKey?.let {
+                { FolderSelectHost.current?.enter(actions.toPick()) }
+            },
             musicDetails = caption?.second ?: trackDetails,
             modifier = modifier,
             onClick = play,
