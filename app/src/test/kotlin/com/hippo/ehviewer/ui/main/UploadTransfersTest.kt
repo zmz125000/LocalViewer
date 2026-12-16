@@ -121,10 +121,18 @@ class UploadTransfersTest {
     }
 
     @Test
-    fun `selected items retain their transfer sources`() {
-        val source = TransferLocation(ExplorerWindows.Kind.Smb, 7, "photo.jpg")
-        val pick = BrowseOverflowActions(onUnsupported = {}).selectable("photo", "photo.jpg", uploadSource = source).toPick()
-        assertEquals(source, pick?.uploadSource)
+    fun `selected SMB files and folders form a single save manifest`() {
+        val file = TransferLocation(ExplorerWindows.Kind.Smb, 7, "share/photo.jpg")
+        val folder = file.copy(path = "share/album")
+        val actions = BrowseOverflowActions(onUnsupported = {})
+        val picks = listOfNotNull(
+            actions.selectable("photo", "photo.jpg", uploadSource = file).toPick(),
+            actions.selectable("album", "album", isFolder = true, uploadSource = folder).toPick(),
+            actions.selectable("unsupported", "unsupported").toPick(),
+        )
+        val roots = uploadSelectionRoots(picks.mapNotNull { it.transferFile() })
+        assertEquals(listOf(file, folder), roots.map { it.source })
+        assertEquals(listOf(false, true), roots.map { it.directory })
     }
 
     @Test

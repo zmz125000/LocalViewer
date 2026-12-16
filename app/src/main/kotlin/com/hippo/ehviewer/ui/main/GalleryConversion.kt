@@ -49,13 +49,6 @@ internal fun galleryConversionPick(file: TransferFile, folderKey: String): Folde
         } else {
             null
         },
-        saveInto = { dir ->
-            when (source.kind) {
-                ExplorerWindows.Kind.Local -> BrowseSaveAs.saveLocalFileInto(dir, source.path.toPath(), file.relative)
-                ExplorerWindows.Kind.Smb -> BrowseSaveAs.saveSmbFileInto(dir, source.sourceId, source.path, file.relative)
-                ExplorerWindows.Kind.WebDav -> BrowseSaveAs.saveWebDavFileInto(dir, source.sourceId, source.path, file.relative)
-            }
-        },
         listLine = BrowseListLine(typeLabel = file.relative.substringAfterLast('.', ""), sizeBytes = file.size, lastModifiedMs = file.mtime),
         uploadSource = source,
     )

@@ -79,6 +79,8 @@ import com.hippo.ehviewer.image.hdr.forSource
 import com.hippo.ehviewer.image.hdr.isHdrExportFileName
 import com.hippo.ehviewer.image.hdr.visibleForSources
 import com.hippo.ehviewer.library.ExplorerWindows
+import com.hippo.ehviewer.library.TransferFile
+import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.provider.StreamKeepAlivePolicy
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.music.PlaylistMenuItems
@@ -355,16 +357,18 @@ data class FolderPick(
     val shareHttp: (suspend (HttpSelectionListing) -> Unit)?,
     /** Writes this still into a picked folder. Null when convert does not apply. */
     val convertStill: (suspend (Path, StillExportTarget) -> Boolean)?,
-    /** Saves into a picked folder. Null when Save to… does not apply. */
-    val saveInto: (suspend (Path) -> Boolean)?,
     /** Extension, size, and the rest of the folder-list second line. */
     val listLine: BrowseListLine? = null,
-    val uploadSource: com.hippo.ehviewer.library.TransferLocation? = null,
-    val removalSource: com.hippo.ehviewer.library.TransferLocation? = null,
+    val uploadSource: TransferLocation? = null,
+    val removalSource: TransferLocation? = null,
     val gallery: Boolean = false,
     val galleryImageNames: List<String>? = null,
     val playlistSource: PlaylistSource? = null,
 )
+
+internal fun FolderPick.transferFile(): TransferFile? = uploadSource?.let { source ->
+    TransferFile(source, title, isFolder, listLine?.sizeBytes ?: 0L, listLine?.lastModifiedMs ?: 0L)
+}
 
 fun BrowseOverflowActions.selectable(
     key: String,
@@ -372,16 +376,14 @@ fun BrowseOverflowActions.selectable(
     isFolder: Boolean = false,
     shareHttp: (suspend (HttpSelectionListing) -> Unit)? = null,
     convertStill: (suspend (Path, StillExportTarget) -> Boolean)? = null,
-    saveInto: (suspend (Path) -> Boolean)? = null,
     listLine: BrowseListLine? = null,
-    uploadSource: com.hippo.ehviewer.library.TransferLocation? = null,
-    removalSource: com.hippo.ehviewer.library.TransferLocation? = null,
+    uploadSource: TransferLocation? = null,
+    removalSource: TransferLocation? = null,
 ): BrowseOverflowActions = copy(
     selectKey = key,
     selectTitle = title,
     shareHttp = shareHttp,
     convertStill = convertStill,
-    saveInto = saveInto,
     selectFolder = isFolder,
     listLine = listLine,
     uploadSource = uploadSource,
@@ -396,7 +398,6 @@ fun BrowseOverflowActions.toPick(music: PlaylistSource? = playlistSource): Folde
         isFolder = selectFolder,
         shareHttp = shareHttp,
         convertStill = convertStill,
-        saveInto = saveInto,
         listLine = listLine,
         uploadSource = uploadSource,
         removalSource = removalSource,
@@ -1643,7 +1644,6 @@ private fun SelectionOverflowControl(
     val acceptSdr = Settings.browseConvertAcceptSdr.asMutableState()
     val shareable = picks.count { it.shareHttp != null }
     val convertible = picks.count { it.convertStill != null }
-    val savable = picks.count { it.saveInto != null }
     val uploadable = picks.count { it.uploadSource != null }
     val useTrashBin = Settings.useTrashBin.asMutableState().value
     val removalAction = if (useTrashBin) com.hippo.ehviewer.library.FileRemovalAction.Trash else com.hippo.ehviewer.library.FileRemovalAction.Delete
@@ -1725,32 +1725,26 @@ private fun SelectionOverflowControl(
                         }
                     }
                 }
-                if (selectionActions && savable > 0) {
+                if (selectionActions && uploadable > 0) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_save_to)) },
                         onClick = {
                             menu = false
-                            beginSave(scope, snackbar, context)
+                            scope.launch {
+                                val files = picks.mapNotNull { it.transferFile() }
+                                val dir = with(snackbar) { with(context) { BrowseSaveAs.pickSaveDirectory() } } ?: return@launch
+                                val job = UploadTransfers.prepare(files, saving = true) ?: return@launch
+                                UploadTransfers.saveDestination(job, TransferLocation(ExplorerWindows.Kind.Local, 0, dir.toString()), dir.toString())
+                                FolderSelectHost.cancelShownSelection()
+                            }
                         },
                     )
-                }
-                if (selectionActions && uploadable > 0) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.transfer_upload_action)) },
                         onClick = {
                             menu = false
                             scope.launch {
-                                val requests = picks.mapNotNull { pick ->
-                                    pick.uploadSource?.let { source ->
-                                        com.hippo.ehviewer.library.TransferFile(
-                                            source,
-                                            pick.title,
-                                            pick.isFolder,
-                                            pick.listLine?.sizeBytes ?: 0L,
-                                            pick.listLine?.lastModifiedMs ?: 0L,
-                                        ) to pick.gallery
-                                    }
-                                }
+                                val requests = picks.mapNotNull { pick -> pick.transferFile()?.let { it to pick.gallery } }
                                 val files = collectTransferFilesForAction(requests, snackbar, context, GalleryFileAction.Upload) ?: return@launch
                                 UploadTransfers.prepare(files)?.let { job ->
                                     requests.firstOrNull()?.first?.let { UploadTransfers.recordUploadHistory(it, parentOnly = true) }
@@ -1770,7 +1764,7 @@ private fun SelectionOverflowControl(
                             scope.launch {
                                 val requests = removablePicks.mapNotNull { pick ->
                                     val source = pick.removalSource ?: pick.uploadSource ?: return@mapNotNull null
-                                    com.hippo.ehviewer.library.TransferFile(
+                                    TransferFile(
                                         source,
                                         pick.title,
                                         pick.isFolder,
@@ -1809,7 +1803,7 @@ private fun SelectionOverflowControl(
                         },
                     )
                 }
-                if (selectionActions && !canSelectAll && savable == 0 && shareable == 0 && uploadable == 0 &&
+                if (selectionActions && !canSelectAll && shareable == 0 && uploadable == 0 &&
                     convertible == 0 && onOpenFolder == null
                 ) {
                     DropdownMenuItem(
@@ -2032,32 +2026,6 @@ internal fun beginConvert(
             ) { dest ->
                 withContext(controls) { convert(dest, effectiveTarget) }
             }
-        }
-        FolderSelectHost.startTasks(jobs, dir, folderKey)
-    }
-}
-
-private fun beginSave(
-    scope: CoroutineScope,
-    snackbar: SnackbarHostState,
-    context: Context,
-) {
-    val folderKey = FolderSelectHost.selectionSnack?.folderKey
-    val items = FolderSelectHost.selectionPicks.filter { it.saveInto != null }
-    if (items.isEmpty()) {
-        scope.launch { with(snackbar) { snackbar(context.getString(R.string.browse_action_not_supported)) } }
-        return
-    }
-    scope.launch {
-        val dir = with(snackbar) { with(context) { BrowseSaveAs.pickSaveDirectory() } } ?: return@launch
-        val jobs = items.map { pick ->
-            val save = pick.saveInto!!
-            FolderSelectHost.newJob(
-                pick.title,
-                pick.isFolder,
-                pick,
-                outputSummary = context.getString(R.string.action_save_to),
-            ) { dest -> save(dest) }
         }
         FolderSelectHost.startTasks(jobs, dir, folderKey)
     }

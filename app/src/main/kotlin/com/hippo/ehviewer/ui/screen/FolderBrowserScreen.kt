@@ -2473,13 +2473,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         }
     }
 
-    fun localSaveFileInto(path: okio.Path): suspend (okio.Path) -> Boolean {
-        val name = ZipPaths.memberLeafName(path.toString()) ?: path.name
-        return { dir -> BrowseSaveAs.saveLocalFileInto(dir, path, name) }
-    }
-
-    fun localSaveFolderInto(dirPath: okio.Path, displayName: String, relativeName: String): suspend (okio.Path) -> Boolean = { dest -> BrowseSaveAs.saveLocalFolderInto(dest, dirPath, displayName, relativeName) }
-
     /** Same history rows as tapping this gallery open. */
     suspend fun rememberOpenedFolderGallery(entry: BrowseEntry.FolderGallery) {
         val frame = stack.lastOrNull() ?: return
@@ -2759,7 +2752,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         dir.name,
         isFolder = true,
         shareHttp = localShareFolderStart(dir.path, dir.name, dir.relativeName),
-        saveInto = localSaveFolderInto(dir.path, dir.name, dir.relativeName),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Local, 0L, dir.path.toString()),
         removalSource = localRemovalSource(dir.path, dir.relativeName, gallery = false),
         listLine = BrowseListLine(
@@ -2797,7 +2789,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         entry.name,
         isFolder = true,
         shareHttp = localShareFolderStart(entry.path, entry.name, entry.relativeName, gallery = true),
-        saveInto = localSaveFolderInto(entry.path, entry.name, entry.relativeName),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Local, 0L, entry.path.toString()),
         removalSource = localRemovalSource(entry.path, entry.relativeName, gallery = true),
         listLine = BrowseListLine(
@@ -2858,7 +2849,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         localSelectKey("a:${entry.path}"),
         entry.name,
         shareHttp = localShareFileStart(entry.path),
-        saveInto = localSaveFileInto(entry.path),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Local, 0L, entry.path.toString()),
         listLine = BrowseListLine(
             typeLabel = browseFileExtensionLabel(entry.name),
@@ -2899,7 +2889,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         localSelectKey("v:$path"),
         path.name,
         shareHttp = localShareFileStart(path),
-        saveInto = localSaveFileInto(path),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Local, 0L, path.toString()),
         listLine = BrowseListLine(
             typeLabel = browseFileExtensionLabel(path.name),
@@ -3000,7 +2989,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             leaf,
             shareHttp = localShareFileStart(path),
             convertStill = localConvertStill(path, leaf),
-            saveInto = localSaveFileInto(path),
             uploadSource = TransferLocation(ExplorerWindows.Kind.Local, 0L, path.toString()),
             listLine = BrowseListLine(
                 typeLabel = browseFileExtensionLabel(leaf),
