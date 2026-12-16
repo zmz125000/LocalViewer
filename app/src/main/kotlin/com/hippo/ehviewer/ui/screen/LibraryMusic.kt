@@ -385,6 +385,7 @@ internal fun LibraryMusic(
     artistId: String?,
     setArtist: (String?) -> Unit,
     libraryState: LazyGridState,
+    onAlbumChange: () -> Unit,
     historyTimeByGid: Map<Long, Long>,
     openRecentFolder: (GalleryEntity) -> Unit,
     mediaPreview: (LazyGridScope.() -> Unit)?,
@@ -427,6 +428,7 @@ internal fun LibraryMusic(
     BackHandler(enabled = artistId == null && collapsePreview != null) { collapsePreview?.invoke() }
     LibraryMusicContent(
         catalog, grid, padding, query, modifier, groupByAlbum, byArtist || artistId != null, artistId, libraryState,
+        onAlbumChange = onAlbumChange,
         recent = recent,
         openRecentFolder = openRecentFolder,
         mediaPreview = if (artistId == null) mediaPreview else null,
@@ -549,6 +551,7 @@ private fun LibraryMusicContent(
     byArtist: Boolean,
     artistId: String?,
     libraryState: LazyGridState,
+    onAlbumChange: () -> Unit,
     recent: List<GalleryEntity>,
     openRecentFolder: (GalleryEntity) -> Unit,
     mediaPreview: (LazyGridScope.() -> Unit)?,
@@ -583,6 +586,7 @@ private fun LibraryMusicContent(
     val unknown = stringResource(com.ehviewer.core.i18n.R.string.unknown_artists)
     var album by remember(snapshot, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
     val animateItems by Settings.animateItems.collectAsState()
+    LaunchedEffect(album) { onAlbumChange() }
     val artistState = androidx.compose.runtime.key(artistId) { rememberLazyGridState() }
     album?.let {
         BackHandler { album = null }

@@ -525,6 +525,10 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val showFavorites = libraryShowFavorites && keyword.isBlank() && favorites.isNotEmpty()
     val showSectionHeader = showFavorites || hasGalleries || hasVideos || previewIndex?.entries?.isNotEmpty() == true
     val listMode by Settings.listMode.collectAsState()
+    val musicByArtist by Settings.libraryMusicByArtist.collectAsState()
+    LaunchedEffect(showMusic, listMode, librarySection, libraryPhotoMode, libraryVideoMode, groupByAlbum, musicByArtist, previewArtist, previewAlbum) {
+        searchBarOffsetY = 0
+    }
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
     val marginH = dimensionResource(id = com.hippo.ehviewer.R.dimen.gallery_list_margin_h)
@@ -1027,7 +1031,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     }
     TabReselectHandler(LibraryScreenDestination) {
         if (showMusic) {
-            searchBarOffsetY = 0
             showMusic = false
         } else {
             previewAlbum = null
@@ -1339,7 +1342,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 state = pullState,
                 isRefreshing = false,
                 onRefresh = {
-                    searchBarOffsetY = 0
                     showMusic = !showMusic
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -1373,6 +1375,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     val artist = if (music) musicArtist else previewArtist
                     val libraryState = rememberLazyGridState()
                     fun setArtist(id: String?) {
+                        searchBarOffsetY = 0
                         if (music) musicArtist = id else previewArtist = id
                     }
                     BackHandler(enabled = artist != null) { setArtist(null) }
@@ -1388,6 +1391,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                     artistId = id,
                                     setArtist = ::setArtist,
                                     libraryState = libraryState,
+                                    onAlbumChange = { searchBarOffsetY = 0 },
                                     mediaPreview = mediaPreview,
                                     collapsePreview = collapsePreview,
                                     historyTimeByGid = historyTimeByGid,

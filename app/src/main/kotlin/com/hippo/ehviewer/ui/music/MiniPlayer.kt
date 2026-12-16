@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -58,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -128,6 +130,14 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     val track = queue.getOrNull(player.index)
     val expanded = player.expanded
+    // Only animate the first track after an empty queue, not a remount while docking.
+    val hasTrack = track != null
+    var hadTrack by remember(player) { mutableStateOf(hasTrack) }
+    SideEffect { hadTrack = hasTrack }
+    val controls = remember(player, hasTrack) { MutableTransitionState(hadTrack) }
+    val details = remember(player, hasTrack) { MutableTransitionState(hadTrack && expanded) }
+    controls.targetState = hasTrack
+    details.targetState = hasTrack && expanded
     BackHandler(enabled = expanded && !docked) { player.expanded = false }
     var shelf by remember(player) { mutableStateOf(false) }
     LaunchedEffect(expanded) { if (!expanded) shelf = false }
@@ -325,51 +335,53 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 }
                 return@Column
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f).combinedClickable(
-                        interactionSource = null,
-                        indication = null,
-                        onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
-                        onLongClick = openFolder?.let { open -> { open(track.folderTarget()) } },
-                        onClick = {
-                            player.showAlbums = false
-                            player.expanded = !expanded
-                        },
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MusicArt(tags.art, Modifier.padding(start = 2.dp).size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
-                    Column(Modifier.padding(start = 8.dp)) {
-                        Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            player.failure ?: listOfNotNull(tags.artist, tags.album).joinToString(" · ").ifBlank { track.name },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        AnimatedVisibility(visible = expanded) {
-                            Text(listOfNotNull(format.takeIf { it.isNotBlank() }, tags.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            AnimatedVisibility(visibleState = controls) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f).combinedClickable(
+                            interactionSource = null,
+                            indication = null,
+                            onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
+                            onLongClick = openFolder?.let { open -> { open(track.folderTarget()) } },
+                            onClick = {
+                                player.showAlbums = false
+                                player.expanded = !expanded
+                            },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MusicArt(tags.art, Modifier.padding(start = 2.dp).size(coverSize).clip(MaterialTheme.shapes.small), track.cover)
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(tags.title ?: track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                player.failure ?: listOfNotNull(tags.artist, tags.album).joinToString(" · ").ifBlank { track.name },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            AnimatedVisibility(visible = expanded) {
+                                Text(listOfNotNull(format.takeIf { it.isNotBlank() }, tags.year).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
-                }
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).combinedClickable(
-                        role = androidx.compose.ui.semantics.Role.Button,
-                        onLongClickLabel = stringResource(R.string.music_clear_playlist),
-                        onLongClick = player::clearPlaylist,
-                        onClick = {
-                            playing = !playing
-                            if (playing) player.resume() else player.pause()
-                            if (engine === player.engine) playing = wantsPlayback()
-                        },
-                    ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(R.string.music_toggle))
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onLongClickLabel = stringResource(R.string.music_clear_playlist),
+                            onLongClick = player::clearPlaylist,
+                            onClick = {
+                                playing = !playing
+                                if (playing) player.resume() else player.pause()
+                                if (engine === player.engine) playing = wantsPlayback()
+                            },
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(R.string.music_toggle))
+                    }
                 }
             }
-            AnimatedVisibility(visible = expanded, modifier = Modifier.weight(1f, fill = false)) {
+            AnimatedVisibility(visibleState = details, modifier = Modifier.weight(1f, fill = false)) {
                 Column {
                     val active = MaterialTheme.colorScheme.primary
                     val inactive = MaterialTheme.colorScheme.surfaceVariant

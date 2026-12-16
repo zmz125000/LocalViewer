@@ -221,6 +221,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val hasFileItems = allFileItems.isNotEmpty()
 
     val listMode by Settings.listMode.collectAsState()
+    LaunchedEffect(historySection, listingMode, listMode) { searchBarOffsetY = 0 }
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
     val marginH = dimensionResource(id = com.hippo.ehviewer.R.dimen.gallery_list_margin_h)
