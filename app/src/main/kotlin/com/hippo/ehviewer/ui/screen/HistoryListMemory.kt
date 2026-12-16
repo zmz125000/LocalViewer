@@ -118,7 +118,6 @@ internal fun <T : GalleryInfo> buildHistoryList(source: List<T>, key: HistoryLis
     val shown = filterHistoryFileItems(
         files,
         key.section,
-        allTypes = key.keyword.isNotEmpty(),
         listingMode = key.listingMode,
     )
     return HistoryListBuild(

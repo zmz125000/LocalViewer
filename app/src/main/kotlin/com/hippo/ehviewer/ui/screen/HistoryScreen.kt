@@ -2,11 +2,14 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ClearAll
@@ -23,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.fork.SwipeToDismissBox
 import androidx.compose.material3.fork.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
@@ -167,10 +173,12 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val historySectionPref by Settings.historySection.collectAsState()
     val historyListingPref by Settings.historyListingMode.collectAsState()
     val listingMode = HistoryListingMode.fromPref(historyListingPref)
-    val historySection = if (listingMode == HistoryListingMode.Omni) {
-        HistorySection.Media
-    } else {
-        HistorySection.fromPref(historySectionPref)
+    val searching = keyword.isNotBlank()
+    val omni = listingMode == HistoryListingMode.Omni
+    var temporarySection by rememberSaveable(searching, omni) { mutableStateOf(HistorySection.All) }
+    val historySection = if (searching || omni) temporarySection else HistorySection.fromPref(historySectionPref)
+    val selectSection: (HistorySection) -> Unit = {
+        if (searching || omni) temporarySection = it else Settings.historySection.value = it.prefValue
     }
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val filterQuery = keyword.trim()
@@ -187,7 +195,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val historyKey = HistoryListKey(
         keyword = filterQuery,
         section = historySection,
-        listingMode = listingMode,
+        listingMode = if (omni) HistoryListingMode.Pdf else listingMode,
     )
     val immediateHistory = if (hideMusic) HistoryListMemory.peek(historySource, historyKey) else HistoryListMemory.display(historySource, historyKey)
     var allDirectoryItems by remember { mutableStateOf(immediateHistory?.directories ?: emptyList()) }
@@ -490,6 +498,11 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                         }
                     }
                 }
+                if (hasFileItems) {
+                    item(key = "history-filters", span = { GridItemSpan(maxLineSpan) }) {
+                        HistoryFilters(historySection, selectSection)
+                    }
+                }
                 items(historyItems, key = { it.gid }) { info ->
                     val dismissState = rememberSwipeToDismissBoxState()
                     SwipeToDismissBox(
@@ -545,6 +558,11 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                 onToggle = { directoriesExpanded = !directoriesExpanded },
                             )
                         }
+                    }
+                }
+                if (hasFileItems) {
+                    item(key = "history-filters", span = { GridItemSpan(maxLineSpan) }) {
+                        HistoryFilters(historySection, selectSection)
                     }
                 }
                 items(historyItems, key = { it.gid }) { info ->
@@ -645,4 +663,24 @@ private fun HistoryDirectorySectionGap(
                 },
             ),
     )
+}
+
+@Composable
+private fun HistoryFilters(selected: HistorySection, select: (HistorySection) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (section in HistorySection.entries) {
+            val active = section == selected
+            val colors = MaterialTheme.colorScheme
+            TextButton(
+                onClick = { select(section) },
+                modifier = Modifier.background(if (active) colors.secondaryContainer else colors.surfaceContainer, CircleShape),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                Text(stringResource(section.label), color = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant)
+            }
+        }
+    }
 }

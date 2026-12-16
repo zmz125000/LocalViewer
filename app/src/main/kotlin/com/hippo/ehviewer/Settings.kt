@@ -800,7 +800,7 @@ object Settings : DataStorePreferences(null) {
     val librarySection = intPref("library_section", 0)
 
     /**
-     * HistorySection preference. Mixed (0) and Ebook (1) retain the original values.
+     * HistorySection preference. Default (0) and Ebook (1) retain the original values.
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
      * nav swaps the two lists when [historyListingMode] is not Omni.
      */

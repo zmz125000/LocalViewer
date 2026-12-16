@@ -73,7 +73,7 @@
     <string name="music_skip_usb_warning">此模式下不再提示</string>
     <string name="music_dop_volume">USB DoP 音量控制</string>
     <string name="history_filter_all">全部</string>
-    <string name="history_filter_mixed">混合</string>
+    <string name="history_filter_default">默认</string>
     <string name="history_filter_gallery">画廊</string>
     <string name="history_filter_video">视频</string>
     <string name="history_filter_music">音乐</string>
