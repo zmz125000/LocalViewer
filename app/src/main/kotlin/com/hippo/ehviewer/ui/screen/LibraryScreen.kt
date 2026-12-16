@@ -113,6 +113,8 @@ import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.ExternalStorageKind
 import com.hippo.ehviewer.library.FavoriteBrowseSource
 import com.hippo.ehviewer.library.FolderGalleryIndex
+import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
+import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistory
@@ -324,11 +326,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     }
     // HISTORY.TIME by gallery gid — Last open pin floats recently opened above Name/Date.
     var historyEpoch by rememberInVM { mutableIntStateOf(0) }
+    var historyTimesLoaded by rememberInVM { mutableStateOf(false) }
     val historyTimeByGid by rememberInVM {
         mutableStateOf(emptyMap<Long, Long>()).also { state ->
             viewModelScope.launch {
                 EhDB.historyTimeListFlow.collect { rows ->
                     val next = rows.associate { it.gid to it.time }
+                    historyTimesLoaded = true
                     if (next != state.value) {
                         state.value = next
                         historyEpoch++
@@ -391,6 +395,19 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         mutableStateOf<List<GalleryEntity>?>(null)
     }
     val historyReady = historyLoaded || historyRows.isNotEmpty()
+    // Share the loaded history across Music and artist views so the first grid already has its pins.
+    val musicRows = remember(historyRows, historyReady) {
+        if (historyReady) historyRows.filter { it.category == HISTORY_FILE_CATEGORY_MUSIC } else null
+    }
+    val musicHistory = if (historyHideFolders.isEmpty() && activeManualHidden.isEmpty()) {
+        musicRows
+    } else {
+        var filtered by remember(historyHideFolders, activeManualHidden) { mutableStateOf<List<GalleryEntity>?>(null) }
+        LaunchedEffect(musicRows, historyHideFolders, activeManualHidden) {
+            if (musicRows != null) filtered = HistoryHidePersist.withoutHiddenFolders(musicRows, historyHideFolders, activeManualHidden)
+        }
+        filtered
+    }
     LaunchedEffect(historyRows, keyword, historyHideFolders, activeManualHidden, historyReady) {
         if (historyHideFolders.isEmpty() && activeManualHidden.isEmpty()) {
             filteredRecent = null
@@ -1394,7 +1411,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                     onAlbumChange = { searchBarOffsetY = 0 },
                                     mediaPreview = mediaPreview,
                                     collapsePreview = collapsePreview,
-                                    historyTimeByGid = historyTimeByGid,
+                                    musicHistory = musicHistory,
+                                    historyTimeByGid = historyTimeByGid.takeIf { historyTimesLoaded },
                                     openRecentFolder = { openFolderFromHistory(context, it, keyword.trim(), fromLibrary = true) },
                                 )
                             }

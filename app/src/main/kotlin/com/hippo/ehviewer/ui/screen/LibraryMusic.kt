@@ -83,7 +83,6 @@ import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
 import com.hippo.ehviewer.ui.music.MusicFolder
-import com.hippo.ehviewer.ui.music.MusicHistory
 import com.hippo.ehviewer.ui.music.MusicScanProgress
 import com.hippo.ehviewer.ui.music.MusicSortTags
 import com.hippo.ehviewer.ui.music.MusicTags
@@ -377,7 +376,8 @@ internal fun LibraryMusic(
     setArtist: (String?) -> Unit,
     libraryState: LazyGridState,
     onAlbumChange: () -> Unit,
-    historyTimeByGid: Map<Long, Long>,
+    musicHistory: List<GalleryEntity>?,
+    historyTimeByGid: Map<Long, Long>?,
     openRecentFolder: (GalleryEntity) -> Unit,
     mediaPreview: (LazyGridScope.() -> Unit)?,
     collapsePreview: (() -> Unit)?,
@@ -399,16 +399,17 @@ internal fun LibraryMusic(
     var byArtist by Settings.libraryMusicByArtist.asMutableState()
     val lastOpened by Settings.libraryMusicRecentOpen.collectAsState()
     val showRecent by Settings.libraryMusicShowRecent.collectAsState()
-    val history = if (lastOpened || showRecent) {
-        remember { MusicHistory.albums() }.collectAsState(initial = emptyList()).value
-    } else {
-        emptyList()
+    val needsHistory = lastOpened || (showRecent && artistId == null)
+    if ((needsHistory && musicHistory == null) || (lastOpened && historyTimeByGid == null)) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
     }
+    val history = musicHistory.orEmpty()
     val recent = remember(showRecent, history, query, artistId) {
         if (showRecent && artistId == null) libraryRecentHistory(history, query) else emptyList()
     }
     val opened = remember(lastOpened, history, historyTimeByGid) {
-        if (!lastOpened) emptyMap() else buildMap {
+        if (!lastOpened || historyTimeByGid == null) emptyMap() else buildMap {
             for (info in history) {
                 val path = (LocalHistory.parse(info) as? LocalHistoryTarget.LocalFile)?.path ?: continue
                 val time = historyTimeByGid[info.gid] ?: continue
