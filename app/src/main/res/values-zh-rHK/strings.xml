@@ -30,7 +30,10 @@
     <string name="library_startup_photo">相片</string>
     <string name="library_last_used">上次使用</string>
     <string name="library_quick_buttons">顯示快捷按鈕</string>
-    <string name="library_artist_open_actions">演出者開啟動作</string>
+    <string name="library_artist_open_actions">演出者點按動作</string>
+    <string name="library_switch">媒體庫切換</string>
+    <string name="library_switch_photo_video">相片 ↔ 影片</string>
+    <string name="library_switch_photo_music">相片 ↔ 音樂</string>
     <string name="music_title">音樂</string>
     <string name="music_system">系統音訊輸出</string>
     <string name="music_float">高解像度 · 浮點 PCM</string>
@@ -111,8 +114,10 @@
     <string name="video_night_stereo">立體聲 · 夜間</string>
     <string name="video_mono">單聲道</string>
     <string name="video_player_settings">播放器設定</string>
-    <string name="video_fast_seek_on">快速定位 · 開</string>
-    <string name="video_fast_seek_off">快速定位 · 關</string>
+    <string name="video_frame_grab_setting">擷取影格</string>
+    <string name="video_fast_seek">快速定位</string>
+    <string name="video_hold_fast_forward">長按快轉</string>
+    <string name="video_swap_gestures">交換音量與亮度手勢</string>
     <string name="video_deinterlace">去交錯 · %1$s</string>
     <string name="video_field_single">單倍影格率</string>
     <string name="video_field_auto">雙倍影格率 · 自動</string>

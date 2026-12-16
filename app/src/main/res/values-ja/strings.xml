@@ -56,7 +56,10 @@
     <string name="library_startup_photo">写真</string>
     <string name="library_last_used">前回使用したモード</string>
     <string name="library_quick_buttons">クイックボタンを表示</string>
-    <string name="library_artist_open_actions">アーティストを開く操作</string>
+    <string name="library_artist_open_actions">アーティストのタップ操作</string>
+    <string name="library_switch">ライブラリの切り替え</string>
+    <string name="library_switch_photo_video">写真 ↔ 動画</string>
+    <string name="library_switch_photo_music">写真 ↔ 音楽</string>
     <string name="music_title">音楽</string>
     <string name="music_system">システム音声出力</string>
     <string name="music_float">ハイレゾ · 浮動小数点 PCM</string>
@@ -137,8 +140,10 @@
     <string name="video_night_stereo">ステレオ · 夜間</string>
     <string name="video_mono">モノラル</string>
     <string name="video_player_settings">プレーヤー設定</string>
-    <string name="video_fast_seek_on">高速シーク · オン</string>
-    <string name="video_fast_seek_off">高速シーク · オフ</string>
+    <string name="video_frame_grab_setting">フレーム保存</string>
+    <string name="video_fast_seek">高速シーク</string>
+    <string name="video_hold_fast_forward">長押しで早送り</string>
+    <string name="video_swap_gestures">音量と明るさの操作を入れ替える</string>
     <string name="video_deinterlace">インターレース解除 · %1$s</string>
     <string name="video_field_single">等倍</string>
     <string name="video_field_auto">倍レート · 自動</string>

@@ -22,6 +22,7 @@ import android.os.Process
 import android.provider.Settings as AndroidSettings
 import android.util.Log
 import android.util.Rational
+import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
@@ -53,9 +54,11 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ExoTimeoutException
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.ehviewer.core.database.model.ProgressInfo
+import com.ehviewer.core.i18n.R as I18nR
 import com.ehviewer.core.preferences.MutableSnapshot
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
@@ -121,6 +124,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         HandlerThread("LocalViewer:Playback", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     }
     private var player: ExoPlayer? = null
+    private var ffmpegVideo = false
+    private var renderedVideo = false
     private var playerUsesNetworkSource: Boolean? = null
     private var softwareAvchdUri: Uri? = null
     private var playerHdrMode = Settings.MEDIA3_HDR
@@ -217,6 +222,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         view.controllerShowTimeoutMs = CONTROLLER_TIMEOUT_MS
         view.controllerAutoShow = false
 
+        // Switching USB Direct to mixed output at 2× may replace the active player.
+        view.restorePlaybackSpeed = { player?.playbackParameters = it }
         view.onClosePlayer = { finish() }
         view.onPlayerMessage = ::showPlayerToast
         bindControls()
@@ -352,6 +359,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        playerView?.cancelSurfaceDrag()
         playerView?.removeCallbacks(progressSaveRunnable)
         savePlaybackProgress()
         // PiP stays started. Pausing here would freeze the small window.
@@ -530,23 +538,52 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun showPlayerSettingsMenu(anchor: View) {
-        val fastSeeking = Settings.media3FastSeeking.value
-        val labels = listOf(
-            getString(com.ehviewer.core.i18n.R.string.settings_media3_audio_downmixing),
-            getString(R.string.video_deinterlace, getString(deinterlace.label)),
-            getString(R.string.video_field_order, getString(fieldOrder.label)),
-            getString(com.ehviewer.core.i18n.R.string.pref_keep_screen_on) + " · " + screenMode.displayLabel(resources),
-            getString(if (fastSeeking) R.string.video_fast_seek_on else R.string.video_fast_seek_off),
-        )
-        playerView?.showControlMenu(anchor, labels, -1, wrapText = true) { index ->
-            when (index) {
-                0 -> showDownmixingMenu(anchor)
-                1 -> showDeinterlaceMenu(anchor)
-                2 -> showFieldOrderMenu(anchor)
-                3 -> showKeepScreenOnMenu(anchor)
-                4 -> Settings.media3FastSeeking.value = !fastSeeking
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        fun choice(title: Int, entries: Int, values: Int, current: Int, select: (Int) -> Unit) {
+            val labels = resources.getStringArray(entries)
+            val modes = resources.getIntArray(values)
+            val selected = modes.indexOf(current)
+            val label = labels.getOrNull(selected)?.let { "${getString(title)} · $it" } ?: getString(title)
+            actions += label to {
+                playerView?.showControlMenu(anchor, labels.toList(), selected, wrapText = true) { select(modes[it]) }
             }
         }
+        fun toggle(title: Int, enabled: Boolean, change: (Boolean) -> Unit) {
+            val state = if (enabled) I18nR.string.pref_keep_screen_on_on else I18nR.string.pref_keep_screen_on_off
+            actions += "${getString(title)} · ${getString(state)}" to { change(!enabled) }
+        }
+        actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
+        actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
+        actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
+        actions += "${getString(I18nR.string.pref_keep_screen_on)} · ${screenMode.displayLabel(resources)}" to { showKeepScreenOnMenu(anchor) }
+        choice(
+            R.string.video_frame_grab_setting,
+            R.array.media3_frame_grab_entries,
+            R.array.media3_frame_grab_values,
+            Settings.media3FrameGrab.value,
+        ) { Settings.media3FrameGrab.value = it }
+        choice(
+            I18nR.string.settings_media3_playback_resume,
+            R.array.media3_playback_resume_entries,
+            R.array.media3_playback_resume_values,
+            Settings.media3PlaybackResume.value,
+        ) { Settings.media3PlaybackResume.value = it }
+        choice(
+            I18nR.string.settings_video_scroll_to_next,
+            R.array.video_scroll_to_next_entries,
+            R.array.video_scroll_to_next_values,
+            Settings.videoScrollToNext.value,
+        ) {
+            Settings.videoScrollToNext.value = it
+            playerView?.playlistSwipeMinutes = it
+        }
+        toggle(R.string.video_fast_seek, Settings.media3FastSeeking.value) { Settings.media3FastSeeking.value = it }
+        toggle(R.string.video_hold_fast_forward, Settings.media3HoldFastForward.value) { Settings.media3HoldFastForward.value = it }
+        toggle(R.string.video_swap_gestures, Settings.media3SwapLevelGestures.value) {
+            Settings.media3SwapLevelGestures.value = it
+            playerView?.swapLevelGestures = it
+        }
+        playerView?.showControlMenu(anchor, actions.map { it.first }, -1, wrapText = true) { actions[it].second() }
     }
 
     private fun showKeepScreenOnMenu(anchor: View) {
@@ -807,7 +844,16 @@ class VideoPlayerActivity : AppCompatActivity() {
         updatePipParams()
         lifecycleScope.launch {
             try {
-                val path = saveVideoFrame(this@VideoPlayerActivity, item, name, positionMs, hdr, videoFormat = format) { message ->
+                val surface = if (ffmpegVideo && renderedVideo && !hdr) playerView?.videoSurfaceView as? SurfaceView else null
+                val path = saveVideoFrame(
+                    this@VideoPlayerActivity,
+                    item,
+                    name,
+                    if (surface != null) exo.currentPosition else positionMs,
+                    hdr,
+                    videoFormat = format,
+                    softwareSurface = surface,
+                ) { message ->
                     showPlayerToast(getString(message))
                 }
                 if (path != null) {
@@ -1249,6 +1295,16 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setSubtitleParserFactory(subtitles)
         val exo = builder.setMediaSourceFactory(mediaSourceFactory).build()
         if (usb != null) exo.setPreferredAudioDevice(usb)
+        exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                if (player === exo) ffmpegVideo = decoderName.startsWith("ffmpeg-")
+            }
+        })
         val defaultTracks = exo.trackSelectionParameters
         exo.addListener(
             object : Player.Listener {
@@ -1274,6 +1330,14 @@ class VideoPlayerActivity : AppCompatActivity() {
                         rememberCurrentPlayerVolume(current)
                     }
                     playerView?.refreshLevelMenu(R.id.video_volume, current.takeIf { customMediaVolume != null })
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (player === exo) renderedVideo = false
+                }
+
+                override fun onRenderedFirstFrame() {
+                    if (player === exo) renderedVideo = true
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1675,6 +1739,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         val previous = player
         PlaybackFocus.cancel(previous)
         player = null
+        ffmpegVideo = false
+        renderedVideo = false
         runCatching { previous?.release() }
             .onFailure { Log.e("VideoPlayer", "Unable to release player", it) }
         playerView?.player = null

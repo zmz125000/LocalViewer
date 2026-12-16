@@ -1051,14 +1051,16 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     BackHandler(enabled = strips.any { it.canCollapse }) {
         strips.firstOrNull { it.canCollapse }?.collapse()
     }
+    val switchToMusic by Settings.librarySwitchToMusic.collectAsState()
     TabReselectHandler(LibraryScreenDestination) {
         if (showMusic) {
+            if (switchToMusic) librarySectionPref = LibrarySection.Galleries.prefValue
             showMusic = false
         } else {
             previewAlbum = null
             previewArtist = null
             strips.forEach { it.collapse() }
-            toggleLibrarySection()
+            if (switchToMusic) showMusic = true else toggleLibrarySection()
         }
     }
 

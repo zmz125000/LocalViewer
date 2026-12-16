@@ -253,7 +253,7 @@ class SeekPlayerView @JvmOverloads constructor(
 
     override fun setPlayer(player: Player?) {
         val previous = getPlayer()
-        if (previous !== player) cancelSurfaceDrag()
+        if (previous !== player && heldSpeed == null) cancelSurfaceDrag()
         previous?.removeListener(playbackListener)
         super.setPlayer(player)
         if (player != null && player.isCommandAvailable(Player.COMMAND_GET_TEXT)) {
@@ -871,7 +871,27 @@ class SeekPlayerView @JvmOverloads constructor(
         }.start()
     }
 
+    internal var restorePlaybackSpeed: ((PlaybackParameters) -> Unit)? = null
+    private var heldSpeed: PlaybackParameters? = null
+    private val startFastForward = Runnable {
+        val current = player ?: return@Runnable
+        if (!canStartDrag || !useController || !current.isPlaying ||
+            !current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
+        ) return@Runnable
+        heldSpeed = current.playbackParameters
+        current.setPlaybackSpeed(2f)
+        onPlayerMessage?.invoke("2×")
+    }
+
+    private fun endFastForward() {
+        removeCallbacks(startFastForward)
+        val original = heldSpeed ?: return
+        heldSpeed = null
+        restorePlaybackSpeed?.invoke(original)
+    }
+
     internal fun cancelSurfaceDrag() {
+        endFastForward()
         twoFingerGesture = null
         twoFingerAction = null
         clearLevelDrag()
@@ -1023,6 +1043,7 @@ class SeekPlayerView @JvmOverloads constructor(
             }
 
             override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+                removeCallbacks(startFastForward)
                 if (e.actionMasked == MotionEvent.ACTION_UP &&
                     hypot(e.x - downX, e.y - downY) <= touchSlop
                 ) {
@@ -1116,6 +1137,23 @@ class SeekPlayerView @JvmOverloads constructor(
             return true
         }
 
+        if (heldSpeed != null) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                val cancel = MotionEvent.obtain(event)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                gestures.onTouchEvent(cancel)
+                cancel.recycle()
+                endFastForward()
+            }
+            return true
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (canStartDrag && useController && AppSettings.media3HoldFastForward.value) {
+                postDelayed(startFastForward, 500L)
+            }
+            MotionEvent.ACTION_MOVE -> if (hypot(event.x - downX, event.y - downY) > touchSlop) removeCallbacks(startFastForward)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(startFastForward)
+        }
         val handled = gestures.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1161,7 +1199,7 @@ class SeekPlayerView @JvmOverloads constructor(
             multiTouch = true
             val first = 1 - event.actionIndex
             val canTap = hypot(event.getX(first) - downX, event.getY(first) - downY) <= touchSlop &&
-                !seeking && !scrollingNext && levelDrag == null
+                heldSpeed == null && !seeking && !scrollingNext && levelDrag == null
             val cancel = MotionEvent.obtain(event)
             cancel.action = MotionEvent.ACTION_CANCEL
             gestures.onTouchEvent(cancel)

@@ -178,6 +178,7 @@ object Settings : DataStorePreferences(null) {
      */
     val useMedia3Player = boolPref("use_media3_player", true)
     val media3KeepScreenOnMode = intPref("media3_keep_screen_on_mode", KeepScreenOnMode.ON.prefValue)
+    val media3HoldFastForward = boolPref("media3_hold_fast_forward", false)
     val media3FastSeeking = boolPref("media3_fast_seeking", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
 
@@ -769,6 +770,7 @@ object Settings : DataStorePreferences(null) {
     internal val libraryPhotoExpanded = boolPref("library_photo_expanded", false)
     internal val libraryShowVideo = boolPref("library_show_video", false)
     internal val libraryVideoExpanded = boolPref("library_video_expanded", false)
+    internal val librarySwitchToMusic = boolPref("library_switch_to_music", false)
     internal val libraryArtistOpenActions = intPref("library_artist_open_actions", 0)
     internal val libraryQuickButtons = intPref("library_quick_buttons", 2)
     internal val libraryShowMusic = boolPref("library_show_music", false)

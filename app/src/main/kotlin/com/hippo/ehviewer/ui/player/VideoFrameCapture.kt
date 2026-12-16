@@ -14,8 +14,12 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.util.Log
+import android.view.PixelCopy
+import android.view.SurfaceView
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -149,7 +153,31 @@ private data class EncodedVideoFrame(
     val presentationTimeMs: Long,
 )
 
-/** Decode the source at the requested playback position, independently of the display effects. */
+// FFmpeg posts full-resolution RGBA buffers directly to the SurfaceView. Copy that
+// layer alone, without overlays or a second decoder that may not support this codec.
+@UnstableApi
+private suspend fun copySoftwareFrame(view: SurfaceView, format: Format, positionMs: Long): CapturedVideoFrame? {
+    if (!view.holder.surface.isValid || format.width <= 0 || format.height <= 0) return null
+    val rotated = format.rotationDegrees == 90 || format.rotationDegrees == 270
+    val width = if (rotated) format.height else format.width
+    val height = if (rotated) format.width else format.height
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val result = try {
+        suspendCancellableCoroutine<Int> { continuation ->
+            PixelCopy.request(view, bitmap, { status ->
+                continuation.resume(status) { _, _, _ -> bitmap.recycle() }
+            }, Handler(Looper.getMainLooper()))
+        }
+    } catch (_: IllegalArgumentException) {
+        // The surface may have been detached during a rotation or a PiP transition.
+        PixelCopy.ERROR_SOURCE_INVALID
+    }
+    if (result == PixelCopy.SUCCESS) return CapturedVideoFrame(bitmap, positionMs)
+    bitmap.recycle()
+    Log.w("VideoPlayer", "FFmpeg frame copy failed ($result), trying source extraction")
+    return null
+}
+
 @UnstableApi
 internal suspend fun saveVideoFrame(
     context: Context,
@@ -158,10 +186,16 @@ internal suspend fun saveVideoFrame(
     positionMs: Long,
     expectHdr: Boolean,
     videoFormat: Format? = null,
+    softwareSurface: SurfaceView? = null,
     onPickerError: suspend (Int) -> Unit,
 ): String? {
     val uri = item.localConfiguration?.uri ?: return null
-    val networkSource = if (uri.scheme == StreamDocDataSource.URI_SCHEME) {
+    val rendered = if (!expectHdr && softwareSurface != null && videoFormat != null) {
+        copySoftwareFrame(softwareSurface, videoFormat, positionMs)
+    } else {
+        null
+    }
+    val networkSource = if (rendered == null && uri.scheme == StreamDocDataSource.URI_SCHEME) {
         val token = StreamDocDataSource.tokenFrom(uri)
         val entry = StreamDocumentRegistry.get(token)
         val openSource = checkNotNull(entry?.openSource) { "Video stream is no longer available" }
@@ -177,6 +211,7 @@ internal suspend fun saveVideoFrame(
             null
         }
         when {
+            rendered != null -> rendered
             directHdr != null -> null
             expectHdr -> extractVideoFrame(context, item, source, positionMs, expectHdr = true)
             else -> extractSdrFrameWithRetriever(context, uri, source, positionMs)

@@ -473,6 +473,7 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var startup by Settings.libraryStartupMode.asMutableState()
     var quickButtons by Settings.libraryQuickButtons.asMutableState()
+    var switchToMusic by Settings.librarySwitchToMusic.asMutableState()
     var artistActions by Settings.libraryArtistOpenActions.asMutableState()
     var videoPreview by Settings.libraryShowVideo.asMutableState()
     var videoExpanded by Settings.libraryVideoExpanded.asMutableState()
@@ -650,6 +651,17 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                 choices = ArtistOpenActions.entries,
                 label = { "${stringResource(it.tap.label)} / ${stringResource(it.hold.label)}" },
                 onSelect = { artistActions = it.ordinal },
+            )
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_switch),
+                selected = switchToMusic,
+                choices = listOf(false, true),
+                label = {
+                    stringResource(
+                        if (it) com.hippo.ehviewer.R.string.library_switch_photo_music else com.hippo.ehviewer.R.string.library_switch_photo_video,
+                    )
+                },
+                onSelect = { switchToMusic = it },
             )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.browse_menu_photo_grid),
