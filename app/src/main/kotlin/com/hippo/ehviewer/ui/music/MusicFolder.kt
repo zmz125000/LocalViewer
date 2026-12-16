@@ -215,6 +215,17 @@ internal class MusicFolder<T>(
     val discAlbums = tracks.filter { (file, track) -> track.isDisc || file in cueAlbums }.keys
     val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in discAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList()
     val musicFiles = tracks.filter { (file, track) -> file in discAlbums || (!isPlaylist(track.name) && track.source !in ripSources) }.keys.toList()
+    fun playlistSource(file: T): PlaylistSource? {
+        val track = tracks[file] ?: return null
+        val album = cueAlbums[file] ?: sortTags[file]?.embedded
+        if (album != null) return PlaylistSource { album.tracks }
+        if (isPlaylist(track.name)) return PlaylistSource { track.loadPlaylist(queueFor(track)).tracks }
+        return PlaylistSource {
+            val embedded = if (track.name.endsWith(".flac", true)) track.embeddedAlbum(track.readTags()) else null
+            embedded?.tracks ?: listOf(track)
+        }
+    }
+
     fun playlistTitle(file: T): String? {
         val folder = promoted[file] ?: return null
         val track = tracks.getValue(file)
@@ -674,7 +685,6 @@ internal fun MusicCell(
         }
     }
     val play = { openMusic(player.openMode) }
-    val explorer = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     val playlistTracks: suspend () -> List<MusicTrack> = {
         when {
             embedded != null -> embedded.tracks
@@ -685,7 +695,7 @@ internal fun MusicCell(
     }
     val actions = (overflow ?: BrowseOverflowActions(onUnsupported = {}, musicOnly = true)).copy(
         onPlay = { openMusic(MusicOpenMode.PlayAlbum) },
-        onAddToPlaylist = { explorer.addToPlaylist(playlistTracks) },
+        playlistSource = PlaylistSource(playlistTracks),
         onFavorite = { player.addFavorite(playlistTracks) },
         onAddAlbum = { openMusic(MusicOpenMode.AddAlbum) },
         onAddTrack = if (singleTrack) ({ openMusic(MusicOpenMode.AddTrack) }) else null,

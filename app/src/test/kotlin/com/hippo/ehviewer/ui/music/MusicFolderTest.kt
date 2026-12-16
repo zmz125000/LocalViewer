@@ -9,6 +9,24 @@ import org.junit.Test
 
 class MusicFolderTest {
     @Test
+    fun playlistSelectionExpandsCueAndKeepsFirstOccurrenceInPickOrder() = runBlocking {
+        val first = track("first.mp3")
+        val second = track("second.mp3")
+        val disc = track("disc.flac")
+        val parts = listOf(0L, 1000000L).map { disc.copy(entry = PlaylistEntry(disc.name, startUs = it)) }
+        val folder = MusicFolder(
+            mapOf(1 to first, 2 to second, 3 to track("disc.cue")),
+            listOf(listOf(1, 2)),
+            enabled = true,
+            grouped = false,
+            scanOnPlay = false,
+            cuePreviews = mapOf(3 to CuePreview(MusicAlbum("Disc", parts))),
+        )
+        val sources = listOf(2, 4, 3, 1, 2).mapNotNull(folder::playlistSource)
+        assertEquals(listOf(second) + parts + first, sources.playlistTracks())
+    }
+
+    @Test
     fun onlyPromotedPlaylistsDisplayTheParentFolder() {
         val files = MusicFolder(
             mapOf(1 to track("playlist.m3u8"), 2 to track("playlist.m3u8"), 3 to track("disc.iso"), 4 to track("song.flac")),

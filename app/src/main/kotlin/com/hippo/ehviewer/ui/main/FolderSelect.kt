@@ -81,6 +81,9 @@ import com.hippo.ehviewer.image.hdr.visibleForSources
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.provider.StreamKeepAlivePolicy
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
+import com.hippo.ehviewer.ui.music.PlaylistMenuItems
+import com.hippo.ehviewer.ui.music.PlaylistSource
+import com.hippo.ehviewer.ui.music.playlistTracks
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import com.hippo.ehviewer.ui.theme.snackbarActionButtonColors
 import com.hippo.ehviewer.ui.theme.snackbarContainerColor
@@ -360,6 +363,7 @@ data class FolderPick(
     val removalSource: com.hippo.ehviewer.library.TransferLocation? = null,
     val gallery: Boolean = false,
     val galleryImageNames: List<String>? = null,
+    val playlistSource: PlaylistSource? = null,
 )
 
 fun BrowseOverflowActions.selectable(
@@ -384,7 +388,7 @@ fun BrowseOverflowActions.selectable(
     removalSource = removalSource,
 )
 
-fun BrowseOverflowActions.toPick(): FolderPick? {
+fun BrowseOverflowActions.toPick(music: PlaylistSource? = playlistSource): FolderPick? {
     val key = selectKey ?: return null
     return FolderPick(
         key = key,
@@ -398,6 +402,7 @@ fun BrowseOverflowActions.toPick(): FolderPick? {
         removalSource = removalSource,
         gallery = kind == BrowseOverflowKind.Gallery,
         galleryImageNames = galleryImageNames,
+        playlistSource = music,
     )
 }
 
@@ -1710,6 +1715,15 @@ private fun SelectionOverflowControl(
                             FolderSelectHost.selectAllListed(folderKey)
                         },
                     )
+                }
+                if (selectionActions) {
+                    val sources = picks.mapNotNull { it.playlistSource }
+                    if (sources.isNotEmpty()) {
+                        PlaylistMenuItems(PlaylistSource { sources.playlistTracks() }) {
+                            menu = false
+                            FolderSelectHost.dialog = false
+                        }
+                    }
                 }
                 if (selectionActions && savable > 0) {
                     DropdownMenuItem(

@@ -2880,6 +2880,21 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 nameOf = { it.name },
                             )
                         }
+                        val music = rememberMusicFolder(
+                            onScanning = { scanningMusic = it },
+                            folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
+                            files = files,
+                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            musicMode = effectiveContentMode == BrowseContentMode.Music,
+                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
+                            promotion = { it.promotedMusic },
+                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
+                            enabled = allowRemoteThumbs,
+                            name = { it.name },
+                            source = { imageCoverFor(it) },
+                            size = { it.size },
+                            modified = { it.lastModifiedMs },
+                        )
                         fun picksFor(entries: List<BrowseEntryRemote>): List<FolderPick> = entries.mapNotNull { entry ->
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> dirOverflow(
@@ -2901,24 +2916,9 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     entry.fileName,
                                     entry.size,
                                     entry.lastModifiedMs,
-                                ).toPick()
+                                ).toPick(music.playlistSource(entry))
                             }
                         }
-                        val music = rememberMusicFolder(
-                            onScanning = { scanningMusic = it },
-                            folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
-                            files = files,
-                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
-                            musicMode = effectiveContentMode == BrowseContentMode.Music,
-                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
-                            promotion = { it.promotedMusic },
-                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
-                            enabled = allowRemoteThumbs,
-                            name = { it.name },
-                            source = { imageCoverFor(it) },
-                            size = { it.size },
-                            modified = { it.lastModifiedMs },
-                        )
                         val album = musicAlbum
                         BackHandler(enabled = album != null) { musicAlbum = null }
                         val visibleFiles = files.filterNot { it in music.tracks }

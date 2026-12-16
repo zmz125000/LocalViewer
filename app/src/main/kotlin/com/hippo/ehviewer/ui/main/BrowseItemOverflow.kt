@@ -47,6 +47,8 @@ import com.hippo.ehviewer.shortcuts.FolderHomeShortcut
 import com.hippo.ehviewer.shortcuts.FolderShortcutTarget
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.OpenFileExternally
+import com.hippo.ehviewer.ui.music.PlaylistMenuItems
+import com.hippo.ehviewer.ui.music.PlaylistSource
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -91,7 +93,7 @@ data class BrowseOverflowActions(
     val galleryImageNames: List<String>? = null,
     val onAddAlbum: (() -> Unit)? = null,
     val onAddTrack: (() -> Unit)? = null,
-    val onAddToPlaylist: (() -> Unit)? = null,
+    val playlistSource: PlaylistSource? = null,
     val musicOnly: Boolean = false,
     val onPlay: (() -> Unit)? = null,
     val onExternalPlayer: (() -> Unit)? = null,
@@ -338,8 +340,8 @@ fun BrowseItemOverflowButton(
                         onClick = { run(actions.onAddTrack) },
                     )
                 }
-                actions.onAddToPlaylist?.let { add ->
-                    DropdownMenuItem(text = { Text(stringResource(AppR.string.music_add_to_playlist)) }, onClick = { run(add) })
+                actions.playlistSource?.let { source ->
+                    PlaylistMenuItems(source) { expanded = false }
                 }
                 actions.onFavorite?.let { add ->
                     DropdownMenuItem(text = { Text(stringResource(R.string.add_to_favourites)) }, onClick = { run(add) })

@@ -3279,6 +3279,21 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 nameOf = { it.name },
                             )
                         }
+                        val music = rememberMusicFolder(
+                            onScanning = { scanningMusic = it },
+                            folderKey = stack.lastOrNull()?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("local", it.rootId, it.relativePath) },
+                            files = if (stack.lastOrNull()?.isZipBrowse == true) emptyList() else files,
+                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            musicMode = effectiveContentMode == BrowseContentMode.Music,
+                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
+                            promotion = { it.promotedMusic },
+                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntry.RegularFile>(),
+                            enabled = true,
+                            name = { it.name },
+                            source = { BrowseCover.Local(it.path) },
+                            size = { it.size },
+                            modified = { it.lastModifiedMs },
+                        )
                         fun picksFor(entries: List<BrowseEntry>): List<FolderPick> = entries.mapNotNull { entry ->
                             when (entry) {
                                 is BrowseEntry.Directory -> dirOverflow(entry).toPick()
@@ -3295,24 +3310,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     entry.relativeName,
                                     sizeBytes = entry.size,
                                     lastModifiedMs = entry.lastModifiedMs,
-                                ).toPick()
+                                ).toPick(music.playlistSource(entry))
                             }
                         }
-                        val music = rememberMusicFolder(
-                            onScanning = { scanningMusic = it },
-                            folderKey = stack.lastOrNull()?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("local", it.rootId, it.relativePath) },
-                            files = if (stack.lastOrNull()?.isZipBrowse == true) emptyList() else files,
-                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
-                            musicMode = effectiveContentMode == BrowseContentMode.Music,
-                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
-                            promotion = { it.promotedMusic },
-                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntry.RegularFile>(),
-                            enabled = true,
-                            name = { it.name },
-                            source = { BrowseCover.Local(it.path) },
-                            size = { it.size },
-                            modified = { it.lastModifiedMs },
-                        )
                         val album = musicAlbum
                         BackHandler(enabled = album != null) { musicAlbum = null }
                         val visibleFiles = files.filterNot { it in music.tracks }
