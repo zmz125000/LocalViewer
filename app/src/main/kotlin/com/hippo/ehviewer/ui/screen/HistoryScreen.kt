@@ -2,7 +2,6 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,15 +17,16 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.fork.SwipeToDismissBox
@@ -40,7 +40,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -98,7 +97,6 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.tarsin.snackbar
@@ -197,36 +195,19 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         section = historySection,
         listingMode = if (omni) HistoryListingMode.Pdf else listingMode,
     )
-    val immediateHistory = if (hideMusic) HistoryListMemory.peek(historySource, historyKey) else HistoryListMemory.display(historySource, historyKey)
-    var allDirectoryItems by remember { mutableStateOf(immediateHistory?.directories ?: emptyList()) }
-    var allFileItems by remember { mutableStateOf(immediateHistory?.files ?: emptyList()) }
-    var historyItems by remember { mutableStateOf(immediateHistory?.shownFiles ?: emptyList()) }
-    var preparingHistory by remember {
-        mutableStateOf(
-            immediateHistory == null &&
-                (historySource.isNotEmpty() || (!historyLoaded && !HistoryListMemory.loaded)),
-        )
+    // A filter-only first layout would animate the folder pins in and clamp the saved scroll.
+    val sourceReady = historyLoaded || historySource.isNotEmpty()
+    var snapshot by remember {
+        mutableStateOf(if (sourceReady) HistoryListMemory.display(historySource, historyKey) else null)
     }
-    LaunchedEffect(historySource, historyKey) {
-        if (historySource.isEmpty() && !historyLoaded && !HistoryListMemory.loaded) return@LaunchedEffect
-        val ready = HistoryListMemory.peek(historySource, historyKey)
-        if (ready != null) {
-            allDirectoryItems = ready.directories
-            allFileItems = ready.files
-            historyItems = ready.shownFiles
-            preparingHistory = false
-            return@LaunchedEffect
+    LaunchedEffect(historySource, historyKey, sourceReady) {
+        if (!sourceReady) return@LaunchedEffect
+        snapshot = HistoryListMemory.peek(historySource, historyKey) ?: withContext(Dispatchers.Default) {
+            HistoryListMemory.prepare(historySource, historyKey)
         }
-        val source = historySource
-        val built = withContext(Dispatchers.Default) {
-            HistoryListMemory.prepare(source, historyKey)
-        }
-        allDirectoryItems = built.directories
-        allFileItems = built.files
-        historyItems = built.shownFiles
-        preparingHistory = false
     }
-    val hasFileItems = allFileItems.isNotEmpty()
+    val allDirectoryItems = snapshot?.directories.orEmpty()
+    val historyItems = snapshot?.shownFiles.orEmpty()
 
     val listMode by Settings.listMode.collectAsState()
     LaunchedEffect(historySection, listingMode, listMode) { searchBarOffsetY = 0 }
@@ -235,7 +216,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val marginH = dimensionResource(id = com.hippo.ehviewer.R.dimen.gallery_list_margin_h)
     val marginV = dimensionResource(id = com.hippo.ehviewer.R.dimen.gallery_list_margin_v)
     val gridColumnCount = GalleryGridDefaults.columnCount()
-    // Collapsed: list 5 rows (× columns on wide) / grid max two rows. Expanded: full dir pin list.
     var directoriesExpanded by rememberSaveable { mutableStateOf(false) }
     val listColumnCount = GalleryGridDefaults.listColumnCount()
     val directoryCollapsedLimit = remember(listMode, gridColumnCount, listColumnCount) {
@@ -247,8 +227,8 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     }
     val canExpandDirectories = allDirectoryItems.size > directoryCollapsedLimit
     // Drop expanded state when there is nothing left to expand (filter / fewer pins).
-    LaunchedEffect(canExpandDirectories) {
-        if (!canExpandDirectories) directoriesExpanded = false
+    LaunchedEffect(canExpandDirectories, snapshot != null) {
+        if (snapshot != null && !canExpandDirectories) directoriesExpanded = false
     }
     val directoryItems = remember(allDirectoryItems, directoriesExpanded, directoryCollapsedLimit) {
         if (directoriesExpanded) allDirectoryItems else allDirectoryItems.take(directoryCollapsedLimit)
@@ -439,6 +419,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         },
     ) { paddingValues ->
+        if (snapshot == null) return@SearchBarScreen
         val searchBarConnection = remember {
             val topPaddingPx = with(density) { paddingValues.calculateTopPadding().roundToPx() }
             object : NestedScrollConnection {
@@ -450,6 +431,9 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
+        val historyModifier = Modifier.fillMaxSize()
+            .nestedScroll(searchBarConnection)
+
         if (listMode == 0) {
             val listState = rememberHistoryGridState(listMode, historySection)
             // Match browse folder list: no extra horizontal marginH (ListItem inset only).
@@ -459,7 +443,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             )
             FastScrollLazyVerticalGrid(
                 columns = GalleryGridDefaults.listColumns(),
-                modifier = Modifier.nestedScroll(searchBarConnection).fillMaxSize(),
+                modifier = historyModifier,
                 state = listState,
                 contentPadding = listPadding,
             ) {
@@ -486,22 +470,20 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                         }
                     }
                     // Gap under dirs: tap toggles expand/collapse when there is overflow.
-                    if (hasFileItems || canExpandDirectories) {
-                        item(
-                            key = "dir-gap",
-                            span = { GridItemSpan(maxLineSpan) },
-                        ) {
-                            HistoryDirectorySectionGap(
-                                tappable = canExpandDirectories,
-                                onToggle = { directoriesExpanded = !directoriesExpanded },
-                            )
-                        }
+                    item(key = "dir-gap", span = { GridItemSpan(maxLineSpan) }) {
+                        HistoryDirectorySectionGap(
+                            modifier = Modifier.thenIf(animateItems) { animateItem() },
+                            tappable = canExpandDirectories,
+                            onToggle = { directoriesExpanded = !directoriesExpanded },
+                        )
                     }
                 }
-                if (hasFileItems) {
-                    item(key = "history-filters", span = { GridItemSpan(maxLineSpan) }) {
-                        HistoryFilters(historySection, selectSection)
-                    }
+                item(key = "history-filters", span = { GridItemSpan(maxLineSpan) }) {
+                    HistoryFilters(
+                        historySection,
+                        selectSection,
+                        Modifier.thenIf(animateItems) { animateItem() }.padding(horizontal = GalleryGridDefaults.margin()),
+                    )
                 }
                 items(historyItems, key = { it.gid }) { info ->
                     val dismissState = rememberSwipeToDismissBoxState()
@@ -530,7 +512,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             val gridSpacing = GalleryGridDefaults.spacedBy()
             FastScrollLazyVerticalGrid(
                 columns = GalleryGridDefaults.columns(),
-                modifier = Modifier.nestedScroll(searchBarConnection).fillMaxSize(),
+                modifier = historyModifier,
                 state = gridState,
                 contentPadding = GalleryGridDefaults.contentPadding(paddingValues),
                 verticalArrangement = gridSpacing,
@@ -548,22 +530,16 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                         )
                     }
                     // Gap under dirs: tap toggles expand/collapse when there is overflow.
-                    if (hasFileItems || canExpandDirectories) {
-                        item(
-                            key = "dir-gap",
-                            span = { GridItemSpan(maxLineSpan) },
-                        ) {
-                            HistoryDirectorySectionGap(
-                                tappable = canExpandDirectories,
-                                onToggle = { directoriesExpanded = !directoriesExpanded },
-                            )
-                        }
+                    item(key = "dir-gap", span = { GridItemSpan(maxLineSpan) }) {
+                        HistoryDirectorySectionGap(
+                            modifier = Modifier.thenIf(animateItems) { animateItem() },
+                            tappable = canExpandDirectories,
+                            onToggle = { directoriesExpanded = !directoriesExpanded },
+                        )
                     }
                 }
-                if (hasFileItems) {
-                    item(key = "history-filters", span = { GridItemSpan(maxLineSpan) }) {
-                        HistoryFilters(historySection, selectSection)
-                    }
+                item(key = "history-filters", span = { GridItemSpan(maxLineSpan) }) {
+                    HistoryFilters(historySection, selectSection, Modifier.thenIf(animateItems) { animateItem() })
                 }
                 items(historyItems, key = { it.gid }) { info ->
                     HistoryGridItem(
@@ -580,7 +556,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
-        if (!preparingHistory && directoryItems.isEmpty() && historyItems.isEmpty()) {
+        if (directoryItems.isEmpty() && historyItems.isEmpty()) {
             Column(
                 modifier = Modifier.padding(paddingValues).padding(horizontal = marginH).fillMaxSize(),
                 verticalArrangement = Arrangement.Center,
@@ -618,24 +594,17 @@ private fun rememberHistoryGridState(listMode: Int, section: HistorySection): La
             )
         }
     }
-    // Constructor index can be clamped to 0 before items layout; re-apply once ready.
-    LaunchedEffect(listMode, section, state) {
-        val saved = HistoryListMemory.scroll(listMode, section) ?: return@LaunchedEffect
-        snapshotFlow { state.layoutInfo.totalItemsCount }.first { it > 0 }
-        val max = (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-        state.scrollToItem(saved.index.coerceIn(0, max), saved.offset)
-    }
     return state
 }
 
 /** Max browse-dir pins shown per column in History list mode (collapsed). */
-private const val HISTORY_DIRECTORY_LIST_LIMIT = 5
+private const val HISTORY_DIRECTORY_LIST_LIMIT = 3
 
 /** Max rows of browse-dir pins shown in History grid mode (collapsed). */
-private const val HISTORY_DIRECTORY_GRID_ROWS = 2
+private const val HISTORY_DIRECTORY_GRID_ROWS = 1
 
 /** Extra space under the dir pin strip before main history items (also expand hit target). */
-private val HISTORY_DIRECTORY_SECTION_GAP = 16.dp
+private val HISTORY_DIRECTORY_SECTION_GAP = 6.dp
 
 /**
  * Spacer between directory pins and main history.
@@ -643,11 +612,12 @@ private val HISTORY_DIRECTORY_SECTION_GAP = 16.dp
  */
 @Composable
 private fun HistoryDirectorySectionGap(
+    modifier: Modifier,
     tappable: Boolean,
     onToggle: () -> Unit,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(HISTORY_DIRECTORY_SECTION_GAP)
             .then(
@@ -666,17 +636,20 @@ private fun HistoryDirectorySectionGap(
 }
 
 @Composable
-private fun HistoryFilters(selected: HistorySection, select: (HistorySection) -> Unit) {
+private fun HistoryFilters(selected: HistorySection, select: (HistorySection) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (section in HistorySection.entries) {
             val active = section == selected
             val colors = MaterialTheme.colorScheme
             TextButton(
                 onClick = { select(section) },
-                modifier = Modifier.background(if (active) colors.secondaryContainer else colors.surfaceContainer, CircleShape),
+                shape = ShapeDefaults.Medium,
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = if (active) colors.secondaryContainer else colors.surfaceContainer,
+                ),
                 contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
                 Text(stringResource(section.label), color = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant)
