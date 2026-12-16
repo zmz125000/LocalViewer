@@ -2128,23 +2128,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         }
     }
 
-    fun smbSaveFileInto(fileName: String): (suspend (okio.Path) -> Boolean)? {
-        val src = source ?: return null
-        val actualName = fileName.substringAfterLast('/').substringAfterLast('\\')
-        val remote = if (relativeDir.isEmpty()) fileName else SmbGateway.joinRelativePath(relativeDir, fileName)
-        return { dir -> BrowseSaveAs.saveSmbFileInto(dir, src.id, remote, actualName) }
-    }
-
-    fun smbSaveFolderInto(
-        relativeName: String,
-        displayName: String = relativeName.substringAfterLast('/'),
-    ): (suspend (okio.Path) -> Boolean)? {
-        val src = source ?: return null
-        val remote = if (relativeDir.isEmpty()) relativeName else SmbGateway.joinRelativePath(relativeDir, relativeName)
-        val name = displayName.ifEmpty { relativeName.substringAfterLast('/') }
-        return { dir -> BrowseSaveAs.saveSmbFolderInto(dir, src.id, remote, name) }
-    }
-
     suspend fun rememberSmbFolderGallery(entry: BrowseEntryRemote.FolderGallery) {
         val src = source ?: return
         val remote = if (entry.relativeName.isEmpty()) {
@@ -2326,7 +2309,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         name.substringAfterLast('/'),
         isFolder = true,
         shareHttp = smbShareFolderStart(name),
-        saveInto = smbSaveFolderInto(name),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Smb, sourceId, SmbGateway.joinRelativePath(relativeDir, name)),
         listLine = BrowseListLine(
             typeLabel = browseZipAsDirTypeLabel(name, name.substringAfterLast('/')) ?: "Dir",
@@ -2363,7 +2345,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         entry.name,
         isFolder = true,
         shareHttp = smbShareFolderStart(entry.relativeName, entry.name, gallery = true),
-        saveInto = smbSaveFolderInto(entry.relativeName, entry.name),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Smb, sourceId, SmbGateway.joinRelativePath(relativeDir, entry.relativeName)),
         removalSource = if (browseZipAsDir && entry.relativeName.isEmpty() && isZipArchiveFileName(relativeDir.substringAfterLast('/'))) {
             TransferLocation(ExplorerWindows.Kind.Smb, sourceId, "$relativeDir/.")
@@ -2472,7 +2453,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
             smbKey("a:$remote"),
             entry.name,
             shareHttp = smbShareFileStart(remote),
-            saveInto = smbSaveFileInto(remote),
             uploadSource = TransferLocation(ExplorerWindows.Kind.Smb, sourceId, SmbGateway.joinRelativePath(relativeDir, remote)),
             listLine = BrowseListLine(
                 typeLabel = browseFileExtensionLabel(entry.fileName),
@@ -2509,7 +2489,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         smbKey("v:$fileName"),
         fileName.substringAfterLast('/'),
         shareHttp = smbShareFileStart(fileName),
-        saveInto = smbSaveFileInto(fileName),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Smb, sourceId, SmbGateway.joinRelativePath(relativeDir, fileName)),
         listLine = BrowseListLine(
             typeLabel = browseFileExtensionLabel(fileName),
@@ -2648,7 +2627,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         fileName.substringAfterLast('/'),
         shareHttp = smbShareFileStart(fileName),
         convertStill = smbConvertStill(fileName),
-        saveInto = smbSaveFileInto(fileName),
         uploadSource = TransferLocation(ExplorerWindows.Kind.Smb, sourceId, SmbGateway.joinRelativePath(relativeDir, fileName)),
         listLine = BrowseListLine(
             typeLabel = browseFileExtensionLabel(fileName),
@@ -2880,6 +2858,21 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 nameOf = { it.name },
                             )
                         }
+                        val music = rememberMusicFolder(
+                            onScanning = { scanningMusic = it },
+                            folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
+                            files = files,
+                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            musicMode = effectiveContentMode == BrowseContentMode.Music,
+                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
+                            promotion = { it.promotedMusic },
+                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
+                            enabled = allowRemoteThumbs,
+                            name = { it.name },
+                            source = { imageCoverFor(it) },
+                            size = { it.size },
+                            modified = { it.lastModifiedMs },
+                        )
                         fun picksFor(entries: List<BrowseEntryRemote>): List<FolderPick> = entries.mapNotNull { entry ->
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> dirOverflow(
@@ -2901,24 +2894,9 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     entry.fileName,
                                     entry.size,
                                     entry.lastModifiedMs,
-                                ).toPick()
+                                ).toPick(music.playlistSource(entry))
                             }
                         }
-                        val music = rememberMusicFolder(
-                            onScanning = { scanningMusic = it },
-                            folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
-                            files = files,
-                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
-                            musicMode = effectiveContentMode == BrowseContentMode.Music,
-                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
-                            promotion = { it.promotedMusic },
-                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
-                            enabled = allowRemoteThumbs,
-                            name = { it.name },
-                            source = { imageCoverFor(it) },
-                            size = { it.size },
-                            modified = { it.lastModifiedMs },
-                        )
                         val album = musicAlbum
                         BackHandler(enabled = album != null) { musicAlbum = null }
                         val visibleFiles = files.filterNot { it in music.tracks }
@@ -3332,6 +3310,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             music = music,
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
+                            albumPicks = ::picksFor,
                             directories = dirs,
                             galleries = galleries,
                             videos = videos,

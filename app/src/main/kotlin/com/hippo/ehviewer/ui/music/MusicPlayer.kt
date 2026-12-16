@@ -40,6 +40,7 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.ui.PlaybackFocus
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
+import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -197,6 +198,13 @@ internal class MusicPlayer(
         loadTracks(append, restore = false, history = false) { bookmark.loadTracks() }
     }
 
+    fun playSection(folder: MusicFolder<*>, playlists: Boolean, shuffle: Boolean) {
+        loadTracks(append = false, restore = false, history = false, browser = folder) {
+            val songs = folder.sectionTracks(playlists)
+            if (shuffle) songs.shuffled() else songs
+        }
+    }
+
     fun playPlaylists(playlists: List<MusicBookmark>, shuffle: Boolean) {
         loadTracks(append = false, restore = false, history = false) {
             val tracks = buildList {
@@ -233,7 +241,13 @@ internal class MusicPlayer(
         }
     }
 
-    private fun loadTracks(append: Boolean, restore: Boolean, history: Boolean, load: suspend () -> List<MusicTrack>) {
+    private fun loadTracks(
+        append: Boolean,
+        restore: Boolean,
+        history: Boolean,
+        browser: MusicFolder<*>? = null,
+        load: suspend () -> List<MusicTrack>,
+    ) {
         cancelAlbumLoad()
         loadingAlbum = true
         albumJob = scope.launch {
@@ -253,7 +267,11 @@ internal class MusicPlayer(
                     else -> {
                         albumJob = null
                         val keepHistory = restore && showAlbums
-                        play(tracks, 0, resumeAlbum = history && !append, autoplay = !restore && !append)
+                        if (browser != null) {
+                            playFromBrowser(tracks, 0, browser = browser)
+                        } else {
+                            play(tracks, 0, resumeAlbum = history && !append, autoplay = !restore && !append)
+                        }
                         showAlbums = keepHistory
                     }
                 }
@@ -301,6 +319,29 @@ internal class MusicPlayer(
     fun toggleResumeProgress() {
         resumeProgress = !resumeProgress
         Settings.musicResumeProgress.value = resumeProgress
+    }
+
+    var stopAfter by mutableStateOf(KeepScreenOnMode.OFF)
+        private set
+    private var sleepTimer: Job? = null
+
+    // One timer for the whole session, independent of track changes and the player UI.
+    fun changeStopAfter(mode: KeepScreenOnMode) {
+        sleepTimer?.cancel()
+        sleepTimer = null
+        val timeout = mode.timeoutMs
+        stopAfter = if (timeout == null) KeepScreenOnMode.OFF else mode
+        if (timeout == null) return
+        sleepTimer = scope.launch {
+            delay(timeout)
+            stopAfter = KeepScreenOnMode.OFF
+            sleepTimer = null
+            continuation?.cancel()
+            albumSkip?.cancel()
+            cancelAlbumLoad()
+            if (engine == null) opening?.cancel()
+            pause()
+        }
     }
 
     var afterPlayback by mutableStateOf(AfterPlayback.entries.firstOrNull { it.name == initial[Settings.musicAfterPlayback] } ?: AfterPlayback.Stop)
@@ -420,10 +461,7 @@ internal class MusicPlayer(
     }
 
     private class OutgoingTrack(val player: ExoPlayer, val sources: List<MusicPlaybackSource>) {
-        var timeout: Job? = null
-
         fun release() {
-            timeout?.cancel()
             player.release()
             sources.forEach { it.close() }
         }
@@ -450,6 +488,23 @@ internal class MusicPlayer(
         } while (fraction < 1f)
     }
 
+    // A resumed sink may reuse its clock without a new audio-position event.
+    // On first play give the sink priority over Media3's estimated position.
+    private fun awaitFadeIn(player: ExoPlayer, firstStart: Boolean) {
+        fade?.cancel()
+        fade = scope.launch {
+            val initial = player.currentPosition
+            if (firstStart) delay(250)
+            while (engine === player && player.isPlaying && !pausing) {
+                if (player.currentPosition > initial) {
+                    fadePlayback(player, true)
+                    return@launch
+                }
+                delay(8)
+            }
+        }
+    }
+
     private fun fadePlayback(player: ExoPlayer, play: Boolean, immediate: Boolean = false) {
         fade?.cancel()
         if (!play) finishOutgoing()
@@ -459,7 +514,7 @@ internal class MusicPlayer(
             player.playWhenReady = play
             return
         }
-        if (play && !player.playWhenReady) {
+        if (play && !player.isPlaying) {
             // Start the ramp only when audio actually starts after buffering.
             player.volume = 0f
             player.play()
@@ -468,7 +523,6 @@ internal class MusicPlayer(
         val start = player.volume
         val target = if (play) 1f else 0f
         val previous = outgoing
-        previous?.timeout?.cancel()
         val previousVolume = previous?.player?.volume ?: 0f
         fade = scope.launch {
             rampVolume(if (previous != null) 140f else 70f) { fraction ->
@@ -629,7 +683,7 @@ internal class MusicPlayer(
             val previous = saved?.audioTrack?.let { key -> tracks.indexOfFirst { it.progressKey == key } } ?: -1
             val next = if (resumeAlbum && previous >= 0) previous else start
             val position = if (previous == next) saved?.page?.toLong() ?: 0L else 0L
-            startPlayer(next, position, autoplay)
+            startPlayer(next, position, autoplay, crossfade = autoplay)
             if (folder != null) {
                 val album = withContext(Dispatchers.IO) { folderAlbum(folder, track) }
                 val player = engine ?: return@launch
@@ -856,6 +910,19 @@ internal class MusicPlayer(
         }
     }
 
+    private var albumSkip: Job? = null
+
+    fun skipAlbum(forward: Boolean) {
+        val tracks = queue
+        val start = index
+        albumSkip?.cancel()
+        albumSkip = scope.launch {
+            val target = withContext(Dispatchers.IO) { tracks.adjacentAlbumStart(start, forward) }
+            albumSkip = null
+            if (target != null && queue === tracks && index == start) select(target)
+        }
+    }
+
     fun select(next: Int, position: Long = 0L, play: Boolean = true) {
         if (next !in queue.indices) return
         opening?.cancel()
@@ -866,7 +933,7 @@ internal class MusicPlayer(
         fun finished() = engine === player && !pausing && player.playWhenReady && player.playbackState == Player.STATE_ENDED
         if (!finished()) return
         if (index < queue.lastIndex) {
-            select(index + 1)
+            startPlayer(index + 1, 0L, true)
             return
         }
         val mode = afterPlayback
@@ -877,11 +944,11 @@ internal class MusicPlayer(
             albumJob?.join()
             if (!finished()) return@launch
             if (index < queue.lastIndex) {
-                select(index + 1)
+                startPlayer(index + 1, 0L, true)
                 return@launch
             }
             if (mode == AfterPlayback.Repeat) {
-                select(0)
+                startPlayer(0, 0L, true)
                 return@launch
             }
             val browser = browserFolder
@@ -891,7 +958,7 @@ internal class MusicPlayer(
                 if (!finished()) return@launch
                 if (index < queue.lastIndex || next.isNotEmpty()) {
                     if (index == queue.lastIndex) queue = queue + next
-                    select(index + 1)
+                    startPlayer(index + 1, 0L, true)
                     return@launch
                 }
             }
@@ -912,7 +979,7 @@ internal class MusicPlayer(
                     browserFolder = null
                     queue = queue + tracks
                 }
-                select(index + 1)
+                startPlayer(index + 1, 0L, true)
                 return@launch
             }
         }
@@ -1029,11 +1096,9 @@ internal class MusicPlayer(
             .setWakeMode(if (local) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
             .build()
         engine = player
-        outgoing?.let {
-            // Only the incoming player should manage focus during the overlap.
-            it.player.setAudioAttributes(attributes, false)
-            player.volume = 0f
-        }
+        // Only the incoming player should manage focus during the overlap.
+        outgoing?.player?.setAudioAttributes(attributes, false)
+        if (crossfade && !activeOutput.usesDirect && !activeOutput.usesHost) player.volume = 0f
         player.setAudioAttributes(attributes, true)
         // Claiming the interface can remove the system audio route. Monitor physical
         // detachment instead for the exclusive USB sink.
@@ -1069,6 +1134,7 @@ internal class MusicPlayer(
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
                 if (engine !== player) return
                 audioStarted = true
+                if (player.isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)
                 usbStartup?.cancel()
                 if (usbDirectRequested) android.util.Log.i("UsbDirect", "Audio clock advancing at ${player.currentPosition} ms")
                 if (player.playerError == null && progressJob == null) recordPlayback(player, queue[index])
@@ -1134,7 +1200,7 @@ internal class MusicPlayer(
                         recoverUsb(start)
                     }
                 }
-                if (isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)
+                if (isPlaying && !pausing && player.volume == 0f) awaitFadeIn(player, firstStart = !audioStarted)
                 if (!isPlaying) saveProgress()
             }
 
@@ -1195,10 +1261,13 @@ internal class MusicPlayer(
     }
 
     private fun release(crossfade: Boolean = false) {
+        albumSkip?.cancel()
         val old = engine
-        val overlap = crossfade && !pausing && old?.isPlaying == true && !usbDirectRequested &&
-            !activeOutput.usesDirect && !activeOutput.usesHost && !outputs.preferred.usesDirect && !outputs.preferred.usesHost
-        finishOutgoing()
+        val allowOverlap = crossfade && Settings.musicCrossfade.value
+        val overlap = allowOverlap && !pausing && old?.isPlaying == true && old.volume > 0f &&
+            !activeOutput.usesDirect && !activeOutput.usesHost
+        // A second skip during network buffering should keep the audible player.
+        if (!allowOverlap || overlap) finishOutgoing()
         usbStartup?.cancel()
         usbStartup = null
         continuation?.cancel()
@@ -1221,15 +1290,18 @@ internal class MusicPlayer(
         PlaybackFocus.cancel(engine)
         engine = null
         if (overlap) {
-            val previous = OutgoingTrack(old, remoteSources.values.toList())
-            outgoing = previous
-            // Bound the overlap wait for slow network files or a stalled decoder.
-            previous.timeout = scope.launch {
-                delay(2_000)
-                val volume = old.volume
-                rampVolume(70f) { old.volume = volume * (1f - it) }
-                finishOutgoing()
-            }
+            // Let the current song play until the incoming sink starts, even on slow
+            // networks. Never let the outgoing player advance to its preloaded item.
+            old.pauseAtEndOfMediaItems = true
+            outgoing = OutgoingTrack(old, remoteSources.values.toList())
+            old.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (outgoing?.player !== player || (player.playWhenReady && player.playerError == null && player.playbackState != Player.STATE_ENDED)) return
+                    android.os.Handler(player.applicationLooper).post {
+                        if (outgoing?.player === player) finishOutgoing()
+                    }
+                }
+            })
         } else {
             old?.release()
             remoteSources.values.forEach { it.close() }
@@ -1242,11 +1314,12 @@ internal class MusicPlayer(
 
     fun clearPlaylist() {
         saveSession(show = visible, cleared = true)
+        expanded = false
         stopQueue()
-        showAlbums = true
     }
 
     private fun stopQueue() {
+        changeStopAfter(KeepScreenOnMode.OFF)
         hidePreview()
         confirmedHost = null
         cancelAlbumLoad()

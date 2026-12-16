@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,12 +36,42 @@ import androidx.compose.ui.unit.dp
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.screen.ExplorerPathRow
+import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Resolve playlist contents only after an action is chosen, including for Select all. */
+class PlaylistSource internal constructor(internal val load: suspend () -> List<MusicTrack>)
+
+internal suspend fun List<PlaylistSource>.playlistTracks(): List<MusicTrack> = flatMap { source ->
+    currentCoroutineContext().ensureActive()
+    source.load()
+}.newPlaylistTracks(emptyList())
+
+@Composable
+internal fun PlaylistMenuItems(source: PlaylistSource, dismiss: () -> Unit) {
+    val explorer = LocalExplorerPanel.current
+    val player = LocalMusicPlayer.current
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.music_add_to_playlist)) },
+        onClick = {
+            dismiss()
+            explorer.addToPlaylist(source.load)
+        },
+    )
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.music_create_playlist)) },
+        enabled = !player.savingPlaylist,
+        onClick = {
+            dismiss()
+            player.saveNewPlaylist(source.load)
+        },
+    )
+}
 
 @Composable
 internal fun PlaylistPicker(load: suspend () -> List<MusicTrack>, tablet: Boolean, close: () -> Unit) {

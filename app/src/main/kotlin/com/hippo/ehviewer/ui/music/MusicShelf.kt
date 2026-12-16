@@ -315,8 +315,7 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
     val rows = rememberMusicShelf()
     val playlists = rows.filterNot { it.artist }
     val playable = playlists.any { it.songs?.isEmpty() != true }
-    var selected by remember { mutableStateOf<MusicBookmark?>(null) }
-    val scope = rememberCoroutineScope()
+    val edit = rememberMusicBookmarkEditor(player)
     val layout = GalleryGridDefaults.listLayout()
     val tablet = layout.capReaderSheet && layout.columns > 1
     val itemStyle = explorerItemStyle(tablet)
@@ -352,10 +351,10 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
                                 } else if (openFolder != null) {
                                     openFolder(row.folderTarget())
                                 } else {
-                                    selected = row
+                                    edit(row)
                                 }
                             },
-                            onLongClick = if (row.artist) ({ selected = row }) else null,
+                            onLongClick = if (row.artist) ({ edit(row) }) else null,
                         ).padding(horizontal = 8.dp, vertical = if (artist) 10.dp else 4.dp),
                     ) {
                         Text(row.name, style = itemStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -374,7 +373,7 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
                         IconButton({ player.loadBookmark(row, append = true) }, MusicListActionSize) {
                             Icon(Icons.Default.Queue, stringResource(R.string.music_add_playlist), Modifier.size(itemIconSize * 1.15f))
                         }
-                        IconButton({ selected = row }, MusicListActionSize) {
+                        IconButton({ edit(row) }, MusicListActionSize) {
                             Icon(Icons.Default.Edit, stringResource(R.string.music_edit_playlist), Modifier.size(itemIconSize))
                         }
                     }
@@ -382,6 +381,12 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
             }
         }
     }
+}
+
+@Composable
+internal fun rememberMusicBookmarkEditor(player: MusicPlayer): (MusicBookmark) -> Unit {
+    var selected by remember { mutableStateOf<MusicBookmark?>(null) }
+    val scope = rememberCoroutineScope()
     selected?.let { bookmark ->
         MusicBookmarkDialog(bookmark, player.queue, close = { selected = null }, play = { tracks, index ->
             selected = null
@@ -391,6 +396,7 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
             scope.launch { player.appendTracks(tracks) }
         })
     }
+    return { selected = it }
 }
 
 @Composable

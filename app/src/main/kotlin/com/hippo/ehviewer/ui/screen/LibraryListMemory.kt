@@ -57,11 +57,16 @@ internal object LibraryListMemory {
     ): LibraryListBuild {
         peek(raw, key)?.let { return it }
         val (visible, hasGalleries, hasVideos) = visibleFacts(raw)
-        val items = buildShownLibraryItems(visible, key, history)
+        fun rows(section: LibrarySection) = if (key.section == section || key.includeBoth) {
+            buildShownLibraryItems(visible, key.copy(section = section), history)
+        } else {
+            emptyList()
+        }
         val built = LibraryListBuild(
             raw = raw,
             key = key,
-            items = items,
+            photos = rows(LibrarySection.Galleries),
+            videos = rows(LibrarySection.Videos),
             visible = visible,
             hasGalleries = hasGalleries,
             hasVideos = hasVideos,
@@ -120,6 +125,7 @@ internal data class LibraryListKey(
     val videoMode: LibraryVideoMode,
     val photoMode: LibraryPhotoMode,
     val historyEpoch: Int,
+    val includeBoth: Boolean = false,
 ) {
     fun sameView(other: LibraryListKey): Boolean = copy(historyEpoch = 0) == other.copy(historyEpoch = 0)
 }
@@ -127,11 +133,14 @@ internal data class LibraryListKey(
 internal data class LibraryListBuild(
     val raw: List<LocalGalleryEntity>,
     val key: LibraryListKey,
-    val items: List<LocalGalleryEntity>,
+    val photos: List<LocalGalleryEntity>,
+    val videos: List<LocalGalleryEntity>,
     val visible: List<LocalGalleryEntity>,
     val hasGalleries: Boolean,
     val hasVideos: Boolean,
-)
+) {
+    val items get() = if (key.section == LibrarySection.Videos) videos else photos
+}
 
 internal fun buildShownLibraryItems(
     visible: List<LocalGalleryEntity>,

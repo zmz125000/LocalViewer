@@ -42,14 +42,15 @@ fun SpinnerChoice(
 ) {
     val value by field
     var dropdown by remember { mutableStateOf(false) }
-    val data = remember { entries zip values }
+    val data = entries zip values
+    val selected = data.firstOrNull { it.second == value } ?: data.firstOrNull() ?: return
     Row(
         modifier = Modifier.fillMaxWidth().height(48.dp).clickable { dropdown = true }.padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = title, modifier = Modifier.weight(0.5f), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(modifier = Modifier.weight(0.5f)) {
-            Text(text = data.firstNotNullOf { (k, v) -> k.takeIf { v == value } }, modifier = Modifier.weight(1f))
+            Text(text = selected.first, modifier = Modifier.weight(1f))
             Icon(
                 imageVector = Icons.Default.KeyboardArrowDown,
                 contentDescription = null,
@@ -65,7 +66,7 @@ fun SpinnerChoice(
                         },
                         modifier = Modifier.width(192.dp),
                         leadingIcon = {
-                            if (value == v) {
+                            if (selected.second == v) {
                                 Icon(imageVector = Icons.Default.Check, contentDescription = null)
                             }
                         },
