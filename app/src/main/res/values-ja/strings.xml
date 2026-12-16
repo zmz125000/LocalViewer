@@ -61,6 +61,7 @@
     <string name="music_system">システム音声出力</string>
     <string name="music_float">ハイレゾ · 浮動小数点 PCM</string>
     <string name="music_usb">USB DAC · 浮動小数点 PCM を優先</string>
+    <string name="music_output_device">音声出力デバイス</string>
     <string name="music_audio_output">音声出力</string>
     <string name="music_usb_host_pcm">USB ホストドライバー · PCM</string>
     <string name="music_usb_host">USB ホストドライバー · PCM / DoP</string>

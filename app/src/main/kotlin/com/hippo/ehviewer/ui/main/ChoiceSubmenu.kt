@@ -22,6 +22,7 @@ internal fun <T> ChoiceSubmenu(
     choices: Iterable<T>,
     label: @Composable (T) -> String,
     enabled: (T) -> Boolean = { true },
+    header: @Composable (() -> Unit)? = null,
     onSelect: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -36,6 +37,7 @@ internal fun <T> ChoiceSubmenu(
             onClick = { expanded = true },
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            header?.invoke()
             choices.forEach { choice ->
                 DropdownMenuItem(
                     text = { Text(label(choice)) },

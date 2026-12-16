@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.music
 
+import android.media.MediaRouter2
 import android.os.Build
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
@@ -79,6 +80,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.dismiss
@@ -634,6 +636,11 @@ private fun PlayerSettings(player: MusicPlayer) {
                 choices = MusicOutput.entries,
                 label = { stringResource(it.label) },
                 enabled = { !it.usesDirect || Build.VERSION.SDK_INT >= 34 },
+                header = {
+                    if (Build.VERSION.SDK_INT >= 34 && !player.output.usesUsb) {
+                        SystemOutputDevice { options = false }
+                    }
+                },
                 onSelect = player::changeOutput,
             )
             ChoiceSubmenu(
@@ -685,4 +692,35 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_clear, false) { confirm = true }
         }
     }
+}
+
+@androidx.annotation.RequiresApi(34)
+@Composable
+private fun SystemOutputDevice(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val router = remember(context) { MediaRouter2.getInstance(context) }
+    fun routeName() = router.systemController.selectedRoutes.joinToString { it.name }
+    var device by remember(router) { mutableStateOf(routeName()) }
+    DisposableEffect(router) {
+        val callback = object : MediaRouter2.ControllerCallback() {
+            override fun onControllerUpdated(controller: MediaRouter2.RoutingController) {
+                device = routeName()
+            }
+        }
+        router.registerControllerCallback(context.mainExecutor, callback)
+        onDispose { router.unregisterControllerCallback(callback) }
+    }
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(stringResource(R.string.music_output_device))
+                if (device.isNotBlank()) {
+                    Text(device, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+        onClick = {
+            if (router.showSystemOutputSwitcher()) onDismiss()
+        },
+    )
 }

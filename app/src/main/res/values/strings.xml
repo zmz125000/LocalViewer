@@ -63,6 +63,7 @@
     <string name="music_system">System audio</string>
     <string name="music_float">High resolution · Float PCM</string>
     <string name="music_usb">USB DAC · Prefer float PCM</string>
+    <string name="music_output_device">Audio output device</string>
     <string name="music_audio_output">Audio output</string>
     <string name="music_usb_host_pcm">USB Host driver · PCM</string>
     <string name="music_usb_host">USB Host driver · PCM / DoP</string>

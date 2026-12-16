@@ -61,6 +61,7 @@
     <string name="music_system">系统音频输出</string>
     <string name="music_float">高解析度 · 浮点 PCM</string>
     <string name="music_usb">USB DAC · 优先使用浮点 PCM</string>
+    <string name="music_output_device">音频输出设备</string>
     <string name="music_audio_output">音频输出</string>
     <string name="music_usb_host_pcm">USB 主机驱动 · PCM</string>
     <string name="music_usb_host">USB 主机驱动 · PCM / DoP</string>
