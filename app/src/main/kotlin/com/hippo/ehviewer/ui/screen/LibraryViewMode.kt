@@ -66,6 +66,26 @@ enum class LibrarySortMode(val prefValue: Int) {
     }
 }
 
+internal enum class ArtistAction(val label: Int) {
+    Artist(com.hippo.ehviewer.R.string.music_sort_artist),
+    Play(R.string.browse_play),
+    Shuffle(com.hippo.ehviewer.R.string.music_shuffle),
+}
+
+internal enum class ArtistOpenActions(val tap: ArtistAction, val hold: ArtistAction) {
+    ArtistPlay(ArtistAction.Artist, ArtistAction.Play),
+    ArtistShuffle(ArtistAction.Artist, ArtistAction.Shuffle),
+    PlayArtist(ArtistAction.Play, ArtistAction.Artist),
+    PlayShuffle(ArtistAction.Play, ArtistAction.Shuffle),
+    ShuffleArtist(ArtistAction.Shuffle, ArtistAction.Artist),
+    ShufflePlay(ArtistAction.Shuffle, ArtistAction.Play),
+    ;
+
+    companion object {
+        fun fromPref(value: Int) = entries.getOrNull(value) ?: ArtistPlay
+    }
+}
+
 internal enum class LibraryQuickButtons(val pref: Int, val label: Int) {
     Off(0, R.string.settings_square_grid_off),
     Loops(1, R.string.library_photo_all),
@@ -453,6 +473,7 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var startup by Settings.libraryStartupMode.asMutableState()
     var quickButtons by Settings.libraryQuickButtons.asMutableState()
+    var artistActions by Settings.libraryArtistOpenActions.asMutableState()
     var videoPreview by Settings.libraryShowVideo.asMutableState()
     var videoExpanded by Settings.libraryVideoExpanded.asMutableState()
     var photoPreview by Settings.libraryShowPhoto.asMutableState()
@@ -622,6 +643,13 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                 choices = LibraryQuickButtons.entries,
                 label = { stringResource(it.label) },
                 onSelect = { quickButtons = it.pref },
+            )
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_artist_open_actions),
+                selected = ArtistOpenActions.fromPref(artistActions),
+                choices = ArtistOpenActions.entries,
+                label = { "${stringResource(it.tap.label)} / ${stringResource(it.hold.label)}" },
+                onSelect = { artistActions = it.ordinal },
             )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.browse_menu_photo_grid),

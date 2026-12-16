@@ -663,7 +663,7 @@ private fun LibraryMusicContent(
             if (artistIndex) {
                 items(visibleArtists, key = { "artist:${it.first}" }) { (id, name) ->
                     Box(if (animateItems) Modifier.animateItem() else Modifier) {
-                        LibraryArtistCell(index, id, name, grid) { onOpenArtist(id) }
+                        LibraryArtistCell(index, id, name, grid, entries) { onOpenArtist(id) }
                     }
                 }
                 return@FastScrollLazyVerticalGrid
@@ -699,13 +699,30 @@ private fun rememberArtistCover(albums: List<MusicTrack>): BrowseCover? {
 }
 
 @Composable
-internal fun LibraryArtistCell(index: LibraryMusicIndex, id: String, name: String, grid: Boolean, open: () -> Unit) {
+internal fun LibraryArtistCell(
+    index: LibraryMusicIndex,
+    id: String,
+    name: String,
+    grid: Boolean,
+    entries: List<LibraryMusicRow> = index.entries,
+    open: () -> Unit,
+) {
     val cover = rememberArtistCover(index.covers.getValue(id))
+    val player = LocalMusicPlayer.current
+    val actions by Settings.libraryArtistOpenActions.collectAsState { ArtistOpenActions.fromPref(it) }
+    fun perform(action: ArtistAction) {
+        when (action) {
+            ArtistAction.Artist -> open()
+            ArtistAction.Play, ArtistAction.Shuffle -> index.play(player, action == ArtistAction.Shuffle, entries.filter { it.key.artistId == id })
+        }
+    }
+    val tap = { perform(actions.tap) }
+    val hold = { perform(actions.hold) }
     if (grid) {
-        BrowseDirectoryGridItem(name, onClick = open, cover = cover, showFolderThumb = true)
+        BrowseDirectoryGridItem(name, onClick = tap, onLongClick = hold, cover = cover, showFolderThumb = true)
     } else {
         BrowseFolderGalleryRow(
-            name, pageCount = 0, onClick = open, cover = cover, showPages = false,
+            name, pageCount = 0, onClick = tap, onLongClick = hold, cover = cover, showPages = false,
             typeLabel = stringResource(R.string.music_sort_artist),
         )
     }

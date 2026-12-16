@@ -14,6 +14,13 @@ import org.junit.Test
 
 class LibraryMusicTest {
     @Test
+    fun artistGesturesOfferEveryDistinctPair() {
+        val pairs = ArtistAction.entries.flatMap { tap -> ArtistAction.entries.filter { it != tap }.map { tap to it } }
+        assertEquals(pairs, ArtistOpenActions.entries.map { it.tap to it.hold })
+        assertEquals(ArtistOpenActions.ArtistPlay, ArtistOpenActions.fromPref(0))
+    }
+
+    @Test
     fun lastOpenedUsesAnyAlbumTrackAndPreservesTiesAndDateSort() {
         fun album(name: String, modified: Long): LibraryMusicRow {
             val files = listOf("1.flac", "2.flac").map {

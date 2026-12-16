@@ -56,6 +56,7 @@
     <string name="library_startup_photo">相片</string>
     <string name="library_last_used">上次使用</string>
     <string name="library_quick_buttons">顯示快捷按鈕</string>
+    <string name="library_artist_open_actions">演出者開啟動作</string>
     <string name="music_title">音樂</string>
     <string name="music_system">系統音訊輸出</string>
     <string name="music_float">高解析度 · 浮點 PCM</string>

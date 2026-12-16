@@ -58,6 +58,7 @@
     <string name="library_startup_photo">Photo</string>
     <string name="library_last_used">Last used</string>
     <string name="library_quick_buttons">Show quick buttons</string>
+    <string name="library_artist_open_actions">Artist open actions</string>
     <string name="music_title">Music</string>
     <string name="music_system">System audio</string>
     <string name="music_float">High resolution · Float PCM</string>

@@ -508,16 +508,23 @@ private fun HistoryOverflowEnv.openWith(info: GalleryEntity) {
     openExternal(info, asFile = true, usePreferred = false)
 }
 
+private suspend fun LocalHistoryTarget.externalPath(): String? = when (this) {
+    is LocalHistoryTarget.LocalFile -> path
+    is LocalHistoryTarget.LocalArchive -> path
+    is LocalHistoryTarget.LibraryGallery -> LocalLibrary.loadGallery(galleryId)?.contentPath
+    else -> null
+}
+
 private fun HistoryOverflowEnv.externalPlayer(info: GalleryEntity) {
     val name = historyDisplayName(info)
     if (isPdfFileName(name)) {
         io {
             try {
                 when (val target = LocalHistory.parse(info)) {
-                    is LocalHistoryTarget.LocalArchive ->
-                        OpenPdfExternally.openLocal(context, target.path, displayName = name)
-                    is LocalHistoryTarget.LocalFile ->
-                        OpenPdfExternally.openLocal(context, target.path, displayName = name)
+                    is LocalHistoryTarget.LocalArchive, is LocalHistoryTarget.LocalFile, is LocalHistoryTarget.LibraryGallery -> {
+                        val path = readableHistorySource(context, target.externalPath()) ?: return@io
+                        OpenPdfExternally.openLocal(context, path, displayName = name)
+                    }
                     is LocalHistoryTarget.SmbStreamArchive ->
                         OpenPdfExternally.openSmb(context, target.sourceId, target.remotePath, displayName = name)
                     is LocalHistoryTarget.SmbFile ->
@@ -526,10 +533,6 @@ private fun HistoryOverflowEnv.externalPlayer(info: GalleryEntity) {
                         OpenPdfExternally.openWebDav(context, target.sourceId, target.remotePath, displayName = name)
                     is LocalHistoryTarget.WebDavFile ->
                         OpenPdfExternally.openWebDav(context, target.sourceId, target.remotePath, displayName = name)
-                    is LocalHistoryTarget.LibraryGallery -> {
-                        val local = LocalLibrary.loadGallery(target.galleryId) ?: return@io
-                        OpenPdfExternally.openLocal(context, local.contentPath, displayName = name)
-                    }
                     else -> openExternal(info, asFile = false, usePreferred = true)
                 }
             } catch (e: Throwable) {
@@ -680,22 +683,17 @@ private fun HistoryOverflowEnv.openExternal(
     io {
         try {
             when (val target = LocalHistory.parse(info)) {
-                is LocalHistoryTarget.LocalArchive -> OpenFileExternally.openLocal(
-                    context,
-                    target.path,
-                    displayName = name,
-                    mimeType = mime,
-                    asFile = asFile,
-                    usePreferredPlayer = usePreferred,
-                )
-                is LocalHistoryTarget.LocalFile -> OpenFileExternally.openLocal(
-                    context,
-                    target.path,
-                    displayName = name,
-                    mimeType = mime,
-                    asFile = asFile,
-                    usePreferredPlayer = usePreferred,
-                )
+                is LocalHistoryTarget.LocalArchive, is LocalHistoryTarget.LocalFile, is LocalHistoryTarget.LibraryGallery -> {
+                    val path = readableHistorySource(context, target.externalPath()) ?: return@io
+                    OpenFileExternally.openLocal(
+                        context,
+                        path,
+                        displayName = name,
+                        mimeType = mime,
+                        asFile = asFile,
+                        usePreferredPlayer = usePreferred,
+                    )
+                }
                 is LocalHistoryTarget.SmbStreamArchive -> OpenFileExternally.openSmb(
                     context,
                     target.sourceId,
@@ -732,17 +730,6 @@ private fun HistoryOverflowEnv.openExternal(
                     asFile = asFile,
                     usePreferredPlayer = usePreferred,
                 )
-                is LocalHistoryTarget.LibraryGallery -> {
-                    val local = LocalLibrary.loadGallery(target.galleryId) ?: return@io
-                    OpenFileExternally.openLocal(
-                        context,
-                        local.contentPath,
-                        displayName = name,
-                        mimeType = mime,
-                        asFile = asFile,
-                        usePreferredPlayer = usePreferred,
-                    )
-                }
                 else -> Unit
             }
         } catch (e: Throwable) {
@@ -794,13 +781,10 @@ private fun HistoryOverflowEnv.openHtml(info: GalleryEntity, incognito: Boolean)
     io {
         try {
             when (val target = LocalHistory.parse(info)) {
-                is LocalHistoryTarget.LocalFile -> OpenFileExternally.openLocalHtml(
-                    context,
-                    target.path,
-                    name,
-                    mime,
-                    incognito,
-                )
+                is LocalHistoryTarget.LocalFile -> {
+                    readableHistorySource(context, target.path) ?: return@io
+                    OpenFileExternally.openLocalHtml(context, target.path, name, mime, incognito)
+                }
                 is LocalHistoryTarget.SmbFile -> OpenFileExternally.openSmbHtml(
                     context,
                     target.sourceId,

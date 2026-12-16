@@ -56,6 +56,7 @@
     <string name="library_startup_photo">写真</string>
     <string name="library_last_used">前回使用したモード</string>
     <string name="library_quick_buttons">クイックボタンを表示</string>
+    <string name="library_artist_open_actions">アーティストを開く操作</string>
     <string name="music_title">音楽</string>
     <string name="music_system">システム音声出力</string>
     <string name="music_float">ハイレゾ · 浮動小数点 PCM</string>
