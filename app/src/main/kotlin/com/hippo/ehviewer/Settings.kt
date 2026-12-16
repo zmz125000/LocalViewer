@@ -804,7 +804,7 @@ object Settings : DataStorePreferences(null) {
     val librarySection = intPref("library_section", 0)
 
     /**
-     * History file/gallery filter: 0 = media (default), 1 = documents.
+     * HistorySection preference. Default (0) and Ebook (1) retain the original values.
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
      * nav swaps the two lists when [historyListingMode] is not Omni.
      */
@@ -1220,7 +1220,7 @@ object Settings : DataStorePreferences(null) {
 
     internal val musicDock = boolPref("music_dock", false)
     internal val musicShowInReader = boolPref("music_show_in_reader", true)
-    internal val musicAutoDock = boolPref("music_auto_dock", true)
+    internal val musicAutoDock = boolPref("music_auto_dock", false)
     internal val musicBackground = boolPref("music_background", true)
     internal val musicPauseForVideo = boolPref("music_pause_for_video", true)
     internal val musicCrossfade = boolPref("music_crossfade", true)
@@ -1240,6 +1240,7 @@ object Settings : DataStorePreferences(null) {
     internal val musicSkipNativeWarning = boolPref("music_skip_native_warning", false)
     internal val musicSkipDirectDopWarning = boolPref("music_skip_direct_dop_warning", false)
     internal val musicSkipDopWarning = boolPref("music_skip_dop_warning", false)
+    internal val musicDopVolume = boolPref("music_dop_volume", false)
     internal val musicOutput = stringPref("music_output", "System")
     internal val musicFallbackOutput = stringPref("music_fallback_output", "System")
 

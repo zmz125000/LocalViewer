@@ -888,22 +888,23 @@ internal suspend fun openMusicFolder(
     target: LocalHistoryTarget,
     fromHistory: Boolean,
     fromLibrary: Boolean,
+    backToUpper: Boolean = false,
 ): Boolean {
     when (target) {
         is LocalHistoryTarget.LocalBrowseFolder -> {
             val root = withIOContext { LocalLibrary.loadRoot(target.rootId) } ?: return false
             val path = LocalLibrary.rootPath(root) ?: return false
-            openLocalBrowseDir(root.id, root.displayName, path, target.relativePath, root.prefersMediaStore, fromHistory, fromLibrary)
+            openLocalBrowseDir(root.id, root.displayName, path, target.relativePath, root.prefersMediaStore, fromHistory, fromLibrary, backToUpper = backToUpper)
         }
         is LocalHistoryTarget.SmbBrowseFolder -> {
             val source = withIOContext { SmbRepository.load(target.sourceId) } ?: return false
-            openSmbBrowseDir(source.id, target.relativePath, fromHistory, fromLibrary)
+            openSmbBrowseDir(source.id, target.relativePath, fromHistory, fromLibrary, backToUpper = backToUpper)
         }
         is LocalHistoryTarget.WebDavBrowseFolder -> {
             val source = withIOContext { WebDavRepository.load(target.sourceId) } ?: return false
-            openWebDavBrowseDir(source.id, target.relativePath, fromHistory, fromLibrary)
+            openWebDavBrowseDir(source.id, target.relativePath, fromHistory, fromLibrary, backToUpper = backToUpper)
         }
-        else -> return openFileParent(target, fromHistory, fromLibrary)
+        else -> return openFileParent(target, fromHistory, fromLibrary, backToUpper = backToUpper)
     }
     return true
 }
@@ -913,6 +914,7 @@ internal suspend fun openFileParent(
     target: LocalHistoryTarget,
     fromHistory: Boolean,
     fromLibrary: Boolean,
+    backToUpper: Boolean = false,
 ): Boolean {
     when (target) {
         is LocalHistoryTarget.LocalFile -> {
@@ -926,15 +928,16 @@ internal suspend fun openFileParent(
                 preferMediaStore = prefers,
                 fromHistory = fromHistory,
                 fromLibrary = fromLibrary,
+                backToUpper = backToUpper,
             )
         }
         is LocalHistoryTarget.SmbFile -> {
             val source = withIOContext { SmbRepository.load(target.sourceId) } ?: return false
-            openSmbBrowseDir(source.id, parentRelativeOfFile(target.remotePath), fromHistory, fromLibrary)
+            openSmbBrowseDir(source.id, parentRelativeOfFile(target.remotePath), fromHistory, fromLibrary, backToUpper = backToUpper)
         }
         is LocalHistoryTarget.WebDavFile -> {
             val source = withIOContext { WebDavRepository.load(target.sourceId) } ?: return false
-            openWebDavBrowseDir(source.id, parentRelativeOfFile(target.remotePath), fromHistory, fromLibrary)
+            openWebDavBrowseDir(source.id, parentRelativeOfFile(target.remotePath), fromHistory, fromLibrary, backToUpper = backToUpper)
         }
         else -> return false
     }

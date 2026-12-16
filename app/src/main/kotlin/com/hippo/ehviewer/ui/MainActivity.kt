@@ -172,6 +172,7 @@ import com.hippo.ehviewer.ui.main.sharedUploadFiles
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.LocalOpenMusicFolder
 import com.hippo.ehviewer.ui.music.MiniPlayer
+import com.hippo.ehviewer.ui.music.MusicFolderOpener
 import com.hippo.ehviewer.ui.music.MusicScanSnackbar
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
@@ -842,13 +843,14 @@ class MainActivity : AppCompatActivity() {
                 LocalWindowSizeClass provides windowSizeClass,
                 LocalShowNavShortcutFab provides showNavShortcutFab,
                 LocalMusicPlayer provides musicPlayer,
-                LocalOpenMusicFolder provides { target ->
+                LocalOpenMusicFolder provides MusicFolderOpener { target, backToUpper ->
                     if (musicPlayer.docked) explorerPanel.close()
                     musicPlayer.expanded = false
                     scope.launch {
                         val opened = with(navigator) {
                             openMusicFolder(
                                 target,
+                                backToUpper = backToUpper,
                                 fromHistory = selectedTab == HistoryScreenDestination,
                                 fromLibrary = selectedTab == LibraryScreenDestination,
                             )

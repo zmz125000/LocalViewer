@@ -353,7 +353,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                             interactionSource = null,
                             indication = null,
                             onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
-                            onLongClick = openFolder?.let { open -> { open(track.folderTarget()) } },
+                            onLongClick = openFolder?.let { opener -> { opener.open(track.folderTarget(), backToUpper = true) } },
                             onClick = {
                                 player.showAlbums = false
                                 player.expanded = !expanded
@@ -554,7 +554,7 @@ internal fun UsbHostWarning(player: MusicPlayer) {
             Column {
                 val warning = when (output) {
                     MusicOutput.UsbNative -> R.string.music_usb_native_warning
-                    MusicOutput.UsbHost -> R.string.music_usb_host_warning
+                    MusicOutput.UsbHost -> if (Settings.musicDopVolume.value) R.string.music_usb_host_warning else R.string.music_usb_unity_warning
                     MusicOutput.UsbDirectDop -> R.string.music_direct_dop_warning
                     else -> R.string.music_usb_pcm_warning
                 }
@@ -579,6 +579,12 @@ private enum class PlayerList { Queue, History, Music }
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
     var options by remember { mutableStateOf(false) }
+    if (options) {
+        DisposableEffect(player) {
+            player.settingsOpen = true
+            onDispose { player.settingsOpen = false }
+        }
+    }
     var confirm by remember { mutableStateOf(false) }
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     fun toggleDocking(change: () -> Unit) {
@@ -675,6 +681,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             )
             var startupVolume by Settings.musicDacStartupVolume.asMutableState()
             option(R.string.music_dac_startup_volume, startupVolume) { startupVolume = !startupVolume }
+            var dopVolume by Settings.musicDopVolume.asMutableState()
+            option(R.string.music_dop_volume, dopVolume) { dopVolume = !dopVolume }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             var historyGrid by Settings.musicHistoryGrid.asMutableState()
             option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }
