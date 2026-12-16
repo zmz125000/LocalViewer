@@ -254,6 +254,26 @@ class HistoryFilterTest {
         assertNull(HistoryListMemory.display(emptyList(), key))
     }
 
+    @Test
+    fun historyButtonsFilterFilesAndKeepFolderPins() {
+        val folder = item(LOCAL_BROWSE_TOKEN, "Folder", "/Folder")
+        val files = mapOf(
+            HistorySection.Gallery to item(LOCAL_ARCHIVE_TOKEN, "pack.cbz", "/pack.cbz"),
+            HistorySection.Video to item(LOCAL_FILE_TOKEN, "clip.mp4", "/clip.mp4"),
+            HistorySection.Music to item(LOCAL_FILE_TOKEN, "Album", "/song.flac", com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC),
+            HistorySection.File to item(LOCAL_FILE_TOKEN, "app.apk", "/app.apk"),
+            HistorySection.Documents to item(LOCAL_FILE_TOKEN, "book.pdf", "/book.pdf"),
+        )
+        val rows = listOf(folder) + files.values
+        for ((section, file) in files) {
+            val result = buildHistoryList(rows, HistoryListKey("", section, HistoryListingMode.Pdf))
+            assertEquals(listOf(folder), result.directories)
+            assertEquals(listOf(file), result.shownFiles)
+        }
+        assertEquals(files.values.toList(), filterHistoryFileItems(files.values.toList(), HistorySection.All))
+        assertEquals(files.values.toList().dropLast(1), filterHistoryFileItems(files.values.toList(), HistorySection.Media))
+    }
+
     private fun item(token: String, title: String, uploader: String, category: Int = 0) = BaseGalleryInfo(
         gid = title.hashCode().toLong(),
         token = token,

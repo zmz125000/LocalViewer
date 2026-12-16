@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.ui.player.StereoMix
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -55,6 +56,7 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
     private var connection: UsbDeviceConnection? = null
     private val claimed = mutableListOf<UsbInterface>()
     private val powerStates = mutableMapOf<Int, Byte>()
+    private var dopVolume: UsbHardwareVolume? = null
     private var handle = 0L
     private lateinit var format: Format
     private var listener: AudioSink.Listener? = null
@@ -241,7 +243,12 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
                     else -> "CLK #${profile.clock}"
                 }
                 status.description = "${device.productName} · $kind · ${format.sampleRate} Hz · $clock"
-                status.volume = UsbHardwareVolume.open(usb, device, profile)
+                if (dop && !Settings.musicDopVolume.value) {
+                    dopVolume = UsbHardwareVolume.openDop(usb, profile)
+                    if (dopVolume != null) status.description += " · 0 dB"
+                } else {
+                    status.volume = UsbHardwareVolume.open(usb, device, profile)
+                }
                 UsbIso.play(handle, playing)
                 return
             }
@@ -325,6 +332,9 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
         if (handle != 0L) UsbIso.close(handle)
         handle = 0
         connection?.let { usb ->
+            // Restore before deactivating the streaming interface, while controls are available.
+            runCatching { dopVolume?.restoreDop() }.onFailure { Log.w("UsbHost", "DoP volume restore failed", it) }
+            dopVolume = null
             for (i in claimed.asReversed()) {
                 if (i.alternateSetting != 0) {
                     (0 until device.interfaceCount).map(device::getInterface).firstOrNull { it.id == i.id && it.alternateSetting == 0 }?.let(usb::setInterface)

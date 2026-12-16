@@ -64,7 +64,7 @@ internal fun AlbumHistoryList(
         indication = if (grid) null else LocalIndication.current,
         onClick = { player.loadAlbum(album) },
         onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
-        onLongClick = openFolder?.let { open -> { open(LocalHistory.parse(album)) } },
+        onLongClick = openFolder?.let { opener -> { opener.open(LocalHistory.parse(album), backToUpper = true) } },
     )
 
     Column(modifier) {
