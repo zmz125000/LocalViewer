@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
@@ -172,6 +173,8 @@ import com.hippo.ehviewer.ui.main.libraryCaptionMaxLines
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
 import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
+import com.hippo.ehviewer.ui.music.MusicAlbum
+import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.navToLocalFolderReader
 import com.hippo.ehviewer.ui.navToLocalImageListReader
 import com.hippo.ehviewer.ui.navToLocalZipFolderReader
@@ -202,7 +205,15 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val context = LocalContext.current
     val snackbarHostState = LocalSnackBarHostState.current
     val explorer = LocalExplorerPanel.current
-    var showMusic by rememberSaveable { mutableStateOf(false) }
+    var showMusic by rememberSaveable {
+        val startup = LibraryStartupMode.fromPref(Settings.libraryStartupMode.value)
+        mutableStateOf(startup.opensMusic(Settings.libraryLastMusic.value))
+    }
+    var initialArtist by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(showMusic) {
+        Settings.libraryLastMusic.value = showMusic
+        if (!showMusic) initialArtist = null
+    }
     val title = stringResource(if (showMusic) com.hippo.ehviewer.R.string.music_title else R.string.library)
     val allPhotosTitle = stringResource(R.string.library_photo_all)
     val hint = stringResource(R.string.search_bar_hint, title)
@@ -351,7 +362,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
     val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
-    val musicCatalog = rememberMusicCatalog(showMusic, roots, rootsLoaded, scanHiddenFiles, manualHiddenItems)
+    val showMusicStrip by Settings.libraryShowMusic.collectAsState()
+    val showArtistStrip by Settings.libraryShowArtists.collectAsState()
+    val groupByAlbum by Settings.libraryGroupByAlbum.collectAsState()
+    val previews = (showMusicStrip || showArtistStrip) && keyword.isBlank()
+    val musicCatalog = rememberMusicCatalog(showMusic || previews, roots, rootsLoaded, scanHiddenFiles, manualHiddenItems)
+    val previewIndex = if (previews && !showMusic) rememberLibraryMusicIndex(musicCatalog, groupByAlbum) else null
+    var previewAlbum by remember(previewIndex) { mutableStateOf<MusicAlbum?>(null) }
     val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
         manualHiddenItems
     } else {
@@ -514,7 +531,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val libraryShowFavorites by Settings.libraryShowFavorites.collectAsState()
     // Hide favourites section while filtering, or when the menu toggle is off.
     val showFavorites = libraryShowFavorites && keyword.isBlank() && favorites.isNotEmpty()
-    val showSectionHeader = showFavorites || hasGalleries || hasVideos
+    val showSectionHeader = showFavorites || hasGalleries || hasVideos || previewIndex?.entries?.isNotEmpty() == true
     val sectionHeaderText = if (librarySection == LibrarySection.Videos) {
         stringResource(R.string.browse_videos)
     } else {
@@ -1005,52 +1022,30 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val libraryShowRecent by Settings.libraryShowRecent.collectAsState()
     val libraryRecentExpanded by Settings.libraryRecentExpanded.collectAsState()
     val libraryFavoritesExpanded by Settings.libraryFavoritesExpanded.collectAsState()
-    val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(
-        "library-screen",
-        libraryRecentExpanded,
-    )
-    val (favoritesPreviewExpanded, setFavoritesPreviewExpanded) = rememberRecentStripExpanded(
-        "library-screen-favorites",
-        libraryFavoritesExpanded,
-    )
-    val recentGridColumns = GalleryGridDefaults.columnCount()
-    val recentListColumns = GalleryGridDefaults.listColumnCount()
-    val (collapsedSections, _, setSectionCollapsed) = rememberBrowseSectionCollapse("library-screen")
-    val recentCollapsedNow = rememberUpdatedState(BrowseFolderSection.Recent in collapsedSections)
-    val setRecentCollapsedNow = rememberUpdatedState(setSectionCollapsed)
-    val recentExpandedNow = rememberUpdatedState(recentPreviewExpanded)
-    val setRecentExpandedNow = rememberUpdatedState(setRecentPreviewExpanded)
-    val favoritesCollapsedNow = rememberUpdatedState(BrowseFolderSection.Favorites in collapsedSections)
-    val setFavoritesCollapsedNow = rememberUpdatedState(setSectionCollapsed)
-    val favoritesExpandedNow = rememberUpdatedState(favoritesPreviewExpanded)
-    val setFavoritesExpandedNow = rememberUpdatedState(setFavoritesPreviewExpanded)
     val recentQuery = keyword.trim()
     val showRecent = libraryShowRecent && recentHistory.isNotEmpty()
     val stripPreviewLimit = browseRecentPreviewLimit(
         grid = listMode != 0,
-        gridColumnCount = recentGridColumns,
-        listColumnCount = recentListColumns,
+        gridColumnCount = GalleryGridDefaults.columnCount(),
+        listColumnCount = GalleryGridDefaults.listColumnCount(),
     )
-    val recentCanExpand = recentHistory.size > stripPreviewLimit
-    val favoritesCanExpand = favorites.size > stripPreviewLimit
-    // Back collapses the expanded strip before leaving Library. SearchBarScreen
-    // registers its own handler later, so a focused search still clears first.
-    // Do not auto-clear expand when the strip fits in one preview: writing false into
-    // BrowseSession would override the persisted lock for the rest of the process.
-    val canCollapseRecent = showRecent && recentPreviewExpanded && recentCanExpand &&
-        BrowseFolderSection.Recent !in collapsedSections
-    val canCollapseFavorites = showFavorites && favoritesPreviewExpanded && favoritesCanExpand &&
-        BrowseFolderSection.Favorites !in collapsedSections
-    BackHandler(enabled = canCollapseFavorites || canCollapseRecent) {
-        if (canCollapseFavorites) setFavoritesPreviewExpanded(false) else setRecentPreviewExpanded(false)
+    val musicLocked by Settings.libraryMusicExpanded.collectAsState()
+    val artistsLocked by Settings.libraryArtistsExpanded.collectAsState()
+    val recentStrip = rememberLibraryStrip("recent", libraryRecentExpanded, if (showRecent) recentHistory.size else 0, stripPreviewLimit)
+    val favoritesStrip = rememberLibraryStrip("favorites", libraryFavoritesExpanded, if (showFavorites) favorites.size else 0, stripPreviewLimit)
+    val musicStrip = rememberLibraryStrip("music", musicLocked, if (showMusicStrip) previewIndex?.entries?.size ?: 0 else 0, stripPreviewLimit)
+    val artistsStrip = rememberLibraryStrip("artists", artistsLocked, if (showArtistStrip) previewIndex?.artists?.size ?: 0 else 0, stripPreviewLimit)
+    val strips = listOf(favoritesStrip, recentStrip, artistsStrip, musicStrip)
+    BackHandler(enabled = strips.any { it.canCollapse }) {
+        strips.firstOrNull { it.canCollapse }?.collapse()
     }
     TabReselectHandler(LibraryScreenDestination) {
         if (showMusic) {
             searchBarOffsetY = 0
             showMusic = false
         } else {
-            if (canCollapseFavorites) setFavoritesPreviewExpanded(false)
-            if (canCollapseRecent) setRecentPreviewExpanded(false)
+            previewAlbum = null
+            strips.forEach { it.collapse() }
             toggleLibrarySection()
         }
     }
@@ -1093,44 +1088,41 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val animateItems by Settings.animateItems.collectAsState()
         val effectiveSquareGridMode = rememberLibrarySquareGridMode()
 
+        fun LazyGridScope.musicSections(grid: Boolean) {
+            val index = previewIndex ?: return
+            musicStrip.header(this, com.hippo.ehviewer.R.string.music_title)
+            items(musicStrip.visibleCount, key = { "music:${index.entries[it].id}" }) { position ->
+                CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
+                    LibraryMusicCell(index.music, index.entries[position], grid, groupByAlbum) { previewAlbum = it }
+                }
+            }
+            artistsStrip.header(this, com.hippo.ehviewer.R.string.music_artists)
+            items(artistsStrip.visibleCount, key = { "artist:${index.artists[it].first}" }) { position ->
+                val (id, name) = index.artists[position]
+                LibraryArtistCell(index, id, name, grid) {
+                    Settings.libraryMusicByArtist.value = true
+                    initialArtist = id
+                    searchBarOffsetY = 0
+                    showMusic = true
+                }
+            }
+        }
+
+        @Composable
+        fun MediaHeader() {
+            val videos = librarySection == LibrarySection.Videos
+            LibraryHeader(
+                sectionHeaderText,
+                onClick = ::toggleLibrarySection,
+                onGrouping = ::toggleLibraryFlattenMode,
+                grouped = if (videos) libraryVideoMode == LibraryVideoMode.Files else libraryPhotoMode == LibraryPhotoMode.Files,
+                videos = videos,
+            )
+        }
+
         fun LazyGridScope.recentSection(grid: Boolean) {
-            if (!showRecent) return
-            val sectionCollapsed = BrowseFolderSection.Recent in collapsedSections
-            val previewLimit = browseRecentPreviewLimit(grid, recentGridColumns, recentListColumns)
-            item(key = "hdr-recent", span = { GridItemSpan(maxLineSpan) }) {
-                BrowseSectionHeader(
-                    stringResource(R.string.browse_recent),
-                    section = BrowseFolderSection.Recent,
-                    onClick = {
-                        onRecentHeaderGesture(
-                            collapsed = recentCollapsedNow.value,
-                            longPress = false,
-                            setCollapsed = { setRecentCollapsedNow.value(BrowseFolderSection.Recent, it) },
-                            expanded = recentExpandedNow.value,
-                            setExpanded = setRecentExpandedNow.value,
-                            entryCount = recentHistory.size,
-                            previewLimit = previewLimit,
-                        )
-                    },
-                    onLongClick = {
-                        onRecentHeaderGesture(
-                            collapsed = recentCollapsedNow.value,
-                            longPress = true,
-                            setCollapsed = { setRecentCollapsedNow.value(BrowseFolderSection.Recent, it) },
-                            expanded = recentExpandedNow.value,
-                            setExpanded = setRecentExpandedNow.value,
-                            entryCount = recentHistory.size,
-                            previewLimit = previewLimit,
-                        )
-                    },
-                )
-            }
-            if (sectionCollapsed) return
-            val shown = if (recentPreviewExpanded) {
-                recentHistory
-            } else {
-                recentHistory.take(previewLimit)
-            }
+            recentStrip.header(this, R.string.browse_recent)
+            val shown = recentHistory.take(recentStrip.visibleCount)
             items(shown, key = { "recent-${it.gid}" }) { info ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenRecents, grid)
                 if (grid) {
@@ -1156,43 +1148,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
 
         fun LazyGridScope.favoritesSection(grid: Boolean) {
-            if (!showFavorites) return
-            val sectionCollapsed = BrowseFolderSection.Favorites in collapsedSections
-            val previewLimit = browseRecentPreviewLimit(grid, recentGridColumns, recentListColumns)
-            item(key = "fav-hdr", span = { GridItemSpan(maxLineSpan) }) {
-                BrowseSectionHeader(
-                    stringResource(R.string.browse_favorites),
-                    section = BrowseFolderSection.Favorites,
-                    onClick = {
-                        onRecentHeaderGesture(
-                            collapsed = favoritesCollapsedNow.value,
-                            longPress = false,
-                            setCollapsed = { setFavoritesCollapsedNow.value(BrowseFolderSection.Favorites, it) },
-                            expanded = favoritesExpandedNow.value,
-                            setExpanded = setFavoritesExpandedNow.value,
-                            entryCount = favorites.size,
-                            previewLimit = previewLimit,
-                        )
-                    },
-                    onLongClick = {
-                        onRecentHeaderGesture(
-                            collapsed = favoritesCollapsedNow.value,
-                            longPress = true,
-                            setCollapsed = { setFavoritesCollapsedNow.value(BrowseFolderSection.Favorites, it) },
-                            expanded = favoritesExpandedNow.value,
-                            setExpanded = setFavoritesExpandedNow.value,
-                            entryCount = favorites.size,
-                            previewLimit = previewLimit,
-                        )
-                    },
-                )
-            }
-            if (sectionCollapsed) return
-            val shown = if (favoritesPreviewExpanded) {
-                favorites
-            } else {
-                favorites.take(previewLimit)
-            }
+            favoritesStrip.header(this, R.string.browse_favorites)
+            val shown = favorites.take(favoritesStrip.visibleCount)
             items(shown, key = { "fav-${it.key}" }) { fav ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(hiddenFavorite(fav), grid)
                 if (grid) {
@@ -1231,8 +1188,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
         val isEmpty = displayedGalleries.isEmpty() &&
-            !showFavorites &&
-            !showRecent &&
+            strips.all { it.empty } &&
             !hasGalleries &&
             !hasVideos
         val listPadding = PaddingValues(
@@ -1242,6 +1198,12 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
 
         @Composable
         fun VisualLibrary() {
+            val album = previewAlbum
+            if (album != null && previewIndex != null) {
+                BackHandler { previewAlbum = null }
+                MusicAlbumList(album, rememberLazyGridState(), Modifier.padding(listPadding), previewIndex.music, { false }, { null })
+                return
+            }
             Box(Modifier.fillMaxSize()) {
                 // Always keep the Lazy list/grid mounted so scroll state is not recreated when
                 // empty ↔ non-empty briefly flips (e.g. re-subscribe after pop back).
@@ -1257,16 +1219,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         ) {
                             recentSection(grid = false)
                             favoritesSection(grid = false)
+                            musicSections(grid = false)
                             if (showSectionHeader) {
                                 item(
                                     key = "gal-hdr",
                                     span = { GridItemSpan(maxLineSpan) },
                                 ) {
-                                    BrowseSectionHeader(
-                                        sectionHeaderText,
-                                        onClick = { toggleLibrarySection() },
-                                        onLongClick = { toggleLibraryFlattenMode() },
-                                    )
+                                    MediaHeader()
                                 }
                             }
                             items(displayedGalleries, key = { it.id }) { gallery ->
@@ -1297,16 +1256,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     ) {
                         recentSection(grid = true)
                         favoritesSection(grid = true)
+                        musicSections(grid = true)
                         if (showSectionHeader) {
                             item(
                                 key = "gal-hdr",
                                 span = { GridItemSpan(maxLineSpan) },
                             ) {
-                                BrowseSectionHeader(
-                                    sectionHeaderText,
-                                    onClick = { toggleLibrarySection() },
-                                    onLongClick = { toggleLibraryFlattenMode() },
-                                )
+                                MediaHeader()
                             }
                         }
                         items(displayedGalleries, key = { it.id }) { gallery ->
@@ -1403,6 +1359,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 musicCatalog, listMode != 0, if (listMode == 0) listPadding else paddingValues, keyword,
                                 Modifier.nestedScroll(searchBarConnection),
                                 onAdd = { showAddMediaSource = true },
+                                initialArtist = initialArtist,
                             )
                         }
                     } else {
@@ -1744,4 +1701,43 @@ private fun favoriteListTypeIcon(fav: FavoriteBrowseSource): ImageVector = when 
         } else {
             Icons.Default.Folder
         }
+}
+
+private class LibraryStrip(
+    private val key: String,
+    private val count: Int,
+    private val limit: Int,
+    private val collapsed: Boolean,
+    private val setCollapsed: (Boolean) -> Unit,
+    private val expanded: Boolean,
+    private val setExpanded: (Boolean) -> Unit,
+) {
+    val empty = count == 0
+    val canCollapse = !collapsed && expanded && count > limit
+    val visibleCount = when {
+        collapsed -> 0
+        expanded -> count
+        else -> minOf(count, limit)
+    }
+
+    fun collapse() {
+        if (canCollapse) setExpanded(false)
+    }
+
+    fun header(scope: LazyGridScope, title: Int) {
+        if (empty) return
+        scope.item(key = "hdr-$key", span = { GridItemSpan(maxLineSpan) }) {
+            fun gesture(long: Boolean) = onRecentHeaderGesture(collapsed, long, setCollapsed, expanded, setExpanded, count, limit)
+            BrowseSectionHeader(stringResource(title), onClick = { gesture(false) }, onLongClick = { gesture(true) })
+        }
+    }
+}
+
+@Composable
+private fun rememberLibraryStrip(name: String, locked: Boolean, count: Int, limit: Int): LibraryStrip {
+    val key = if (name == "recent") "library-screen" else "library-screen-$name"
+    val (expanded, setExpanded) = rememberRecentStripExpanded(key, locked)
+    val (collapsed, _, setCollapsed) = rememberBrowseSectionCollapse(key)
+    val section = BrowseFolderSection.Recent
+    return LibraryStrip(key, count, limit, section in collapsed, { setCollapsed(section, it) }, expanded, setExpanded)
 }

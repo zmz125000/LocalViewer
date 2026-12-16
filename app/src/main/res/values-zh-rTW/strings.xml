@@ -52,6 +52,10 @@
     <string name="music_drag_track">拖曳以排序</string>
     <string name="music_remove">移除</string>
     <string name="music_save">儲存</string>
+    <string name="library_startup_mode">啟動模式</string>
+    <string name="library_startup_photo">相片</string>
+    <string name="library_last_used">上次使用</string>
+    <string name="library_show_all_button">顯示全部按鈕</string>
     <string name="music_title">音樂</string>
     <string name="music_system">系統音訊輸出</string>
     <string name="music_float">高解析度 · 浮點 PCM</string>

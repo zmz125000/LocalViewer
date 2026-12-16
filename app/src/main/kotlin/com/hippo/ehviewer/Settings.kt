@@ -760,6 +760,13 @@ object Settings : DataStorePreferences(null) {
      * (Legacy pref value 2 = old exclusive Last-open sort → treated as name.)
      */
     val librarySortMode = intPref("library_sort_mode", 1)
+    internal val libraryStartupMode = intPref("library_startup_mode", 0)
+    internal val libraryLastMusic = boolPref("library_last_music", false)
+    internal val libraryShowAllButton = boolPref("library_show_all_button", true)
+    internal val libraryShowMusic = boolPref("library_show_music", false)
+    internal val libraryShowArtists = boolPref("library_show_artists", false)
+    internal val libraryMusicExpanded = boolPref("library_music_expanded", false)
+    internal val libraryArtistsExpanded = boolPref("library_artists_expanded", false)
     internal val libraryGroupByAlbum = boolPref("library_group_by_album", true)
     internal val libraryMusicByArtist = boolPref("library_music_by_artist", false)
     internal val libraryMusicSort = intPref("library_music_sort", 0)

@@ -11,6 +11,16 @@ import org.junit.Test
 
 class LibraryMusicTest {
     @Test
+    fun startupOnlyUsesPreviousViewInLastUsedMode() {
+        for (lastMusic in listOf(false, true)) {
+            assertEquals(false, LibraryStartupMode.fromPref(0).opensMusic(lastMusic))
+            assertEquals(true, LibraryStartupMode.fromPref(1).opensMusic(lastMusic))
+            assertEquals(lastMusic, LibraryStartupMode.fromPref(2).opensMusic(lastMusic))
+            assertEquals(false, LibraryStartupMode.fromPref(-1).opensMusic(lastMusic))
+        }
+    }
+
+    @Test
     fun albumSortIsOnlyAvailableForTracks() {
         val album = LibraryMusicSort.Album
         assertEquals(album, LibraryMusicSort.resolve(album.pref, grouped = false))

@@ -54,6 +54,10 @@
     <string name="music_drag_track">Drag to reorder</string>
     <string name="music_remove">Remove</string>
     <string name="music_save">Save</string>
+    <string name="library_startup_mode">Startup mode</string>
+    <string name="library_startup_photo">Photo</string>
+    <string name="library_last_used">Last used</string>
+    <string name="library_show_all_button">Show all button</string>
     <string name="music_title">Music</string>
     <string name="music_system">System audio</string>
     <string name="music_float">High resolution · Float PCM</string>

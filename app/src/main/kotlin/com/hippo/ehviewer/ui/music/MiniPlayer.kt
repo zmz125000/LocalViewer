@@ -91,6 +91,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.screen.phonePanelWidth
 import kotlin.math.roundToInt
@@ -524,12 +525,9 @@ internal fun UsbHostWarning(player: MusicPlayer) {
 
 private enum class PlayerList { Queue, History, Music }
 
-private enum class PlayerMenu { Settings, Audio, File, DacVolume, AfterPlayback }
-
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
     var options by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(PlayerMenu.Settings) }
     var confirm by remember { mutableStateOf(false) }
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
     fun toggleDocking(change: () -> Unit) {
@@ -552,10 +550,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             },
         )
     }
-    IconButton(onClick = {
-        menu = PlayerMenu.Settings
-        options = true
-    }) {
+    IconButton(onClick = { options = true }) {
         Icon(Icons.Default.Tune, stringResource(R.string.music_settings), Modifier.size(20.dp))
         DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
             @Composable
@@ -568,52 +563,6 @@ private fun PlayerSettings(player: MusicPlayer) {
                         options = false
                         action()
                     },
-                )
-            }
-            if (menu == PlayerMenu.Audio) {
-                MusicOutput.entries.forEach { value ->
-                    option(value.label, value == player.output, !value.usesDirect || Build.VERSION.SDK_INT >= 34) {
-                        player.changeOutput(value)
-                    }
-                }
-                return@DropdownMenu
-            }
-            if (menu == PlayerMenu.File) {
-                MusicOpenMode.entries.forEach { mode ->
-                    option(mode.label, player.openMode == mode) { player.changeOpenMode(mode) }
-                }
-                return@DropdownMenu
-            }
-            if (menu == PlayerMenu.AfterPlayback) {
-                AfterPlayback.entries.forEach { mode ->
-                    option(mode.label, player.afterPlayback == mode) { player.changeAfterPlayback(mode) }
-                }
-                return@DropdownMenu
-            }
-            var defaultVolume by Settings.musicDacDefaultVolume.asMutableState()
-            if (menu == PlayerMenu.DacVolume) {
-                for (db in 0 downTo -40 step 5) {
-                    DropdownMenuItem(
-                        text = { Text("$db dB") },
-                        trailingIcon = { if (db == defaultVolume) Icon(Icons.Default.Check, null) },
-                        onClick = {
-                            defaultVolume = db
-                            options = false
-                        },
-                    )
-                }
-                return@DropdownMenu
-            }
-            @Composable
-            fun selector(label: Int, selected: String, destination: PlayerMenu) {
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(stringResource(label))
-                            Text(selected, style = MaterialTheme.typography.bodySmall)
-                        }
-                    },
-                    onClick = { menu = destination },
                 )
             }
             val status = player.usbStatus
@@ -631,10 +580,36 @@ private fun PlayerSettings(player: MusicPlayer) {
                     }
                 }
             }
-            selector(R.string.music_audio_output, stringResource(player.output.label), PlayerMenu.Audio)
-            selector(R.string.music_open_mode, stringResource(player.openMode.label), PlayerMenu.File)
-            selector(R.string.music_dac_default_volume, "$defaultVolume dB", PlayerMenu.DacVolume)
-            selector(R.string.music_after_playback, stringResource(player.afterPlayback.label), PlayerMenu.AfterPlayback)
+            var defaultVolume by Settings.musicDacDefaultVolume.asMutableState()
+            ChoiceSubmenu(
+                title = stringResource(R.string.music_audio_output),
+                selected = player.output,
+                choices = MusicOutput.entries,
+                label = { stringResource(it.label) },
+                enabled = { !it.usesDirect || Build.VERSION.SDK_INT >= 34 },
+                onSelect = player::changeOutput,
+            )
+            ChoiceSubmenu(
+                title = stringResource(R.string.music_open_mode),
+                selected = player.openMode,
+                choices = MusicOpenMode.entries,
+                label = { stringResource(it.label) },
+                onSelect = player::changeOpenMode,
+            )
+            ChoiceSubmenu(
+                title = stringResource(R.string.music_dac_default_volume),
+                selected = defaultVolume,
+                choices = 0 downTo -40 step 5,
+                label = { "$it dB" },
+                onSelect = { defaultVolume = it },
+            )
+            ChoiceSubmenu(
+                title = stringResource(R.string.music_after_playback),
+                selected = player.afterPlayback,
+                choices = AfterPlayback.entries,
+                label = { stringResource(it.label) },
+                onSelect = player::changeAfterPlayback,
+            )
             var startupVolume by Settings.musicDacStartupVolume.asMutableState()
             option(R.string.music_dac_startup_volume, startupVolume) { startupVolume = !startupVolume }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }

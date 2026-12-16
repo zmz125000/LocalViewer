@@ -48,6 +48,7 @@ import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.library.libraryBrowseRelative
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.stableGalleryId
+import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.theme.ThemeSelectorRequest
 
@@ -62,6 +63,19 @@ enum class LibrarySortMode(val prefValue: Int) {
             Date.prefValue -> Date
             else -> Name // includes legacy exclusive Last-open (=2)
         }
+    }
+}
+
+internal enum class LibraryStartupMode(val pref: Int, val label: Int) {
+    Photo(0, com.hippo.ehviewer.R.string.library_startup_photo),
+    Music(1, com.hippo.ehviewer.R.string.music_title),
+    LastUsed(2, com.hippo.ehviewer.R.string.library_last_used),
+    ;
+
+    fun opensMusic(lastMusic: Boolean) = this == Music || (this == LastUsed && lastMusic)
+
+    companion object {
+        fun fromPref(value: Int) = entries.firstOrNull { it.pref == value } ?: Photo
     }
 }
 
@@ -426,6 +440,12 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
     val sortMode = LibrarySortMode.fromPref(sortModePref)
     var musicSort by Settings.libraryMusicSort.asMutableState()
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
+    var startup by Settings.libraryStartupMode.asMutableState()
+    var showAllButton by Settings.libraryShowAllButton.asMutableState()
+    var musicPreview by Settings.libraryShowMusic.asMutableState()
+    var artistsPreview by Settings.libraryShowArtists.asMutableState()
+    var musicExpanded by Settings.libraryMusicExpanded.asMutableState()
+    var artistsExpanded by Settings.libraryArtistsExpanded.asMutableState()
     var libraryRecentOpen by Settings.libraryRecentOpen.asMutableState()
     var libraryShowRecent by Settings.libraryShowRecent.asMutableState()
     var libraryRecentExpanded by Settings.libraryRecentExpanded.asMutableState()
@@ -516,39 +536,21 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
             )
             // Tap shows or hides the strip and does not change the lock.
             // Long-press: lock = start expanded, tick = preview rows.
-            LibraryMenuMarkItem(
-                label = stringResource(R.string.browse_recent),
-                mark = when {
-                    !libraryShowRecent -> LibraryMenuMark.None
-                    libraryRecentExpanded -> LibraryMenuMark.Lock
-                    else -> LibraryMenuMark.Tick
-                },
-                onClick = { libraryShowRecent = !libraryShowRecent },
-                onLongClick = {
-                    if (!libraryShowRecent || !libraryRecentExpanded) {
-                        libraryShowRecent = true
-                        libraryRecentExpanded = true
-                    } else {
-                        libraryRecentExpanded = false
-                    }
-                },
+            LibraryPreviewOption(
+                stringResource(R.string.browse_recent), libraryShowRecent, libraryRecentExpanded,
+                { libraryShowRecent = it }, { libraryRecentExpanded = it },
             )
-            LibraryMenuMarkItem(
-                label = stringResource(R.string.browse_favorites),
-                mark = when {
-                    !libraryShowFavorites -> LibraryMenuMark.None
-                    libraryFavoritesExpanded -> LibraryMenuMark.Lock
-                    else -> LibraryMenuMark.Tick
-                },
-                onClick = { libraryShowFavorites = !libraryShowFavorites },
-                onLongClick = {
-                    if (!libraryShowFavorites || !libraryFavoritesExpanded) {
-                        libraryShowFavorites = true
-                        libraryFavoritesExpanded = true
-                    } else {
-                        libraryFavoritesExpanded = false
-                    }
-                },
+            LibraryPreviewOption(
+                stringResource(R.string.browse_favorites), libraryShowFavorites, libraryFavoritesExpanded,
+                { libraryShowFavorites = it }, { libraryFavoritesExpanded = it },
+            )
+            LibraryPreviewOption(
+                stringResource(com.hippo.ehviewer.R.string.music_title), musicPreview, musicExpanded,
+                { musicPreview = it }, { musicExpanded = it },
+            )
+            LibraryPreviewOption(
+                stringResource(com.hippo.ehviewer.R.string.music_artists), artistsPreview, artistsExpanded,
+                { artistsPreview = it }, { artistsExpanded = it },
             )
             if (showMusic) {
                 LibraryMenuToggleItem(
@@ -581,6 +583,18 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                 },
             )
             HorizontalDivider()
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_startup_mode),
+                selected = LibraryStartupMode.fromPref(startup),
+                choices = LibraryStartupMode.entries,
+                label = { stringResource(it.label) },
+                onSelect = { startup = it.pref },
+            )
+            LibraryMenuToggleItem(
+                label = stringResource(com.hippo.ehviewer.R.string.library_show_all_button),
+                checked = showAllButton,
+                onClick = { showAllButton = !showAllButton },
+            )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.browse_menu_photo_grid),
                 checked = photoGridMode,
@@ -655,6 +669,29 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
             )
         }
     }
+}
+
+@Composable
+private fun LibraryPreviewOption(
+    label: String,
+    visible: Boolean,
+    expanded: Boolean,
+    setVisible: (Boolean) -> Unit,
+    setExpanded: (Boolean) -> Unit,
+) {
+    LibraryMenuMarkItem(
+        label = label,
+        mark = when {
+            !visible -> LibraryMenuMark.None
+            expanded -> LibraryMenuMark.Lock
+            else -> LibraryMenuMark.Tick
+        },
+        onClick = { setVisible(!visible) },
+        onLongClick = {
+            setExpanded(!visible || !expanded)
+            setVisible(true)
+        },
+    )
 }
 
 @Composable
