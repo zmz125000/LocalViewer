@@ -381,7 +381,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     // Keep the outgoing grid intact through the fade, including a reversed pull.
     val visualVisible = !showMusic || !libraryTransition.currentState || libraryTransition.isRunning
     val previewIndex = if (previews && visualVisible) rememberLibraryMusicIndex(musicCatalog, groupByAlbum) else null
-    var previewAlbum by remember(previewIndex) { mutableStateOf<MusicAlbum?>(null) }
+    var previewAlbum by remember(musicCatalog, groupByAlbum, previews) { mutableStateOf<MusicAlbum?>(null) }
     val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
         manualHiddenItems
     } else {

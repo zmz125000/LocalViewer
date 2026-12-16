@@ -337,7 +337,13 @@ internal fun <T> Map<T, MusicTrack>.withAlbumCovers(groups: List<List<T>>): Map<
     }
 }
 
-private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, String>, progress: MusicScanProgress): List<List<T>> = buildList {
+private suspend fun <T> scanGroups(
+    songs: Map<T, MusicTrack>,
+    promoted: Map<T, String>,
+    progress: MusicScanProgress,
+    publish: (List<List<T>>) -> Unit,
+): List<List<T>> = buildList {
+    var lastBatch = System.nanoTime()
     // The same physical album can appear in its own directory or promoted into its parent.
     for (entries in songs.entries.groupBy { promoted[it.key] }.values) {
         currentCoroutineContext().ensureActive()
@@ -345,14 +351,23 @@ private suspend fun <T> scanGroups(songs: Map<T, MusicTrack>, promoted: Map<T, S
             addAll(groupMusicTags(entries.associate { it.key to requireNotNull(it.value.indexedTags) }))
             progress.advance(entries.size)
         } else {
-            val groups = albumGroups(entries.map { it.value }, progress)
-            for (group in groups) add(group.map { entries[it].key })
+            fun rows(groups: List<List<Int>>) = groups.map { group -> group.map { entries[it].key } }
+            val groups = albumGroups(entries.map { it.value }, progress, publish = { partial ->
+                publish(this + rows(partial))
+                lastBatch = System.nanoTime()
+            })
+            addAll(rows(groups))
+            if (System.nanoTime() - lastBatch >= MUSIC_BATCH_MS * 1_000_000) {
+                publish(toList())
+                lastBatch = System.nanoTime()
+            }
         }
     }
 }
 
 private data class FolderScan<T>(
     val groups: List<List<T>>?,
+    val reading: Boolean,
     val previews: Map<T, CuePreview>?,
     val progress: MusicScanProgress,
 )
@@ -383,14 +398,17 @@ private fun <T> rememberFolderScan(
         }
     }
     val scanAlbums = songs.isNotEmpty()
+    var batch by remember { mutableStateOf<List<List<T>>?>(null) }
     val result by produceState<List<List<T>>?>(null) {
         if (!scanAlbums) return@produceState
         value = withContext(Dispatchers.IO) {
-            scanGroups(songs, promoted, progress)
+            scanGroups(songs, promoted, progress) { batch = it }
         }
+        batch = null
     }
     FolderScan(
-        if (scanAlbums) result else emptyList(),
+        if (scanAlbums) result ?: batch else emptyList(),
+        scanAlbums && result == null,
         if (hasCues) cuePreviews else emptyMap(),
         progress,
     )
@@ -456,10 +474,11 @@ internal fun <T> rememberMusicFolder(
     return androidx.compose.runtime.key(folderKey, entries, enabled, fileListing, collectAlbumTags && group) {
         val songs = remember { tracks.filterValues { !isPlaylist(it.name) } }
         val scans = listOfNotNull(local, children)
-        val grouping = scans.any { it.groups == null || it.previews == null }
+        val readingCues = scans.any { it.previews == null }
+        val grouping = readingCues || scans.any { it.reading }
         val progress = remember(local?.progress, children?.progress) { scans.map { it.progress } }
         val result = remember(local?.groups, children?.groups) {
-            if (!scan || scans.any { it.groups == null }) {
+            if (!scan || (scans.all { it.groups.isNullOrEmpty() } && scans.any { it.reading })) {
                 null
             } else {
                 val byFolder = scans.flatMap { it.groups.orEmpty() }.groupBy { promoted[it.first()] }
@@ -473,16 +492,18 @@ internal fun <T> rememberMusicFolder(
         val order = if (musicMode) tagSort else 0
         // A saved tag sort needs metadata before the first frame of music rows.
         // A manual sort can keep the existing rows visible and animate into place.
-        val needTags = collectAlbumTags || order != 0
+        val needTags = scan && (collectAlbumTags || order != 0)
         val enteredWithTagSort = remember { needTags }
-        val sortTags by produceState<Map<T, MusicSortTags>?>(null, grouping, needTags, group, cuePreviews) {
-            if (!needTags || grouping) return@produceState
-            value = withContext(Dispatchers.IO) {
-                val grouped = group && (promoted.isNotEmpty() || (result?.size ?: 0) > 1)
+        val sorted by produceState<Pair<List<List<T>>, Map<T, MusicSortTags>>?>(
+            null, result, needTags, group, cuePreviews, readingCues,
+        ) {
+            if (!needTags || result == null || readingCues) return@produceState
+            value = result to withContext(Dispatchers.IO) {
+                val grouped = group && (promoted.isNotEmpty() || result.size > 1)
                 val previews = cuePreviews
                 val backing = previews.values.mapNotNullTo(mutableSetOf()) { it.album?.tracks?.firstOrNull()?.source }
                 val keys = buildList {
-                    for (files in result.orEmpty()) {
+                    for (files in result) {
                         for (file in files) {
                             if (tracks.getValue(file).source in backing) continue
                             add(file)
@@ -512,7 +533,10 @@ internal fun <T> rememberMusicFolder(
                 keys.indices.associate { keys[it] to values[it] }
             }
         }
-        val scanning = grouping || (needTags && sortTags == null)
+        // Commit a batch and its sort keys together, keeping the previous rows during tag lookup.
+        val sortTags = sorted?.second
+        val displayed = if (needTags) sorted?.first else result
+        val scanning = grouping || (needTags && displayed != result)
         if (scanning) {
             LaunchedEffect(folderKey, progress) {
                 // Avoid flashing the refresh indicator when restoring a cached album.
@@ -536,10 +560,15 @@ internal fun <T> rememberMusicFolder(
                 songs.keys.map { listOf(it) }
             }
         }
-        val resolved = remember(result) { result?.let { tracks.withAlbumCovers(it) } ?: tracks }
-        remember(group, result, cuePreviews, sortTags, order) {
-            val groups = if (group) result ?: initial else initial
-            val ready = (group && result != null) || songs.size <= 1
+        val resolved = remember(displayed) { displayed?.let { tracks.withAlbumCovers(it) } ?: tracks }
+        remember(group, displayed, cuePreviews, sortTags, order, grouping) {
+            val groups = when {
+                !group -> initial
+                displayed != null -> displayed
+                scan && grouping -> emptyList()
+                else -> initial
+            }
+            val ready = (group && displayed != null) || songs.size <= 1
             val grouped = preview || (group && ready && groups.size > 1)
             val previews = cuePreviews.mapValues { (file, preview) ->
                 val album = preview.album
@@ -547,7 +576,7 @@ internal fun <T> rememberMusicFolder(
                 CuePreview(album.preferEmbeddedArt())
             }
             MusicFolder(
-                resolved, groups, enabled, grouped, !ready, promoted, previews, fileListing, sortTags.orEmpty(), order,
+                resolved, groups, enabled, grouped, !ready || grouping, promoted, previews, fileListing, sortTags.orEmpty(), order,
                 awaitingInitialSort = enteredWithTagSort && needTags && sortTags == null,
             )
         }

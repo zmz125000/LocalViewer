@@ -472,7 +472,7 @@ internal fun rememberLibraryMusicIndex(catalog: MusicCatalog, groupByAlbum: Bool
     val snapshot = catalog.snapshot
     val files = snapshot?.files
     val cached = remember(snapshot, groupByAlbum) { snapshot?.folders?.get(groupByAlbum) }
-    val music = cached ?: rememberMusicFolder(
+    val pending = cached ?: rememberMusicFolder(
         onScanning = { scanning = it },
         folderKey = null,
         files = files.orEmpty(),
@@ -490,9 +490,15 @@ internal fun rememberLibraryMusicIndex(catalog: MusicCatalog, groupByAlbum: Bool
         fileFolder = { it.folder },
         indexedTags = { it.tags },
     )
-    if (cached == null && snapshot != null && !music.awaitingInitialSort) {
-        SideEffect { snapshot.folders[groupByAlbum] = music }
+    // A new batch needs grouping before it can replace the already sorted grid.
+    var previous by remember(catalog, groupByAlbum) { mutableStateOf<MusicFolder<LibrarySong>?>(null) }
+    if (snapshot != null && !pending.awaitingInitialSort) {
+        SideEffect {
+            previous = pending
+            if (cached == null) snapshot.folders[groupByAlbum] = pending
+        }
     }
+    val music = if (pending.awaitingInitialSort) previous ?: pending else pending
     val sortPref by Settings.libraryMusicSort.collectAsState()
     val sort = LibraryMusicSort.resolve(sortPref, groupByAlbum)
     val unknown = stringResource(com.ehviewer.core.i18n.R.string.unknown_artists)
@@ -572,7 +578,7 @@ private fun LibraryMusicContent(
     }
     val scanning = index.scanning
     val unknown = stringResource(com.ehviewer.core.i18n.R.string.unknown_artists)
-    var album by remember(snapshot, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
+    var album by remember(catalog, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
     val animateItems by Settings.animateItems.collectAsState()
     LaunchedEffect(album) { onAlbumChange() }
     val artistState = androidx.compose.runtime.key(artistId) { rememberLazyGridState() }
@@ -608,7 +614,7 @@ private fun LibraryMusicContent(
     }
     val player = LocalMusicPlayer.current
     val rows = remember(visible, music, query, byArtist, groupByAlbum, opened, byDate) {
-        if (byArtist || !groupByAlbum || music.playlists.isEmpty()) return@remember visible
+        if (music.awaitingInitialSort || byArtist || !groupByAlbum || music.playlists.isEmpty()) return@remember visible
         val playlists = music.playlists.filter {
             query.isBlank() || it.file.name.contains(query, true) || it.label.contains(query, true)
         }.map { LibraryMusicRow(LibraryAlbumKey(it.file.name, "", null, it.file.lastModifiedMs), listOf(it)) }
