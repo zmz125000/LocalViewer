@@ -11,23 +11,15 @@ class VideoScrubTimeBar(context: Context, attrs: AttributeSet?) : DefaultTimeBar
     private var dragPositionMs: Long? = null
     private var playerPositionMs = 0L
 
-    internal var onPreviewStart: ((Long) -> Unit)? = null
-    internal var onPreviewMove: ((Long) -> Unit)? = null
-    internal var onPreviewStop: (() -> Unit)? = null
+    internal var beforeRelease: (() -> Unit)? = null
 
     init {
-        // Register before PlayerControlView so its final seek uses normal seek parameters.
+        // Registered during inflation, before PlayerControlView adds its own listener.
         addListener(object : TimeBar.OnScrubListener {
-            override fun onScrubStart(timeBar: TimeBar, position: Long) {
-                onPreviewStart?.invoke(position)
-            }
-
-            override fun onScrubMove(timeBar: TimeBar, position: Long) {
-                onPreviewMove?.invoke(position)
-            }
-
+            override fun onScrubStart(timeBar: TimeBar, position: Long) = Unit
+            override fun onScrubMove(timeBar: TimeBar, position: Long) = Unit
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
-                onPreviewStop?.invoke()
+                beforeRelease?.invoke()
             }
         })
     }

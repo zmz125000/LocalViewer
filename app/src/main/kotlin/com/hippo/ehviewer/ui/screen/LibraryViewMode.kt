@@ -48,6 +48,7 @@ import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.library.libraryBrowseRelative
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.stableGalleryId
+import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.theme.ThemeSelectorRequest
 
@@ -62,6 +63,50 @@ enum class LibrarySortMode(val prefValue: Int) {
             Date.prefValue -> Date
             else -> Name // includes legacy exclusive Last-open (=2)
         }
+    }
+}
+
+internal enum class ArtistAction(val label: Int) {
+    Artist(com.hippo.ehviewer.R.string.music_sort_artist),
+    Play(R.string.browse_play),
+    Shuffle(com.hippo.ehviewer.R.string.music_shuffle),
+}
+
+internal enum class ArtistOpenActions(val tap: ArtistAction, val hold: ArtistAction) {
+    ArtistPlay(ArtistAction.Artist, ArtistAction.Play),
+    ArtistShuffle(ArtistAction.Artist, ArtistAction.Shuffle),
+    PlayArtist(ArtistAction.Play, ArtistAction.Artist),
+    PlayShuffle(ArtistAction.Play, ArtistAction.Shuffle),
+    ShuffleArtist(ArtistAction.Shuffle, ArtistAction.Artist),
+    ShufflePlay(ArtistAction.Shuffle, ArtistAction.Play),
+    ;
+
+    companion object {
+        fun fromPref(value: Int) = entries.getOrNull(value) ?: ArtistPlay
+    }
+}
+
+internal enum class LibraryQuickButtons(val pref: Int, val label: Int) {
+    Off(0, R.string.settings_square_grid_off),
+    Loops(1, R.string.library_photo_all),
+    On(2, R.string.settings_square_grid_on),
+    ;
+
+    companion object {
+        fun fromPref(value: Int) = entries.firstOrNull { it.pref == value } ?: On
+    }
+}
+
+internal enum class LibraryStartupMode(val pref: Int, val label: Int) {
+    Photo(0, com.hippo.ehviewer.R.string.library_startup_photo),
+    Music(1, com.hippo.ehviewer.R.string.music_title),
+    LastUsed(2, com.hippo.ehviewer.R.string.library_last_used),
+    ;
+
+    fun opensMusic(lastMusic: Boolean) = this == Music || (this == LastUsed && lastMusic)
+
+    companion object {
+        fun fromPref(value: Int) = entries.firstOrNull { it.pref == value } ?: Photo
     }
 }
 
@@ -87,8 +132,12 @@ fun toggleLibrarySection() {
     }
 }
 
-/** All photos or All videos, matching the visible library section. Same as long-pressing the section header. */
-fun toggleLibraryFlattenMode() {
+/** Long-pressing the Library icon mirrors the active section header. */
+fun toggleLibraryGrouping(librarySelected: Boolean) {
+    if (librarySelected && Settings.libraryLastMusic.value) {
+        Settings.libraryGroupByAlbum.value = !Settings.libraryGroupByAlbum.value
+        return
+    }
     when (LibrarySection.fromPref(Settings.librarySection.value)) {
         LibrarySection.Videos -> toggleLibraryVideoMode()
         LibrarySection.Galleries -> toggleLibraryPhotoMode()
@@ -426,11 +475,23 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
     val sortMode = LibrarySortMode.fromPref(sortModePref)
     var musicSort by Settings.libraryMusicSort.asMutableState()
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
-    var libraryRecentOpen by Settings.libraryRecentOpen.asMutableState()
-    var libraryShowRecent by Settings.libraryShowRecent.asMutableState()
-    var libraryRecentExpanded by Settings.libraryRecentExpanded.asMutableState()
-    var libraryShowFavorites by Settings.libraryShowFavorites.asMutableState()
-    var libraryFavoritesExpanded by Settings.libraryFavoritesExpanded.asMutableState()
+    var startup by Settings.libraryStartupMode.asMutableState()
+    var quickButtons by Settings.libraryQuickButtons.asMutableState()
+    var switchToMusic by Settings.librarySwitchToMusic.asMutableState()
+    var artistActions by Settings.libraryArtistOpenActions.asMutableState()
+    var videoPreview by Settings.libraryShowVideo.asMutableState()
+    var videoExpanded by Settings.libraryVideoExpanded.asMutableState()
+    var photoPreview by Settings.libraryShowPhoto.asMutableState()
+    var photoExpanded by Settings.libraryPhotoExpanded.asMutableState()
+    var musicPreview by Settings.libraryShowMusic.asMutableState()
+    var artistsPreview by Settings.libraryShowArtists.asMutableState()
+    var musicExpanded by Settings.libraryMusicExpanded.asMutableState()
+    var artistsExpanded by Settings.libraryArtistsExpanded.asMutableState()
+    var libraryRecentOpen by if (showMusic) Settings.libraryMusicRecentOpen.asMutableState() else Settings.libraryRecentOpen.asMutableState()
+    var libraryShowRecent by if (showMusic) Settings.libraryMusicShowRecent.asMutableState() else Settings.libraryShowRecent.asMutableState()
+    var libraryRecentExpanded by if (showMusic) Settings.libraryMusicRecentExpanded.asMutableState() else Settings.libraryRecentExpanded.asMutableState()
+    var libraryShowFavorites by if (showMusic) Settings.libraryMusicShowFavorites.asMutableState() else Settings.libraryShowFavorites.asMutableState()
+    var libraryFavoritesExpanded by if (showMusic) Settings.libraryMusicFavoritesExpanded.asMutableState() else Settings.libraryFavoritesExpanded.asMutableState()
     var photoSortByDate by Settings.libraryPhotoSortByDate.asMutableState()
     var videoModePref by Settings.libraryVideoMode.asMutableState()
     val videoMode = LibraryVideoMode.fromPref(videoModePref)
@@ -516,40 +577,33 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
             )
             // Tap shows or hides the strip and does not change the lock.
             // Long-press: lock = start expanded, tick = preview rows.
-            LibraryMenuMarkItem(
-                label = stringResource(R.string.browse_recent),
-                mark = when {
-                    !libraryShowRecent -> LibraryMenuMark.None
-                    libraryRecentExpanded -> LibraryMenuMark.Lock
-                    else -> LibraryMenuMark.Tick
-                },
-                onClick = { libraryShowRecent = !libraryShowRecent },
-                onLongClick = {
-                    if (!libraryShowRecent || !libraryRecentExpanded) {
-                        libraryShowRecent = true
-                        libraryRecentExpanded = true
-                    } else {
-                        libraryRecentExpanded = false
-                    }
-                },
+            LibraryPreviewOption(
+                stringResource(R.string.browse_recent), libraryShowRecent, libraryRecentExpanded,
+                { libraryShowRecent = it }, { libraryRecentExpanded = it },
             )
-            LibraryMenuMarkItem(
-                label = stringResource(R.string.browse_favorites),
-                mark = when {
-                    !libraryShowFavorites -> LibraryMenuMark.None
-                    libraryFavoritesExpanded -> LibraryMenuMark.Lock
-                    else -> LibraryMenuMark.Tick
-                },
-                onClick = { libraryShowFavorites = !libraryShowFavorites },
-                onLongClick = {
-                    if (!libraryShowFavorites || !libraryFavoritesExpanded) {
-                        libraryShowFavorites = true
-                        libraryFavoritesExpanded = true
-                    } else {
-                        libraryFavoritesExpanded = false
-                    }
-                },
+            LibraryPreviewOption(
+                stringResource(R.string.browse_favorites), libraryShowFavorites, libraryFavoritesExpanded,
+                { libraryShowFavorites = it }, { libraryFavoritesExpanded = it },
             )
+            if (showMusic) {
+                LibraryPreviewOption(
+                    stringResource(com.hippo.ehviewer.R.string.library_startup_photo), photoPreview, photoExpanded,
+                    { photoPreview = it }, { photoExpanded = it },
+                )
+                LibraryPreviewOption(
+                    stringResource(R.string.browse_video), videoPreview, videoExpanded,
+                    { videoPreview = it }, { videoExpanded = it },
+                )
+            } else {
+                LibraryPreviewOption(
+                    stringResource(com.hippo.ehviewer.R.string.music_title), musicPreview, musicExpanded,
+                    { musicPreview = it }, { musicExpanded = it },
+                )
+                LibraryPreviewOption(
+                    stringResource(com.hippo.ehviewer.R.string.music_artists), artistsPreview, artistsExpanded,
+                    { artistsPreview = it }, { artistsExpanded = it },
+                )
+            }
             if (showMusic) {
                 LibraryMenuToggleItem(
                     label = stringResource(com.hippo.ehviewer.R.string.music_group_by_album),
@@ -581,6 +635,38 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                 },
             )
             HorizontalDivider()
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_startup_mode),
+                selected = LibraryStartupMode.fromPref(startup),
+                choices = LibraryStartupMode.entries,
+                label = { stringResource(it.label) },
+                onSelect = { startup = it.pref },
+            )
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_quick_buttons),
+                selected = LibraryQuickButtons.fromPref(quickButtons),
+                choices = LibraryQuickButtons.entries,
+                label = { stringResource(it.label) },
+                onSelect = { quickButtons = it.pref },
+            )
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_artist_open_actions),
+                selected = ArtistOpenActions.fromPref(artistActions),
+                choices = ArtistOpenActions.entries,
+                label = { "${stringResource(it.tap.label)} / ${stringResource(it.hold.label)}" },
+                onSelect = { artistActions = it.ordinal },
+            )
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_switch),
+                selected = switchToMusic,
+                choices = listOf(false, true),
+                label = {
+                    stringResource(
+                        if (it) com.hippo.ehviewer.R.string.library_switch_photo_music else com.hippo.ehviewer.R.string.library_switch_photo_video,
+                    )
+                },
+                onSelect = { switchToMusic = it },
+            )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.browse_menu_photo_grid),
                 checked = photoGridMode,
@@ -662,6 +748,29 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
             )
         }
     }
+}
+
+@Composable
+private fun LibraryPreviewOption(
+    label: String,
+    visible: Boolean,
+    expanded: Boolean,
+    setVisible: (Boolean) -> Unit,
+    setExpanded: (Boolean) -> Unit,
+) {
+    LibraryMenuMarkItem(
+        label = label,
+        mark = when {
+            !visible -> LibraryMenuMark.None
+            expanded -> LibraryMenuMark.Lock
+            else -> LibraryMenuMark.Tick
+        },
+        onClick = { setVisible(!visible) },
+        onLongClick = {
+            setExpanded(!visible || !expanded)
+            setVisible(true)
+        },
+    )
 }
 
 @Composable

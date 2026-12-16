@@ -224,3 +224,35 @@ internal fun <T> groupMusicTags(tags: Map<T, MusicTags>, folders: Map<T, String>
 }.values.map { album ->
     album.sortedWith(compareBy({ tags[it]?.disc ?: 1 }, { tags[it]?.number ?: Int.MAX_VALUE }))
 }
+
+private suspend fun MusicTrack.queueAlbumKey(): Any {
+    val disc = playlist ?: this
+    if (disc.isDisc || disc.name.endsWith(".cue", true)) return disc.source
+    val tags = if (entry == null && indexedTags != null) indexedTags else displayTags(ProbePriority.Grouping)
+    if (!tags.cue.isNullOrEmpty() && playlist == null) return source
+    if (!tags.album.isNullOrBlank()) return tags.album.trim().lowercase() to tags.albumArtist.orEmpty().trim().lowercase()
+    if (streamUrl != null) return disc.source
+    return folderKey ?: when (val location = source) {
+        is BrowseCover.Local -> location.path.parent ?: location
+        is BrowseCover.Smb -> location.copy(remoteRelativeFile = location.remoteRelativeFile.substringBeforeLast('/', ""))
+        is BrowseCover.WebDav -> location.copy(remoteRelativeFile = location.remoteRelativeFile.substringBeforeLast('/', ""))
+        else -> location
+    }
+}
+
+internal suspend fun List<MusicTrack>.adjacentAlbumStart(start: Int, forward: Boolean): Int? {
+    val current = getOrNull(start)?.queueAlbumKey() ?: return null
+    val step = if (forward) 1 else -1
+    var next = start + step
+    while (next in indices) {
+        val album = get(next).queueAlbumKey()
+        if (album != current) {
+            if (!forward) {
+                while (next > 0 && get(next - 1).queueAlbumKey() == album) next--
+            }
+            return next
+        }
+        next += step
+    }
+    return null
+}

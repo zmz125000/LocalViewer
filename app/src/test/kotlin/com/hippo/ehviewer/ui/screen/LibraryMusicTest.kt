@@ -1,15 +1,57 @@
 package com.hippo.ehviewer.ui.screen
 
+import com.hippo.ehviewer.library.BrowseChild
 import com.hippo.ehviewer.library.DEVICE_MUSIC_PATH
 import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.MEDIASTORE_ROOT_URI
+import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.mediaStoreTreeUriToPath
+import okio.Path.Companion.toPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LibraryMusicTest {
+    @Test
+    fun artistGesturesOfferEveryDistinctPair() {
+        val pairs = ArtistAction.entries.flatMap { tap -> ArtistAction.entries.filter { it != tap }.map { tap to it } }
+        assertEquals(pairs, ArtistOpenActions.entries.map { it.tap to it.hold })
+        assertEquals(ArtistOpenActions.ArtistPlay, ArtistOpenActions.fromPref(0))
+    }
+
+    @Test
+    fun lastOpenedUsesAnyAlbumTrackAndPreservesTiesAndDateSort() {
+        fun album(name: String, modified: Long): LibraryMusicRow {
+            val files = listOf("1.flac", "2.flac").map {
+                LibrarySong(BrowseChild(it, false, "/$name/$it".toPath()), MusicFolderKey("local", 1, name), name, null)
+            }
+            return LibraryMusicRow(LibraryAlbumKey(name, "Artist", null, modified), files)
+        }
+        val a = album("A", 40)
+        val b = album("B", 10)
+        val c = album("C", 20)
+        val rows = listOf(a, b, c)
+        val opened = mapOf("/C/2.flac" to 30L)
+        assertEquals(listOf(c, a, b), rows.pinOpened(opened, byDate = false))
+        assertEquals(listOf(a, c, b), rows.pinOpened(opened, byDate = true))
+        assertEquals(rows, rows.pinOpened(emptyMap(), byDate = false))
+        val tracks = rows.flatMap { row ->
+            row.files.map { row.copy(key = row.key.copy(album = row.key.name), files = listOf(it)) }
+        }
+        assertEquals(listOf(tracks.last()) + tracks.dropLast(1), tracks.pinOpened(opened, byDate = false))
+    }
+
+    @Test
+    fun startupOnlyUsesPreviousViewInLastUsedMode() {
+        for (lastMusic in listOf(false, true)) {
+            assertEquals(false, LibraryStartupMode.fromPref(0).opensMusic(lastMusic))
+            assertEquals(true, LibraryStartupMode.fromPref(1).opensMusic(lastMusic))
+            assertEquals(lastMusic, LibraryStartupMode.fromPref(2).opensMusic(lastMusic))
+            assertEquals(false, LibraryStartupMode.fromPref(-1).opensMusic(lastMusic))
+        }
+    }
+
     @Test
     fun albumSortIsOnlyAvailableForTracks() {
         val album = LibraryMusicSort.Album
@@ -19,6 +61,21 @@ class LibraryMusicTest {
         val first = LibraryAlbumKey("Z", "Band", null, 1, "Album 2")
         val second = first.copy(name = "A", album = "Album 10")
         assertEquals(listOf(first, second), listOf(second, first).sortedWith { a, b -> a.compare(b, album) })
+    }
+
+    @Test
+    fun tagSortUsesArtistAlbumDiscAndTrackBeforeTitle() {
+        val first = LibraryAlbumKey("Z", "Band", "2000", 1, "Album 2", 1, 1)
+        val expected = listOf(
+            first,
+            first.copy(name = "A", number = 2),
+            first.copy(disc = 2),
+            first.copy(album = "Album 10"),
+            first.copy(artist = "Other", album = "Album 1"),
+        )
+        for (sort in listOf(LibraryMusicSort.Artist, LibraryMusicSort.Year)) {
+            assertEquals(expected, expected.reversed().sortedWith { a, b -> a.compare(b, sort) })
+        }
     }
 
     @Test

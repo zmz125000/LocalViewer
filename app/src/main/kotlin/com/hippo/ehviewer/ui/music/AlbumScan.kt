@@ -7,6 +7,7 @@ import com.hippo.ehviewer.library.naturalCompare
 internal suspend fun albumGroups(
     songs: List<MusicTrack>,
     progress: MusicScanProgress? = null,
+    publish: ((List<List<Int>>) -> Unit)? = null,
     read: suspend (MusicTrack) -> MusicTags = { it.readTags(ProbePriority.Grouping) },
 ): List<List<Int>> {
     val key = songs.firstOrNull()?.folderKey?.takeIf { folder -> songs.all { it.folderKey == folder } }
@@ -17,7 +18,8 @@ internal suspend fun albumGroups(
             return it
         }
     }
-    val tags = scanMusicTags(songs.size) { index ->
+    val partial = publish?.let { emit -> { tags: Map<Int, MusicTags> -> emit(groupMusicTags(tags)) } }
+    val tags = scanMusicTags(songs.size, partial) { index ->
         read(songs[index]).also { progress?.advance() }
     }
     val groups = groupMusicTags(songs.indices.associateWith(tags::get))

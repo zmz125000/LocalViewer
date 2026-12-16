@@ -96,10 +96,12 @@ internal suspend fun loadMusicIndex(
     val accessible = key.sources.all {
         if (it.treeUri == DEVICE_MUSIC_URI) MediaPermissions.hasAudioAccess() else it.treeUri in grants
     }
+    var displayed = false
     if (!force && accessible && saved.isNotEmpty()) {
         val snapshot = runCatching { saved.map { it.toSong(roots.getValue(it.rootId).displayName) } }.getOrNull()
         if (snapshot != null) {
             publish(snapshot)
+            displayed = true
             val unchanged = generation > 0 && saved.first().catalogKey == stamp && key.sources.all { musicRootPrefix(it.treeUri) != null }
             if (!Settings.libraryStartupScan.value && (!key.live || unchanged)) return
         }
@@ -109,7 +111,9 @@ internal suspend fun loadMusicIndex(
     val files = librarySongs(key.sources, key.hidden, key.manual) { complete = false }
     val scan = MusicScanProgress(files.size)
     progress(scan)
-    val songs = scanMusicTags(files.size) { index ->
+    // Keep a complete cached listing visible while validating it.
+    val partial: ((Map<Int, LibrarySong>) -> Unit)? = if (displayed) null else { batch -> publish(batch.values.toList()) }
+    val songs = scanMusicTags(files.size, partial) { index ->
         val song = files[index]
         val file = song.file
         val row = old[song.folder.sourceId to file.path.toString()]

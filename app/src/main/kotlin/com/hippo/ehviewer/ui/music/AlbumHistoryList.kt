@@ -68,7 +68,6 @@ internal fun AlbumHistoryList(
     )
 
     Column(modifier) {
-        if (rows.isEmpty()) Text(stringResource(R.string.music_no_albums))
         if (Settings.musicHistoryGrid.collectAsState().value) {
             val gap = GalleryGridDefaults.gutter()
             LazyVerticalGrid(
@@ -85,13 +84,7 @@ internal fun AlbumHistoryList(
                         Box(
                             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .combinedClickable(
-                                    interactionSource = null,
-                                    indication = null,
-                                    onClick = { player.loadAlbum(album) },
-                                    onLongClickLabel = stringResource(R.string.music_append_album),
-                                    onLongClick = { player.loadAlbum(album, append = true) },
-                                ),
+                                .then(albumClick(album, grid = true)),
                         ) {
                             MusicArt(rememberHistoryCoverKey(album), Modifier.matchParentSize(), cover = null)
                             album.musicDiscBadge()?.let { MusicCoverBadge(it) }
@@ -100,7 +93,15 @@ internal fun AlbumHistoryList(
                             title.substringBeforeLast(" · "),
                             title.substringAfterLast(" · ", ""),
                             TextAlign.Center,
-                            Modifier.fillMaxWidth().then(albumClick(album, grid = true)).padding(top = 4.dp).heightIn(min = captionBelowNameHeight()),
+                            Modifier.fillMaxWidth()
+                                .combinedClickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClick = { player.loadAlbum(album) },
+                                    onLongClickLabel = stringResource(R.string.music_append_album),
+                                    onLongClick = { player.loadAlbum(album, append = true) },
+                                )
+                                .padding(top = 4.dp).heightIn(min = captionBelowNameHeight()),
                             mode = MusicCaptionMode.TwoLines,
                         )
                     }

@@ -685,6 +685,5 @@ class FolderSelectStateTest {
         title = title,
         shareHttp = null,
         convertStill = null,
-        saveInto = null,
     )
 }

@@ -165,7 +165,10 @@ import com.hippo.ehviewer.ui.music.MiniPlayer
 import com.hippo.ehviewer.ui.music.MusicTrack
 import com.hippo.ehviewer.ui.music.PlaylistPicker
 import com.hippo.ehviewer.ui.music.folderTarget
+import com.hippo.ehviewer.ui.music.isFavorites
+import com.hippo.ehviewer.ui.music.rememberMusicBookmarkEditor
 import com.hippo.ehviewer.ui.music.rememberMusicShelf
+import com.hippo.ehviewer.ui.music.updateShelf
 import com.hippo.ehviewer.ui.navToLocalFolderReader
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.openLocalBrowseDir
@@ -861,6 +864,7 @@ private fun ExplorerWindowList(
     val musicPlayer = LocalMusicPlayer.current
     val openMusicFolder = LocalOpenMusicFolder.current
     val showPlaylists by Settings.musicShowPlaylists.collectAsState()
+    val editMusic = rememberMusicBookmarkEditor(musicPlayer)
     val musicRows = if (showPlaylists) rememberMusicShelf() else emptyList()
     val uploadsRaw by Settings.savedUploads.collectAsState()
     val uploads = remember(uploadsRaw) { SavedUploads.decode(uploadsRaw) }
@@ -1085,12 +1089,20 @@ private fun ExplorerWindowList(
                                     }
                                     onNavigated()
                                 },
+                                onLongClick = { editMusic(row) },
                                 trailing = {
                                     if (!artist) {
                                         ExplorerRowAction(
                                             onClick = { musicPlayer.loadBookmark(row, append = true) },
                                             icon = Icons.Default.Queue,
                                             contentDescription = stringResource(com.hippo.ehviewer.R.string.music_add_playlist),
+                                        )
+                                    }
+                                    if (!row.isFavorites) {
+                                        ExplorerRowAction(
+                                            onClick = { updateShelf(row, remove = true) },
+                                            icon = Icons.Default.Delete,
+                                            contentDescription = stringResource(com.hippo.ehviewer.R.string.music_remove),
                                         )
                                     }
                                 },

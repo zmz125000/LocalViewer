@@ -10,6 +10,19 @@ import org.junit.Test
 
 class MusicProbeQueueTest {
     @Test
+    fun publishesReadyTracksWhileAnEarlierReadIsBlocked() = runBlocking {
+        val firstBatch = CompletableDeferred<Map<Int, Int>>()
+        val result = kotlinx.coroutines.withTimeout(5000) {
+            scanMusicTags(6, publish = { batch: Map<Int, Int> -> firstBatch.complete(batch) }) { index ->
+                if (index == 0) firstBatch.await()
+                index
+            }
+        }
+        assertEquals((1..5).toList(), firstBatch.await().values.toList())
+        assertEquals((0..5).toList(), result)
+    }
+
+    @Test
     fun scanUsesFourWorkersAndRetainsListingOrder() = runBlocking {
         val progress = MusicScanProgress(8)
         var active = 0
