@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,9 +22,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Loop
-import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -416,19 +413,17 @@ internal fun LibraryMusic(
     }
     BackHandler(enabled = artistId == null && collapsePreview != null) { collapsePreview?.invoke() }
     BackHandler(enabled = artistId != null) { artistId = null }
-    Crossfade(targetState = groupByAlbum, label = "Library album grouping") { grouped ->
-        LibraryMusicContent(
-            catalog, grid, padding, query, modifier, grouped, byArtist, artistId,
-            recent = recent,
-            openRecentFolder = openRecentFolder,
-            mediaPreview = if (artistId == null) mediaPreview else null,
-            opened = opened,
-            onHeaderClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
-            onToggleGrouping = { groupByAlbum = !groupByAlbum },
-            onOpenArtist = { artistId = it },
-            onAdd = onAdd,
-        )
-    }
+    LibraryMusicContent(
+        catalog, grid, padding, query, modifier, groupByAlbum, byArtist, artistId,
+        recent = recent,
+        openRecentFolder = openRecentFolder,
+        mediaPreview = if (artistId == null) mediaPreview else null,
+        opened = opened,
+        onHeaderClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
+        onToggleGrouping = { groupByAlbum = !groupByAlbum },
+        onOpenArtist = { artistId = it },
+        onAdd = onAdd,
+    )
 }
 
 internal class LibraryMusicIndex(
@@ -567,8 +562,8 @@ private fun LibraryMusicContent(
     val scanning = index.scanning
     val unknown = stringResource(com.ehviewer.core.i18n.R.string.unknown_artists)
     var album by remember(snapshot, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
-    val albumState = rememberLazyGridState()
-    val artistsState = rememberLazyGridState()
+    val libraryState = rememberLazyGridState()
+    val animateItems by Settings.animateItems.collectAsState()
     val artistState = androidx.compose.runtime.key(artistId) { rememberLazyGridState() }
     album?.let {
         BackHandler { album = null }
@@ -585,88 +580,86 @@ private fun LibraryMusicContent(
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
     val visibleArtists = remember(artists, query) { artists.filter { it.second.contains(query, true) } }
-    Crossfade(targetState = byArtist, label = "Library music artists") { showArtists ->
-        val artistIndex = showArtists && artistId == null
-        val state = when {
-            artistIndex -> artistsState
-            showArtists -> artistState
-            else -> albumState
+    val artistIndex = byArtist && artistId == null
+    val state = if (artistId == null) libraryState else artistState
+    val visible = remember(entries, music, query, artistId, artistIndex, visibleArtists) {
+        if (artistIndex) {
+            val byId = entries.groupBy { it.key.artistId }
+            return@remember visibleArtists.flatMap { byId.getValue(it.first) }
         }
-        val visible = remember(entries, music, query, artistId, artistIndex, visibleArtists) {
-            if (artistIndex) {
-                val byId = entries.groupBy { it.key.artistId }
-                return@remember visibleArtists.flatMap { byId.getValue(it.first) }
+        entries.filter { row ->
+            (artistId == null || artistId == row.key.artistId) && (
+                query.isBlank() || row.key.name.contains(query, true) || row.key.artist.contains(query, true) ||
+                    music.sortTags[row.files.first()]?.album?.contains(query, true) == true ||
+                    row.files.any { it.label.contains(query, true) || it.file.name.contains(query, true) }
+                )
+        }
+    }
+    val player = LocalMusicPlayer.current
+    val rows = remember(visible, music, query, byArtist, groupByAlbum, opened, byDate) {
+        if (byArtist || !groupByAlbum || music.playlists.isEmpty()) return@remember visible
+        val playlists = music.playlists.filter {
+            query.isBlank() || it.file.name.contains(query, true) || it.label.contains(query, true)
+        }.map { LibraryMusicRow(LibraryAlbumKey(it.file.name, "", null, it.file.lastModifiedMs), listOf(it)) }
+        (visible + playlists).pinOpened(opened, byDate)
+    }
+    val header = when {
+        artistIndex -> stringResource(R.string.music_artists)
+        artistId != null -> artists.firstOrNull { it.first == artistId }?.second ?: unknown
+        else -> stringResource(R.string.music_title)
+    }
+    val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
+    val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
+    Box(modifier.fillMaxSize()) {
+        FastScrollLazyVerticalGrid(
+            columns = if (grid) GalleryGridDefaults.columns() else GalleryGridDefaults.listColumns(),
+            modifier = Modifier.fillMaxSize(),
+            state = state,
+            contentPadding = if (grid) GalleryGridDefaults.contentPadding(padding) else padding,
+            verticalArrangement = spacing,
+            horizontalArrangement = spacing,
+        ) {
+            mediaPreview?.invoke(this)
+            recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
+            items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
+                val info = recent[position]
+                LibraryRecentItem(
+                    info, grid, Modifier.hiddenBadge(info.gid in hidden, grid), showPages, showProgress,
+                    open = { player.loadAlbum(info) },
+                    folder = { openRecentFolder(info) },
+                )
             }
-            entries.filter { row ->
-                (artistId == null || artistId == row.key.artistId) && (
-                    query.isBlank() || row.key.name.contains(query, true) || row.key.artist.contains(query, true) ||
-                        music.sortTags[row.files.first()]?.album?.contains(query, true) == true ||
-                        row.files.any { it.label.contains(query, true) || it.file.name.contains(query, true) }
-                    )
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                LibraryHeader(
+                    header, onHeaderClick, onToggleGrouping, Modifier.padding(horizontal = inset),
+                    grouped = groupByAlbum,
+                    play = { index.play(player, it, visible) },
+                    playable = visible.isNotEmpty() && !scanning,
+                    alwaysShowPlayback = true,
+                )
             }
-        }
-        val player = LocalMusicPlayer.current
-        val rows = remember(visible, music, query, showArtists, groupByAlbum, opened, byDate) {
-            if (showArtists || !groupByAlbum || music.playlists.isEmpty()) return@remember visible
-            val playlists = music.playlists.filter {
-                query.isBlank() || it.file.name.contains(query, true) || it.label.contains(query, true)
-            }.map { LibraryMusicRow(LibraryAlbumKey(it.file.name, "", null, it.file.lastModifiedMs), listOf(it)) }
-            (visible + playlists).pinOpened(opened, byDate)
-        }
-        val header = when {
-            artistIndex -> stringResource(R.string.music_artists)
-            artistId != null -> artists.firstOrNull { it.first == artistId }?.second ?: unknown
-            else -> stringResource(R.string.music_title)
-        }
-        val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
-        val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
-        Box(modifier.fillMaxSize()) {
-            FastScrollLazyVerticalGrid(
-                columns = if (grid) GalleryGridDefaults.columns() else GalleryGridDefaults.listColumns(),
-                modifier = Modifier.fillMaxSize(),
-                state = state,
-                contentPadding = if (grid) GalleryGridDefaults.contentPadding(padding) else padding,
-                verticalArrangement = spacing,
-                horizontalArrangement = spacing,
-            ) {
-                mediaPreview?.invoke(this)
-                recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
-                items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
-                    val info = recent[position]
-                    LibraryRecentItem(
-                        info, grid, Modifier.hiddenBadge(info.gid in hidden, grid), showPages, showProgress,
-                        open = { player.loadAlbum(info) },
-                        folder = { openRecentFolder(info) },
-                    )
-                }
+            if (files == null || scanning) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    LibraryHeader(
-                        header, onHeaderClick, onToggleGrouping, Modifier.padding(horizontal = inset),
-                        grouped = groupByAlbum,
-                        play = { index.play(player, it, visible) },
-                        playable = visible.isNotEmpty() && !scanning,
-                        alwaysShowPlayback = true,
-                    )
+                    Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
-                if (files == null || scanning) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    }
-                }
-                if (artistIndex) {
-                    items(visibleArtists, key = { "artist:${it.first}" }) { (id, name) ->
+            }
+            if (artistIndex) {
+                items(visibleArtists, key = { "artist:${it.first}" }) { (id, name) ->
+                    Box(if (animateItems) Modifier.animateItem() else Modifier) {
                         LibraryArtistCell(index, id, name, grid) { onOpenArtist(id) }
                     }
-                    return@FastScrollLazyVerticalGrid
                 }
-                items(rows, key = { it.id }) { row ->
+                return@FastScrollLazyVerticalGrid
+            }
+            items(rows, key = { "music:$groupByAlbum:${it.id}" }) { row ->
+                Box(if (animateItems) Modifier.animateItem() else Modifier) {
                     LibraryMusicCell(music, row, grid, groupByAlbum) { album = it }
                 }
             }
-            if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && recent.isEmpty() && mediaPreview == null && query.isBlank() && artistId == null) {
-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    LibraryAddSourceButton(onAdd)
-                }
+        }
+        if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && recent.isEmpty() && mediaPreview == null && query.isBlank() && artistId == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                LibraryAddSourceButton(onAdd)
             }
         }
     }
@@ -739,18 +732,12 @@ internal fun LibraryHeader(
     playable: Boolean = false,
     alwaysShowPlayback: Boolean = false,
     onLongClick: () -> Unit = onGrouping,
-    switchMedia: (() -> Unit)? = null,
 ) {
     val quickButtons by Settings.libraryQuickButtons.collectAsState { LibraryQuickButtons.fromPref(it) }
     val showLoop = quickButtons != LibraryQuickButtons.Off
-    val mediaSwitch = switchMedia?.takeIf { quickButtons == LibraryQuickButtons.On }
     val playback = play?.takeIf { alwaysShowPlayback || quickButtons == LibraryQuickButtons.On }
     val width = 36.dp
-    val actions = (if (playback != null) 2 else 0) + when {
-        !showLoop -> 0
-        mediaSwitch != null -> 2
-        else -> 1
-    }
+    val actions = (if (playback != null) 2 else 0) + (if (showLoop) 1 else 0)
     Box(modifier) {
         BrowseSectionHeader(title, Modifier.padding(end = width * actions), onClick, onLongClick)
         Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
@@ -763,15 +750,6 @@ internal fun LibraryHeader(
                         button.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = action),
                         contentAlignment = Alignment.Center,
                     ) { content() }
-                }
-                if (mediaSwitch != null) {
-                    quickButton(mediaSwitch) {
-                        if (videos) {
-                            Icon(Icons.Default.Photo, stringResource(com.ehviewer.core.i18n.R.string.browse_photos), icon)
-                        } else {
-                            Icon(Icons.Default.Videocam, stringResource(com.ehviewer.core.i18n.R.string.browse_videos), icon)
-                        }
-                    }
                 }
                 quickButton(onGrouping) {
                     val label = when {

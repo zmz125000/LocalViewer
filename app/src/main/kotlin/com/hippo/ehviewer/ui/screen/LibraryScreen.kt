@@ -1127,20 +1127,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             hold: (() -> Unit)? = null,
         ) {
             val toggleAll = if (videos) ::toggleLibraryVideoMode else ::toggleLibraryPhotoMode
-            val switch: () -> Unit = if (preview) {
-                {
-                    Settings.libraryShowPhoto.value = videos
-                    Settings.libraryShowVideo.value = !videos
-                }
-            } else {
-                ::toggleLibrarySection
-            }
             LibraryHeader(
                 stringResource(if (videos) R.string.browse_videos else R.string.browse_photos),
-                onClick = tap ?: switch,
+                onClick = tap ?: ::toggleLibrarySection,
                 onLongClick = hold ?: toggleAll,
                 modifier = if (preview && listMode == 0) Modifier.padding(horizontal = gridMargin) else Modifier,
-                switchMedia = if (preview && !(showPhotoStrip && showVideoStrip)) switch else null,
                 onGrouping = toggleAll,
                 grouped = if (videos) libraryVideoMode == LibraryVideoMode.Files else libraryPhotoMode == LibraryPhotoMode.Files,
                 videos = videos,
@@ -1218,19 +1209,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
 
         val photoStrip = rememberLibraryStrip("photo", photoLocked, photos.size, stripPreviewLimit)
         val videoStrip = rememberLibraryStrip("video", videoLocked, videos.size, stripPreviewLimit)
-        val both = showPhotoStrip && showVideoStrip
-        val mediaEnabled = keyword.isBlank() && (hasGalleries || hasVideos)
-        val showPhotos = mediaEnabled && showPhotoStrip && (!both || !photoStrip.empty)
-        val showVideos = mediaEnabled && showVideoStrip && (!both || !videoStrip.empty)
+        val showPhotos = keyword.isBlank() && showPhotoStrip && !photoStrip.empty
+        val showVideos = keyword.isBlank() && showVideoStrip && !videoStrip.empty
         fun LazyGridScope.mediaSection(strip: LibraryStrip, rows: List<LocalGalleryEntity>, video: Boolean) {
-            if (strip.empty) {
-                item(key = "empty-media", span = { GridItemSpan(maxLineSpan) }) {
-                    MediaHeader(videos = video, preview = true)
-                }
-            } else {
-                strip.header(this) { tap, hold -> MediaHeader(video, preview = true, tap = tap, hold = hold) }
-                mediaItems(listMode != 0, rows, strip.visibleCount)
-            }
+            strip.header(this) { tap, hold -> MediaHeader(video, preview = true, tap = tap, hold = hold) }
+            mediaItems(listMode != 0, rows, strip.visibleCount)
         }
         val mediaPreview: (LazyGridScope.() -> Unit)? = if (showPhotos || showVideos) {
             {
