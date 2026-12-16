@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,11 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Loop
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE
@@ -371,6 +376,8 @@ internal fun LibraryMusic(
     initialArtist: String?,
     historyTimeByGid: Map<Long, Long>,
     openRecentFolder: (GalleryEntity) -> Unit,
+    mediaPreview: (LazyGridScope.() -> Unit)?,
+    collapsePreview: (() -> Unit)?,
 ) {
     val progress = catalog.progress
     if (progress != null) {
@@ -407,12 +414,14 @@ internal fun LibraryMusic(
             }
         }
     }
+    BackHandler(enabled = artistId == null && collapsePreview != null) { collapsePreview?.invoke() }
     BackHandler(enabled = artistId != null) { artistId = null }
     Crossfade(targetState = groupByAlbum, label = "Library album grouping") { grouped ->
         LibraryMusicContent(
             catalog, grid, padding, query, modifier, grouped, byArtist, artistId,
             recent = recent,
             openRecentFolder = openRecentFolder,
+            mediaPreview = if (artistId == null) mediaPreview else null,
             opened = opened,
             onHeaderClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
             onToggleGrouping = { groupByAlbum = !groupByAlbum },
@@ -428,6 +437,24 @@ internal class LibraryMusicIndex(
     val artists: List<Pair<String, String>>,
     val scanning: Boolean,
 ) {
+    // Standalone playlists can repeat library tracks and are opened separately.
+    fun play(player: com.hippo.ehviewer.ui.music.MusicPlayer, shuffle: Boolean, visible: List<LibraryMusicRow> = entries) {
+        val tracks = buildList {
+            for (row in visible) {
+                val segment = row.segment
+                if (segment != null) {
+                    add(segment)
+                    continue
+                }
+                for (file in row.files) {
+                    val disc = music.cueAlbums[file] ?: music.sortTags[file]?.embedded
+                    if (disc != null) addAll(disc.tracks) else add(music.tracks.getValue(file))
+                }
+            }
+        }
+        if (tracks.isNotEmpty()) player.playFromBrowser(if (shuffle) tracks.shuffled() else tracks, 0)
+    }
+
     val covers by lazy {
         entries.groupBy { it.key.artistId }.mapValues { (_, rows) ->
             rows.distinctBy { it.files.first().folder to it.key.album }.map { row ->
@@ -513,6 +540,7 @@ private fun LibraryMusicContent(
     artistId: String?,
     recent: List<GalleryEntity>,
     openRecentFolder: (GalleryEntity) -> Unit,
+    mediaPreview: (LazyGridScope.() -> Unit)?,
     opened: Map<String, Long>,
     onHeaderClick: () -> Unit,
     onToggleGrouping: () -> Unit,
@@ -577,24 +605,7 @@ private fun LibraryMusicContent(
                     )
             }
         }
-        // Standalone playlists can repeat library tracks and are opened separately.
         val player = LocalMusicPlayer.current
-        fun playAll(shuffle: Boolean) {
-            val tracks = buildList {
-                for (row in visible) {
-                    val segment = row.segment
-                    if (segment != null) {
-                        add(segment)
-                        continue
-                    }
-                    for (file in row.files) {
-                        val disc = music.cueAlbums[file] ?: music.sortTags[file]?.embedded
-                        if (disc != null) addAll(disc.tracks) else add(music.tracks.getValue(file))
-                    }
-                }
-            }
-            player.playFromBrowser(if (shuffle) tracks.shuffled() else tracks, 0)
-        }
         val rows = remember(visible, music, query, showArtists, groupByAlbum, opened, byDate) {
             if (showArtists || !groupByAlbum || music.playlists.isEmpty()) return@remember visible
             val playlists = music.playlists.filter {
@@ -618,6 +629,7 @@ private fun LibraryMusicContent(
                 verticalArrangement = spacing,
                 horizontalArrangement = spacing,
             ) {
+                mediaPreview?.invoke(this)
                 recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
                 items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
                     val info = recent[position]
@@ -631,7 +643,9 @@ private fun LibraryMusicContent(
                     LibraryHeader(
                         header, onHeaderClick, onToggleGrouping, Modifier.padding(horizontal = inset),
                         grouped = groupByAlbum,
-                        play = ::playAll, playable = visible.isNotEmpty() && !scanning,
+                        play = { index.play(player, it, visible) },
+                        playable = visible.isNotEmpty() && !scanning,
+                        alwaysShowPlayback = true,
                     )
                 }
                 if (files == null || scanning) {
@@ -649,7 +663,7 @@ private fun LibraryMusicContent(
                     LibraryMusicCell(music, row, grid, groupByAlbum) { album = it }
                 }
             }
-            if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && recent.isEmpty() && query.isBlank() && artistId == null) {
+            if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && recent.isEmpty() && mediaPreview == null && query.isBlank() && artistId == null) {
                 Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     LibraryAddSourceButton(onAdd)
                 }
@@ -723,17 +737,41 @@ internal fun LibraryHeader(
     videos: Boolean = false,
     play: ((Boolean) -> Unit)? = null,
     playable: Boolean = false,
+    alwaysShowPlayback: Boolean = false,
+    onLongClick: () -> Unit = onGrouping,
+    switchMedia: (() -> Unit)? = null,
 ) {
-    val showAllButton by Settings.libraryShowAllButton.collectAsState()
+    val quickButtons by Settings.libraryQuickButtons.collectAsState()
+    val playback = play?.takeIf { alwaysShowPlayback || quickButtons }
     val width = 36.dp
-    val actions = (if (play != null) 2 else 0) + (if (showAllButton) 1 else 0)
+    val actions = (if (playback != null) 2 else 0) + when {
+        !quickButtons -> 0
+        switchMedia != null -> 2
+        else -> 1
+    }
     Box(modifier) {
-        BrowseSectionHeader(title, Modifier.padding(end = width * actions), onClick, onGrouping)
+        BrowseSectionHeader(title, Modifier.padding(end = width * actions), onClick, onLongClick)
         Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
             val button = Modifier.width(width).fillMaxHeight()
             val icon = Modifier.size(20.dp)
-            if (showAllButton) {
-                IconButton(onClick = onGrouping, modifier = button) {
+            if (quickButtons) {
+                @Composable
+                fun quickButton(action: () -> Unit, content: @Composable () -> Unit) {
+                    Box(
+                        button.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = action),
+                        contentAlignment = Alignment.Center,
+                    ) { content() }
+                }
+                if (switchMedia != null) {
+                    quickButton(switchMedia) {
+                        if (videos) {
+                            Icon(Icons.Default.Photo, stringResource(com.ehviewer.core.i18n.R.string.browse_photos), icon)
+                        } else {
+                            Icon(Icons.Default.Videocam, stringResource(com.ehviewer.core.i18n.R.string.browse_videos), icon)
+                        }
+                    }
+                }
+                quickButton(onGrouping) {
                     val label = when {
                         play != null -> R.string.music_group_by_album
                         videos -> com.ehviewer.core.i18n.R.string.library_video_all
@@ -745,11 +783,11 @@ internal fun LibraryHeader(
                     )
                 }
             }
-            if (play != null) {
-                IconButton(onClick = { play(false) }, modifier = button, enabled = playable) {
+            if (playback != null) {
+                IconButton(onClick = { playback(false) }, modifier = button, enabled = playable) {
                     Icon(Icons.Rounded.PlayArrow, stringResource(R.string.music_play_all))
                 }
-                IconButton(onClick = { play(true) }, modifier = button, enabled = playable) {
+                IconButton(onClick = { playback(true) }, modifier = button, enabled = playable) {
                     Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle_all), icon)
                 }
             }

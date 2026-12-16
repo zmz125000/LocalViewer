@@ -55,7 +55,7 @@
     <string name="library_startup_mode">启动模式</string>
     <string name="library_startup_photo">照片</string>
     <string name="library_last_used">上次使用</string>
-    <string name="library_show_all_button">显示全部按钮</string>
+    <string name="library_quick_buttons">显示快捷按钮</string>
     <string name="music_title">音乐</string>
     <string name="music_system">系统音频输出</string>
     <string name="music_float">高解析度 · 浮点 PCM</string>

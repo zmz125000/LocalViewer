@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.screen
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,6 +174,7 @@ import com.hippo.ehviewer.ui.main.libraryCaptionMaxLines
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
 import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.navToLocalFolderReader
@@ -362,12 +364,17 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
     val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
+    val showPhotoStrip by Settings.libraryShowPhoto.collectAsState()
+    val photoLocked by Settings.libraryPhotoExpanded.collectAsState()
     val showMusicStrip by Settings.libraryShowMusic.collectAsState()
     val showArtistStrip by Settings.libraryShowArtists.collectAsState()
     val groupByAlbum by Settings.libraryGroupByAlbum.collectAsState()
     val previews = (showMusicStrip || showArtistStrip) && keyword.isBlank()
     val musicCatalog = rememberMusicCatalog(showMusic || previews, roots, rootsLoaded, scanHiddenFiles, manualHiddenItems)
-    val previewIndex = if (previews && !showMusic) rememberLibraryMusicIndex(musicCatalog, groupByAlbum) else null
+    val libraryTransition = updateTransition(targetState = showMusic, label = "Library music")
+    // Keep the outgoing grid intact through the fade, including a reversed pull.
+    val visualVisible = !showMusic || !libraryTransition.currentState || libraryTransition.isRunning
+    val previewIndex = if (previews && visualVisible) rememberLibraryMusicIndex(musicCatalog, groupByAlbum) else null
     var previewAlbum by remember(previewIndex) { mutableStateOf<MusicAlbum?>(null) }
     val activeManualHidden = if (hiddenFileHistoryMode != Settings.HIDDEN_FILE_HISTORY_SHOW) {
         manualHiddenItems
@@ -1090,13 +1097,38 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
 
         fun LazyGridScope.musicSections(grid: Boolean) {
             val index = previewIndex ?: return
-            musicStrip.header(this, com.hippo.ehviewer.R.string.music_title)
+            fun musicHeader(strip: LibraryStrip, title: Int, artists: Boolean) {
+                strip.header(this) { tap, hold ->
+                    val player = LocalMusicPlayer.current
+                    LibraryHeader(
+                        stringResource(title), tap,
+                        onGrouping = { Settings.libraryGroupByAlbum.value = !groupByAlbum },
+                        onLongClick = hold,
+                        grouped = groupByAlbum,
+                        playable = !index.scanning,
+                        play = { shuffle ->
+                            val rows = if (artists && !shuffle) {
+                                val byArtist = index.entries.groupBy { it.key.artistId }
+                                index.artists.flatMap { byArtist.getValue(it.first) }
+                            } else {
+                                index.entries
+                            }
+                            index.play(player, shuffle, rows)
+                        },
+                    )
+                }
+            }
+            musicHeader(musicStrip, com.hippo.ehviewer.R.string.music_title, artists = false)
             items(musicStrip.visibleCount, key = { "music:${index.entries[it].id}" }) { position ->
                 CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
                     LibraryMusicCell(index.music, index.entries[position], grid, groupByAlbum) { previewAlbum = it }
                 }
             }
-            artistsStrip.header(this, com.hippo.ehviewer.R.string.music_artists)
+            if (musicStrip.empty) {
+                musicHeader(artistsStrip, com.hippo.ehviewer.R.string.music_artists, artists = true)
+            } else {
+                artistsStrip.header(this, com.hippo.ehviewer.R.string.music_artists)
+            }
             items(artistsStrip.visibleCount, key = { "artist:${index.artists[it].first}" }) { position ->
                 val (id, name) = index.artists[position]
                 LibraryArtistCell(index, id, name, grid) {
@@ -1109,11 +1141,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
 
         @Composable
-        fun MediaHeader() {
+        fun MediaHeader(tap: (() -> Unit)? = null, hold: (() -> Unit)? = null) {
             val videos = librarySection == LibrarySection.Videos
             LibraryHeader(
                 sectionHeaderText,
-                onClick = ::toggleLibrarySection,
+                onClick = tap ?: ::toggleLibrarySection,
+                onLongClick = hold ?: ::toggleLibraryFlattenMode,
+                modifier = if (tap != null && listMode == 0) Modifier.padding(horizontal = gridMargin) else Modifier,
+                switchMedia = if (tap != null) ::toggleLibrarySection else null,
                 onGrouping = ::toggleLibraryFlattenMode,
                 grouped = if (videos) libraryVideoMode == LibraryVideoMode.Files else libraryPhotoMode == LibraryPhotoMode.Files,
                 videos = videos,
@@ -1173,6 +1208,37 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 galleries.filterNot { BrowseManualHidePersist.isLocalGalleryHidden(it, manualHiddenItems) }
             }
         }
+        fun LazyGridScope.mediaItems(grid: Boolean, count: Int = displayedGalleries.size) {
+            items(count, key = { displayedGalleries[it].id }) { position ->
+                val gallery = displayedGalleries[position]
+                val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(hiddenGallery(gallery), grid)
+                val menu = libraryItemCaptionMenu(gallery)
+                val open = { openLibraryItemPrimary(gallery) }
+                val secondary = { openLibraryItemSecondary(gallery) }
+                if (grid) {
+                    LocalGalleryGridItem(gallery, open, secondary, showPages, showProgress, itemMod, menu)
+                } else {
+                    LocalGalleryListItem(gallery, open, secondary, showPages, showProgress, itemMod.fillMaxWidth(), menu)
+                }
+            }
+        }
+
+        val photoStrip = rememberLibraryStrip("photo", photoLocked, displayedGalleries.size, stripPreviewLimit)
+        val showMediaPreview = showPhotoStrip && keyword.isBlank() && (hasGalleries || hasVideos || displayedGalleries.isNotEmpty())
+        val mediaPreview: (LazyGridScope.() -> Unit)? = if (showMediaPreview) {
+            {
+                if (photoStrip.empty) {
+                    item(key = "hdr-photo", span = { GridItemSpan(maxLineSpan) }) {
+                        MediaHeader(tap = ::toggleLibrarySection)
+                    }
+                } else {
+                    photoStrip.header(this) { tap, hold -> MediaHeader(tap, hold) }
+                }
+                mediaItems(listMode != 0, photoStrip.visibleCount)
+            }
+        } else {
+            null
+        }
         val isEmpty = displayedGalleries.isEmpty() &&
             strips.all { it.empty } &&
             !hasGalleries &&
@@ -1214,20 +1280,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                     MediaHeader()
                                 }
                             }
-                            items(displayedGalleries, key = { it.id }) { gallery ->
-                                LocalGalleryListItem(
-                                    gallery = gallery,
-                                    onClick = { openLibraryItemPrimary(gallery) },
-                                    onLongClick = { openLibraryItemSecondary(gallery) },
-                                    showPages = showPages,
-                                    showProgress = showProgress,
-                                    captionMenu = libraryItemCaptionMenu(gallery),
-                                    modifier = Modifier
-                                        .thenIf(animateItems) { animateItem() }
-                                        .fillMaxWidth()
-                                        .hiddenBadge(hiddenGallery(gallery), grid = false),
-                                )
-                            }
+                            mediaItems(grid = false)
                         }
                     }
                 } else {
@@ -1251,17 +1304,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 MediaHeader()
                             }
                         }
-                        items(displayedGalleries, key = { it.id }) { gallery ->
-                            LocalGalleryGridItem(
-                                gallery = gallery,
-                                onClick = { openLibraryItemPrimary(gallery) },
-                                onLongClick = { openLibraryItemSecondary(gallery) },
-                                showPages = showPages,
-                                showProgress = showProgress,
-                                captionMenu = libraryItemCaptionMenu(gallery),
-                                modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(hiddenGallery(gallery), grid = true),
-                            )
-                        }
+                        mediaItems(grid = true)
                     }
                 }
 
@@ -1338,7 +1381,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     }
                 },
             ) {
-                Crossfade(targetState = showMusic, label = "Library music") { music ->
+                libraryTransition.Crossfade { music ->
                     if (music) {
                         CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
                             LibraryMusic(
@@ -1346,6 +1389,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 Modifier.nestedScroll(searchBarConnection),
                                 onAdd = { showAddMediaSource = true },
                                 initialArtist = initialArtist,
+                                mediaPreview = mediaPreview,
+                                collapsePreview = if (showMediaPreview && photoStrip.canCollapse) photoStrip::collapse else null,
                                 historyTimeByGid = historyTimeByGid,
                                 openRecentFolder = { openFolderFromHistory(context, it, keyword.trim(), fromLibrary = true) },
                             )
@@ -1730,10 +1775,14 @@ internal class LibraryStrip(
     }
 
     fun header(scope: LazyGridScope, title: Int, modifier: Modifier = Modifier) {
+        header(scope) { tap, hold -> BrowseSectionHeader(stringResource(title), modifier, onClick = tap, onLongClick = hold) }
+    }
+
+    fun header(scope: LazyGridScope, content: @Composable (() -> Unit, () -> Unit) -> Unit) {
         if (empty) return
         scope.item(key = "hdr-$key", span = { GridItemSpan(maxLineSpan) }) {
             fun gesture(long: Boolean) = onRecentHeaderGesture(collapsed, long, setCollapsed, expanded, setExpanded, count, limit)
-            BrowseSectionHeader(stringResource(title), modifier, onClick = { gesture(false) }, onLongClick = { gesture(true) })
+            content({ gesture(false) }, { gesture(true) })
         }
     }
 }

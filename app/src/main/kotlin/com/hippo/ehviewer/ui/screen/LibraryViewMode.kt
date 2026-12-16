@@ -441,7 +441,9 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
     var musicSort by Settings.libraryMusicSort.asMutableState()
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var startup by Settings.libraryStartupMode.asMutableState()
-    var showAllButton by Settings.libraryShowAllButton.asMutableState()
+    var quickButtons by Settings.libraryQuickButtons.asMutableState()
+    var photoPreview by Settings.libraryShowPhoto.asMutableState()
+    var photoExpanded by Settings.libraryPhotoExpanded.asMutableState()
     var musicPreview by Settings.libraryShowMusic.asMutableState()
     var artistsPreview by Settings.libraryShowArtists.asMutableState()
     var musicExpanded by Settings.libraryMusicExpanded.asMutableState()
@@ -544,14 +546,21 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                 stringResource(R.string.browse_favorites), libraryShowFavorites, libraryFavoritesExpanded,
                 { libraryShowFavorites = it }, { libraryFavoritesExpanded = it },
             )
-            LibraryPreviewOption(
-                stringResource(com.hippo.ehviewer.R.string.music_title), musicPreview, musicExpanded,
-                { musicPreview = it }, { musicExpanded = it },
-            )
-            LibraryPreviewOption(
-                stringResource(com.hippo.ehviewer.R.string.music_artists), artistsPreview, artistsExpanded,
-                { artistsPreview = it }, { artistsExpanded = it },
-            )
+            if (showMusic) {
+                LibraryPreviewOption(
+                    stringResource(com.hippo.ehviewer.R.string.library_startup_photo), photoPreview, photoExpanded,
+                    { photoPreview = it }, { photoExpanded = it },
+                )
+            } else {
+                LibraryPreviewOption(
+                    stringResource(com.hippo.ehviewer.R.string.music_title), musicPreview, musicExpanded,
+                    { musicPreview = it }, { musicExpanded = it },
+                )
+                LibraryPreviewOption(
+                    stringResource(com.hippo.ehviewer.R.string.music_artists), artistsPreview, artistsExpanded,
+                    { artistsPreview = it }, { artistsExpanded = it },
+                )
+            }
             if (showMusic) {
                 LibraryMenuToggleItem(
                     label = stringResource(com.hippo.ehviewer.R.string.music_group_by_album),
@@ -591,9 +600,9 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                 onSelect = { startup = it.pref },
             )
             LibraryMenuToggleItem(
-                label = stringResource(com.hippo.ehviewer.R.string.library_show_all_button),
-                checked = showAllButton,
-                onClick = { showAllButton = !showAllButton },
+                label = stringResource(com.hippo.ehviewer.R.string.library_quick_buttons),
+                checked = quickButtons,
+                onClick = { quickButtons = !quickButtons },
             )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.browse_menu_photo_grid),
