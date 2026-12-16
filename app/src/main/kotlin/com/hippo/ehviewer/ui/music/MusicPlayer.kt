@@ -1273,8 +1273,8 @@ internal class MusicPlayer(
 
     fun clearPlaylist() {
         saveSession(show = visible, cleared = true)
+        expanded = false
         stopQueue()
-        showAlbums = true
     }
 
     private fun stopQueue() {

@@ -125,19 +125,26 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val listRows = if (layout.capReaderSheet && layout.columns > 1) 10 else 5
     val listModifier = Modifier.fillMaxWidth().heightIn(max = 40.dp * listRows)
     val openFolder = LocalOpenMusicFolder.current
-    val queue = player.queue
     if (!player.visible) return
     val panel = com.hippo.ehviewer.ui.screen.LocalExplorerPanel.current
-    val track = queue.getOrNull(player.index)
     val expanded = player.expanded
-    // Only animate the first track after an empty queue, not a remount while docking.
-    val hasTrack = track != null
-    var hadTrack by remember(player) { mutableStateOf(hasTrack) }
-    SideEffect { hadTrack = hasTrack }
-    val controls = remember(player, hasTrack) { MutableTransitionState(hadTrack) }
-    val details = remember(player, hasTrack) { MutableTransitionState(hadTrack && expanded) }
+    val hasTrack = player.index in player.queue.indices
+    val controls = remember(player) { MutableTransitionState(hasTrack) }
+    val details = remember(player) { MutableTransitionState(hasTrack && expanded) }
     controls.targetState = hasTrack
     details.targetState = hasTrack && expanded
+
+    // Stop playback immediately, but keep the outgoing rows mounted until both exits finish.
+    var lastQueue by remember(player) { mutableStateOf(emptyList<MusicTrack>()) }
+    var lastIndex by remember(player) { mutableStateOf(0) }
+    val exiting = !hasTrack && (!controls.isIdle || !details.isIdle)
+    val queue = if (exiting) lastQueue else player.queue
+    val index = if (exiting) lastIndex else player.index
+    val track = queue.getOrNull(index)
+    SideEffect {
+        lastQueue = queue
+        lastIndex = index
+    }
     BackHandler(enabled = expanded && !docked) { player.expanded = false }
     var shelf by remember(player) { mutableStateOf(false) }
     LaunchedEffect(expanded) { if (!expanded) shelf = false }
@@ -307,7 +314,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         colors = CardDefaults.elevatedCardColors(containerColor = readerBackground ?: MaterialTheme.colorScheme.surfaceContainerHigh),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (inReader) 0.dp else 3.dp),
     ) {
-        Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (track == null) 4.dp else 12.dp, bottom = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)) {
             if (track == null) {
                 if (player.loadingAlbum || (expanded && !shelf && player.showAlbums && albums == null)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -336,7 +343,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 return@Column
             }
             AnimatedVisibility(visibleState = controls) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f).combinedClickable(
                             interactionSource = null,
@@ -436,9 +443,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         } else {
                             BoxWithConstraints(listModifier) {
                                 val centerOffset = with(density) { ((maxHeight - 40.dp) / 2).coerceAtLeast(0.dp).roundToPx() }
-                                val state = rememberLazyListState(initialFirstVisibleItemIndex = (player.index - listRows / 2).coerceAtLeast(0))
-                                LaunchedEffect(player.index, queue, centerOffset) {
-                                    state.animateScrollToItem(player.index, -centerOffset)
+                                val state = rememberLazyListState(initialFirstVisibleItemIndex = (index - listRows / 2).coerceAtLeast(0))
+                                LaunchedEffect(index, queue, centerOffset) {
+                                    state.animateScrollToItem(index, -centerOffset)
                                 }
                                 val showHearts by Settings.musicShowFavoriteTracks.collectAsState()
                                 val favorites = if (showHearts) rememberMusicShelf().first { it.isFavorites } else null
@@ -446,7 +453,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                                 LazyColumn(state = state) {
                                     itemsIndexed(queue) { i, song ->
                                         val info = rememberTags(song)
-                                        val current = player.index == i
+                                        val current = index == i
                                         Row(
                                             Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.small)
                                                 .background(if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
@@ -485,7 +492,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 AlbumButton(player, shelf, hasHistory) { shelf = false }
                 SkipTrackButton(player, forward = false)
-                Text("${player.index + 1} / ${queue.size}", modifier = musicTap, fontSize = 13.sp, style = MaterialTheme.typography.labelLarge)
+                Text("${index + 1} / ${queue.size}", modifier = musicTap, fontSize = 13.sp, style = MaterialTheme.typography.labelLarge)
                 SkipTrackButton(player, forward = true)
                 PlayerSettings(player)
             }
