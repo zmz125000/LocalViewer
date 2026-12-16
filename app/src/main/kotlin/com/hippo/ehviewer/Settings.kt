@@ -770,7 +770,7 @@ object Settings : DataStorePreferences(null) {
     internal val libraryPhotoExpanded = boolPref("library_photo_expanded", false)
     internal val libraryShowVideo = boolPref("library_show_video", false)
     internal val libraryVideoExpanded = boolPref("library_video_expanded", false)
-    internal val librarySwitchToMusic = boolPref("library_switch_to_music", false)
+    internal val librarySwitchToMusic = boolPref("library_switch_to_music", true)
     internal val libraryArtistOpenActions = intPref("library_artist_open_actions", 0)
     internal val libraryQuickButtons = intPref("library_quick_buttons", 2)
     internal val libraryShowMusic = boolPref("library_show_music", false)

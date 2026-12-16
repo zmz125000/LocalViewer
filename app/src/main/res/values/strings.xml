@@ -59,9 +59,9 @@
     <string name="library_last_used">Last used</string>
     <string name="library_quick_buttons">Show quick buttons</string>
     <string name="library_artist_open_actions">Artist tap actions</string>
-    <string name="library_switch">Library switch</string>
-    <string name="library_switch_photo_video">Photo ↔ Video</string>
-    <string name="library_switch_photo_music">Photo ↔ Music</string>
+    <string name="library_switch">Library tap action</string>
+    <string name="library_switch_photo_video">Photo, Video</string>
+    <string name="library_switch_photo_music">Photo, Music</string>
     <string name="music_title">Music</string>
     <string name="music_system">System audio</string>
     <string name="music_float">High resolution · Float PCM</string>
@@ -144,8 +144,8 @@
     <string name="video_player_settings">Player settings</string>
     <string name="video_frame_grab_setting">Frame grab</string>
     <string name="video_fast_seek">Fast seek</string>
-    <string name="video_hold_fast_forward">Hold to fast forward</string>
-    <string name="video_swap_gestures">Swap volume and brightness gestures</string>
+    <string name="video_hold_fast_forward">Fast forward</string>
+    <string name="video_swap_gestures">Swap volume gesture</string>
     <string name="video_deinterlace">Deinterlacing · %1$s</string>
     <string name="video_field_single">Single-rate</string>
     <string name="video_field_auto">Double-rate · Auto</string>

@@ -132,8 +132,12 @@ fun toggleLibrarySection() {
     }
 }
 
-/** All photos or All videos, matching the visible library section. Same as long-pressing the section header. */
-fun toggleLibraryFlattenMode() {
+/** Long-pressing the Library icon mirrors the active section header. */
+fun toggleLibraryGrouping(librarySelected: Boolean) {
+    if (librarySelected && Settings.libraryLastMusic.value) {
+        Settings.libraryGroupByAlbum.value = !Settings.libraryGroupByAlbum.value
+        return
+    }
     when (LibrarySection.fromPref(Settings.librarySection.value)) {
         LibrarySection.Videos -> toggleLibraryVideoMode()
         LibrarySection.Galleries -> toggleLibraryPhotoMode()
