@@ -95,6 +95,7 @@
     <string name="music_add_playlist">加入佇列</string>
     <string name="music_play_folder">加入資料夾內所有檔案</string>
     <string name="music_seamless">無縫播放</string>
+    <string name="music_crossfade">交叉淡入淡出</string>
     <string name="music_background">背景播放</string>
     <string name="music_albums">最近播放的專輯</string>
     <string name="music_clear_playlist">清空播放清單</string>

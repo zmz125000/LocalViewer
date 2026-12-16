@@ -437,10 +437,7 @@ internal class MusicPlayer(
     }
 
     private class OutgoingTrack(val player: ExoPlayer, val sources: List<MusicPlaybackSource>) {
-        var timeout: Job? = null
-
         fun release() {
-            timeout?.cancel()
             player.release()
             sources.forEach { it.close() }
         }
@@ -467,6 +464,23 @@ internal class MusicPlayer(
         } while (fraction < 1f)
     }
 
+    // A resumed sink may reuse its clock without a new audio-position event.
+    // On first play give the sink priority over Media3's estimated position.
+    private fun awaitFadeIn(player: ExoPlayer, firstStart: Boolean) {
+        fade?.cancel()
+        fade = scope.launch {
+            val initial = player.currentPosition
+            if (firstStart) delay(250)
+            while (engine === player && player.isPlaying && !pausing) {
+                if (player.currentPosition > initial) {
+                    fadePlayback(player, true)
+                    return@launch
+                }
+                delay(8)
+            }
+        }
+    }
+
     private fun fadePlayback(player: ExoPlayer, play: Boolean, immediate: Boolean = false) {
         fade?.cancel()
         if (!play) finishOutgoing()
@@ -476,7 +490,7 @@ internal class MusicPlayer(
             player.playWhenReady = play
             return
         }
-        if (play && !player.playWhenReady) {
+        if (play && !player.isPlaying) {
             // Start the ramp only when audio actually starts after buffering.
             player.volume = 0f
             player.play()
@@ -485,7 +499,6 @@ internal class MusicPlayer(
         val start = player.volume
         val target = if (play) 1f else 0f
         val previous = outgoing
-        previous?.timeout?.cancel()
         val previousVolume = previous?.player?.volume ?: 0f
         fade = scope.launch {
             rampVolume(if (previous != null) 140f else 70f) { fraction ->
@@ -646,7 +659,7 @@ internal class MusicPlayer(
             val previous = saved?.audioTrack?.let { key -> tracks.indexOfFirst { it.progressKey == key } } ?: -1
             val next = if (resumeAlbum && previous >= 0) previous else start
             val position = if (previous == next) saved?.page?.toLong() ?: 0L else 0L
-            startPlayer(next, position, autoplay)
+            startPlayer(next, position, autoplay, crossfade = autoplay)
             if (folder != null) {
                 val album = withContext(Dispatchers.IO) { folderAlbum(folder, track) }
                 val player = engine ?: return@launch
@@ -896,7 +909,7 @@ internal class MusicPlayer(
         fun finished() = engine === player && !pausing && player.playWhenReady && player.playbackState == Player.STATE_ENDED
         if (!finished()) return
         if (index < queue.lastIndex) {
-            select(index + 1)
+            startPlayer(index + 1, 0L, true)
             return
         }
         val mode = afterPlayback
@@ -907,11 +920,11 @@ internal class MusicPlayer(
             albumJob?.join()
             if (!finished()) return@launch
             if (index < queue.lastIndex) {
-                select(index + 1)
+                startPlayer(index + 1, 0L, true)
                 return@launch
             }
             if (mode == AfterPlayback.Repeat) {
-                select(0)
+                startPlayer(0, 0L, true)
                 return@launch
             }
             val browser = browserFolder
@@ -921,7 +934,7 @@ internal class MusicPlayer(
                 if (!finished()) return@launch
                 if (index < queue.lastIndex || next.isNotEmpty()) {
                     if (index == queue.lastIndex) queue = queue + next
-                    select(index + 1)
+                    startPlayer(index + 1, 0L, true)
                     return@launch
                 }
             }
@@ -942,7 +955,7 @@ internal class MusicPlayer(
                     browserFolder = null
                     queue = queue + tracks
                 }
-                select(index + 1)
+                startPlayer(index + 1, 0L, true)
                 return@launch
             }
         }
@@ -1059,11 +1072,9 @@ internal class MusicPlayer(
             .setWakeMode(if (local) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
             .build()
         engine = player
-        outgoing?.let {
-            // Only the incoming player should manage focus during the overlap.
-            it.player.setAudioAttributes(attributes, false)
-            player.volume = 0f
-        }
+        // Only the incoming player should manage focus during the overlap.
+        outgoing?.player?.setAudioAttributes(attributes, false)
+        if (crossfade && !activeOutput.usesDirect && !activeOutput.usesHost) player.volume = 0f
         player.setAudioAttributes(attributes, true)
         // Claiming the interface can remove the system audio route. Monitor physical
         // detachment instead for the exclusive USB sink.
@@ -1099,6 +1110,7 @@ internal class MusicPlayer(
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
                 if (engine !== player) return
                 audioStarted = true
+                if (player.isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)
                 usbStartup?.cancel()
                 if (usbDirectRequested) android.util.Log.i("UsbDirect", "Audio clock advancing at ${player.currentPosition} ms")
                 if (player.playerError == null && progressJob == null) recordPlayback(player, queue[index])
@@ -1164,7 +1176,7 @@ internal class MusicPlayer(
                         recoverUsb(start)
                     }
                 }
-                if (isPlaying && !pausing && player.volume == 0f) fadePlayback(player, true)
+                if (isPlaying && !pausing && player.volume == 0f) awaitFadeIn(player, firstStart = !audioStarted)
                 if (!isPlaying) saveProgress()
             }
 
@@ -1227,9 +1239,11 @@ internal class MusicPlayer(
     private fun release(crossfade: Boolean = false) {
         albumSkip?.cancel()
         val old = engine
-        val overlap = crossfade && !pausing && old?.isPlaying == true && !usbDirectRequested &&
-            !activeOutput.usesDirect && !activeOutput.usesHost && !outputs.preferred.usesDirect && !outputs.preferred.usesHost
-        finishOutgoing()
+        val allowOverlap = crossfade && Settings.musicCrossfade.value
+        val overlap = allowOverlap && !pausing && old?.isPlaying == true && old.volume > 0f &&
+            !activeOutput.usesDirect && !activeOutput.usesHost
+        // A second skip during network buffering should keep the audible player.
+        if (!allowOverlap || overlap) finishOutgoing()
         usbStartup?.cancel()
         usbStartup = null
         continuation?.cancel()
@@ -1252,15 +1266,18 @@ internal class MusicPlayer(
         PlaybackFocus.cancel(engine)
         engine = null
         if (overlap) {
-            val previous = OutgoingTrack(old, remoteSources.values.toList())
-            outgoing = previous
-            // Bound the overlap wait for slow network files or a stalled decoder.
-            previous.timeout = scope.launch {
-                delay(2_000)
-                val volume = old.volume
-                rampVolume(70f) { old.volume = volume * (1f - it) }
-                finishOutgoing()
-            }
+            // Let the current song play until the incoming sink starts, even on slow
+            // networks. Never let the outgoing player advance to its preloaded item.
+            old.pauseAtEndOfMediaItems = true
+            outgoing = OutgoingTrack(old, remoteSources.values.toList())
+            old.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (outgoing?.player !== player || (player.playWhenReady && player.playerError == null && player.playbackState != Player.STATE_ENDED)) return
+                    android.os.Handler(player.applicationLooper).post {
+                        if (outgoing?.player === player) finishOutgoing()
+                    }
+                }
+            })
         } else {
             old?.release()
             remoteSources.values.forEach { it.close() }

@@ -1215,6 +1215,7 @@ object Settings : DataStorePreferences(null) {
     internal val musicAutoDock = boolPref("music_auto_dock", true)
     internal val musicBackground = boolPref("music_background", true)
     internal val musicPauseForVideo = boolPref("music_pause_for_video", true)
+    internal val musicCrossfade = boolPref("music_crossfade", true)
     internal val musicSeamless = boolPref("music_seamless", true)
     internal val musicResumeProgress = boolPref("music_resume_progress", true)
     internal val musicAfterPlayback = stringPref("music_after_playback", "Stop")

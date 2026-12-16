@@ -674,6 +674,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
             option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
+            var crossfade by Settings.musicCrossfade.asMutableState()
+            option(R.string.music_crossfade, crossfade) { crossfade = !crossfade }
             option(R.string.music_background, player.background, action = player::toggleBackground)
             player.queue.getOrNull(player.index)?.let { track ->
                 option(com.ehviewer.core.i18n.R.string.add_to_favourites, false) { player.addFavorite { listOf(track) } }

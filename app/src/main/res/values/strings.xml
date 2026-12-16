@@ -123,6 +123,7 @@
     <string name="music_add_playlist">Add to queue</string>
     <string name="music_play_folder">Add all files in folder</string>
     <string name="music_seamless">Seamless playback</string>
+    <string name="music_crossfade">Crossfade</string>
     <string name="music_background">Play in background</string>
     <string name="music_albums">Recently played albums</string>
     <string name="music_clear_playlist">Clear playlist</string>
