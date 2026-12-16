@@ -1040,6 +1040,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val artistsLocked by Settings.libraryArtistsExpanded.collectAsState()
     val recentStrip = rememberLibraryStrip("recent", libraryRecentExpanded, if (showRecent) recentHistory.size else 0, stripPreviewLimit)
     val favoritesStrip = rememberLibraryStrip("favorites", libraryFavoritesExpanded, if (showFavorites) favorites.size else 0, stripPreviewLimit)
+    val musicShowFavorites by Settings.libraryMusicShowFavorites.collectAsState()
+    val musicFavoritesExpanded by Settings.libraryMusicFavoritesExpanded.collectAsState()
+    val musicFavorites = rememberLibraryStrip(
+        "music-favorites", musicFavoritesExpanded, if (musicShowFavorites && keyword.isBlank()) favorites.size else 0, stripPreviewLimit,
+    )
     val musicStrip = rememberLibraryStrip("music", musicLocked, if (showMusicStrip) previewIndex?.entries?.size ?: 0 else 0, stripPreviewLimit)
     val artistsStrip = rememberLibraryStrip("artists", artistsLocked, if (showArtistStrip) previewIndex?.artists?.size ?: 0 else 0, stripPreviewLimit)
     val strips = listOf(favoritesStrip, recentStrip, artistsStrip, musicStrip)
@@ -1172,9 +1177,9 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
-        fun LazyGridScope.favoritesSection(grid: Boolean) {
-            favoritesStrip.header(this, R.string.browse_favorites)
-            val shown = favorites.take(favoritesStrip.visibleCount)
+        fun LazyGridScope.favoritesSection(grid: Boolean, strip: LibraryStrip = favoritesStrip, modifier: Modifier = Modifier) {
+            strip.header(this, R.string.browse_favorites, modifier)
+            val shown = favorites.take(strip.visibleCount)
             items(shown, key = { "fav-${it.key}" }) { fav ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(hiddenFavorite(fav), grid)
                 if (grid) {
@@ -1244,7 +1249,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         } else {
             null
         }
+        val favoritesPreview: (LazyGridScope.() -> Unit)? = if (musicFavorites.empty) {
+            null
+        } else {
+            { favoritesSection(listMode != 0, musicFavorites, Modifier.thenIf(listMode == 0) { padding(horizontal = gridMargin) }) }
+        }
         val collapsePreview = when {
+            musicFavorites.canCollapse -> musicFavorites::collapse
             showVideos && videoStrip.canCollapse -> videoStrip::collapse
             showPhotos && photoStrip.canCollapse -> photoStrip::collapse
             else -> null
@@ -1413,6 +1424,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                     libraryState = libraryState,
                                     onAlbumChange = { searchBarOffsetY = 0 },
                                     mediaPreview = mediaPreview,
+                                    favoritesPreview = favoritesPreview,
                                     collapsePreview = collapsePreview,
                                     musicHistory = musicHistory,
                                     historyTimeByGid = historyTimeByGid.takeIf { historyTimesLoaded },

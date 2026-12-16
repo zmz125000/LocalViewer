@@ -380,6 +380,7 @@ internal fun LibraryMusic(
     historyTimeByGid: Map<Long, Long>?,
     openRecentFolder: (GalleryEntity) -> Unit,
     mediaPreview: (LazyGridScope.() -> Unit)?,
+    favoritesPreview: (LazyGridScope.() -> Unit)?,
     collapsePreview: (() -> Unit)?,
 ) {
     val progress = catalog.progress
@@ -424,6 +425,7 @@ internal fun LibraryMusic(
         recent = recent,
         openRecentFolder = openRecentFolder,
         mediaPreview = if (artistId == null) mediaPreview else null,
+        favoritesPreview = if (artistId == null) favoritesPreview else null,
         opened = opened,
         onHeaderClick = { if (artistId != null) setArtist(null) else byArtist = !byArtist },
         onToggleGrouping = { groupByAlbum = !groupByAlbum },
@@ -553,6 +555,7 @@ private fun LibraryMusicContent(
     recent: List<GalleryEntity>,
     openRecentFolder: (GalleryEntity) -> Unit,
     mediaPreview: (LazyGridScope.() -> Unit)?,
+    favoritesPreview: (LazyGridScope.() -> Unit)?,
     opened: Map<String, Long>,
     onHeaderClick: () -> Unit,
     onToggleGrouping: () -> Unit,
@@ -636,7 +639,6 @@ private fun LibraryMusicContent(
             verticalArrangement = spacing,
             horizontalArrangement = spacing,
         ) {
-            mediaPreview?.invoke(this)
             recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
             items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
                 val info = recent[position]
@@ -646,6 +648,8 @@ private fun LibraryMusicContent(
                     folder = { openRecentFolder(info) },
                 )
             }
+            favoritesPreview?.invoke(this)
+            mediaPreview?.invoke(this)
             item(key = "music-hdr", span = { GridItemSpan(maxLineSpan) }) {
                 val headerModifier = if (animateItems) Modifier.animateItem() else Modifier
                 LibraryHeader(
@@ -675,7 +679,7 @@ private fun LibraryMusicContent(
                 }
             }
         }
-        if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && recent.isEmpty() && mediaPreview == null && query.isBlank() && artistId == null) {
+        if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && recent.isEmpty() && mediaPreview == null && favoritesPreview == null && query.isBlank() && artistId == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 LibraryAddSourceButton(onAdd)
             }
