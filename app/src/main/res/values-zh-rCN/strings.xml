@@ -135,7 +135,7 @@
     <string name="video_dialogue_stereo">立体声 · 对白增强</string>
     <string name="video_night_stereo">立体声 · 夜间</string>
     <string name="video_mono">单声道</string>
-    <string name="video_audio_and_video">音频和视频</string>
+    <string name="video_player_settings">播放器设置</string>
     <string name="video_fast_seek_on">快速定位 · 开</string>
     <string name="video_fast_seek_off">快速定位 · 关</string>
     <string name="video_deinterlace">去隔行 · %1$s</string>

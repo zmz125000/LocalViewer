@@ -137,7 +137,7 @@
     <string name="video_dialogue_stereo">Stereo · Dialogue</string>
     <string name="video_night_stereo">Stereo · Night</string>
     <string name="video_mono">Mono</string>
-    <string name="video_audio_and_video">Audio and video</string>
+    <string name="video_player_settings">Player settings</string>
     <string name="video_fast_seek_on">Fast seek · On</string>
     <string name="video_fast_seek_off">Fast seek · Off</string>
     <string name="video_deinterlace">Deinterlacing · %1$s</string>
