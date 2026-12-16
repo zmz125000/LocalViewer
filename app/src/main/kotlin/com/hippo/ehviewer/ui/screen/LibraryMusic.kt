@@ -641,14 +641,15 @@ private fun LibraryMusicContent(
             items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
                 val info = recent[position]
                 LibraryRecentItem(
-                    info, grid, Modifier.hiddenBadge(info.gid in hidden, grid), showPages, showProgress,
+                    info, grid, (if (animateItems) Modifier.animateItem() else Modifier).hiddenBadge(info.gid in hidden, grid), showPages, showProgress,
                     open = { player.loadAlbum(info) },
                     folder = { openRecentFolder(info) },
                 )
             }
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "music-hdr", span = { GridItemSpan(maxLineSpan) }) {
+                val headerModifier = if (animateItems) Modifier.animateItem() else Modifier
                 LibraryHeader(
-                    header, onHeaderClick, onToggleGrouping, Modifier.padding(horizontal = inset),
+                    header, onHeaderClick, onToggleGrouping, headerModifier.padding(horizontal = inset),
                     grouped = groupByAlbum,
                     play = { index.play(player, it, visible) },
                     playable = visible.isNotEmpty() && !scanning,

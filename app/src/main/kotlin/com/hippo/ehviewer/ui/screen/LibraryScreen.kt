@@ -1120,8 +1120,10 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
             musicHeader(musicStrip, com.hippo.ehviewer.R.string.music_title, artists = false)
             items(musicStrip.visibleCount, key = { "music:${index.entries[it].id}" }) { position ->
-                CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
-                    LibraryMusicCell(index.music, index.entries[position], grid, groupByAlbum) { previewAlbum = it }
+                Box(Modifier.thenIf(animateItems) { animateItem() }) {
+                    CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
+                        LibraryMusicCell(index.music, index.entries[position], grid, groupByAlbum) { previewAlbum = it }
+                    }
                 }
             }
             if (musicStrip.empty) {
@@ -1131,14 +1133,15 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
             items(artistsStrip.visibleCount, key = { "artist:${index.artists[it].first}" }) { position ->
                 val (id, name) = index.artists[position]
-                LibraryArtistCell(index, id, name, grid) {
-                    previewArtist = id
+                Box(Modifier.thenIf(animateItems) { animateItem() }) {
+                    LibraryArtistCell(index, id, name, grid) { previewArtist = id }
                 }
             }
         }
 
         @Composable
         fun MediaHeader(
+            modifier: Modifier = Modifier,
             videos: Boolean = librarySection == LibrarySection.Videos,
             preview: Boolean = false,
             tap: (() -> Unit)? = null,
@@ -1149,7 +1152,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 stringResource(if (videos) R.string.browse_videos else R.string.browse_photos),
                 onClick = tap ?: ::toggleLibrarySection,
                 onLongClick = hold ?: toggleAll,
-                modifier = if (preview && listMode == 0) Modifier.padding(horizontal = gridMargin) else Modifier,
+                modifier = modifier.thenIf(preview && listMode == 0) { padding(horizontal = gridMargin) },
                 onGrouping = toggleAll,
                 grouped = if (videos) libraryVideoMode == LibraryVideoMode.Files else libraryPhotoMode == LibraryPhotoMode.Files,
                 videos = videos,
@@ -1230,7 +1233,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val showPhotos = keyword.isBlank() && showPhotoStrip && !photoStrip.empty
         val showVideos = keyword.isBlank() && showVideoStrip && !videoStrip.empty
         fun LazyGridScope.mediaSection(strip: LibraryStrip, rows: List<LocalGalleryEntity>, video: Boolean) {
-            strip.header(this) { tap, hold -> MediaHeader(video, preview = true, tap = tap, hold = hold) }
+            strip.header(this) { tap, hold -> MediaHeader(videos = video, preview = true, tap = tap, hold = hold) }
             mediaItems(listMode != 0, rows, strip.visibleCount)
         }
         val mediaPreview: (LazyGridScope.() -> Unit)? = if (showPhotos || showVideos) {
@@ -1284,7 +1287,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                     key = "gal-hdr",
                                     span = { GridItemSpan(maxLineSpan) },
                                 ) {
-                                    MediaHeader()
+                                    MediaHeader(Modifier.thenIf(animateItems) { animateItem() })
                                 }
                             }
                             mediaItems(grid = false)
@@ -1308,7 +1311,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 key = "gal-hdr",
                                 span = { GridItemSpan(maxLineSpan) },
                             ) {
-                                MediaHeader()
+                                MediaHeader(Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
                         mediaItems(grid = true)
@@ -1802,7 +1805,10 @@ internal class LibraryStrip(
         if (empty) return
         scope.item(key = "hdr-$key", span = { GridItemSpan(maxLineSpan) }) {
             fun gesture(long: Boolean) = onRecentHeaderGesture(collapsed, long, setCollapsed, expanded, setExpanded, count, limit)
-            content({ gesture(false) }, { gesture(true) })
+            val animateItems by Settings.animateItems.collectAsState()
+            Box(Modifier.thenIf(animateItems) { animateItem() }) {
+                content({ gesture(false) }, { gesture(true) })
+            }
         }
     }
 }
