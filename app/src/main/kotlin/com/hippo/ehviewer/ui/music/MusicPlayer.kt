@@ -40,6 +40,7 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.ui.PlaybackFocus
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
+import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -318,6 +319,29 @@ internal class MusicPlayer(
     fun toggleResumeProgress() {
         resumeProgress = !resumeProgress
         Settings.musicResumeProgress.value = resumeProgress
+    }
+
+    var stopAfter by mutableStateOf(KeepScreenOnMode.OFF)
+        private set
+    private var sleepTimer: Job? = null
+
+    // One timer for the whole session, independent of track changes and the player UI.
+    fun changeStopAfter(mode: KeepScreenOnMode) {
+        sleepTimer?.cancel()
+        sleepTimer = null
+        val timeout = mode.timeoutMs
+        stopAfter = if (timeout == null) KeepScreenOnMode.OFF else mode
+        if (timeout == null) return
+        sleepTimer = scope.launch {
+            delay(timeout)
+            stopAfter = KeepScreenOnMode.OFF
+            sleepTimer = null
+            continuation?.cancel()
+            albumSkip?.cancel()
+            cancelAlbumLoad()
+            if (engine == null) opening?.cancel()
+            pause()
+        }
     }
 
     var afterPlayback by mutableStateOf(AfterPlayback.entries.firstOrNull { it.name == initial[Settings.musicAfterPlayback] } ?: AfterPlayback.Stop)
@@ -1295,6 +1319,7 @@ internal class MusicPlayer(
     }
 
     private fun stopQueue() {
+        changeStopAfter(KeepScreenOnMode.OFF)
         hidePreview()
         confirmedHost = null
         cancelAlbumLoad()

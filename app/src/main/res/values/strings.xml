@@ -109,6 +109,7 @@
     <string name="music_sort_album">Album</string>
     <string name="music_sort_artist">Artist</string>
     <string name="music_sort_year">Year</string>
+    <string name="music_stop_after">Stop playback after</string>
     <string name="music_after_playback">After playback</string>
     <string name="music_after_stop">Stop</string>
     <string name="music_after_repeat">Repeat</string>

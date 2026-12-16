@@ -107,6 +107,7 @@
     <string name="music_sort_album">專輯</string>
     <string name="music_sort_artist">演出者</string>
     <string name="music_sort_year">年份</string>
+    <string name="music_stop_after">定時停止播放</string>
     <string name="music_after_playback">播放結束後</string>
     <string name="music_after_stop">停止</string>
     <string name="music_after_repeat">重複播放</string>

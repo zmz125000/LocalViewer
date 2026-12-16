@@ -97,6 +97,8 @@ import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
+import com.hippo.ehviewer.ui.reader.displayLabel
 import com.hippo.ehviewer.ui.screen.phonePanelWidth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -663,6 +665,13 @@ private fun PlayerSettings(player: MusicPlayer) {
                 choices = AfterPlayback.entries,
                 label = { stringResource(it.label) },
                 onSelect = player::changeAfterPlayback,
+            )
+            ChoiceSubmenu(
+                title = stringResource(R.string.music_stop_after),
+                selected = player.stopAfter,
+                choices = KeepScreenOnMode.entries.filterNot { it == KeepScreenOnMode.ON },
+                label = { it.displayLabel() },
+                onSelect = player::changeStopAfter,
             )
             var startupVolume by Settings.musicDacStartupVolume.asMutableState()
             option(R.string.music_dac_startup_volume, startupVolume) { startupVolume = !startupVolume }

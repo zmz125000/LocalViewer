@@ -107,6 +107,7 @@
     <string name="music_sort_album">アルバム</string>
     <string name="music_sort_artist">アーティスト</string>
     <string name="music_sort_year">年</string>
+    <string name="music_stop_after">再生停止タイマー</string>
     <string name="music_after_playback">再生終了後</string>
     <string name="music_after_stop">停止</string>
     <string name="music_after_repeat">リピート</string>
