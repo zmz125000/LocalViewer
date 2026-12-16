@@ -1,15 +1,36 @@
 package com.hippo.ehviewer.ui.screen
 
+import com.hippo.ehviewer.library.BrowseChild
 import com.hippo.ehviewer.library.DEVICE_MUSIC_PATH
 import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.MEDIASTORE_ROOT_URI
+import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.mediaStoreTreeUriToPath
+import okio.Path.Companion.toPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LibraryMusicTest {
+    @Test
+    fun lastOpenedUsesAnyAlbumTrackAndPreservesTiesAndDateSort() {
+        fun album(name: String, modified: Long): LibraryMusicRow {
+            val files = listOf("1.flac", "2.flac").map {
+                LibrarySong(BrowseChild(it, false, "/$name/$it".toPath()), MusicFolderKey("local", 1, name), name, null)
+            }
+            return LibraryMusicRow(LibraryAlbumKey(name, "Artist", null, modified), files)
+        }
+        val a = album("A", 40)
+        val b = album("B", 10)
+        val c = album("C", 20)
+        val rows = listOf(a, b, c)
+        val opened = mapOf("/C/2.flac" to 30L)
+        assertEquals(listOf(c, a, b), rows.pinOpened(opened, byDate = false))
+        assertEquals(listOf(a, c, b), rows.pinOpened(opened, byDate = true))
+        assertEquals(rows, rows.pinOpened(emptyMap(), byDate = false))
+    }
+
     @Test
     fun startupOnlyUsesPreviousViewInLastUsedMode() {
         for (lastMusic in listOf(false, true)) {

@@ -145,6 +145,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val historyListState = rememberLazyListState()
     val historyGridState = rememberLazyGridState()
     val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
+    val hasHistory = !albums.isNullOrEmpty()
+    LaunchedEffect(albums?.isEmpty(), player.showAlbums) {
+        if (player.showAlbums && albums?.isEmpty() == true) {
+            player.showAlbums = false
+            if (player.queue.isEmpty()) player.expanded = false
+        }
+    }
     var swipeTarget by remember(player) { mutableStateOf<PlayerList?>(null) }
     var swipeLeft by remember(player) { mutableStateOf(false) }
     // Claim list swipes before the card's dock/dismiss gesture, even with no track loaded.
@@ -154,12 +161,13 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             onDragStart = { distance = 0f },
             onDragEnd = {
                 if (kotlin.math.abs(distance) >= 40.dp.toPx()) {
-                    swipeLeft = distance < 0
                     val target = when {
                         track == null -> if (shelf) PlayerList.History else PlayerList.Music
                         shelf || player.showAlbums -> PlayerList.Queue
                         else -> PlayerList.History
                     }
+                    if (target == PlayerList.History && albums.isNullOrEmpty()) return@detectHorizontalDragGestures
+                    swipeLeft = distance < 0
                     swipeTarget = target
                     shelf = target == PlayerList.Music
                     player.showAlbums = target == PlayerList.History
@@ -263,6 +271,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     onDragStart = { distance = 0f },
                     onDragEnd = {
                         if (distance < -36.dp.toPx()) {
+                            if (player.expanded && shelf && player.queue.isEmpty() && albums.isNullOrEmpty()) return@detectVerticalDragGestures
                             shelf = !player.expanded || !shelf
                             player.showAlbums = !shelf && player.queue.isEmpty()
                             player.expanded = true
@@ -310,7 +319,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     }
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    AlbumButton(player, shelf) { shelf = false }
+                    AlbumButton(player, shelf, hasHistory) { shelf = false }
                     Text(stringResource(R.string.music_player), modifier = musicTap, style = MaterialTheme.typography.titleSmall)
                     PlayerSettings(player)
                 }
@@ -396,7 +405,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     AnimatedContent(
                         targetState = if (shelf) {
                             PlayerList.Music
-                        } else if (player.showAlbums && albums != null) {
+                        } else if (player.showAlbums && hasHistory) {
                             PlayerList.History
                         } else {
                             PlayerList.Queue
@@ -462,7 +471,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                AlbumButton(player, shelf) { shelf = false }
+                AlbumButton(player, shelf, hasHistory) { shelf = false }
                 IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
                     Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
                 }
@@ -477,9 +486,10 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
 }
 
 @Composable
-private fun AlbumButton(player: MusicPlayer, shelf: Boolean, closeShelf: () -> Unit) {
+private fun AlbumButton(player: MusicPlayer, shelf: Boolean, hasHistory: Boolean, closeShelf: () -> Unit) {
     val history = !shelf && player.expanded && player.showAlbums
     IconButton(onClick = {
+        if (!hasHistory) return@IconButton
         closeShelf()
         player.showAlbums = !history || player.queue.isEmpty()
         player.expanded = !history || player.queue.isNotEmpty()

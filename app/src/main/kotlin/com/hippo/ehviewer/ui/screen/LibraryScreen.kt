@@ -1125,25 +1125,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             val shown = recentHistory.take(recentStrip.visibleCount)
             items(shown, key = { "recent-${it.gid}" }) { info ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenRecents, grid)
-                if (grid) {
-                    HistorySquareGridItem(
-                        info = info,
-                        onClick = { openHistoryRecord(context, info, recentQuery) },
-                        onLongClick = { openFolderFromHistory(context, info, recentQuery, fromLibrary = true) },
-                        showPages = showPages,
-                        showProgress = showProgress,
-                        modifier = itemMod,
-                    )
-                } else {
-                    HistoryListItem(
-                        info = info,
-                        onClick = { openHistoryRecord(context, info, recentQuery) },
-                        onLongClick = { openFolderFromHistory(context, info, recentQuery, fromLibrary = true) },
-                        showPages = showPages,
-                        showProgress = showProgress,
-                        modifier = itemMod.fillMaxWidth(),
-                    )
-                }
+                LibraryRecentItem(
+                    info, grid, itemMod, showPages, showProgress,
+                    open = { openHistoryRecord(context, info, recentQuery) },
+                    folder = { openFolderFromHistory(context, info, recentQuery, fromLibrary = true) },
+                )
             }
         }
 
@@ -1360,6 +1346,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 Modifier.nestedScroll(searchBarConnection),
                                 onAdd = { showAddMediaSource = true },
                                 initialArtist = initialArtist,
+                                historyTimeByGid = historyTimeByGid,
+                                openRecentFolder = { openFolderFromHistory(context, it, keyword.trim(), fromLibrary = true) },
                             )
                         }
                     } else {
@@ -1703,7 +1691,24 @@ private fun favoriteListTypeIcon(fav: FavoriteBrowseSource): ImageVector = when 
         }
 }
 
-private class LibraryStrip(
+@Composable
+internal fun LibraryRecentItem(
+    info: GalleryEntity,
+    grid: Boolean,
+    modifier: Modifier,
+    showPages: Boolean,
+    showProgress: Boolean,
+    open: () -> Unit,
+    folder: () -> Unit,
+) {
+    if (grid) {
+        HistorySquareGridItem(info, open, folder, showPages, showProgress, modifier)
+    } else {
+        HistoryListItem(info, open, folder, showPages = showPages, showProgress = showProgress, modifier = modifier.fillMaxWidth())
+    }
+}
+
+internal class LibraryStrip(
     private val key: String,
     private val count: Int,
     private val limit: Int,
@@ -1724,17 +1729,17 @@ private class LibraryStrip(
         if (canCollapse) setExpanded(false)
     }
 
-    fun header(scope: LazyGridScope, title: Int) {
+    fun header(scope: LazyGridScope, title: Int, modifier: Modifier = Modifier) {
         if (empty) return
         scope.item(key = "hdr-$key", span = { GridItemSpan(maxLineSpan) }) {
             fun gesture(long: Boolean) = onRecentHeaderGesture(collapsed, long, setCollapsed, expanded, setExpanded, count, limit)
-            BrowseSectionHeader(stringResource(title), onClick = { gesture(false) }, onLongClick = { gesture(true) })
+            BrowseSectionHeader(stringResource(title), modifier, onClick = { gesture(false) }, onLongClick = { gesture(true) })
         }
     }
 }
 
 @Composable
-private fun rememberLibraryStrip(name: String, locked: Boolean, count: Int, limit: Int): LibraryStrip {
+internal fun rememberLibraryStrip(name: String, locked: Boolean, count: Int, limit: Int): LibraryStrip {
     val key = if (name == "recent") "library-screen" else "library-screen-$name"
     val (expanded, setExpanded) = rememberRecentStripExpanded(key, locked)
     val (collapsed, _, setCollapsed) = rememberBrowseSectionCollapse(key)

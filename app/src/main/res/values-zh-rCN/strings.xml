@@ -120,7 +120,6 @@
     <string name="music_seamless">无缝播放</string>
     <string name="music_background">后台播放</string>
     <string name="music_albums">最近播放的专辑</string>
-    <string name="music_no_albums">最近没有播放过专辑</string>
     <string name="music_clear_playlist">清空播放列表</string>
     <string name="music_clear">清除播放历史</string>
     <string name="music_clear_confirm">要从历史记录中移除所有音乐专辑和播放列表吗？包括隐藏的项目。</string>

@@ -122,7 +122,6 @@
     <string name="music_seamless">Seamless playback</string>
     <string name="music_background">Play in background</string>
     <string name="music_albums">Recently played albums</string>
-    <string name="music_no_albums">No recently played albums</string>
     <string name="music_clear_playlist">Clear playlist</string>
     <string name="music_clear">Clear playback history</string>
     <string name="music_clear_confirm">Remove all music albums and playlists from History, including hidden entries?</string>

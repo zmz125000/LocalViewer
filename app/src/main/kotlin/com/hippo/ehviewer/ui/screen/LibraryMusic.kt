@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE
 import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
@@ -54,6 +55,8 @@ import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.DEVICE_MUSIC_PATH
 import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
+import com.hippo.ehviewer.library.LocalHistory
+import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaStoreFs
 import com.hippo.ehviewer.library.MediaStoreVolumePath
@@ -71,11 +74,14 @@ import com.hippo.ehviewer.ui.main.BrowseDirectoryGridItem
 import com.hippo.ehviewer.ui.main.BrowseFolderGalleryRow
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
+import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
 import com.hippo.ehviewer.ui.music.MusicFolder
+import com.hippo.ehviewer.ui.music.MusicHistory
 import com.hippo.ehviewer.ui.music.MusicScanProgress
 import com.hippo.ehviewer.ui.music.MusicTags
 import com.hippo.ehviewer.ui.music.MusicTrack
@@ -143,6 +149,17 @@ internal data class LibraryMusicRow(
     val segments: List<MusicTrack>? = null,
 ) {
     val id = files.first().file.path.toString() + (segment?.entry?.let { "#track:${it.ordinal}" } ?: "")
+}
+
+private fun LibraryMusicRow.openTime(opened: Map<String, Long>, byDate: Boolean): Long {
+    val last = files.maxOf { opened[it.file.path.toString()] ?: 0L }
+    return if (byDate) maxOf(last, key.modified) else last
+}
+
+// Keep the chosen tag order for ties. A history row points to the last played file in the album.
+internal fun List<LibraryMusicRow>.pinOpened(opened: Map<String, Long>, byDate: Boolean): List<LibraryMusicRow> {
+    if (opened.isEmpty()) return this
+    return map { it to it.openTime(opened, byDate) }.sortedByDescending { it.second }.map { it.first }
 }
 
 internal data class LibrarySong(val file: BrowseChild, val folder: MusicFolderKey, val label: String, val cover: String?, val tags: MusicTags? = null)
@@ -352,6 +369,8 @@ internal fun LibraryMusic(
     modifier: Modifier,
     onAdd: () -> Unit,
     initialArtist: String?,
+    historyTimeByGid: Map<Long, Long>,
+    openRecentFolder: (GalleryEntity) -> Unit,
 ) {
     val progress = catalog.progress
     if (progress != null) {
@@ -369,10 +388,32 @@ internal fun LibraryMusic(
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var byArtist by Settings.libraryMusicByArtist.asMutableState()
     var artistId by rememberSaveable { mutableStateOf(initialArtist) }
+    val lastOpened by Settings.libraryMusicRecentOpen.collectAsState()
+    val showRecent by Settings.libraryMusicShowRecent.collectAsState()
+    val history = if (lastOpened || showRecent) {
+        remember { MusicHistory.albums() }.collectAsState(initial = emptyList()).value
+    } else {
+        emptyList()
+    }
+    val recent = remember(showRecent, history, query, artistId) {
+        if (showRecent && artistId == null) libraryRecentHistory(history, query) else emptyList()
+    }
+    val opened = remember(lastOpened, history, historyTimeByGid) {
+        if (!lastOpened) emptyMap() else buildMap {
+            for (info in history) {
+                val path = (LocalHistory.parse(info) as? LocalHistoryTarget.LocalFile)?.path ?: continue
+                val time = historyTimeByGid[info.gid] ?: continue
+                put(path, maxOf(get(path) ?: 0L, time))
+            }
+        }
+    }
     BackHandler(enabled = artistId != null) { artistId = null }
     Crossfade(targetState = groupByAlbum, label = "Library album grouping") { grouped ->
         LibraryMusicContent(
             catalog, grid, padding, query, modifier, grouped, byArtist, artistId,
+            recent = recent,
+            openRecentFolder = openRecentFolder,
+            opened = opened,
             onHeaderClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
             onToggleGrouping = { groupByAlbum = !groupByAlbum },
             onOpenArtist = { artistId = it },
@@ -470,6 +511,9 @@ private fun LibraryMusicContent(
     groupByAlbum: Boolean,
     byArtist: Boolean,
     artistId: String?,
+    recent: List<GalleryEntity>,
+    openRecentFolder: (GalleryEntity) -> Unit,
+    opened: Map<String, Long>,
     onHeaderClick: () -> Unit,
     onToggleGrouping: () -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -479,8 +523,19 @@ private fun LibraryMusicContent(
     val files = snapshot?.files
     val index = rememberLibraryMusicIndex(catalog, groupByAlbum)
     val music = index.music
-    val entries = index.entries
-    val artists = index.artists
+    val sortPref by Settings.libraryMusicSort.collectAsState()
+    val byDate = LibraryMusicSort.resolve(sortPref, groupByAlbum) == LibraryMusicSort.Date
+    val entries = remember(index, opened, byDate) { index.entries.pinOpened(opened, byDate) }
+    val artists = remember(index, entries, opened, byDate) {
+        if (opened.isEmpty()) index.artists else {
+            val latest = mutableMapOf<String, Long>()
+            for (row in entries) {
+                val artist = row.key.artistId
+                latest[artist] = maxOf(latest[artist] ?: 0L, row.openTime(opened, byDate))
+            }
+            index.artists.sortedByDescending { latest[it.first] ?: 0L }
+        }
+    }
     val scanning = index.scanning
     val unknown = stringResource(com.ehviewer.core.i18n.R.string.unknown_artists)
     var album by remember(snapshot, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
@@ -492,6 +547,15 @@ private fun LibraryMusicContent(
         MusicAlbumList(it, rememberLazyGridState(), modifier.padding(padding), music, { false }, { null })
         return
     }
+    val recentExpanded by Settings.libraryMusicRecentExpanded.collectAsState()
+    val recentStrip = rememberLibraryStrip(
+        "music-recent", recentExpanded, recent.size,
+        browseRecentPreviewLimit(grid, GalleryGridDefaults.columnCount(), GalleryGridDefaults.listColumnCount()),
+    )
+    BackHandler(enabled = recentStrip.canCollapse) { recentStrip.collapse() }
+    val hidden = rememberHiddenHistoryIndicators(recent)
+    val showPages by Settings.showGalleryPages.collectAsState()
+    val showProgress by Settings.showReadingProgress.collectAsState()
     val visibleArtists = remember(artists, query) { artists.filter { it.second.contains(query, true) } }
     Crossfade(targetState = byArtist, label = "Library music artists") { showArtists ->
         val artistIndex = showArtists && artistId == null
@@ -531,10 +595,12 @@ private fun LibraryMusicContent(
             }
             player.playFromBrowser(if (shuffle) tracks.shuffled() else tracks, 0)
         }
-        val rows = remember(visible, music, query, showArtists, groupByAlbum) {
-            if (showArtists || !groupByAlbum) visible else visible + music.playlists.filter {
+        val rows = remember(visible, music, query, showArtists, groupByAlbum, opened, byDate) {
+            if (showArtists || !groupByAlbum || music.playlists.isEmpty()) return@remember visible
+            val playlists = music.playlists.filter {
                 query.isBlank() || it.file.name.contains(query, true) || it.label.contains(query, true)
             }.map { LibraryMusicRow(LibraryAlbumKey(it.file.name, "", null, it.file.lastModifiedMs), listOf(it)) }
+            (visible + playlists).pinOpened(opened, byDate)
         }
         val header = when {
             artistIndex -> stringResource(R.string.music_artists)
@@ -542,6 +608,7 @@ private fun LibraryMusicContent(
             else -> stringResource(R.string.music_title)
         }
         val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
+        val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
         Box(modifier.fillMaxSize()) {
             FastScrollLazyVerticalGrid(
                 columns = if (grid) GalleryGridDefaults.columns() else GalleryGridDefaults.listColumns(),
@@ -551,8 +618,16 @@ private fun LibraryMusicContent(
                 verticalArrangement = spacing,
                 horizontalArrangement = spacing,
             ) {
+                recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
+                items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
+                    val info = recent[position]
+                    LibraryRecentItem(
+                        info, grid, Modifier.hiddenBadge(info.gid in hidden, grid), showPages, showProgress,
+                        open = { player.loadAlbum(info) },
+                        folder = { openRecentFolder(info) },
+                    )
+                }
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
                     LibraryHeader(
                         header, onHeaderClick, onToggleGrouping, Modifier.padding(horizontal = inset),
                         grouped = groupByAlbum,
@@ -574,7 +649,7 @@ private fun LibraryMusicContent(
                     LibraryMusicCell(music, row, grid, groupByAlbum) { album = it }
                 }
             }
-            if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && query.isBlank() && artistId == null) {
+            if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && recent.isEmpty() && query.isBlank() && artistId == null) {
                 Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     LibraryAddSourceButton(onAdd)
                 }

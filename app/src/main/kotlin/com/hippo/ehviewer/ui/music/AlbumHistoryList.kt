@@ -68,7 +68,6 @@ internal fun AlbumHistoryList(
     )
 
     Column(modifier) {
-        if (rows.isEmpty()) Text(stringResource(R.string.music_no_albums))
         if (Settings.musicHistoryGrid.collectAsState().value) {
             val gap = GalleryGridDefaults.gutter()
             LazyVerticalGrid(
