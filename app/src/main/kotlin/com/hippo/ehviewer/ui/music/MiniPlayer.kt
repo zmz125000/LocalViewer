@@ -547,18 +547,13 @@ private fun AlbumButton(player: MusicPlayer, shelf: Boolean, hasHistory: Boolean
 @Composable
 internal fun UsbHostWarning(player: MusicPlayer) {
     val output = player.hostWarning ?: return
+    val track = player.queue.getOrNull(player.index) ?: return
     var skip by remember(output) { mutableStateOf(false) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { player.answerHostWarning(false) },
         text = {
             Column {
-                val warning = when (output) {
-                    MusicOutput.UsbNative -> R.string.music_usb_native_warning
-                    MusicOutput.UsbHost -> if (Settings.musicDopVolume.value) R.string.music_usb_host_warning else R.string.music_usb_unity_warning
-                    MusicOutput.UsbDirectDop -> R.string.music_direct_dop_warning
-                    else -> R.string.music_usb_pcm_warning
-                }
-                Text(stringResource(warning))
+                Text(stringResource(output.usbWarning(track, Settings.musicDopVolume.value)))
                 Row(Modifier.clickable { skip = !skip }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(checked = skip, onCheckedChange = null)
                     Text(stringResource(R.string.music_skip_usb_warning), Modifier.padding(start = 8.dp))

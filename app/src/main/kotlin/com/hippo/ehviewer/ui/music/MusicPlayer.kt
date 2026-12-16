@@ -95,6 +95,14 @@ internal enum class MusicOutput(val label: Int) {
     fun usesNative(track: MusicTrack) = this == UsbNative && track.isDsd
     fun usesDop(track: MusicTrack) = (this == UsbHost || this == UsbDirectDop) && track.isDsd
 
+    fun usbWarning(track: MusicTrack, dopVolume: Boolean): Int = when {
+        this == UsbDirectDop && usesDop(track) -> R.string.music_direct_dop_warning
+        usesNative(track) -> R.string.music_usb_native_warning
+        !usesDop(track) -> R.string.music_usb_pcm_warning
+        dopVolume -> R.string.music_usb_host_warning
+        else -> R.string.music_usb_unity_warning
+    }
+
     fun rateLabel(track: MusicTrack, sampleRate: Int?, tagRate: Int?): String? {
         // Media3 sees packed words on the exclusive DSD paths. Tags may contain a PCM preview rate.
         val native = usesNative(track)
