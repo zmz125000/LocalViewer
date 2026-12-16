@@ -211,10 +211,10 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val startup = LibraryStartupMode.fromPref(Settings.libraryStartupMode.value)
         mutableStateOf(startup.opensMusic(Settings.libraryLastMusic.value))
     }
-    var initialArtist by rememberSaveable { mutableStateOf<String?>(null) }
+    var previewArtist by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(showMusic) {
         Settings.libraryLastMusic.value = showMusic
-        if (!showMusic) initialArtist = null
+        if (showMusic) previewArtist = null
     }
     val title = stringResource(if (showMusic) com.hippo.ehviewer.R.string.music_title else R.string.library)
     val allPhotosTitle = stringResource(R.string.library_photo_all)
@@ -1031,6 +1031,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             showMusic = false
         } else {
             previewAlbum = null
+            previewArtist = null
             strips.forEach { it.collapse() }
             toggleLibrarySection()
         }
@@ -1111,10 +1112,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             items(artistsStrip.visibleCount, key = { "artist:${index.artists[it].first}" }) { position ->
                 val (id, name) = index.artists[position]
                 LibraryArtistCell(index, id, name, grid) {
-                    Settings.libraryMusicByArtist.value = true
-                    initialArtist = id
-                    searchBarOffsetY = 0
-                    showMusic = true
+                    previewArtist = id
                 }
             }
         }
@@ -1371,21 +1369,32 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 },
             ) {
                 libraryTransition.Crossfade { music ->
-                    if (music) {
-                        CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
-                            LibraryMusic(
-                                musicCatalog, listMode != 0, if (listMode == 0) listPadding else paddingValues, keyword,
-                                Modifier.nestedScroll(searchBarConnection),
-                                onAdd = { showAddMediaSource = true },
-                                initialArtist = initialArtist,
-                                mediaPreview = mediaPreview,
-                                collapsePreview = collapsePreview,
-                                historyTimeByGid = historyTimeByGid,
-                                openRecentFolder = { openFolderFromHistory(context, it, keyword.trim(), fromLibrary = true) },
-                            )
+                    var musicArtist by rememberSaveable { mutableStateOf<String?>(null) }
+                    val artist = if (music) musicArtist else previewArtist
+                    val libraryState = rememberLazyGridState()
+                    fun setArtist(id: String?) {
+                        if (music) musicArtist = id else previewArtist = id
+                    }
+                    BackHandler(enabled = artist != null) { setArtist(null) }
+                    Crossfade(targetState = artist, label = "Library artist folder") { id ->
+                        if (!music && id == null) {
+                            VisualLibrary()
+                        } else {
+                            CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
+                                LibraryMusic(
+                                    musicCatalog, listMode != 0, if (listMode == 0) listPadding else paddingValues, keyword,
+                                    Modifier.nestedScroll(searchBarConnection),
+                                    onAdd = { showAddMediaSource = true },
+                                    artistId = id,
+                                    setArtist = ::setArtist,
+                                    libraryState = libraryState,
+                                    mediaPreview = mediaPreview,
+                                    collapsePreview = collapsePreview,
+                                    historyTimeByGid = historyTimeByGid,
+                                    openRecentFolder = { openFolderFromHistory(context, it, keyword.trim(), fromLibrary = true) },
+                                )
+                            }
                         }
-                    } else {
-                        VisualLibrary()
                     }
                 }
             }

@@ -9,6 +9,15 @@ import org.junit.Test
 
 class MusicFolderTest {
     @Test
+    fun descendingTagSortKeepsTracksInDiscOrder() {
+        val first = MusicSortTags("Band", "2000", "Album", disc = 1, number = 1)
+        val tags = listOf(first, first.copy(number = 2), first.copy(disc = 2))
+        for (order in listOf(-1, -2)) {
+            assertEquals(tags, tags.reversed().sortedWith { a, b -> a.compare(b, order) })
+        }
+    }
+
+    @Test
     fun playlistSelectionExpandsCueAndKeepsFirstOccurrenceInPickOrder() = runBlocking {
         val first = track("first.mp3")
         val second = track("second.mp3")

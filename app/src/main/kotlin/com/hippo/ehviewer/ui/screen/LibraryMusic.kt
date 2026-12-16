@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Loop
@@ -36,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +85,7 @@ import com.hippo.ehviewer.ui.music.MusicCell
 import com.hippo.ehviewer.ui.music.MusicFolder
 import com.hippo.ehviewer.ui.music.MusicHistory
 import com.hippo.ehviewer.ui.music.MusicScanProgress
+import com.hippo.ehviewer.ui.music.MusicSortTags
 import com.hippo.ehviewer.ui.music.MusicTags
 import com.hippo.ehviewer.ui.music.MusicTrack
 import com.hippo.ehviewer.ui.music.isMusic
@@ -128,16 +129,18 @@ internal data class LibraryAlbumKey(
     val year: String?,
     val modified: Long,
     val album: String = "",
+    val disc: Int? = null,
+    val number: Int? = null,
 ) {
     val artistId = artist.trim().lowercase()
+    private val tags = MusicSortTags(artistId, year, album, disc = disc, number = number)
 
     fun compare(other: LibraryAlbumKey, sort: LibraryMusicSort): Int {
         val primary = when (sort) {
             LibraryMusicSort.Name -> 0
             LibraryMusicSort.Album -> naturalCompare(album, other.album)
-            LibraryMusicSort.Artist -> artistId.isEmpty().compareTo(other.artistId.isEmpty()).takeIf { it != 0 }
-                ?: naturalCompare(artistId, other.artistId)
-            LibraryMusicSort.Year -> compareValues(year ?: "9999", other.year ?: "9999")
+            LibraryMusicSort.Artist -> tags.compare(other.tags, 1)
+            LibraryMusicSort.Year -> tags.compare(other.tags, 2)
             LibraryMusicSort.Date -> other.modified.compareTo(modified)
         }
         return if (primary != 0) primary else naturalCompare(name, other.name)
@@ -159,8 +162,17 @@ private fun LibraryMusicRow.openTime(opened: Map<String, Long>, byDate: Boolean)
 }
 
 // Keep the chosen tag order for ties. A history row points to the last played file in the album.
-internal fun List<LibraryMusicRow>.pinOpened(opened: Map<String, Long>, byDate: Boolean): List<LibraryMusicRow> {
+internal fun List<LibraryMusicRow>.pinOpened(
+    opened: Map<String, Long>,
+    byDate: Boolean,
+    keepAlbums: Boolean = false,
+): List<LibraryMusicRow> {
     if (opened.isEmpty()) return this
+    if (keepAlbums) {
+        val albums = groupBy { it.key.artistId to it.key.album.trim().lowercase() }
+        return albums.values.map { rows -> rows to rows.maxOf { it.openTime(opened, byDate) } }
+            .sortedByDescending { it.second }.flatMap { it.first }
+    }
     return map { it to it.openTime(opened, byDate) }.sortedByDescending { it.second }.map { it.first }
 }
 
@@ -370,7 +382,9 @@ internal fun LibraryMusic(
     query: String,
     modifier: Modifier,
     onAdd: () -> Unit,
-    initialArtist: String?,
+    artistId: String?,
+    setArtist: (String?) -> Unit,
+    libraryState: LazyGridState,
     historyTimeByGid: Map<Long, Long>,
     openRecentFolder: (GalleryEntity) -> Unit,
     mediaPreview: (LazyGridScope.() -> Unit)?,
@@ -391,7 +405,6 @@ internal fun LibraryMusic(
     }
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var byArtist by Settings.libraryMusicByArtist.asMutableState()
-    var artistId by rememberSaveable { mutableStateOf(initialArtist) }
     val lastOpened by Settings.libraryMusicRecentOpen.collectAsState()
     val showRecent by Settings.libraryMusicShowRecent.collectAsState()
     val history = if (lastOpened || showRecent) {
@@ -412,16 +425,15 @@ internal fun LibraryMusic(
         }
     }
     BackHandler(enabled = artistId == null && collapsePreview != null) { collapsePreview?.invoke() }
-    BackHandler(enabled = artistId != null) { artistId = null }
     LibraryMusicContent(
-        catalog, grid, padding, query, modifier, groupByAlbum, byArtist, artistId,
+        catalog, grid, padding, query, modifier, groupByAlbum, byArtist || artistId != null, artistId, libraryState,
         recent = recent,
         openRecentFolder = openRecentFolder,
         mediaPreview = if (artistId == null) mediaPreview else null,
         opened = opened,
-        onHeaderClick = { if (artistId != null) artistId = null else byArtist = !byArtist },
+        onHeaderClick = { if (artistId != null) setArtist(null) else byArtist = !byArtist },
         onToggleGrouping = { groupByAlbum = !groupByAlbum },
-        onOpenArtist = { artistId = it },
+        onOpenArtist = setArtist,
         onAdd = onAdd,
     )
 }
@@ -507,12 +519,15 @@ internal fun rememberLibraryMusicIndex(catalog: MusicCatalog, groupByAlbum: Bool
                         entry?.year ?: tags?.year,
                         modified,
                         entry?.album?.takeIf { it.isNotBlank() } ?: albumName,
+                        tags?.disc,
+                        entry?.trackNumber ?: entry?.ordinal?.plus(1),
                     )
                     LibraryMusicRow(key, row, track, parts.tracks)
                 }
             } else {
                 val name = if (groupByAlbum) albumName else tags?.title ?: first.file.name
-                listOf(LibraryMusicRow(LibraryAlbumKey(name, tags?.artist.orEmpty(), tags?.year, modified, albumName), row))
+                val key = LibraryAlbumKey(name, tags?.artist.orEmpty(), tags?.year, modified, albumName, tags?.disc, tags?.number)
+                listOf(LibraryMusicRow(key, row))
             }
         }.sortedWith { a, b -> a.key.compare(b.key, sort) }
     }
@@ -533,6 +548,7 @@ private fun LibraryMusicContent(
     groupByAlbum: Boolean,
     byArtist: Boolean,
     artistId: String?,
+    libraryState: LazyGridState,
     recent: List<GalleryEntity>,
     openRecentFolder: (GalleryEntity) -> Unit,
     mediaPreview: (LazyGridScope.() -> Unit)?,
@@ -547,8 +563,12 @@ private fun LibraryMusicContent(
     val index = rememberLibraryMusicIndex(catalog, groupByAlbum)
     val music = index.music
     val sortPref by Settings.libraryMusicSort.collectAsState()
-    val byDate = LibraryMusicSort.resolve(sortPref, groupByAlbum) == LibraryMusicSort.Date
-    val entries = remember(index, opened, byDate) { index.entries.pinOpened(opened, byDate) }
+    val sort = LibraryMusicSort.resolve(sortPref, groupByAlbum)
+    val byDate = sort == LibraryMusicSort.Date
+    val entries = remember(index, opened, sort, groupByAlbum) {
+        val keepAlbums = !groupByAlbum && (sort == LibraryMusicSort.Artist || sort == LibraryMusicSort.Year)
+        index.entries.pinOpened(opened, byDate, keepAlbums)
+    }
     val artists = remember(index, entries, opened, byDate) {
         if (opened.isEmpty()) index.artists else {
             val latest = mutableMapOf<String, Long>()
@@ -562,7 +582,6 @@ private fun LibraryMusicContent(
     val scanning = index.scanning
     val unknown = stringResource(com.ehviewer.core.i18n.R.string.unknown_artists)
     var album by remember(snapshot, groupByAlbum) { mutableStateOf<MusicAlbum?>(null) }
-    val libraryState = rememberLazyGridState()
     val animateItems by Settings.animateItems.collectAsState()
     val artistState = androidx.compose.runtime.key(artistId) { rememberLazyGridState() }
     album?.let {

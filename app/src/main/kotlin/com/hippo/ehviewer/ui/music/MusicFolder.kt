@@ -182,8 +182,27 @@ internal data class MusicSortTags(
     val album: String? = null,
     val title: String? = null,
     val embedded: MusicAlbum? = null,
+    val disc: Int? = null,
+    val number: Int? = null,
 ) {
-    fun key(order: Int) = if (kotlin.math.abs(order) == 2) year.orEmpty() else artist
+    fun compare(other: MusicSortTags, order: Int): Int {
+        fun field(left: String, right: String, descending: Boolean = false): Int = when {
+            left.isBlank() != right.isBlank() -> left.isBlank().compareTo(right.isBlank())
+            descending -> naturalCompare(right, left)
+            else -> naturalCompare(left, right)
+        }
+        val byYear = kotlin.math.abs(order) == 2
+        if (byYear) {
+            val years = field(year.orEmpty(), other.year.orEmpty(), order < 0)
+            if (years != 0) return years
+        }
+        val artists = field(artist, other.artist, !byYear && order < 0)
+        if (artists != 0) return artists
+        val albums = field(album.orEmpty(), other.album.orEmpty())
+        if (albums != 0) return albums
+        val discs = (disc ?: 1).compareTo(other.disc ?: 1)
+        return if (discs != 0) discs else (number ?: Int.MAX_VALUE).compareTo(other.number ?: Int.MAX_VALUE)
+    }
 }
 
 private fun String.containsLabel(label: String): Boolean = Regex(
@@ -245,14 +264,11 @@ internal class MusicFolder<T>(
         if (tagOrder == 0 || sortTags.isEmpty()) {
             rows
         } else {
+            val missing = MusicSortTags("", null)
             rows.sortedWith { a, b ->
-                val left = sortTags[a.first()]?.key(tagOrder).orEmpty()
-                val right = sortTags[b.first()]?.key(tagOrder).orEmpty()
-                when {
-                    left.isBlank() != right.isBlank() -> left.isBlank().compareTo(right.isBlank())
-                    tagOrder > 0 -> naturalCompare(left, right)
-                    else -> naturalCompare(right, left)
-                }
+                val left = sortTags[a.first()] ?: missing
+                val right = sortTags[b.first()] ?: missing
+                left.compare(right, tagOrder)
             }
         }
     }
@@ -481,19 +497,16 @@ internal fun <T> rememberMusicFolder(
                     val track = tracks.getValue(key)
                     val cue = previews[key]?.album?.tracks?.firstOrNull()
                     val tags = cue?.displayTags(ProbePriority.Grouping) ?: track.indexedTags ?: track.readTags(ProbePriority.Grouping)
-                    val album = cue != null || track.isDisc || grouped || collectAlbumTags
                     val entry = cue?.entry ?: tags.cue?.firstOrNull()
-                    val artist = if (album) {
-                        sequenceOf(entry?.albumArtist, tags.albumArtist, entry?.artist, tags.artist).firstOrNull { !it.isNullOrBlank() }
-                    } else {
-                        tags.artist ?: tags.albumArtist
-                    }
+                    val artist = sequenceOf(entry?.albumArtist, tags.albumArtist, entry?.artist, tags.artist).firstOrNull { !it.isNullOrBlank() }
                     MusicSortTags(
                         artist.orEmpty().trim(),
                         tags.albumYear(entry),
                         entry?.album ?: tags.album,
                         tags.title,
                         if (collectAlbumTags && cue == null) track.embeddedAlbum(tags) else null,
+                        disc = tags.disc,
+                        number = tags.number,
                     )
                 }
                 keys.indices.associate { keys[it] to values[it] }

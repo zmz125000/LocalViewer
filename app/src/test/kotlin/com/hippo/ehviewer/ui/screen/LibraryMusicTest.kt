@@ -29,6 +29,10 @@ class LibraryMusicTest {
         assertEquals(listOf(c, a, b), rows.pinOpened(opened, byDate = false))
         assertEquals(listOf(a, c, b), rows.pinOpened(opened, byDate = true))
         assertEquals(rows, rows.pinOpened(emptyMap(), byDate = false))
+        val tracks = rows.flatMap { row ->
+            row.files.map { row.copy(key = row.key.copy(album = row.key.name), files = listOf(it)) }
+        }
+        assertEquals(tracks.takeLast(2) + tracks.take(4), tracks.pinOpened(opened, byDate = false, keepAlbums = true))
     }
 
     @Test
@@ -50,6 +54,21 @@ class LibraryMusicTest {
         val first = LibraryAlbumKey("Z", "Band", null, 1, "Album 2")
         val second = first.copy(name = "A", album = "Album 10")
         assertEquals(listOf(first, second), listOf(second, first).sortedWith { a, b -> a.compare(b, album) })
+    }
+
+    @Test
+    fun tagSortUsesArtistAlbumDiscAndTrackBeforeTitle() {
+        val first = LibraryAlbumKey("Z", "Band", "2000", 1, "Album 2", 1, 1)
+        val expected = listOf(
+            first,
+            first.copy(name = "A", number = 2),
+            first.copy(disc = 2),
+            first.copy(album = "Album 10"),
+            first.copy(artist = "Other", album = "Album 1"),
+        )
+        for (sort in listOf(LibraryMusicSort.Artist, LibraryMusicSort.Year)) {
+            assertEquals(expected, expected.reversed().sortedWith { a, b -> a.compare(b, sort) })
+        }
     }
 
     @Test
