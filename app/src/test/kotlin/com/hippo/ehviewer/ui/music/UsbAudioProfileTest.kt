@@ -6,6 +6,31 @@ import org.junit.Test
 
 class UsbAudioProfileTest {
     @Test
+    fun dopVerifiesUnityAndRestoresOnFailedVerification() {
+        val writes = mutableListOf<Int>()
+        val original = -10 * 256
+        val write: (Int) -> Boolean = { writes.add(it) }
+        establishDopUnity(original, { 0 }, write) {}
+        assertEquals(listOf(0), writes)
+        writes.clear()
+        establishDopUnity(0, { 0 }, write) {}
+        assertTrue(writes.isEmpty())
+        val result = runCatching { establishDopUnity(original, { null }, write) {} }
+        assertTrue(result.isFailure)
+        assertEquals(listOf(0, original), writes)
+    }
+
+    @Test
+    fun dopRestoresOriginalVolumeButRespectsExternalChanges() {
+        val writes = mutableListOf<Int>()
+        val reads = listOf(null, 0).iterator()
+        restoreDopVolume(-2560, reads::next) { writes.add(it) }
+        assertEquals(listOf(-2560), writes)
+        restoreDopVolume(-2560, { -5120 }) { error("External adjustment must be kept") }
+        assertTrue(runCatching { restoreDopVolume(-2560, { 0 }) { false } }.isFailure)
+    }
+
+    @Test
     fun startupVolumeWaitsForControlAndConfirmsReset() {
         val attempts = listOf(null, -2560, null, -2560, -2560).iterator()
         var elapsed = 0L

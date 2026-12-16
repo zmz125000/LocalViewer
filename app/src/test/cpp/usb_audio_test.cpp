@@ -66,6 +66,29 @@ int main() {
             assert(sample[slot - 1] == (i / 2 % 2 ? 0xfa : 5));
         }
     }
+    // Fractional packet sizes must not restart the DoP phase at packet or URB boundaries.
+    for (int rate : {176400, 352800, 705600}) {
+        for (int slot : {3, 4}) {
+            Stream s(-1, rate, 2, slot, 1024, 8000, true);
+            s.running = true;
+            int frames = 0;
+            for (int i = 0; i < 8; ++i) {
+                auto& t = s.transfers[i];
+                t.init(1, 16, 1024);
+                std::vector<uint8_t> input(rate / 125, 0x33);
+                s.push(input.data(), input.size());
+                s.fill(t);
+                for (int pos = 0; pos < t.urb->buffer_length; pos += slot * 2, ++frames) {
+                    for (int channel = 0; channel < 2; ++channel) {
+                        const auto* sample = t.bytes.data() + pos + channel * slot;
+                        assert(sample[slot - 1] == (frames % 2 ? 0xfa : 0x05));
+                        assert(sample[slot - 2] == 0x33 || sample[slot - 2] == 0x69);
+                    }
+                }
+            }
+            assert(frames == rate * 16 / 1000);
+        }
+    }
     for (int rate : {44100, 48000, 88200, 96000, 176400, 352800, 705600}) {
         Stream s(-1, rate, 2, 4, 1024, 8000, false);
         auto& t = s.transfers[0];

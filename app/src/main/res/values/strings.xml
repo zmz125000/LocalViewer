@@ -73,7 +73,16 @@
     <string name="music_usb_native">USB Host driver · PCM / Native DSD</string>
     <string name="music_usb_pcm_warning">Turn down your amplifier or headphones first. DAC volume defaults to −10 dB and is remembered per model. This mode bypasses Android volume controls and takes exclusive access to the USB audio interface.</string>
     <string name="music_skip_usb_warning">Do not show again for this mode</string>
+    <string name="music_dop_volume">USB DoP volume control</string>
+    <string name="history_filter_all">All</string>
+    <string name="history_filter_mixed">Mixed</string>
+    <string name="history_filter_gallery">Gallery</string>
+    <string name="history_filter_video">Video</string>
+    <string name="history_filter_music">Music</string>
+    <string name="history_filter_ebook">Ebook</string>
+    <string name="history_filter_file">File</string>
     <string name="music_usb_host_warning">Turn down your amplifier or headphones first. DAC volume defaults to −10 dB and is remembered per model. This mode bypasses Android volume controls and takes exclusive access to the USB audio interface. Play DSD files only on a DoP-capable DAC to avoid noise.</string>
+    <string name="music_usb_unity_warning">Lower the external amplifier volume first. DoP sets USB master volume to 0 dB (full level) during playback. Android and player volume controls will not work. Use only a DoP-capable DAC with independent volume control. An unsupported DAC may output loud noise.</string>
     <string name="music_usb_native_warning">Turn down your amplifier or headphones first. DAC volume defaults to −10 dB and is remembered per model. This mode bypasses Android volume controls and takes exclusive access to the USB audio interface. Play DSD files only on a Native DSD-capable DAC to avoid noise.</string>
     <string name="music_usb_host_failed">USB audio unavailable. Check permission and DAC format support.</string>
     <string name="music_direct_dop">USB Direct · PCM / DoP</string>

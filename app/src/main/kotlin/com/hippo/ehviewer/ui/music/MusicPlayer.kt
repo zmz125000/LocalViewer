@@ -288,6 +288,7 @@ internal class MusicPlayer(
     }
 
     var hiddenByScroll by mutableStateOf(false)
+    var settingsOpen by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var height by mutableStateOf(0.dp)
     private var previewJob by mutableStateOf<Job?>(null)
@@ -652,7 +653,7 @@ internal class MusicPlayer(
         hidePreview()
         previewJob = scope.launch {
             delay(2000)
-            androidx.compose.runtime.snapshotFlow { expanded }.first { !it }
+            androidx.compose.runtime.snapshotFlow { expanded || settingsOpen }.first { !it }
             previewJob = null
         }
     }
@@ -758,6 +759,8 @@ internal class MusicPlayer(
             if (player.playWhenReady) player.prepare()
             return
         }
+        val device = usbManager?.audioDevice() ?: return
+        if (device.deviceId != warningDeviceId) return
         if (skip) {
             if (output == MusicOutput.UsbNative) {
                 skipNativeWarning = true
@@ -770,7 +773,6 @@ internal class MusicPlayer(
                 Settings.musicSkipHostWarning.value = true
             }
         }
-        val device = usbManager?.audioDevice() ?: return
         confirmedHost = device.deviceId to output
         if (player.playWhenReady) prepareHost(player, device)
     }
@@ -797,14 +799,18 @@ internal class MusicPlayer(
 
     private var hostReceiver: BroadcastReceiver? = null
 
+    private var warningDeviceId: Int? = null
+
     private fun prepareHost(player: ExoPlayer, device: UsbDevice) {
-        val skip = when (activeOutput) {
+        val output = activeOutput
+        val skip = when (output) {
             MusicOutput.UsbNative -> skipNativeWarning
             MusicOutput.UsbHost -> skipDopWarning
             else -> skipHostWarning
         }
-        if (!skip && confirmedHost != (device.deviceId to activeOutput)) {
-            hostWarning = activeOutput
+        if (!skip && confirmedHost != (device.deviceId to output)) {
+            warningDeviceId = device.deviceId
+            hostWarning = output
             return
         }
         val host = requireNotNull(usbManager)
