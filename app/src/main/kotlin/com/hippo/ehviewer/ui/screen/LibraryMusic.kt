@@ -162,17 +162,8 @@ private fun LibraryMusicRow.openTime(opened: Map<String, Long>, byDate: Boolean)
 }
 
 // Keep the chosen tag order for ties. A history row points to the last played file in the album.
-internal fun List<LibraryMusicRow>.pinOpened(
-    opened: Map<String, Long>,
-    byDate: Boolean,
-    keepAlbums: Boolean = false,
-): List<LibraryMusicRow> {
+internal fun List<LibraryMusicRow>.pinOpened(opened: Map<String, Long>, byDate: Boolean): List<LibraryMusicRow> {
     if (opened.isEmpty()) return this
-    if (keepAlbums) {
-        val albums = groupBy { it.key.artistId to it.key.album.trim().lowercase() }
-        return albums.values.map { rows -> rows to rows.maxOf { it.openTime(opened, byDate) } }
-            .sortedByDescending { it.second }.flatMap { it.first }
-    }
     return map { it to it.openTime(opened, byDate) }.sortedByDescending { it.second }.map { it.first }
 }
 
@@ -566,12 +557,8 @@ private fun LibraryMusicContent(
     val index = rememberLibraryMusicIndex(catalog, groupByAlbum)
     val music = index.music
     val sortPref by Settings.libraryMusicSort.collectAsState()
-    val sort = LibraryMusicSort.resolve(sortPref, groupByAlbum)
-    val byDate = sort == LibraryMusicSort.Date
-    val entries = remember(index, opened, sort, groupByAlbum) {
-        val keepAlbums = !groupByAlbum && (sort == LibraryMusicSort.Artist || sort == LibraryMusicSort.Year)
-        index.entries.pinOpened(opened, byDate, keepAlbums)
-    }
+    val byDate = LibraryMusicSort.resolve(sortPref, groupByAlbum) == LibraryMusicSort.Date
+    val entries = remember(index, opened, byDate) { index.entries.pinOpened(opened, byDate) }
     val artists = remember(index, entries, opened, byDate) {
         if (opened.isEmpty()) index.artists else {
             val latest = mutableMapOf<String, Long>()

@@ -32,7 +32,7 @@ class LibraryMusicTest {
         val tracks = rows.flatMap { row ->
             row.files.map { row.copy(key = row.key.copy(album = row.key.name), files = listOf(it)) }
         }
-        assertEquals(tracks.takeLast(2) + tracks.take(4), tracks.pinOpened(opened, byDate = false, keepAlbums = true))
+        assertEquals(listOf(tracks.last()) + tracks.dropLast(1), tracks.pinOpened(opened, byDate = false))
     }
 
     @Test
