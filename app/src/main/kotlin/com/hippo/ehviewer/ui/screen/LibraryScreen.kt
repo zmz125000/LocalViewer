@@ -364,6 +364,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
     val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
+    val showVideoStrip by Settings.libraryShowVideo.collectAsState()
+    val videoLocked by Settings.libraryVideoExpanded.collectAsState()
     val showPhotoStrip by Settings.libraryShowPhoto.collectAsState()
     val photoLocked by Settings.libraryPhotoExpanded.collectAsState()
     val showMusicStrip by Settings.libraryShowMusic.collectAsState()
@@ -444,42 +446,25 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         videoMode = libraryVideoMode,
         photoMode = libraryPhotoMode,
         historyEpoch = if (libraryRecentOpen) historyEpoch else 0,
+        includeBoth = keyword.isBlank() && if (librarySection == LibrarySection.Videos) showPhotoStrip else showVideoStrip,
     )
-    val immediate = LibraryListMemory.display(rawForList, listKey)
-    var galleries by remember { mutableStateOf(immediate?.items ?: emptyList()) }
-    var visibleGalleries by remember { mutableStateOf(immediate?.visible ?: emptyList()) }
-    var hasGalleries by remember { mutableStateOf(immediate?.hasGalleries == true) }
-    var hasVideos by remember { mutableStateOf(immediate?.hasVideos == true) }
-    var preparingList by remember { mutableStateOf(immediate == null) }
+    var listing by remember { mutableStateOf(LibraryListMemory.display(rawForList, listKey)) }
+    val galleries = listing?.items.orEmpty()
+    val visibleGalleries = listing?.visible.orEmpty()
+    val hasGalleries = listing?.hasGalleries == true
+    val hasVideos = listing?.hasVideos == true
+    var preparingList by remember { mutableStateOf(listing == null) }
     LaunchedEffect(rawForList, listKey, historyTimeByGid, rootsLoaded, hasLibrarySources) {
-        // No scan-enabled library source: skip the loading wait and show empty.
         if (rootsLoaded && !hasLibrarySources) {
-            galleries = emptyList()
-            visibleGalleries = emptyList()
-            hasGalleries = false
-            hasVideos = false
+            listing = null
             preparingList = false
             return@LaunchedEffect
         }
         if (rawForList.isEmpty() && !galleriesLoaded && !LibraryListMemory.loaded) return@LaunchedEffect
-        val ready = LibraryListMemory.peek(rawForList, listKey)
-        if (ready != null) {
-            galleries = ready.items
-            visibleGalleries = ready.visible
-            hasGalleries = ready.hasGalleries
-            hasVideos = ready.hasVideos
-            preparingList = false
-            return@LaunchedEffect
-        }
-        val raw = rawForList
         val history = historyTimeByGid
-        val built = withContext(Dispatchers.Default) {
-            LibraryListMemory.prepare(raw, listKey, history)
+        listing = LibraryListMemory.peek(rawForList, listKey) ?: withContext(Dispatchers.Default) {
+            LibraryListMemory.prepare(rawForList, listKey, history)
         }
-        galleries = built.items
-        visibleGalleries = built.visible
-        hasGalleries = built.hasGalleries
-        hasVideos = built.hasVideos
         preparingList = false
     }
 
@@ -539,12 +524,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     // Hide favourites section while filtering, or when the menu toggle is off.
     val showFavorites = libraryShowFavorites && keyword.isBlank() && favorites.isNotEmpty()
     val showSectionHeader = showFavorites || hasGalleries || hasVideos || previewIndex?.entries?.isNotEmpty() == true
-    val sectionHeaderText = if (librarySection == LibrarySection.Videos) {
-        stringResource(R.string.browse_videos)
-    } else {
-        stringResource(R.string.browse_photos)
-    }
-
     val listMode by Settings.listMode.collectAsState()
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
@@ -708,7 +687,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val path = item.contentPath
         val name = item.title
         val mime = mimeTypeForFileName(name)
-        val playlist = galleries
+        val playlist = listing?.videos.orEmpty()
             .filter { it.kind == LOCAL_GALLERY_KIND_VIDEO_FILE }
             .map { it.contentPath }
             .ifEmpty { listOf(path) }
@@ -742,7 +721,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     }
 
     fun openAllPhotosReader(item: LocalGalleryEntity) {
-        val (paths, page) = allPhotosReaderStart(galleries, item)
+        val (paths, page) = allPhotosReaderStart(listing?.photos.orEmpty(), item)
         if (keyword.isNotBlank()) launchIO { recordDeviceSearchHistory(keyword) }
         ReaderGalleryPlaylist.clear()
         ReaderImageList.set(paths)
@@ -1141,15 +1120,28 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
 
         @Composable
-        fun MediaHeader(tap: (() -> Unit)? = null, hold: (() -> Unit)? = null) {
-            val videos = librarySection == LibrarySection.Videos
+        fun MediaHeader(
+            videos: Boolean = librarySection == LibrarySection.Videos,
+            preview: Boolean = false,
+            tap: (() -> Unit)? = null,
+            hold: (() -> Unit)? = null,
+        ) {
+            val toggleAll = if (videos) ::toggleLibraryVideoMode else ::toggleLibraryPhotoMode
+            val switch: () -> Unit = if (preview) {
+                {
+                    Settings.libraryShowPhoto.value = videos
+                    Settings.libraryShowVideo.value = !videos
+                }
+            } else {
+                ::toggleLibrarySection
+            }
             LibraryHeader(
-                sectionHeaderText,
-                onClick = tap ?: ::toggleLibrarySection,
-                onLongClick = hold ?: ::toggleLibraryFlattenMode,
-                modifier = if (tap != null && listMode == 0) Modifier.padding(horizontal = gridMargin) else Modifier,
-                switchMedia = if (tap != null) ::toggleLibrarySection else null,
-                onGrouping = ::toggleLibraryFlattenMode,
+                stringResource(if (videos) R.string.browse_videos else R.string.browse_photos),
+                onClick = tap ?: switch,
+                onLongClick = hold ?: toggleAll,
+                modifier = if (preview && listMode == 0) Modifier.padding(horizontal = gridMargin) else Modifier,
+                switchMedia = if (preview && !(showPhotoStrip && showVideoStrip)) switch else null,
+                onGrouping = toggleAll,
                 grouped = if (videos) libraryVideoMode == LibraryVideoMode.Files else libraryPhotoMode == LibraryPhotoMode.Files,
                 videos = videos,
             )
@@ -1201,16 +1193,17 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
-        val displayedGalleries = remember(galleries, manualHiddenItems, scanHiddenFiles) {
-            if (scanHiddenFiles || manualHiddenItems.isEmpty()) {
-                galleries
-            } else {
-                galleries.filterNot { BrowseManualHidePersist.isLocalGalleryHidden(it, manualHiddenItems) }
-            }
+        fun visibleMedia(items: List<LocalGalleryEntity>) = if (scanHiddenFiles || manualHiddenItems.isEmpty()) {
+            items
+        } else {
+            items.filterNot { BrowseManualHidePersist.isLocalGalleryHidden(it, manualHiddenItems) }
         }
-        fun LazyGridScope.mediaItems(grid: Boolean, count: Int = displayedGalleries.size) {
-            items(count, key = { displayedGalleries[it].id }) { position ->
-                val gallery = displayedGalleries[position]
+        val photos = remember(listing?.photos, manualHiddenItems, scanHiddenFiles) { visibleMedia(listing?.photos.orEmpty()) }
+        val videos = remember(listing?.videos, manualHiddenItems, scanHiddenFiles) { visibleMedia(listing?.videos.orEmpty()) }
+        val displayedGalleries = if (listing?.key?.section == LibrarySection.Videos) videos else photos
+        fun LazyGridScope.mediaItems(grid: Boolean, rows: List<LocalGalleryEntity> = displayedGalleries, count: Int = rows.size) {
+            items(count, key = { rows[it].id }) { position ->
+                val gallery = rows[position]
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(hiddenGallery(gallery), grid)
                 val menu = libraryItemCaptionMenu(gallery)
                 val open = { openLibraryItemPrimary(gallery) }
@@ -1223,21 +1216,34 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
-        val photoStrip = rememberLibraryStrip("photo", photoLocked, displayedGalleries.size, stripPreviewLimit)
-        val showMediaPreview = showPhotoStrip && keyword.isBlank() && (hasGalleries || hasVideos || displayedGalleries.isNotEmpty())
-        val mediaPreview: (LazyGridScope.() -> Unit)? = if (showMediaPreview) {
-            {
-                if (photoStrip.empty) {
-                    item(key = "hdr-photo", span = { GridItemSpan(maxLineSpan) }) {
-                        MediaHeader(tap = ::toggleLibrarySection)
-                    }
-                } else {
-                    photoStrip.header(this) { tap, hold -> MediaHeader(tap, hold) }
+        val photoStrip = rememberLibraryStrip("photo", photoLocked, photos.size, stripPreviewLimit)
+        val videoStrip = rememberLibraryStrip("video", videoLocked, videos.size, stripPreviewLimit)
+        val both = showPhotoStrip && showVideoStrip
+        val mediaEnabled = keyword.isBlank() && (hasGalleries || hasVideos)
+        val showPhotos = mediaEnabled && showPhotoStrip && (!both || !photoStrip.empty)
+        val showVideos = mediaEnabled && showVideoStrip && (!both || !videoStrip.empty)
+        fun LazyGridScope.mediaSection(strip: LibraryStrip, rows: List<LocalGalleryEntity>, video: Boolean) {
+            if (strip.empty) {
+                item(key = "empty-media", span = { GridItemSpan(maxLineSpan) }) {
+                    MediaHeader(videos = video, preview = true)
                 }
-                mediaItems(listMode != 0, photoStrip.visibleCount)
+            } else {
+                strip.header(this) { tap, hold -> MediaHeader(video, preview = true, tap = tap, hold = hold) }
+                mediaItems(listMode != 0, rows, strip.visibleCount)
+            }
+        }
+        val mediaPreview: (LazyGridScope.() -> Unit)? = if (showPhotos || showVideos) {
+            {
+                if (showPhotos) mediaSection(photoStrip, photos, video = false)
+                if (showVideos) mediaSection(videoStrip, videos, video = true)
             }
         } else {
             null
+        }
+        val collapsePreview = when {
+            showVideos && videoStrip.canCollapse -> videoStrip::collapse
+            showPhotos && photoStrip.canCollapse -> photoStrip::collapse
+            else -> null
         }
         val isEmpty = displayedGalleries.isEmpty() &&
             strips.all { it.empty } &&
@@ -1390,7 +1396,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 onAdd = { showAddMediaSource = true },
                                 initialArtist = initialArtist,
                                 mediaPreview = mediaPreview,
-                                collapsePreview = if (showMediaPreview && photoStrip.canCollapse) photoStrip::collapse else null,
+                                collapsePreview = collapsePreview,
                                 historyTimeByGid = historyTimeByGid,
                                 openRecentFolder = { openFolderFromHistory(context, it, keyword.trim(), fromLibrary = true) },
                             )

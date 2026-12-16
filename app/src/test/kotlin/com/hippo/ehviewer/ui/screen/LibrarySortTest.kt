@@ -317,6 +317,34 @@ class LibrarySortTest {
     }
 
     @Test
+    fun musicPreviewsKeepPhotoAndVideoModesIndependent() {
+        LibraryListMemory.resetForTest()
+        val raw = listOf(
+            item(1, "Photos", contentPath = "mediastore:/Photos"),
+            item(2, "Videos", kind = LOCAL_GALLERY_KIND_VIDEO_FOLDER, contentPath = "mediastore:/Videos"),
+            item(3, "movie.mp4", kind = LOCAL_GALLERY_KIND_VIDEO_FILE, contentPath = "mediastore:/Videos/movie.mp4"),
+        )
+        val key = LibraryListKey(
+            keyword = "",
+            recentOpen = false,
+            sortMode = LibrarySortMode.Name,
+            section = LibrarySection.Galleries,
+            videoMode = LibraryVideoMode.Files,
+            photoMode = LibraryPhotoMode.Folders,
+            historyEpoch = 0,
+            includeBoth = true,
+        )
+        val both = LibraryListMemory.prepare(raw, key, emptyMap())
+        assertEquals(listOf("Photos"), both.photos.map { it.title })
+        assertEquals(listOf("movie.mp4"), both.videos.map { it.title })
+        assertSame(both.photos, both.items)
+        val folders = LibraryListMemory.prepare(raw, key.copy(section = LibrarySection.Videos, videoMode = LibraryVideoMode.Folders), emptyMap())
+        assertEquals(both.photos, folders.photos)
+        assertEquals(listOf("Videos"), folders.items.map { it.title })
+        assertTrue(LibraryListMemory.prepare(raw, key.copy(includeBoth = false), emptyMap()).videos.isEmpty())
+    }
+
+    @Test
     fun recentSortOfALargeListStaysInOrder() {
         val count = 20_000
         val items = List(count) { index -> item(index.toLong(), "t$index", mtime = index.toLong()) }

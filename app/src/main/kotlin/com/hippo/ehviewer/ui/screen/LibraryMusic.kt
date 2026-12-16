@@ -741,12 +741,14 @@ internal fun LibraryHeader(
     onLongClick: () -> Unit = onGrouping,
     switchMedia: (() -> Unit)? = null,
 ) {
-    val quickButtons by Settings.libraryQuickButtons.collectAsState()
-    val playback = play?.takeIf { alwaysShowPlayback || quickButtons }
+    val quickButtons by Settings.libraryQuickButtons.collectAsState { LibraryQuickButtons.fromPref(it) }
+    val showLoop = quickButtons != LibraryQuickButtons.Off
+    val mediaSwitch = switchMedia?.takeIf { quickButtons == LibraryQuickButtons.On }
+    val playback = play?.takeIf { alwaysShowPlayback || quickButtons == LibraryQuickButtons.On }
     val width = 36.dp
     val actions = (if (playback != null) 2 else 0) + when {
-        !quickButtons -> 0
-        switchMedia != null -> 2
+        !showLoop -> 0
+        mediaSwitch != null -> 2
         else -> 1
     }
     Box(modifier) {
@@ -754,7 +756,7 @@ internal fun LibraryHeader(
         Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
             val button = Modifier.width(width).fillMaxHeight()
             val icon = Modifier.size(20.dp)
-            if (quickButtons) {
+            if (showLoop) {
                 @Composable
                 fun quickButton(action: () -> Unit, content: @Composable () -> Unit) {
                     Box(
@@ -762,8 +764,8 @@ internal fun LibraryHeader(
                         contentAlignment = Alignment.Center,
                     ) { content() }
                 }
-                if (switchMedia != null) {
-                    quickButton(switchMedia) {
+                if (mediaSwitch != null) {
+                    quickButton(mediaSwitch) {
                         if (videos) {
                             Icon(Icons.Default.Photo, stringResource(com.ehviewer.core.i18n.R.string.browse_photos), icon)
                         } else {

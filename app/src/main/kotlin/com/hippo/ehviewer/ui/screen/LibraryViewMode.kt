@@ -66,6 +66,17 @@ enum class LibrarySortMode(val prefValue: Int) {
     }
 }
 
+internal enum class LibraryQuickButtons(val pref: Int, val label: Int) {
+    Off(0, R.string.settings_square_grid_off),
+    Loops(1, R.string.library_photo_all),
+    On(2, R.string.settings_square_grid_on),
+    ;
+
+    companion object {
+        fun fromPref(value: Int) = entries.firstOrNull { it.pref == value } ?: On
+    }
+}
+
 internal enum class LibraryStartupMode(val pref: Int, val label: Int) {
     Photo(0, com.hippo.ehviewer.R.string.library_startup_photo),
     Music(1, com.hippo.ehviewer.R.string.music_title),
@@ -442,6 +453,8 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var startup by Settings.libraryStartupMode.asMutableState()
     var quickButtons by Settings.libraryQuickButtons.asMutableState()
+    var videoPreview by Settings.libraryShowVideo.asMutableState()
+    var videoExpanded by Settings.libraryVideoExpanded.asMutableState()
     var photoPreview by Settings.libraryShowPhoto.asMutableState()
     var photoExpanded by Settings.libraryPhotoExpanded.asMutableState()
     var musicPreview by Settings.libraryShowMusic.asMutableState()
@@ -551,6 +564,10 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                     stringResource(com.hippo.ehviewer.R.string.library_startup_photo), photoPreview, photoExpanded,
                     { photoPreview = it }, { photoExpanded = it },
                 )
+                LibraryPreviewOption(
+                    stringResource(R.string.browse_video), videoPreview, videoExpanded,
+                    { videoPreview = it }, { videoExpanded = it },
+                )
             } else {
                 LibraryPreviewOption(
                     stringResource(com.hippo.ehviewer.R.string.music_title), musicPreview, musicExpanded,
@@ -599,10 +616,12 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                 label = { stringResource(it.label) },
                 onSelect = { startup = it.pref },
             )
-            LibraryMenuToggleItem(
-                label = stringResource(com.hippo.ehviewer.R.string.library_quick_buttons),
-                checked = quickButtons,
-                onClick = { quickButtons = !quickButtons },
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_quick_buttons),
+                selected = LibraryQuickButtons.fromPref(quickButtons),
+                choices = LibraryQuickButtons.entries,
+                label = { stringResource(it.label) },
+                onSelect = { quickButtons = it.pref },
             )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.browse_menu_photo_grid),
