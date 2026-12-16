@@ -47,9 +47,11 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.DefaultTrackNameProvider
 import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TimeBar
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
 import com.ehviewer.core.i18n.R as I18nR
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings as AppSettings
 import com.hippo.ehviewer.ui.theme.resolveEhColorScheme
 import java.text.NumberFormat
 import java.util.Formatter
@@ -168,17 +170,25 @@ class SeekPlayerView @JvmOverloads constructor(
         findViewById<PlayerControlView>(androidx.media3.ui.R.id.exo_controller)?.setProgressUpdateListener { _, _ ->
             if (seeking && lastSeekMs != C.TIME_UNSET) updateSeekClock()
         }
-        scrubTimeBar?.apply {
-            onPreviewStart = { position ->
+        // Exact mode restores normal seeking before PlayerControlView commits the target.
+        scrubTimeBar?.beforeRelease = {
+            if (!AppSettings.media3FastSeeking.value) endSeekPreview()
+        }
+        // Fast mode keeps CLOSEST_SYNC until after PlayerControlView commits the target.
+        scrubTimeBar?.addListener(object : TimeBar.OnScrubListener {
+            override fun onScrubStart(timeBar: TimeBar, position: Long) {
                 beginSeekPreview()
+            }
+
+            override fun onScrubMove(timeBar: TimeBar, position: Long) {
                 previewSeek(position)
             }
-            onPreviewMove = ::previewSeek
-            onPreviewStop = {
+
+            override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                 endSeekPreview()
                 hideScrubChrome()
             }
-        }
+        })
         // Stock layout lifts exo_progress by exo_styled_progress_margin_bottom (52dp) so it
         // clears a separate bottom bar. That margin is reapplied on controller width changes.
         // Our clocks sit beside the bar, so a non-zero margin stretches the row.
@@ -1128,7 +1138,10 @@ class SeekPlayerView @JvmOverloads constructor(
                     val current = player
                     val target = lastSeekMs.takeIf { event.actionMasked == MotionEvent.ACTION_UP && it != C.TIME_UNSET }
                     finishSeekDrag(target ?: current?.currentPosition)
-                    target?.let { current?.seekTo(it) }
+                    // Media3 commits the last pending preview when scrubbing ends.
+                    if (target != null && current != null && (!AppSettings.media3FastSeeking.value || target == current.duration)) {
+                        current.seekTo(target)
+                    }
                     hideScrubChrome()
                     return true
                 }
@@ -1209,11 +1222,12 @@ class SeekPlayerView @JvmOverloads constructor(
         removeCallbacks(autoHideRunnable)
         setShowBuffering(SHOW_BUFFERING_NEVER)
         current.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-        current.setScrubbingModeEnabled(true)
     }
 
     private fun previewSeek(targetMs: Long) {
         val current = previewPlayer ?: return
+        // A simple tap only needs PlayerControlView's release seek.
+        if (!current.isScrubbingModeEnabled) current.setScrubbingModeEnabled(true)
         // Leave seeking to the end of the video to the final seek on release.
         if (current.duration > 0) current.seekTo(targetMs.coerceIn(0L, current.duration - 1))
     }
@@ -1221,9 +1235,9 @@ class SeekPlayerView @JvmOverloads constructor(
     private fun endSeekPreview() {
         val current = previewPlayer ?: return
         previewPlayer = null
+        if (current.isScrubbingModeEnabled) current.setScrubbingModeEnabled(false)
         current.setSeekParameters(previousSeekParameters)
         previousSeekParameters = null
-        current.setScrubbingModeEnabled(false)
         setShowBuffering(SHOW_BUFFERING_WHEN_PLAYING)
     }
 
@@ -1299,10 +1313,10 @@ internal const val SCRUB_WINDOW_PORTRAIT_MS = 60L * 1000L
 /** Full-width drag on phone when the player is wider than it is tall, or square (2x). */
 internal const val SCRUB_WINDOW_LANDSCAPE_MS = 2L * 60L * 1000L
 
-/** Full-width drag on tablet when the player is taller than it is wide (3x). */
+/** Full-width drag on tablet when the player is taller than it is wide (2x). */
 internal const val SCRUB_WINDOW_TABLET_PORTRAIT_MS = 2L * 60L * 1000L
 
-/** Full-width drag on tablet when the player is wider than it is tall, or square (4x). */
+/** Full-width drag on tablet when the player is wider than it is tall, or square (3x). */
 internal const val SCRUB_WINDOW_TABLET_LANDSCAPE_MS = 3L * 60L * 1000L
 
 internal fun scrubWindowMs(

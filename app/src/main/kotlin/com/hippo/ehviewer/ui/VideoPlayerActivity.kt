@@ -49,6 +49,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.StuckPlayerException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ExoTimeoutException
@@ -498,16 +499,19 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun showAudioVideoMenu(anchor: View) {
+        val fastSeeking = Settings.media3FastSeeking.value
         val labels = listOf(
             getString(com.ehviewer.core.i18n.R.string.settings_media3_audio_downmixing),
             getString(R.string.video_deinterlace, getString(deinterlace.label)),
             getString(R.string.video_field_order, getString(fieldOrder.label)),
+            getString(if (fastSeeking) R.string.video_fast_seek_on else R.string.video_fast_seek_off),
         )
         playerView?.showControlMenu(anchor, labels, -1, wrapText = true) { index ->
             when (index) {
                 0 -> showDownmixingMenu(anchor)
                 1 -> showDeinterlaceMenu(anchor)
                 2 -> showFieldOrderMenu(anchor)
+                3 -> Settings.media3FastSeeking.value = !fastSeeking
             }
         }
     }
@@ -1174,6 +1178,23 @@ class VideoPlayerActivity : AppCompatActivity() {
         val renderersFactory = Media3AudioRenderersFactory(this, audioMode, hdrMode, deinterlace, fieldOrder, boost, direct)
         val builder = ExoPlayer.Builder(this, renderersFactory)
             .setPlaybackLooper(playbackThread.value.looper)
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    // Resume promptly after a seek while keeping the normal rebuffer thresholds.
+                    .setBufferDurationsMsForLocalPlayback(
+                        DefaultLoadControl.DEFAULT_MIN_BUFFER_FOR_LOCAL_PLAYBACK_MS,
+                        DefaultLoadControl.DEFAULT_MAX_BUFFER_FOR_LOCAL_PLAYBACK_MS,
+                        200,
+                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_FOR_LOCAL_PLAYBACK_MS,
+                    )
+                    .setBufferDurationsMsForStreaming(
+                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                        DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                        200,
+                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                    )
+                    .build(),
+            )
             .setAudioAttributes(attributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setDeviceVolumeControlEnabled(true)

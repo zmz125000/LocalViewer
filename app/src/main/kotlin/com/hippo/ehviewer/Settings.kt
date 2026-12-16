@@ -177,6 +177,7 @@ object Settings : DataStorePreferences(null) {
      * Settings → General.
      */
     val useMedia3Player = boolPref("use_media3_player", true)
+    val media3FastSeeking = boolPref("media3_fast_seeking", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
 
     const val MEDIA3_FRAME_GRAB_OFF = 0
