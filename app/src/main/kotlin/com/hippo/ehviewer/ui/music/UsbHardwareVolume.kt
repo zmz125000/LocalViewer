@@ -59,6 +59,10 @@ internal class UsbHardwareVolume private constructor(
         }
     }
 
+    fun restoreDop() {
+        if (original != 0) restoreDopVolume(original, ::read, ::write)
+    }
+
     fun restore() {
         if (!adjusted && current != original && read() == current) write(original)
     }
@@ -71,6 +75,16 @@ internal class UsbHardwareVolume private constructor(
             val data = ByteArray(2)
             if (controlTransfer(0xa1, request, 0x200, index, data, 2, 200) != 2) return null
             return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
+        }
+
+        // Attenuating the PCM carrier can destroy the DoP markers before detection.
+        // Temporary unity gain leaves the saved PCM volume unchanged.
+        fun openDop(usb: UsbDeviceConnection, profile: UsbAudioProfile): UsbHardwareVolume? {
+            val unit = profile.volumeUnit ?: return null
+            val volume = checkNotNull(connect(usb, profile, unit) {}) { "Cannot read DoP master volume" }
+            check(volume.max == 0) { "DAC cannot provide 0 dB for DoP" }
+            establishDopUnity(volume.original, volume::read, volume::write, Thread::sleep)
+            return volume
         }
 
         fun open(usb: UsbDeviceConnection, device: UsbDevice, profile: UsbAudioProfile): UsbHardwareVolume? {
@@ -149,4 +163,24 @@ internal fun establishUsbVolume(firstReset: Boolean, waitMs: (Long) -> Unit, app
         previous = volume
     }
     return null
+}
+
+internal fun establishDopUnity(original: Int, read: () -> Int?, write: (Int) -> Boolean, waitMs: (Long) -> Unit) {
+    try {
+        if (original != 0) check(write(0)) { "Cannot set DoP master volume" }
+        waitMs(100)
+        check(read() == 0) { "DoP requires a stable 0 dB carrier" }
+    } catch (e: Exception) {
+        if (original != 0) runCatching { write(original) }
+        throw e
+    }
+}
+
+// Do not overwrite a level changed independently at the DAC during playback.
+internal fun restoreDopVolume(original: Int, read: () -> Int?, write: (Int) -> Boolean) {
+    repeat(3) {
+        val level = read() ?: return@repeat
+        if (level != 0 || write(original)) return
+    }
+    error("Cannot verify restoration of USB master volume")
 }

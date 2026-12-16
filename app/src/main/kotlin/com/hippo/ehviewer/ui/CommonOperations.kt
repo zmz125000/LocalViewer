@@ -186,6 +186,7 @@ fun openLocalBrowseDir(
     fromLibrary: Boolean = false,
     fromSidePanel: Boolean = false,
     sidePanelOpen: Boolean = false,
+    backToUpper: Boolean = false,
 ) {
     val full = buildLocalBrowseStack(
         rootId = rootId,
@@ -194,7 +195,7 @@ fun openLocalBrowseDir(
         relativePath = relativePath,
         preferMediaStore = preferMediaStore,
     )
-    val walkParents = walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
+    val walkParents = backToUpper || walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
     ExplorerWindows.prepareSpawn()
     BrowseSession.localStack = if (walkParents) full else listOf(full.last())
     ExplorerWindows.finishLocalSpawn(rootDisplayName, fromHistory, fromLibrary, fromSidePanel)
@@ -216,10 +217,11 @@ fun openSmbBrowseDir(
     fromLibrary: Boolean = false,
     fromSidePanel: Boolean = false,
     sidePanelOpen: Boolean = false,
+    backToUpper: Boolean = false,
 ) {
     val remote = remoteDir.trim('/').let { if (it == ".") "" else it }
     val segments = remote.split('/').filter { it.isNotEmpty() }
-    val walkParents = walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
+    val walkParents = backToUpper || walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
     val leaveOnBack = leaveBrowserOnBack(fromHistory, fromLibrary, fromSidePanel, sidePanelOpen, walkParents)
     ExplorerWindows.prepareSpawn()
     BrowseSession.setSmbSegments(sourceId, segments)
@@ -246,10 +248,11 @@ fun openWebDavBrowseDir(
     fromLibrary: Boolean = false,
     fromSidePanel: Boolean = false,
     sidePanelOpen: Boolean = false,
+    backToUpper: Boolean = false,
 ) {
     val remote = remoteDir.trim('/').let { if (it == ".") "" else it }
     val segments = remote.split('/').filter { it.isNotEmpty() }
-    val walkParents = walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
+    val walkParents = backToUpper || walkUpperDirsForBrowseOpen(fromHistory, fromLibrary, sidePanelOpen)
     val leaveOnBack = leaveBrowserOnBack(fromHistory, fromLibrary, fromSidePanel, sidePanelOpen, walkParents)
     ExplorerWindows.prepareSpawn()
     BrowseSession.setWebDavSegments(sourceId, segments)
