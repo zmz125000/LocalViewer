@@ -54,7 +54,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
-internal val LocalOpenMusicFolder = androidx.compose.runtime.compositionLocalOf<((com.hippo.ehviewer.library.LocalHistoryTarget) -> Unit)?> { null }
+internal fun interface MusicFolderOpener {
+    fun open(target: LocalHistoryTarget, backToUpper: Boolean)
+
+    operator fun invoke(target: LocalHistoryTarget) = open(target, backToUpper = false)
+}
+
+internal val LocalOpenMusicFolder = androidx.compose.runtime.compositionLocalOf<MusicFolderOpener?> { null }
 internal val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> { error("Missing music player") }
 
 internal enum class AfterPlayback(val label: Int, val next: Boolean = false, val history: Boolean = false) {

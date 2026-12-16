@@ -353,7 +353,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                             interactionSource = null,
                             indication = null,
                             onLongClickLabel = stringResource(com.ehviewer.core.i18n.R.string.browse_open_folder),
-                            onLongClick = openFolder?.let { open -> { open(track.folderTarget()) } },
+                            onLongClick = openFolder?.let { opener -> { opener.open(track.folderTarget(), backToUpper = true) } },
                             onClick = {
                                 player.showAlbums = false
                                 player.expanded = !expanded
