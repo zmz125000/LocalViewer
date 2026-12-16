@@ -332,6 +332,7 @@ object Settings : DataStorePreferences(null) {
      * of folder browsers (order within each group is unchanged). Top-bar view menu toggle.
      */
     val browseFavoritesOnTop = boolPref("browse_favorites_on_top", true)
+    val browseQuickButtons = boolPref("browse_quick_buttons", true)
     val browseScrollingNames = boolPref("browse_scrolling_names", false)
 
     /**

@@ -59,6 +59,8 @@
     <string name="music_tracks">%1$d 首曲目</string>
     <string name="music_previous">上一首</string>
     <string name="music_next">下一首</string>
+    <string name="music_previous_album">上一張專輯</string>
+    <string name="music_next_album">下一張專輯</string>
     <string name="music_toggle">播放或暫停</string>
     <string name="music_close">關閉播放器</string>
     <string name="music_settings">播放器設定</string>

@@ -1,11 +1,18 @@
 package com.hippo.ehviewer.ui.screen
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.util.thenIf
 import com.hippo.ehviewer.Settings
@@ -15,6 +22,7 @@ import com.hippo.ehviewer.library.BrowseVisibility
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.FolderPick
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicFolder
 import com.hippo.ehviewer.ui.music.musicAlbums
@@ -36,19 +44,36 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
 ): Boolean {
     var followsGrid = false
-    fun section(id: BrowseFolderSection, header: String, title: Int, rows: List<T>) {
-        if (rows.isEmpty()) return
+    fun header(id: BrowseFolderSection, key: String, title: Int): Boolean {
         val compact = followsGrid
-        item(key = header, span = { GridItemSpan(maxLineSpan) }) {
-            BrowseSectionHeader(
-                stringResource(title),
-                section = id,
-                compactTop = compact && !Settings.gridCards.collectAsState().value,
-                onClick = { toggle(id) },
-            )
+        item(key = key, span = { GridItemSpan(maxLineSpan) }) {
+            val audio = id == BrowseFolderSection.Music || id == BrowseFolderSection.Playlists
+            val buttons = audio && Settings.browseQuickButtons.collectAsState().value
+            Box {
+                BrowseSectionHeader(
+                    stringResource(title),
+                    modifier = Modifier.thenIf(buttons) { padding(end = 80.dp) },
+                    section = id,
+                    compactTop = compact && !Settings.gridCards.collectAsState().value,
+                    onClick = { toggle(id) },
+                )
+                if (buttons) {
+                    val player = LocalMusicPlayer.current
+                    val playlists = id == BrowseFolderSection.Playlists
+                    Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
+                        MusicPlaybackButtons(Modifier.width(36.dp).fillMaxHeight(), playlists || music.rows.isNotEmpty()) { shuffle ->
+                            player.playSection(music, playlists, shuffle)
+                        }
+                    }
+                }
+            }
         }
         followsGrid = grid && id != BrowseFolderSection.Directories && id !in collapsed
-        if (id in collapsed) return
+        return id !in collapsed
+    }
+
+    fun section(id: BrowseFolderSection, headerKey: String, title: Int, rows: List<T>) {
+        if (rows.isEmpty() || !header(id, headerKey, title)) return
         items(rows, key = key) { entry ->
             render(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
         }
@@ -60,9 +85,8 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     if (music.awaitingInitialSort) return followsGrid
     if (mode != BrowseContentMode.Music) section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
     if (mode == BrowseContentMode.Auto) videosSection()
-    if (music.musicFiles.isNotEmpty()) {
-        musicAlbums(music, grid, followsGrid, collapsed, toggle, openAlbum, albumPicks, animateItems, key, render)
-        followsGrid = grid && BrowseFolderSection.Music !in collapsed
+    if (music.musicFiles.isNotEmpty() && header(BrowseFolderSection.Music, "music-header", com.hippo.ehviewer.R.string.music_title)) {
+        musicAlbums(music, grid, openAlbum, albumPicks, animateItems, key, render)
     }
     section(BrowseFolderSection.Playlists, "hdr-playlists", com.hippo.ehviewer.R.string.music_playlists, music.playlists)
     if (mode == BrowseContentMode.Music) section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)

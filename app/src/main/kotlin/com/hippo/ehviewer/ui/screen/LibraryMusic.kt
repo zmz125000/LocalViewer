@@ -798,14 +798,17 @@ internal fun LibraryHeader(
                     )
                 }
             }
-            if (playback != null) {
-                IconButton(onClick = { playback(false) }, modifier = button, enabled = playable) {
-                    Icon(Icons.Rounded.PlayArrow, stringResource(R.string.music_play_all))
-                }
-                IconButton(onClick = { playback(true) }, modifier = button, enabled = playable) {
-                    Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle_all), icon)
-                }
-            }
+            if (playback != null) MusicPlaybackButtons(button, playable, playback)
         }
+    }
+}
+
+@Composable
+internal fun MusicPlaybackButtons(button: Modifier, enabled: Boolean, play: (Boolean) -> Unit) {
+    IconButton(onClick = { play(false) }, modifier = button, enabled = enabled) {
+        Icon(Icons.Rounded.PlayArrow, stringResource(com.ehviewer.core.i18n.R.string.browse_play))
+    }
+    IconButton(onClick = { play(true) }, modifier = button, enabled = enabled) {
+        Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle), Modifier.size(20.dp))
     }
 }

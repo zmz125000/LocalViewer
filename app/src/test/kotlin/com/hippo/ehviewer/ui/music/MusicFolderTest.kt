@@ -9,6 +9,36 @@ import org.junit.Test
 
 class MusicFolderTest {
     @Test
+    fun sectionPlaybackExpandsDiscsAndUsesDisplayedOrder() = runBlocking {
+        val first = track("first.mp3")
+        val second = track("second.mp3")
+        val rip = track("disc.wav")
+        val parts = listOf(0L, 1000000L).map { rip.copy(entry = PlaylistEntry(rip.name, startUs = it)) }
+        val folder = MusicFolder(
+            mapOf(1 to first, 2 to second, 3 to rip, 4 to track("disc.cue")),
+            listOf(listOf(2, 1), listOf(3)),
+            enabled = true,
+            grouped = true,
+            scanOnPlay = false,
+            cuePreviews = mapOf(4 to CuePreview(MusicAlbum("Disc", parts))),
+        )
+        assertEquals(parts + second + first, folder.sectionTracks(playlistsOnly = false))
+        assertTrue(folder.sectionTracks(playlistsOnly = true).isEmpty())
+    }
+
+    @Test
+    fun skipAlbumFindsStartOfAdjacentGroupWithoutWrapping() = runBlocking {
+        val queue = listOf("A", "A", "B", "B", "C").mapIndexed { i, album ->
+            track("$i.mp3").copy(indexedTags = MusicTags(album = album))
+        }
+        assertEquals(4, queue.adjacentAlbumStart(2, forward = true))
+        assertEquals(0, queue.adjacentAlbumStart(3, forward = false))
+        assertEquals(2, queue.adjacentAlbumStart(4, forward = false))
+        assertNull(queue.adjacentAlbumStart(1, forward = false))
+        assertNull(queue.adjacentAlbumStart(4, forward = true))
+    }
+
+    @Test
     fun descendingTagSortKeepsTracksInDiscOrder() {
         val first = MusicSortTags("Band", "2000", "Album", disc = 1, number = 1)
         val tags = listOf(first, first.copy(number = 2), first.copy(disc = 2))

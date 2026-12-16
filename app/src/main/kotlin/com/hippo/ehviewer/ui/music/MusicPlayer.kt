@@ -197,6 +197,13 @@ internal class MusicPlayer(
         loadTracks(append, restore = false, history = false) { bookmark.loadTracks() }
     }
 
+    fun playSection(folder: MusicFolder<*>, playlists: Boolean, shuffle: Boolean) {
+        loadTracks(append = false, restore = false, history = false, browser = folder) {
+            val songs = folder.sectionTracks(playlists)
+            if (shuffle) songs.shuffled() else songs
+        }
+    }
+
     fun playPlaylists(playlists: List<MusicBookmark>, shuffle: Boolean) {
         loadTracks(append = false, restore = false, history = false) {
             val tracks = buildList {
@@ -233,7 +240,13 @@ internal class MusicPlayer(
         }
     }
 
-    private fun loadTracks(append: Boolean, restore: Boolean, history: Boolean, load: suspend () -> List<MusicTrack>) {
+    private fun loadTracks(
+        append: Boolean,
+        restore: Boolean,
+        history: Boolean,
+        browser: MusicFolder<*>? = null,
+        load: suspend () -> List<MusicTrack>,
+    ) {
         cancelAlbumLoad()
         loadingAlbum = true
         albumJob = scope.launch {
@@ -253,7 +266,11 @@ internal class MusicPlayer(
                     else -> {
                         albumJob = null
                         val keepHistory = restore && showAlbums
-                        play(tracks, 0, resumeAlbum = history && !append, autoplay = !restore && !append)
+                        if (browser != null) {
+                            playFromBrowser(tracks, 0, browser = browser)
+                        } else {
+                            play(tracks, 0, resumeAlbum = history && !append, autoplay = !restore && !append)
+                        }
                         showAlbums = keepHistory
                     }
                 }
@@ -856,6 +873,19 @@ internal class MusicPlayer(
         }
     }
 
+    private var albumSkip: Job? = null
+
+    fun skipAlbum(forward: Boolean) {
+        val tracks = queue
+        val start = index
+        albumSkip?.cancel()
+        albumSkip = scope.launch {
+            val target = withContext(Dispatchers.IO) { tracks.adjacentAlbumStart(start, forward) }
+            albumSkip = null
+            if (target != null && queue === tracks && index == start) select(target)
+        }
+    }
+
     fun select(next: Int, position: Long = 0L, play: Boolean = true) {
         if (next !in queue.indices) return
         opening?.cancel()
@@ -1195,6 +1225,7 @@ internal class MusicPlayer(
     }
 
     private fun release(crossfade: Boolean = false) {
+        albumSkip?.cancel()
         val old = engine
         val overlap = crossfade && !pausing && old?.isPlaying == true && !usbDirectRequested &&
             !activeOutput.usesDirect && !activeOutput.usesHost && !outputs.preferred.usesDirect && !outputs.preferred.usesHost

@@ -87,6 +87,8 @@
     <string name="music_tracks">%1$d tracks</string>
     <string name="music_previous">Previous track</string>
     <string name="music_next">Next track</string>
+    <string name="music_previous_album">Previous album</string>
+    <string name="music_next_album">Next album</string>
     <string name="music_toggle">Play or pause</string>
     <string name="music_close">Dismiss player</string>
     <string name="music_settings">Player settings</string>

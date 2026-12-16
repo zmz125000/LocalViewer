@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -52,9 +51,7 @@ import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.main.BrowseCoverThumb
 import com.hippo.ehviewer.ui.main.BrowseFileGridItem
 import com.hippo.ehviewer.ui.main.BrowseFileRow
-import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseOverflowActions
-import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.CoverImage
 import com.hippo.ehviewer.ui.main.FolderPick
 import com.hippo.ehviewer.ui.main.FolderSelectHost
@@ -274,6 +271,21 @@ internal class MusicFolder<T>(
     }
 
     val queue = rows.flatten().filterNot { it in discAlbums }.map { tracks.getValue(it) }
+
+    suspend fun sectionTracks(playlistsOnly: Boolean): List<MusicTrack> {
+        val files = if (playlistsOnly) playlists else rows.flatten()
+        return buildList {
+            for (file in files) {
+                currentCoroutineContext().ensureActive()
+                val source = playlistSource(file) ?: continue
+                val songs = runCatching { source.load() }.getOrElse {
+                    currentCoroutineContext().ensureActive()
+                    continue
+                }
+                addAll(songs)
+            }
+        }.newPlaylistTracks(emptyList())
+    }
 
     suspend fun nextTracks(played: List<MusicTrack>): List<MusicTrack> {
         val last = played.lastOrNull() ?: return emptyList()
@@ -593,25 +605,12 @@ internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>, 
 internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
     folder: MusicFolder<T>,
     grid: Boolean,
-    compact: Boolean,
-    collapsed: Set<BrowseFolderSection>,
-    toggle: (BrowseFolderSection) -> Unit,
     open: (MusicAlbum) -> Unit,
     albumPicks: (List<T>) -> List<FolderPick>,
     animateItems: Boolean,
     key: (T) -> String,
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
 ) {
-    val section = BrowseFolderSection.Music
-    item(key = "music-header", span = { GridItemSpan(maxLineSpan) }) {
-        BrowseSectionHeader(
-            stringResource(R.string.music_title),
-            section = section,
-            compactTop = compact && !Settings.gridCards.collectAsState().value,
-            onClick = { toggle(section) },
-        )
-    }
-    if (section in collapsed) return
     items(folder.rows, key = { key(it.first()) }) { entries ->
         val modifier = if (animateItems) Modifier.animateItem() else Modifier
         val first = entries.first()

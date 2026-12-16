@@ -484,16 +484,34 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 AlbumButton(player, shelf, hasHistory) { shelf = false }
-                IconButton(onClick = { player.select(player.index - 1) }, enabled = player.index > 0) {
-                    Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.music_previous))
-                }
+                SkipTrackButton(player, forward = false)
                 Text("${player.index + 1} / ${queue.size}", modifier = musicTap, fontSize = 13.sp, style = MaterialTheme.typography.labelLarge)
-                IconButton(onClick = { player.select(player.index + 1) }, enabled = player.index < queue.lastIndex) {
-                    Icon(Icons.Rounded.SkipNext, stringResource(R.string.music_next))
-                }
+                SkipTrackButton(player, forward = true)
                 PlayerSettings(player)
             }
         }
+    }
+}
+
+@Composable
+private fun SkipTrackButton(player: MusicPlayer, forward: Boolean) {
+    val step = if (forward) 1 else -1
+    val enabled = player.index + step in player.queue.indices
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+            enabled = enabled,
+            role = androidx.compose.ui.semantics.Role.Button,
+            onClick = { player.select(player.index + step) },
+            onLongClickLabel = stringResource(if (forward) R.string.music_next_album else R.string.music_previous_album),
+            onLongClick = { player.skipAlbum(forward) },
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (forward) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
+            stringResource(if (forward) R.string.music_next else R.string.music_previous),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
+        )
     }
 }
 
