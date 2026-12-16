@@ -177,6 +177,9 @@ object Settings : DataStorePreferences(null) {
      * Settings → General.
      */
     val useMedia3Player = boolPref("use_media3_player", true)
+    val media3KeepScreenOnMode = intPref("media3_keep_screen_on_mode", KeepScreenOnMode.ON.prefValue)
+    val media3HoldFastForward = boolPref("media3_hold_fast_forward", false)
+    val media3FastSeeking = boolPref("media3_fast_seeking", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
 
     const val MEDIA3_FRAME_GRAB_OFF = 0
@@ -332,6 +335,7 @@ object Settings : DataStorePreferences(null) {
      * of folder browsers (order within each group is unchanged). Top-bar view menu toggle.
      */
     val browseFavoritesOnTop = boolPref("browse_favorites_on_top", true)
+    val browseQuickButtons = boolPref("browse_quick_buttons", true)
     val browseScrollingNames = boolPref("browse_scrolling_names", false)
 
     /**
@@ -760,8 +764,26 @@ object Settings : DataStorePreferences(null) {
      * (Legacy pref value 2 = old exclusive Last-open sort → treated as name.)
      */
     val librarySortMode = intPref("library_sort_mode", 1)
+    internal val libraryStartupMode = intPref("library_startup_mode", 0)
+    internal val libraryLastMusic = boolPref("library_last_music", false)
+    internal val libraryShowPhoto = boolPref("library_show_photo", false)
+    internal val libraryPhotoExpanded = boolPref("library_photo_expanded", false)
+    internal val libraryShowVideo = boolPref("library_show_video", false)
+    internal val libraryVideoExpanded = boolPref("library_video_expanded", false)
+    internal val librarySwitchToMusic = boolPref("library_switch_to_music", true)
+    internal val libraryArtistOpenActions = intPref("library_artist_open_actions", 0)
+    internal val libraryQuickButtons = intPref("library_quick_buttons", 2)
+    internal val libraryShowMusic = boolPref("library_show_music", false)
+    internal val libraryShowArtists = boolPref("library_show_artists", false)
+    internal val libraryMusicExpanded = boolPref("library_music_expanded", false)
+    internal val libraryArtistsExpanded = boolPref("library_artists_expanded", false)
     internal val libraryGroupByAlbum = boolPref("library_group_by_album", true)
     internal val libraryMusicByArtist = boolPref("library_music_by_artist", false)
+    internal val libraryMusicRecentOpen = boolPref("library_music_recent_open", true)
+    internal val libraryMusicShowFavorites = boolPref("library_music_show_favorites", false)
+    internal val libraryMusicFavoritesExpanded = boolPref("library_music_favorites_expanded", false)
+    internal val libraryMusicShowRecent = boolPref("library_music_show_recent", true)
+    internal val libraryMusicRecentExpanded = boolPref("library_music_recent_expanded", false)
     internal val libraryMusicSort = intPref("library_music_sort", 0)
 
     /**
@@ -810,7 +832,7 @@ object Settings : DataStorePreferences(null) {
      * Lives in app data, not [android.content.Context.getCacheDir]. Default off.
      * Turning this off deletes existing markers.
      */
-    val saveFileMarkers = boolPref("save_file_markers", true).observed(::updateWhenSaveFileMarkersChanges)
+    val saveFileMarkers = boolPref("save_file_markers", false).observed(::updateWhenSaveFileMarkersChanges)
 
     // Advanced
     val saveParseErrorBody = boolPref("save_parse_error_body", true)
@@ -1197,6 +1219,7 @@ object Settings : DataStorePreferences(null) {
     internal val musicAutoDock = boolPref("music_auto_dock", true)
     internal val musicBackground = boolPref("music_background", true)
     internal val musicPauseForVideo = boolPref("music_pause_for_video", true)
+    internal val musicCrossfade = boolPref("music_crossfade", true)
     internal val musicSeamless = boolPref("music_seamless", true)
     internal val musicResumeProgress = boolPref("music_resume_progress", true)
     internal val musicAfterPlayback = stringPref("music_after_playback", "Stop")

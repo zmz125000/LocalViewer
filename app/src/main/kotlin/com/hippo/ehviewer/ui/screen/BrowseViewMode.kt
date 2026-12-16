@@ -341,6 +341,7 @@ internal fun BrowseViewModeMenu(
     val showHiddenFiles = filterPreview.hiddenFiles ?: BrowseHiddenFilesPersist.rememberEffective(virtualGalleriesFolder, skipAncestorKeys)
     val savedVirtualGalleries = BrowseVirtualGalleryPersist.rememberEffective(virtualGalleriesFolder, skipAncestorKeys)
     val showVirtualGalleries = filterPreview.virtualGalleries ?: savedVirtualGalleries
+    var quickButtons by Settings.browseQuickButtons.asMutableState()
     var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
@@ -555,6 +556,11 @@ internal fun BrowseViewModeMenu(
                 label = stringResource(R.string.browse_menu_zip_as_dir),
                 checked = browseZipAsDir,
                 onClick = { browseZipAsDir = !browseZipAsDir },
+            )
+            ToggleMenuItem(
+                label = stringResource(com.hippo.ehviewer.R.string.library_quick_buttons),
+                checked = quickButtons,
+                onClick = { quickButtons = !quickButtons },
             )
             ToggleMenuItem(
                 label = stringResource(R.string.browse_menu_scrolling_names),

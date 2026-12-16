@@ -2017,23 +2017,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
-    fun webDavSaveFileInto(fileName: String): (suspend (okio.Path) -> Boolean)? {
-        val src = source ?: return null
-        val actualName = fileName.substringAfterLast('/').substringAfterLast('\\')
-        val remote = if (relativeDir.isEmpty()) fileName else WebDavGateway.joinRelative(relativeDir, fileName)
-        return { dir -> BrowseSaveAs.saveWebDavFileInto(dir, src.id, remote, actualName) }
-    }
-
-    fun webDavSaveFolderInto(
-        relativeName: String,
-        displayName: String = relativeName.substringAfterLast('/'),
-    ): (suspend (okio.Path) -> Boolean)? {
-        val src = source ?: return null
-        val remote = if (relativeDir.isEmpty()) relativeName else WebDavGateway.joinRelative(relativeDir, relativeName)
-        val name = displayName.ifEmpty { relativeName.substringAfterLast('/') }
-        return { dir -> BrowseSaveAs.saveWebDavFolderInto(dir, src.id, remote, name) }
-    }
-
     suspend fun rememberWebDavFolderGallery(entry: BrowseEntryRemote.FolderGallery) {
         val src = source ?: return
         val remote = if (entry.relativeName.isEmpty()) {
@@ -2215,7 +2198,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         name.substringAfterLast('/'),
         isFolder = true,
         shareHttp = webDavShareFolderStart(name),
-        saveInto = webDavSaveFolderInto(name),
         uploadSource = TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, WebDavGateway.joinRelative(relativeDir, name)),
         listLine = BrowseListLine(
             typeLabel = browseZipAsDirTypeLabel(name, name.substringAfterLast('/')) ?: "Dir",
@@ -2252,7 +2234,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         entry.name,
         isFolder = true,
         shareHttp = webDavShareFolderStart(entry.relativeName, entry.name, gallery = true),
-        saveInto = webDavSaveFolderInto(entry.relativeName, entry.name),
         uploadSource = TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, WebDavGateway.joinRelative(relativeDir, entry.relativeName)),
         removalSource = if (browseZipAsDir && entry.relativeName.isEmpty() && isZipArchiveFileName(relativeDir.substringAfterLast('/'))) {
             TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, "$relativeDir/.")
@@ -2361,7 +2342,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             webDavKey("a:$remote"),
             entry.name,
             shareHttp = webDavShareFileStart(remote),
-            saveInto = webDavSaveFileInto(remote),
             uploadSource = TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, WebDavGateway.joinRelative(relativeDir, remote)),
             listLine = BrowseListLine(
                 typeLabel = browseFileExtensionLabel(entry.fileName),
@@ -2398,7 +2378,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         webDavKey("v:$fileName"),
         fileName.substringAfterLast('/'),
         shareHttp = webDavShareFileStart(fileName),
-        saveInto = webDavSaveFileInto(fileName),
         uploadSource = TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, WebDavGateway.joinRelative(relativeDir, fileName)),
         listLine = BrowseListLine(
             typeLabel = browseFileExtensionLabel(fileName),
@@ -2541,7 +2520,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         fileName.substringAfterLast('/'),
         shareHttp = webDavShareFileStart(fileName),
         convertStill = webDavConvertStill(fileName),
-        saveInto = webDavSaveFileInto(fileName),
         uploadSource = TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, WebDavGateway.joinRelative(relativeDir, fileName)),
         listLine = BrowseListLine(
             typeLabel = browseFileExtensionLabel(fileName),
@@ -2768,6 +2746,21 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 nameOf = { it.name },
                             )
                         }
+                        val music = rememberMusicFolder(
+                            onScanning = { scanningMusic = it },
+                            folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
+                            files = files,
+                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            musicMode = effectiveContentMode == BrowseContentMode.Music,
+                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
+                            promotion = { it.promotedMusic },
+                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
+                            enabled = allowRemoteThumbs,
+                            name = { it.name },
+                            source = { imageCoverFor(it) },
+                            size = { it.size },
+                            modified = { it.lastModifiedMs },
+                        )
                         fun picksFor(entries: List<BrowseEntryRemote>): List<FolderPick> = entries.mapNotNull { entry ->
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> dirOverflow(
@@ -2789,24 +2782,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     entry.fileName,
                                     entry.size,
                                     entry.lastModifiedMs,
-                                ).toPick()
+                                ).toPick(music.playlistSource(entry))
                             }
                         }
-                        val music = rememberMusicFolder(
-                            onScanning = { scanningMusic = it },
-                            folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
-                            files = files,
-                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
-                            musicMode = effectiveContentMode == BrowseContentMode.Music,
-                            group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
-                            promotion = { it.promotedMusic },
-                            covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
-                            enabled = allowRemoteThumbs,
-                            name = { it.name },
-                            source = { imageCoverFor(it) },
-                            size = { it.size },
-                            modified = { it.lastModifiedMs },
-                        )
                         val album = musicAlbum
                         BackHandler(enabled = album != null) { musicAlbum = null }
                         val visibleFiles = files.filterNot { it in music.tracks }
@@ -3220,6 +3198,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             music = music,
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
+                            albumPicks = ::picksFor,
                             directories = dirs,
                             galleries = galleries,
                             videos = videos,

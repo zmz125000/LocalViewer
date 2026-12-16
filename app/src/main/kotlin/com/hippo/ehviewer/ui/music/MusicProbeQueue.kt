@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
@@ -16,20 +17,47 @@ internal suspend fun <T> MusicTrack.withMusicProbe(priority: ProbePriority, read
 
 private const val MUSIC_READ_LIMIT = 4
 
-// Bound the number of waiting jobs too, even for a folder with thousands of tracks.
-internal suspend fun <T : Any> scanMusicTags(count: Int, read: suspend (Int) -> T): List<T> = coroutineScope {
+internal const val MUSIC_BATCH_MS = 400L
+
+// Publish immutable snapshots in listing order even when the four workers finish out of order.
+internal suspend fun <T : Any> scanMusicTags(
+    count: Int,
+    publish: ((Map<Int, T>) -> Unit)? = null,
+    read: suspend (Int) -> T,
+): List<T> = coroutineScope {
     val next = AtomicInteger()
     val results = MutableList<T?>(count) { null }
+    var completed = 0
+    val partial = publish?.let { callback ->
+        launch {
+            var published = 0
+            while (true) {
+                delay(MUSIC_BATCH_MS)
+                val batch = synchronized(results) {
+                    if (completed == published || completed == count) null else {
+                        published = completed
+                        buildMap<Int, T> { results.forEachIndexed { i, item -> if (item != null) put(i, item) } }
+                    }
+                }
+                if (batch != null) callback(batch)
+            }
+        }
+    }
     List(minOf(count, MUSIC_READ_LIMIT)) {
         launch {
             while (true) {
                 ensureActive()
                 val index = next.getAndIncrement()
                 if (index >= count) break
-                results[index] = read(index)
+                val item = read(index)
+                synchronized(results) {
+                    results[index] = item
+                    completed++
+                }
             }
         }
     }.forEach { it.join() }
+    partial?.cancel()
     results.requireNoNulls()
 }
 

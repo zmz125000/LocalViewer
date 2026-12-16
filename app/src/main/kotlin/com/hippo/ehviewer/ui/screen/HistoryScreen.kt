@@ -136,7 +136,6 @@ internal fun visibleHistoryRows(forMusicPlayer: Boolean = false) = combine(
 @Composable
 fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Screen(navigator) {
     val context = LocalContext.current
-    val explorer = LocalExplorerPanel.current
     val musicPlayer = com.hippo.ehviewer.ui.music.LocalMusicPlayer.current
     val title = stringResource(id = R.string.history)
     val hint = stringResource(R.string.search_bar_hint, title)
@@ -222,6 +221,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val hasFileItems = allFileItems.isNotEmpty()
 
     val listMode by Settings.listMode.collectAsState()
+    LaunchedEffect(historySection, listingMode, listMode) { searchBarOffsetY = 0 }
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
     val marginH = dimensionResource(id = com.hippo.ehviewer.R.dimen.gallery_list_margin_h)
@@ -389,7 +389,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             onPlay = { openEntry(info) },
             onAddAlbum = { openHistoryRecord(context, info, filterQuery, appendMusic = true) },
             onFavorite = { musicPlayer.addFavorite { com.hippo.ehviewer.ui.music.MusicHistory.reopen(info) } },
-            onAddToPlaylist = { explorer.addToPlaylist { com.hippo.ehviewer.ui.music.MusicHistory.reopen(info) } },
+            playlistSource = com.hippo.ehviewer.ui.music.PlaylistSource { com.hippo.ehviewer.ui.music.MusicHistory.reopen(info) },
         )
     }
 

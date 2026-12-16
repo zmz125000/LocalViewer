@@ -10,8 +10,8 @@ class SeekScrubTest {
         val movie = 20 * 60_000L
         assertEquals(60_000L, SCRUB_WINDOW_PORTRAIT_MS)
         assertEquals(120_000L, SCRUB_WINDOW_LANDSCAPE_MS)
-        assertEquals(180_000L, SCRUB_WINDOW_TABLET_PORTRAIT_MS)
-        assertEquals(240_000L, SCRUB_WINDOW_TABLET_LANDSCAPE_MS)
+        assertEquals(120_000L, SCRUB_WINDOW_TABLET_PORTRAIT_MS)
+        assertEquals(180_000L, SCRUB_WINDOW_TABLET_LANDSCAPE_MS)
         assertEquals(SCRUB_WINDOW_PORTRAIT_MS, scrubWindowMs(viewWidthPx = 1080, viewHeightPx = 1920))
         assertEquals(SCRUB_WINDOW_LANDSCAPE_MS, scrubWindowMs(viewWidthPx = 1920, viewHeightPx = 1080))
         assertEquals(

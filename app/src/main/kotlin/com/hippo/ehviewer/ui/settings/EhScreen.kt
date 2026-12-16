@@ -155,6 +155,12 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                 entryValueRes = com.hippo.ehviewer.R.array.music_caption_mode_values,
                 state = Settings.musicCaptionMode.asMutableState(),
             )
+            SimpleMenuPreferenceInt(
+                title = stringResource(R.string.settings_book_caption_mode),
+                entry = com.hippo.ehviewer.R.array.caption_mode_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.caption_mode_values,
+                state = Settings.bookCaptionMode.asMutableState(),
+            )
             SwitchPreference(
                 title = stringResource(R.string.settings_folder_only_captions),
                 state = Settings.folderOnlyCaptions.asMutableState(),
@@ -162,12 +168,6 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
             SwitchPreference(
                 title = stringResource(R.string.settings_music_reuse_album_cover),
                 state = Settings.musicReuseAlbumCover.asMutableState(),
-            )
-            SimpleMenuPreferenceInt(
-                title = stringResource(R.string.settings_book_caption_mode),
-                entry = com.hippo.ehviewer.R.array.caption_mode_entries,
-                entryValueRes = com.hippo.ehviewer.R.array.caption_mode_values,
-                state = Settings.bookCaptionMode.asMutableState(),
             )
             SwitchPreference(
                 title = stringResource(id = R.string.settings_eh_show_gallery_pages),

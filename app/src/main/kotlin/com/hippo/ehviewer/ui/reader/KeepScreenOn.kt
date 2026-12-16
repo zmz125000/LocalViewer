@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.reader
 
+import android.content.res.Resources
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -15,7 +16,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.util.thenIf
 import kotlinx.coroutines.delay
@@ -49,15 +50,17 @@ enum class KeepScreenOnMode(
 }
 
 @Composable
-fun KeepScreenOnMode.displayLabel(): String = when (this) {
-    KeepScreenOnMode.OFF -> stringResource(R.string.pref_keep_screen_on_off)
-    KeepScreenOnMode.ON -> stringResource(R.string.pref_keep_screen_on_on)
+fun KeepScreenOnMode.displayLabel(): String = displayLabel(LocalResources.current)
+
+fun KeepScreenOnMode.displayLabel(resources: Resources): String = when (this) {
+    KeepScreenOnMode.OFF -> resources.getString(R.string.pref_keep_screen_on_off)
+    KeepScreenOnMode.ON -> resources.getString(R.string.pref_keep_screen_on_on)
     else -> {
         val mins = minutes ?: 0
         if (mins >= 60 && mins % 60 == 0) {
-            stringResource(R.string.pref_keep_screen_on_hours, mins / 60)
+            resources.getString(R.string.pref_keep_screen_on_hours, mins / 60)
         } else {
-            stringResource(R.string.pref_keep_screen_on_minutes, mins)
+            resources.getString(R.string.pref_keep_screen_on_minutes, mins)
         }
     }
 }
