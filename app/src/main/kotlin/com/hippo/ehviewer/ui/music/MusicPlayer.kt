@@ -236,6 +236,10 @@ internal class MusicPlayer(
 
     private val favoritesLabel get() = context.getString(com.ehviewer.core.i18n.R.string.browse_favorites)
 
+    fun addToQueue(load: suspend () -> List<MusicTrack>) {
+        loadTracks(append = true, restore = false, history = false, load = load)
+    }
+
     fun addFavorite(load: suspend () -> List<MusicTrack>) {
         scope.launch {
             val tracks = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() }

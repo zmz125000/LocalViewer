@@ -26,7 +26,6 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
-import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -772,15 +771,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showPlayerToast(message: String) {
         playerToastJob?.cancel()
-        playerToastJob = lifecycleScope.launch {
-            val toast = Toast.makeText(this@VideoPlayerActivity, message, Toast.LENGTH_SHORT)
-            toast.show()
-            try {
-                delay(1_000L)
-            } finally {
-                toast.cancel()
-            }
-        }
+        playerToastJob = lifecycleScope.launch { showBriefToast(message) }
     }
 
     private fun requestFrameGrab(longPress: Boolean) {
