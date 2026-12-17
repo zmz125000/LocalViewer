@@ -219,7 +219,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         view.controllerShowTimeoutMs = CONTROLLER_TIMEOUT_MS
         view.controllerAutoShow = false
 
-        // Switching USB Direct to mixed output at 2× may replace the active player.
+        // Switching USB Direct to mixed output during fast forward may replace the active player.
         view.restorePlaybackSpeed = { player?.playbackParameters = it }
         view.onClosePlayer = { finish() }
         view.onPlayerMessage = ::showPlayerToast
@@ -586,8 +586,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         menuChoice(R.string.video_filename_toast, toastLabels, toastModes, Settings.media3FilenameToastMinutes.value) {
             Settings.media3FilenameToastMinutes.value = it
         }
+        val speeds = intArrayOf(0, 125, 150, 175, 200)
+        val speedLabels = speeds.map {
+            if (it == 0) getString(I18nR.string.pref_keep_screen_on_off) else SeekPlayerView.speedLabel(it)
+        }
+        menuChoice(R.string.video_hold_fast_forward, speedLabels, speeds, Settings.media3HoldSpeedPercent.value) {
+            Settings.media3HoldSpeedPercent.value = it
+        }
         toggle(R.string.video_fast_seek, Settings.media3FastSeeking.value) { Settings.media3FastSeeking.value = it }
-        toggle(R.string.video_hold_fast_forward, Settings.media3HoldFastForward.value) { Settings.media3HoldFastForward.value = it }
         toggle(R.string.video_swap_gestures, Settings.media3SwapLevelGestures.value) {
             Settings.media3SwapLevelGestures.value = it
             playerView?.swapLevelGestures = it
