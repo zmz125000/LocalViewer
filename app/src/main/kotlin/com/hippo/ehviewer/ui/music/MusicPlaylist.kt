@@ -225,7 +225,7 @@ internal suspend fun MusicTrack.resolveCheckedPlaylist(
         }
     }
     if (playable.isEmpty() || (singleRip && playable.size != sheet.tracks.size)) return null
-    return sheet.copy(tracks = playable, folderTracks = playable)
+    return sheet.copy(tracks = playable)
 }
 
 private fun MusicTrack.readPlaylistEntries(pref: Int): List<PlaylistEntry> {

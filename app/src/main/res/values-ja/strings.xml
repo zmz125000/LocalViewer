@@ -135,7 +135,6 @@
     <string name="music_add_album">アルバムをキューに追加</string>
     <string name="music_add_track">曲をキューに追加</string>
     <string name="music_add_playlist">キューに追加</string>
-    <string name="music_play_folder">フォルダ内の全ファイルを追加</string>
     <string name="music_seamless">ギャップレス再生</string>
     <string name="music_crossfade">クロスフェード</string>
     <string name="music_background">バックグラウンド再生</string>
@@ -165,4 +164,6 @@
     <string name="video_field_order_top">上位フィールド優先</string>
     <string name="video_field_order_bottom">下位フィールド優先</string>
     <string name="open_as_text_file">テキストファイルとして開く</string>
+    <string name="reset_menu_settings">設定をリセット</string>
+    <string name="reset_menu_settings_confirm">このメニューの設定を初期値に戻しますか？</string>
 </resources>

@@ -47,6 +47,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -84,6 +85,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -889,6 +891,14 @@ private fun ExplorerWindowList(
     }
     val savedKeys = remember(saved) { saved.mapTo(mutableSetOf()) { it.key } }
     val viewingBrowser = isBrowserDestination(currentDestination)
+    val listState = rememberLazyListState()
+    val firstId = windows.firstOrNull()?.id ?: 0L
+    var previousFirstId by remember { mutableLongStateOf(firstId) }
+    SideEffect {
+        // New windows have increasing IDs and are prepended. Override the old row anchor only on insertion.
+        if (firstId > previousFirstId) listState.requestScrollToItem(0)
+        previousFirstId = firstId
+    }
     val choosingUpload = UploadTransfers.choosingDestination
     val selectLocal = rememberUploadLocalDestinationPicker(onNavigated)
     val pickLocal = { selectLocal(null, "", "") }
@@ -905,6 +915,7 @@ private fun ExplorerWindowList(
         LocalExplorerTablet provides tablet,
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 top = 8.dp,

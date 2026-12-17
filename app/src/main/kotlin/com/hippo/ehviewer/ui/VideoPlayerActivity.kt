@@ -24,6 +24,7 @@ import android.util.Log
 import android.util.Rational
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ImageButton
 import androidx.activity.SystemBarStyle
@@ -123,6 +124,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
     private var player: ExoPlayer? = null
     private var ffmpegVideo = false
+    private var resetSoftwareSurface = false
     private var renderedVideo = false
     private var playerUsesNetworkSource: Boolean? = null
     private var softwareAvchdUri: Uri? = null
@@ -219,7 +221,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         view.controllerShowTimeoutMs = CONTROLLER_TIMEOUT_MS
         view.controllerAutoShow = false
 
-        // Switching USB Direct to mixed output at 2× may replace the active player.
+        // Switching USB Direct to mixed output during fast forward may replace the active player.
         view.restorePlaybackSpeed = { player?.playbackParameters = it }
         view.onClosePlayer = { finish() }
         view.onPlayerMessage = ::showPlayerToast
@@ -586,13 +588,45 @@ class VideoPlayerActivity : AppCompatActivity() {
         menuChoice(R.string.video_filename_toast, toastLabels, toastModes, Settings.media3FilenameToastMinutes.value) {
             Settings.media3FilenameToastMinutes.value = it
         }
+        val speeds = intArrayOf(0, 125, 150, 175, 200, 250, 300, 400)
+        val speedLabels = speeds.map {
+            if (it == 0) getString(I18nR.string.pref_keep_screen_on_off) else SeekPlayerView.speedLabel(it)
+        }
+        menuChoice(R.string.video_hold_fast_forward, speedLabels, speeds, Settings.media3HoldSpeedPercent.value) {
+            Settings.media3HoldSpeedPercent.value = it
+        }
         toggle(R.string.video_fast_seek, Settings.media3FastSeeking.value) { Settings.media3FastSeeking.value = it }
-        toggle(R.string.video_hold_fast_forward, Settings.media3HoldFastForward.value) { Settings.media3HoldFastForward.value = it }
         toggle(R.string.video_swap_gestures, Settings.media3SwapLevelGestures.value) {
             Settings.media3SwapLevelGestures.value = it
             playerView?.swapLevelGestures = it
         }
+        actions += getString(R.string.reset_menu_settings) to { confirmMenuReset(::resetPlayerSettings) }
         playerView?.showControlMenu(anchor, actions.map { it.first }, -1, wrapText = true) { actions[it].second() }
+    }
+
+    private fun resetPlayerSettings() {
+        val audio = Settings.media3AudioDownmixing.defaultValue
+        val restart = audio != playerAudioMode || deinterlace != DeinterlaceMode.OFF || fieldOrder != FieldOrder.AUTO
+        deinterlace = DeinterlaceMode.OFF
+        fieldOrder = FieldOrder.AUTO
+        screenMode = KeepScreenOnMode.fromPreference(Settings.media3KeepScreenOnMode.defaultValue)
+        screenTimerExpired = false
+        resetScreenTimer()
+        playerView?.playlistSwipeMinutes = Settings.videoScrollToNext.defaultValue
+        playerView?.swapLevelGestures = Settings.media3SwapLevelGestures.defaultValue
+        storePlayerSettings { prefs ->
+            prefs.remove(Settings.media3AudioDownmixing)
+            prefs.remove(Settings.media3AutoDeinterlace)
+            prefs.remove(Settings.media3KeepScreenOnMode)
+            prefs.remove(Settings.media3FrameGrab)
+            prefs.remove(Settings.media3PlaybackResume)
+            prefs.remove(Settings.videoScrollToNext)
+            prefs.remove(Settings.media3FilenameToastMinutes)
+            prefs.remove(Settings.media3HoldSpeedPercent)
+            prefs.remove(Settings.media3FastSeeking)
+            prefs.remove(Settings.media3SwapLevelGestures)
+        }
+        if (restart) restartCurrentMediaItem(playerHdrMode, audio)
     }
 
     private fun showKeepScreenOnMenu(anchor: View) {
@@ -1503,6 +1537,19 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun attachAndPrepare(exo: ExoPlayer) {
         applyVideoColorMode(playerHdrMode)
+        if (resetSoftwareSurface) {
+            // FFmpeg locks the native window for CPU output. Releasing the decoder
+            // alone can leave that producer connected when MediaCodec takes over.
+            // Reattach the same view after the playback thread drains to renew its Surface.
+            val surface = playerView?.videoSurfaceView as? SurfaceView
+            val parent = surface?.parent as? ViewGroup
+            if (surface != null && parent != null && surface.isAttachedToWindow) {
+                val index = parent.indexOfChild(surface)
+                parent.removeViewAt(index)
+                parent.addView(surface, index)
+            }
+            resetSoftwareSurface = false
+        }
         playerView?.player = exo
         exo.prepare()
     }
@@ -1742,6 +1789,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val previous = player
         PlaybackFocus.cancel(previous)
         player = null
+        if (ffmpegVideo) resetSoftwareSurface = true
         ffmpegVideo = false
         renderedVideo = false
         runCatching { previous?.release() }
