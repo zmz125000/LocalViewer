@@ -135,7 +135,6 @@
     <string name="music_add_album">将专辑添加到队列</string>
     <string name="music_add_track">将曲目添加到队列</string>
     <string name="music_add_playlist">添加到队列</string>
-    <string name="music_play_folder">添加文件夹内所有文件</string>
     <string name="music_seamless">无缝播放</string>
     <string name="music_crossfade">交叉淡入淡出</string>
     <string name="music_background">后台播放</string>
@@ -165,4 +164,6 @@
     <string name="video_field_order_top">顶场优先</string>
     <string name="video_field_order_bottom">底场优先</string>
     <string name="open_as_text_file">以文本文件打开</string>
+    <string name="reset_menu_settings">重置设置</string>
+    <string name="reset_menu_settings_confirm">将此菜单中的设置恢复为默认值？</string>
 </resources>

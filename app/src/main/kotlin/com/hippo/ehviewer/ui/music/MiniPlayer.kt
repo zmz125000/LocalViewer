@@ -95,6 +95,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.ui.confirmMenuReset
 import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
@@ -574,6 +575,7 @@ private enum class PlayerList { Queue, History, Music }
 
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
+    val context = LocalContext.current
     var options by remember { mutableStateOf(false) }
     if (options) {
         DisposableEffect(player) {
@@ -680,6 +682,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             var dopVolume by Settings.musicDopVolume.asMutableState()
             option(R.string.music_dop_volume, dopVolume) { dopVolume = !dopVolume }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
+            option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             var historyGrid by Settings.musicHistoryGrid.asMutableState()
             option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }
             var historyMask by Settings.historyDefaultFilter.asMutableState()
@@ -693,12 +696,10 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_show_favorite_tracks, showHearts) { showHearts = !showHearts }
             var showPlaylists by Settings.musicShowPlaylists.asMutableState()
             option(R.string.music_show_playlists, showPlaylists) { showPlaylists = !showPlaylists }
-            option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             var showInReader by Settings.musicShowInReader.asMutableState()
             option(R.string.music_show_in_reader, showInReader) { showInReader = !showInReader }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
-            option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             var crossfade by Settings.musicCrossfade.asMutableState()
             option(R.string.music_crossfade, crossfade) { crossfade = !crossfade }
@@ -709,6 +710,9 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
             option(R.string.music_close, false) { player.close() }
             option(R.string.music_clear, false) { confirm = true }
+            option(R.string.reset_menu_settings, false) {
+                context.confirmMenuReset { toggleDocking(player::resetSettings) }
+            }
         }
     }
 }
