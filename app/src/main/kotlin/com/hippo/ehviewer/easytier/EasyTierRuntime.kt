@@ -57,7 +57,7 @@ object EasyTierRuntime {
         appContext = app
         store = EasyTierConfigStore(app)
         screenInteractive = app.getSystemService(PowerManager::class.java)?.isInteractive != false
-        EasyTierVpnService.onRevokedListener = { onSystemVpnRevoked() }
+        EasyTierVpnService.onVpnLostListener = ::onSystemVpnLost
         _state.update {
             it.copy(
                 supported = isArm64Device(),
@@ -173,23 +173,23 @@ object EasyTierRuntime {
     }
 
     /**
-     * System revoked the VPN (status bar disconnect, always-on conflict, another VPN, etc.).
+     * Android revoked the VPN or destroyed the active service without a stop request.
      * TUN is already gone; stop native EasyTier and mark UI stopped.
      */
-    fun onSystemVpnRevoked() {
+    private fun onSystemVpnLost() {
         val apply = Runnable {
             val wasActive = _state.value.connectingOrRunning || _state.value.running
             if (!wasActive && manager == null) return@Runnable
-            logcat(TAG, LogPriority.WARN) { "System VPN revoked — stopping EasyTier" }
+            logcat(TAG, LogPriority.WARN) { "VPN service lost — stopping EasyTier" }
             manager?.stop(closeVpnService = false)
             manager = null
-            notifySmbPathChanged("easytier-vpn-revoked")
+            notifySmbPathChanged("easytier-vpn-lost")
             _state.update {
                 it.copy(
                     running = false,
                     connectingOrRunning = false,
                     statusJson = null,
-                    lastError = "vpn_revoked",
+                    lastError = "vpn_disconnected",
                 )
             }
         }

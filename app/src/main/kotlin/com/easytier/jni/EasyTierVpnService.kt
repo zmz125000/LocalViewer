@@ -25,10 +25,14 @@ class EasyTierVpnService : VpnService() {
     /** Bumped to cancel the current setup/hold thread. */
     private var sessionId = 0
 
+    // A requested STOP can be temporary while EasyTier waits for new routes.
+    // Only unexpected destruction of a started service should stop the native manager.
+    private var tunnelRequested = false
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null || intent.action == ACTION_STOP) {
             logcat(TAG) { "STOP startId=$startId" }
-            cancelSessionAndCloseTun()
+            closeSession(notifyRuntime = intent == null)
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -44,6 +48,7 @@ class EasyTierVpnService : VpnService() {
         val mySession: Int
         synchronized(lock) {
             sessionId += 1
+            tunnelRequested = true
             mySession = sessionId
             vpnThread?.interrupt()
             vpnThread = null
@@ -156,13 +161,18 @@ class EasyTierVpnService : VpnService() {
 
     private fun isActiveSession(mySession: Int): Boolean = synchronized(lock) { mySession == sessionId }
 
-    private fun cancelSessionAndCloseTun() {
-        synchronized(lock) {
+    private fun closeSession(notifyRuntime: Boolean) {
+        val requested = synchronized(lock) {
+            val active = tunnelRequested
+            tunnelRequested = false
             sessionId += 1
             vpnThread?.interrupt()
             vpnThread = null
             closeTunLocked()
+            active
         }
+        // onRevoke may race onDestroy. Consume the request once, outside JNI callbacks.
+        if (requested && notifyRuntime) runCatching { onVpnLostListener?.invoke() }
     }
 
     private fun closeTunLocked() {
@@ -182,19 +192,17 @@ class EasyTierVpnService : VpnService() {
 
     /**
      * System UI / another VPN took the slot / always-on policy revoked us.
-     * Close TUN, stop native EasyTier, and refresh app UI via [onRevokedListener].
+     * Close TUN, stop native EasyTier, and refresh app UI via [onVpnLostListener].
      */
     override fun onRevoke() {
         logcat(TAG, LogPriority.WARN) { "VPN revoked by system" }
-        cancelSessionAndCloseTun()
-        // Notify before stopSelf so runtime can stop the native stack without re-entering stopService.
-        runCatching { onRevokedListener?.invoke() }
+        closeSession(notifyRuntime = true)
         stopSelf()
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        cancelSessionAndCloseTun()
+        closeSession(notifyRuntime = true)
         super.onDestroy()
     }
 
@@ -225,9 +233,9 @@ class EasyTierVpnService : VpnService() {
         const val EXTRA_PROXY_CIDRS = "proxy_cidrs"
         const val EXTRA_INSTANCE_NAME = "instance_name"
 
-        /** Called on the main or binder thread when the system revokes this VPN. */
+        /** Called on the main or binder thread when the system revokes or destroys an active VPN. */
         @Volatile
-        var onRevokedListener: (() -> Unit)? = null
+        var onVpnLostListener: (() -> Unit)? = null
 
         fun start(
             context: Context,
