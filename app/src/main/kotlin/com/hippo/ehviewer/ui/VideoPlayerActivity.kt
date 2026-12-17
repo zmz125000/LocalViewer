@@ -24,6 +24,7 @@ import android.util.Log
 import android.util.Rational
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ImageButton
 import androidx.activity.SystemBarStyle
@@ -123,6 +124,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
     private var player: ExoPlayer? = null
     private var ffmpegVideo = false
+    private var resetSoftwareSurface = false
     private var renderedVideo = false
     private var playerUsesNetworkSource: Boolean? = null
     private var softwareAvchdUri: Uri? = null
@@ -1509,6 +1511,19 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun attachAndPrepare(exo: ExoPlayer) {
         applyVideoColorMode(playerHdrMode)
+        if (resetSoftwareSurface) {
+            // FFmpeg locks the native window for CPU output. Releasing the decoder
+            // alone can leave that producer connected when MediaCodec takes over.
+            // Reattach the same view after the playback thread drains to renew its Surface.
+            val surface = playerView?.videoSurfaceView as? SurfaceView
+            val parent = surface?.parent as? ViewGroup
+            if (surface != null && parent != null && surface.isAttachedToWindow) {
+                val index = parent.indexOfChild(surface)
+                parent.removeViewAt(index)
+                parent.addView(surface, index)
+            }
+            resetSoftwareSurface = false
+        }
         playerView?.player = exo
         exo.prepare()
     }
@@ -1748,6 +1763,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val previous = player
         PlaybackFocus.cancel(previous)
         player = null
+        if (ffmpegVideo) resetSoftwareSurface = true
         ffmpegVideo = false
         renderedVideo = false
         runCatching { previous?.release() }
