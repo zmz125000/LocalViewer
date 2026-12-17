@@ -124,7 +124,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
     private var player: ExoPlayer? = null
     private var ffmpegVideo = false
-    private var resetSoftwareSurface = false
+    private var resetVideoSurface = false
     private var renderedVideo = false
     private var playerUsesNetworkSource: Boolean? = null
     private var softwareAvchdUri: Uri? = null
@@ -1506,7 +1506,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 // An empty effect list still enables the HDR shader graph.
                 exo.setVideoEffects(effects)
             }
-            releasePlayer()
+            releasePlayer(nextMode = hdrMode)
             player = exo
             playerUsesNetworkSource = network
             playerHdrMode = hdrMode
@@ -1543,10 +1543,9 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun attachAndPrepare(exo: ExoPlayer) {
         applyVideoColorMode(playerHdrMode)
-        if (resetSoftwareSurface) {
-            // FFmpeg locks the native window for CPU output. Releasing the decoder
-            // alone can leave that producer connected when MediaCodec takes over.
-            // Reattach the same view after the playback thread drains to renew its Surface.
+        if (resetVideoSurface) {
+            // Renew the Surface after the old playback thread drains. The previous
+            // producer may have locked it for CPU output or tagged it as Display P3.
             val surface = playerView?.videoSurfaceView as? SurfaceView
             val parent = surface?.parent as? ViewGroup
             if (surface != null && parent != null && surface.isAttachedToWindow) {
@@ -1554,7 +1553,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 parent.removeViewAt(index)
                 parent.addView(surface, index)
             }
-            resetSoftwareSurface = false
+            resetVideoSurface = false
         }
         playerView?.player = exo
         exo.prepare()
@@ -1787,15 +1786,20 @@ class VideoPlayerActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         hideSystemBars()
-        applyVideoColorMode(playerHdrMode, force = true)
+        if (player != null) applyVideoColorMode(playerHdrMode, force = true)
         playerView?.requestLayout()
     }
 
-    private fun releasePlayer() {
+    private fun releasePlayer(nextMode: Int? = null) {
         val previous = player
         PlaybackFocus.cancel(previous)
         player = null
-        if (ffmpegVideo) resetSoftwareSurface = true
+        val leavingWideColor = playerHdrMode != Settings.media3SdrFallback(playerHdrMode) &&
+            (nextMode == null || nextMode == Settings.media3SdrFallback(nextMode))
+        if (ffmpegVideo || leavingWideColor) resetVideoSurface = true
+        if (nextMode == null || leavingWideColor) {
+            setReaderColorMode(hdr = false, wideColor = false)
+        }
         ffmpegVideo = false
         renderedVideo = false
         runCatching { previous?.release() }
