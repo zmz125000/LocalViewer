@@ -131,6 +131,7 @@ public final class FfmpegLibrary {
         return "pcm_dvd";
       case "audio/x-lv-mp2":
         return "mp2";
+      case "audio/x-lv-aac":
       case MimeTypes.AUDIO_AAC:
         return "aac";
       case MimeTypes.AUDIO_MPEG:

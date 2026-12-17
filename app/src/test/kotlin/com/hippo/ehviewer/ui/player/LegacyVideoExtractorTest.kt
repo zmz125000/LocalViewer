@@ -68,7 +68,17 @@ class LegacyVideoExtractorTest {
     }
 
     @Test
+    fun detectsAacMainWithoutRedirectingLowComplexity() {
+        assertTrue(isAacMain(byteArrayOf(0x09, 0x90.toByte())))
+        assertFalse(isAacMain(byteArrayOf(0x11, 0x90.toByte())))
+        assertFalse(isAacMain(byteArrayOf(0x09)))
+        assertFalse(isAacMain(null))
+    }
+
+    @Test
     fun routesLegacyCameraAvc() {
+        assertTrue(legacyCameraAvc("avc1.42C00D", 236, 352, 0))
+        assertFalse(legacyCameraAvc("avc1.42C00D", 240, 352, 0))
         assertTrue(legacyCameraAvc("avc1.64000D", 640, 480, 0))
         assertTrue(legacyCameraAvc("avc1.42C01E", 640, 480, 90))
         assertFalse(legacyCameraAvc("avc1.640029", 1920, 1080, 90))

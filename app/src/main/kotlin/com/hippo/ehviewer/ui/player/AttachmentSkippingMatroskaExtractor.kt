@@ -49,7 +49,7 @@ internal fun videoExtractorsFactory(
         val defaults = configureExtractors(super.createExtractors(uri, responseHeaders), uri)
         if (sources == null || videoOnly || !FfmpegLibrary.isAvailable()) return defaults
         return Array(defaults.size + 1) { index ->
-            if (index == 0) LegacyVideoExtractor(uri, sources, uri == softwareAvchdUri) else SoftwareVideoExtractor(defaults[index - 1])
+            if (index == 0) LegacyVideoExtractor(uri, sources, uri == softwareAvchdUri) else SoftwareCodecExtractor(defaults[index - 1])
         }
     }
 
@@ -64,19 +64,25 @@ internal fun videoExtractorsFactory(
 
 // Media3 can derive codecs from the SPS, hiding a conflicting QuickTime avcC header.
 internal fun legacyCameraAvc(codecs: String?, width: Int, height: Int, rotation: Int): Boolean = (codecs?.startsWith("avc1.64", true) == true && codecs.takeLast(2).equals("0d", true)) ||
+    (codecs?.startsWith("avc1.42", true) == true && codecs.takeLast(2).equals("0d", true) && width > 0 && width % 16 != 0) ||
     (rotation != 0 && width in 1..720 && height in 1..576)
 
+// The first five AudioSpecificConfig bits are the MPEG-4 audio object type.
+internal fun isAacMain(config: ByteArray?): Boolean = config != null && config.size >= 2 && (config[0].toInt() ushr 3) == 1
+
 @UnstableApi
-private class SoftwareVideoExtractor(extractor: Extractor) : ForwardingExtractor(extractor) {
+private class SoftwareCodecExtractor(extractor: Extractor) : ForwardingExtractor(extractor) {
     override fun init(output: ExtractorOutput) {
         super.init(object : ForwardingExtractorOutput(output) {
             override fun track(id: Int, type: Int): TrackOutput {
                 val track = super.track(id, type)
-                if (type != C.TRACK_TYPE_VIDEO) return track
+                if (type != C.TRACK_TYPE_VIDEO && type != C.TRACK_TYPE_AUDIO) return track
                 return object : ForwardingTrackOutput(track) {
                     override fun format(format: Format) {
                         val mime = format.sampleMimeType
                         val softwareMime = when {
+                            mime == MimeTypes.AUDIO_AAC && format.drmInitData == null &&
+                                isAacMain(format.initializationData.firstOrNull()) -> "audio/x-lv-aac"
                             mime == MimeTypes.VIDEO_H263 -> "video/x-lv-h263"
                             mime == MimeTypes.VIDEO_MP4V -> "video/x-lv-mpeg4"
                             mime == MimeTypes.VIDEO_H264 && (
