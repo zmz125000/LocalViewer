@@ -52,8 +52,22 @@ internal fun mp3FrameOffset(packet: ByteArray): Int {
     return -1
 }
 
+internal fun hasMovieBox(bytes: ByteArray): Boolean = bytes.size >= 8 && when (String(bytes, 4, 4, Charsets.US_ASCII)) {
+    "ftyp", "wide", "mdat", "moov", "free", "skip" -> true
+    else -> false
+}
+
+// Media3 discards samples until the first sync frame. Some camera files omit
+// sync flags. Only trust the baseline H.263 picture header, never PLUSPTYPE.
+internal fun isH263Intra(data: ByteArray): Boolean {
+    if (data.size < 5 || ByteBuffer.wrap(data).int and 0xfffffc03.toInt() != 0x8002) return false
+    val type = data[4].toInt()
+    return (type shr 2 and 7) in 1..5 && type and 2 == 0
+}
+
 private val movPath = listOf("moov", "trak", "mdia", "minf", "stbl", "stsd")
 private val legacyMovTags = setOf(
+    "h263", "H263", "s263",
     "mjpb", "mjpa", "jpeg", "dmb1", "AVDJ", "AVRn",
     "dvcp", "dvc ", "dvlp", "dvl ", "dvpp", "dv5p", "dv5n", "AVdv", "AVd1",
     "dvhq", "dvhp", "dvh1", "dvh2", "dvh3", "dvh4", "dvh5", "dvh6",
@@ -131,6 +145,7 @@ internal class LegacyVideoExtractor(
     private val pendingAvchd = mutableMapOf<Int, Format>()
     private lateinit var output: ExtractorOutput
     private val tracks = mutableMapOf<Int, TrackOutput>()
+    private val h263Tracks = mutableSetOf<Int>()
     private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
     private var avchd = false
@@ -156,12 +171,8 @@ internal class LegacyVideoExtractor(
             avchd = TsIndex.isClockedAvchd(head)
             if (avchd) return true
         }
-        val quickTime = when (String(bytes, 4, 4, Charsets.US_ASCII)) {
-            "ftyp" -> String(bytes, 8, 4, Charsets.US_ASCII) == "qt  "
-            "wide", "mdat", "moov" -> true
-            else -> false
-        }
-        if (!quickTime && uri.lastPathSegment?.endsWith(".mov", true) != true) return false
+        // The URI can be opaque and the container brand does not identify its codec.
+        if (!hasMovieBox(bytes) && uri.lastPathSegment?.endsWith(".mov", true) != true) return false
         return sniffMov(input)
     }
 
@@ -286,12 +297,15 @@ internal class LegacyVideoExtractor(
         // AVI stores MPEGLAYER3WAVEFORMAT fields here, not MP3 codec initialization data.
         if (extra.isNotEmpty() && codec != "mp3") format.setInitializationData(listOf(extra))
         if (video) {
+            if (codec == "h263") h263Tracks.add(id)
             format.setSampleMimeType("video/x-lv-$codec").setWidth(first).setHeight(second).setPixelWidthHeightRatio(aspect)
         } else {
             val mime = when (codec) {
                 "ac3" -> MimeTypes.AUDIO_AC3
                 "eac3" -> MimeTypes.AUDIO_E_AC3
                 "dca" -> MimeTypes.AUDIO_DTS
+                "pcm_mulaw" -> MimeTypes.AUDIO_MLAW
+                "pcm_alaw" -> MimeTypes.AUDIO_ALAW
                 "pcm_s16le" -> {
                     format.setPcmEncoding(C.ENCODING_PCM_16BIT)
                     MimeTypes.AUDIO_RAW
@@ -337,7 +351,8 @@ internal class LegacyVideoExtractor(
         if (offset < 0) return
         val size = bytes.size - offset
         track.sampleData(ParsableByteArray(bytes).apply { setPosition(offset) }, size)
-        track.sampleMetadata(timeUs, if (key) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
+        val sync = key || id in h263Tracks && isH263Intra(bytes)
+        track.sampleMetadata(timeUs, if (sync) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
     }
 
     private external fun open(size: Long, info: LongArray): Long

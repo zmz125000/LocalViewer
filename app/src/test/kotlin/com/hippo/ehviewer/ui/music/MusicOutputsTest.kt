@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.music
 
+import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.main.BrowseCover
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -29,6 +30,18 @@ class MusicOutputsTest {
         assertEquals(null, MusicOutput.UsbNative.rateLabel(track, null, 88200))
         assertEquals("88.2 kHz", MusicOutput.UsbHostPcm.rateLabel(track, 88200, 2822400))
         assertEquals("192 kHz", MusicOutput.UsbNative.rateLabel(track.copy(name = "song.flac"), 192000, null))
+    }
+
+    @Test
+    fun disablingDopVolumeOnlyForcesUnityForDopStreams() {
+        val pcm = MusicTrack("song.flac", BrowseCover.Smb(1, "song.flac"), 0, 0)
+        val dsd = MusicTrack("song.dsf", BrowseCover.Smb(1, "song.dsf"), 0, 0)
+        for (mode in MusicOutput.entries.filter { it.usesHost }) {
+            assertEquals(R.string.music_usb_pcm_warning, mode.usbWarning(pcm, dopVolume = false))
+        }
+        assertEquals(R.string.music_usb_pcm_warning, MusicOutput.UsbHostPcm.usbWarning(dsd, dopVolume = false))
+        assertEquals(R.string.music_usb_unity_warning, MusicOutput.UsbHost.usbWarning(dsd, dopVolume = false))
+        assertEquals(R.string.music_usb_host_warning, MusicOutput.UsbHost.usbWarning(dsd, dopVolume = true))
     }
 
     @Test

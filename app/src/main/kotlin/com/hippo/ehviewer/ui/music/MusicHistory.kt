@@ -104,7 +104,7 @@ internal fun <T : GalleryInfo> historyCandidates(rows: List<T>, queue: List<Musi
 internal object MusicHistory {
     private val lock = Mutex()
 
-    fun albums() = com.hippo.ehviewer.ui.screen.visibleHistoryRows(forMusicPlayer = true).map { rows ->
+    fun albums() = com.hippo.ehviewer.ui.screen.visibleHistoryRows().map { rows ->
         rows.filter { it.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC }
     }
 

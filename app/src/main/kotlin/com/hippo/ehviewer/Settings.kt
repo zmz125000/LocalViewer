@@ -15,6 +15,7 @@ import com.ehviewer.core.preferences.edit
 import com.hippo.ehviewer.ui.reader.DEFAULT_PRESS_HOLD_ZOOM
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.TwoFingerDoubleTapAction
+import com.hippo.ehviewer.ui.screen.HistorySection
 import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
@@ -179,6 +180,7 @@ object Settings : DataStorePreferences(null) {
     val useMedia3Player = boolPref("use_media3_player", true)
     val media3KeepScreenOnMode = intPref("media3_keep_screen_on_mode", KeepScreenOnMode.ON.prefValue)
     val media3HoldFastForward = boolPref("media3_hold_fast_forward", false)
+    internal val media3AutoDeinterlace = boolPref("media3_auto_deinterlace", false)
     val media3FastSeeking = boolPref("media3_fast_seeking", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
 
@@ -202,6 +204,7 @@ object Settings : DataStorePreferences(null) {
 
     // Maximum video length in minutes for playlist swipes (-1 = always, 0 = off).
     val videoScrollToNext = intPref("video_scroll_to_next_mode", -1)
+    val media3FilenameToastMinutes = intPref("media3_filename_toast_minutes", 10)
     val media3SwapLevelGestures = boolPref("media3_swap_level_gestures", true)
 
     /**
@@ -531,7 +534,6 @@ object Settings : DataStorePreferences(null) {
      * (off / hide from History screen / do not record). See [com.hippo.ehviewer.library.HistoryHidePersist].
      */
     val historyHideFolders = stringSetPref("history_hide_folders", emptySet())
-    val hideMusicHistory = boolPref("hide_music_history", false)
     val showVoteStatus = boolPref("show_vote_status", false)
     val showComments = boolPref("show_gallery_comments", true)
     val commentThreshold = intPref("comment_threshold", -100)
@@ -804,6 +806,7 @@ object Settings : DataStorePreferences(null) {
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
      * nav swaps the two lists when [historyListingMode] is not Omni.
      */
+    val historyDefaultFilter = intPref("history_default_filter", HistorySection.defaultMask)
     val historySection = intPref("history_section", 0)
 
     /**
@@ -1128,6 +1131,7 @@ object Settings : DataStorePreferences(null) {
      * Comic ebooks use [comicEbookDirectImage]. The image reader does not read this flag.
      * Stored default is off.
      */
+    val pdfFileOpenToast = boolPref("pdf_file_open_toast", true)
     val pdfDirectImage = boolPref("pref_pdf_direct_image", false)
 
     /**

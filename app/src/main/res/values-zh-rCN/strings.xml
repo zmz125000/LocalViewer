@@ -73,6 +73,7 @@
     <string name="music_skip_usb_warning">此模式下不再提示</string>
     <string name="music_dop_volume">USB DoP 音量控制</string>
     <string name="history_filter_all">全部</string>
+    <string name="history_default_filter">历史记录默认筛选器</string>
     <string name="history_filter_default">默认</string>
     <string name="history_filter_gallery">画廊</string>
     <string name="history_filter_video">视频</string>
@@ -106,6 +107,7 @@
     <string name="music_invalid_playlist">无法从此播放列表中读取可播放的曲目</string>
     <string name="music_dock">停靠到侧边栏</string>
     <string name="music_player">音乐播放器</string>
+    <string name="pdf_file_open_toast">打开文件时提示文件名</string>
     <string name="music_show_in_reader">在阅读器中显示</string>
     <string name="music_history_grid">历史记录网格视图</string>
     <string name="music_show_favorite_tracks">收藏曲目</string>
@@ -151,6 +153,7 @@
     <string name="video_player_settings">播放器设置</string>
     <string name="video_frame_grab_setting">截帧</string>
     <string name="video_fast_seek">快速定位</string>
+    <string name="video_filename_toast">文件名提示</string>
     <string name="video_hold_fast_forward">快进</string>
     <string name="video_swap_gestures">切换音量手势位置</string>
     <string name="video_deinterlace">去隔行 · %1$s</string>

@@ -9,6 +9,7 @@
 #endif
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavutil/opt.h>
 #include <libswscale/swscale.h>
 }
 
@@ -18,6 +19,28 @@ struct Video {
   AVPacket *packet = av_packet_alloc();
   AVFrame *frame = av_frame_alloc();
   SwsContext *scale = nullptr;
+  // Packed DivX puts a reference picture and a B-picture in one AVI slot,
+  // then a placeholder in the next. The decoder returns pictures in display
+  // order but their packet PTS can be swapped. Keep the original time slots.
+  std::vector<int64_t> slots;
+
+  void accepted(int64_t time) {
+    if (codec->codec_id != AV_CODEC_ID_MPEG4) return;
+    // Bound the backlog even when damaged packets produce no picture.
+    if (slots.size() == 16) slots.erase(slots.begin());
+    slots.insert(std::upper_bound(slots.begin(), slots.end(), time), time);
+  }
+
+  int64_t presentationTime() {
+    if (slots.empty()) return frame->best_effort_timestamp;
+    int64_t time = slots.front();
+    slots.erase(slots.begin());
+    int64_t packed = 0;
+    if (av_opt_get_int(codec->priv_data, "divx_packed", 0, &packed) == 0 && packed)
+      return time;
+    return frame->best_effort_timestamp;
+  }
+
   ~Video() {
     sws_freeContext(scale);
     av_frame_free(&frame);
@@ -83,6 +106,7 @@ VIDEO(jint, send)(JNIEnv *env, jclass, jlong handle, jobject data, jint size, jl
   }
   int result = avcodec_send_packet(v.codec, size ? v.packet : nullptr);
   if (result == AVERROR(EAGAIN)) return 0;
+  if (result == 0 && size) v.accepted(v.packet->pts);
   av_packet_unref(v.packet);
   return result == AVERROR_INVALIDDATA || result == 0 ? 1 : result;
 }
@@ -93,7 +117,7 @@ VIDEO(jint, receive)(JNIEnv *env, jclass, jlong handle, jlongArray info) {
   if (result == AVERROR(EAGAIN)) return 0;
   if (result == AVERROR_EOF) return 2;
   if (result < 0) return result;
-  jlong values[] = {v.frame->best_effort_timestamp, v.frame->width, v.frame->height,
+  jlong values[] = {v.presentationTime(), v.frame->width, v.frame->height,
                     v.frame->interlaced_frame ? (v.frame->top_field_first ? 1 : 2) : 0};
   env->SetLongArrayRegion(info, 0, 4, values);
   return 1;
@@ -140,6 +164,7 @@ VIDEO(void, reset)(JNIEnv *, jclass, jlong handle) {
   auto &v = *reinterpret_cast<Video *>(handle);
   av_packet_unref(v.packet);
   av_frame_unref(v.frame);
+  v.slots.clear();
   avcodec_flush_buffers(v.codec);
 }
 

@@ -8,6 +8,17 @@ import org.junit.Test
 
 class InternalVideoPlaylistTest {
     @Test
+    fun filenameToastUsesMinimumDurationForManualNavigation() {
+        assertFalse(shouldShowFilenameToast(0, Long.MAX_VALUE))
+        assertTrue(shouldShowFilenameToast(-1, Long.MIN_VALUE))
+        for (minutes in listOf(1, 2, 5, 10, 20, 30)) {
+            val threshold = minutes * 60_000L
+            assertFalse(shouldShowFilenameToast(minutes, threshold - 1))
+            assertTrue(shouldShowFilenameToast(minutes, threshold))
+        }
+    }
+
+    @Test
     fun discoveryKeepsTheCurrentVideoInNaturalOrder() {
         val current = InternalVideoSource.Smb(1, "Videos/Episode 2.mkv")
         val first = current.copy(remotePath = "Videos/Episode 1.mkv")

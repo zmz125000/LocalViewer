@@ -37,7 +37,7 @@ fun SettingsPager(
     isDocument: Boolean = false,
     rawLoaded: StateFlow<Boolean> = NoRawLoaded,
     showImageScaler: Boolean = true,
-    showDirectImage: Boolean = false,
+    isPdfReader: Boolean = false,
     supportsSlideshow: Boolean = true,
     supportsPageTransitions: Boolean = true,
     supportsScreenWidget: Boolean = true,
@@ -76,7 +76,7 @@ fun SettingsPager(
             ProvideTextStyle(value = MaterialTheme.typography.labelLarge) {
                 when (page) {
                     0 -> ReaderModeSetting(isWebtoon, isDocument, supportsSlideshow, supportsPageTransitions, supportsScreenWidget)
-                    1 -> ReaderGeneralSetting(isDocument, showDirectImage)
+                    1 -> ReaderGeneralSetting(isDocument, isPdfReader)
                     2 -> ColorFilterSetting(showImageScaler, showCameraRaw, showGrayscaleDithering)
                 }
             }

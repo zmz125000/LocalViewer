@@ -243,12 +243,6 @@ object MediaPermissions {
                 )
     }
 
-    /**
-     * Prompt for media permission before the SAF picker so new sources can
-     * default to MediaStore when the user grants access.
-     */
-    fun shouldRequestMediaPermissionForSafAdd(context: Context = appCtx): Boolean = !hasCompleteMediaAccess(context)
-
     private fun isGranted(context: Context, permission: String): Boolean = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }
 

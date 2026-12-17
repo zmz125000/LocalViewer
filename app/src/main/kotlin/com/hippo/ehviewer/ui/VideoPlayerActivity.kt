@@ -26,7 +26,6 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
-import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -44,7 +43,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.StuckPlayerException
@@ -94,6 +92,7 @@ import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
 import com.hippo.ehviewer.ui.player.saveVideoFrame
+import com.hippo.ehviewer.ui.player.shouldShowFilenameToast
 import com.hippo.ehviewer.ui.player.siblingTrackChoice
 import com.hippo.ehviewer.ui.player.supportsHdrToneMapping
 import com.hippo.ehviewer.ui.player.updateVideoSubtitleHistory
@@ -116,7 +115,6 @@ import kotlinx.coroutines.sync.withLock
  * Full-screen in-app Media3 player.
  *
  * Local: streamdoc content URI (seekable PFD). Network: [StreamDocDataSource] from the media URI.
- * Folder playlist next/prev / end-of-file reuses the same [ExoPlayer] when transport matches.
  */
 @UnstableApi
 class VideoPlayerActivity : AppCompatActivity() {
@@ -133,10 +131,9 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var trackSupportsHdrToneMapping: Boolean? = null
     private var wideColorOutputFailed = false
     private var hdrToneMappingFailed = false
-    private var deinterlace = DeinterlaceMode.OFF
+    private var deinterlace = if (Settings.media3AutoDeinterlace.value) DeinterlaceMode.AUTO else DeinterlaceMode.OFF
     private var fieldOrder = FieldOrder.AUTO
     private var playerAudioMode = Settings.MEDIA3_AUDIO_DEVICE
-    private var defaultTrackSelection = TrackSelectionParameters.DEFAULT
     private var audioBoostDb = 0
     private var audioBoostFolder: String? = null
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
@@ -539,14 +536,15 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showPlayerSettingsMenu(anchor: View) {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
-        fun choice(title: Int, entries: Int, values: Int, current: Int, select: (Int) -> Unit) {
-            val labels = resources.getStringArray(entries)
-            val modes = resources.getIntArray(values)
+        fun menuChoice(title: Int, labels: List<String>, modes: IntArray, current: Int, select: (Int) -> Unit) {
             val selected = modes.indexOf(current)
             val label = labels.getOrNull(selected)?.let { "${getString(title)} · $it" } ?: getString(title)
             actions += label to {
-                playerView?.showControlMenu(anchor, labels.toList(), selected, wrapText = true) { select(modes[it]) }
+                playerView?.showControlMenu(anchor, labels, selected, wrapText = true) { select(modes[it]) }
             }
+        }
+        fun choice(title: Int, entries: Int, values: Int, current: Int, select: (Int) -> Unit) {
+            menuChoice(title, resources.getStringArray(entries).toList(), resources.getIntArray(values), current, select)
         }
         fun toggle(title: Int, enabled: Boolean, change: (Boolean) -> Unit) {
             val state = if (enabled) I18nR.string.pref_keep_screen_on_on else I18nR.string.pref_keep_screen_on_off
@@ -576,6 +574,17 @@ class VideoPlayerActivity : AppCompatActivity() {
         ) {
             Settings.videoScrollToNext.value = it
             playerView?.playlistSwipeMinutes = it
+        }
+        val toastModes = intArrayOf(0, -1, 1, 2, 5, 10, 20, 30)
+        val toastLabels = toastModes.map { minutes ->
+            when (minutes) {
+                0 -> getString(I18nR.string.pref_keep_screen_on_off)
+                -1 -> getString(I18nR.string.pref_keep_screen_on_on)
+                else -> getString(I18nR.string.pref_keep_screen_on_minutes, minutes)
+            }
+        }
+        menuChoice(R.string.video_filename_toast, toastLabels, toastModes, Settings.media3FilenameToastMinutes.value) {
+            Settings.media3FilenameToastMinutes.value = it
         }
         toggle(R.string.video_fast_seek, Settings.media3FastSeeking.value) { Settings.media3FastSeeking.value = it }
         toggle(R.string.video_hold_fast_forward, Settings.media3HoldFastForward.value) { Settings.media3HoldFastForward.value = it }
@@ -613,7 +622,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.showControlMenu(anchor, choices.map { getString(it.label) }, deinterlace.ordinal, wrapText = true) { index ->
             val previous = deinterlace
             deinterlace = choices[index]
-            if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) deinterlace = previous
+            if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) {
+                deinterlace = previous
+            } else if (deinterlace == DeinterlaceMode.AUTO || deinterlace == DeinterlaceMode.OFF) {
+                // Manual modes also process progressive frames. Keep those overrides local.
+                Settings.media3AutoDeinterlace.value = deinterlace == DeinterlaceMode.AUTO
+            }
         }
     }
 
@@ -772,15 +786,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showPlayerToast(message: String) {
         playerToastJob?.cancel()
-        playerToastJob = lifecycleScope.launch {
-            val toast = Toast.makeText(this@VideoPlayerActivity, message, Toast.LENGTH_SHORT)
-            toast.show()
-            try {
-                delay(1_000L)
-            } finally {
-                toast.cancel()
-            }
-        }
+        playerToastJob = lifecycleScope.launch { showBriefToast(message) }
     }
 
     private fun requestFrameGrab(longPress: Boolean) {
@@ -1006,7 +1012,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             spacedRows = true,
             wrapText = true,
         ) { index ->
-            if (playlistSessionId == session.id) openPlaylistItem(index)
+            if (playlistSessionId == session.id) openPlaylistItem(index, showFilename = false)
         }
     }
 
@@ -1050,8 +1056,12 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun moveInPlaylist(delta: Int) {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val target = adjacentPlaylistIndex(session.items, delta) ?: return
-        val showFilename = (player?.duration ?: C.TIME_UNSET) > PLAYLIST_TOAST_MIN_DURATION_MS
-        openPlaylistItem(target, showFilename)
+        openAdjacentVideo(target)
+    }
+
+    private fun openAdjacentVideo(target: Int) {
+        val duration = player?.duration ?: C.TIME_UNSET
+        openPlaylistItem(target, shouldShowFilenameToast(Settings.media3FilenameToastMinutes.value, duration))
     }
 
     private fun onVideoEnded(exo: ExoPlayer) {
@@ -1065,7 +1075,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (session?.discoverSiblings == true) return
                 val target = session?.items?.let { adjacentPlaylistIndex(it, 1) }
                 if (target != null) {
-                    openPlaylistItem(target)
+                    openAdjacentVideo(target)
                 } else if (loopMode == VideoLoopMode.PLAYLIST) {
                     exo.seekTo(0L)
                 }
@@ -1073,10 +1083,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun openPlaylistItem(target: Int, showFilename: Boolean = false) {
+    private fun openPlaylistItem(target: Int, showFilename: Boolean) {
         if (changingItem || target == playlistIndex) return
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val source = session.items.getOrNull(target) ?: return
+        if (screenTimerExpired) {
+            screenTimerExpired = false
+            resetScreenTimer()
+        }
         changingItem = true
         PlaybackFocus.cancel(player)
         updatePlaylistButtons()
@@ -1186,17 +1200,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         // Start on the direct path. The selected video track enables tone mapping only if it is HDR.
         val boost = boostFolder?.let { sessionAudioBoostByFolder[it] } ?: 0
-        player?.takeIf { playerUsesNetworkSource == network && playerHdrMode == Settings.MEDIA3_HDR && audioBoostDb == boost }?.let { existing ->
-            playerView?.cancelSurfaceDrag()
-            existing.playWhenReady = false
-            existing.trackSelectionParameters = defaultTrackSelection
-            existing.setMediaItem(mediaItem)
-            if (playerView?.player === existing) existing.prepare()
-            existing.playWhenReady = !holdForResume
-            audioBoostFolder = boostFolder
-            return
-        }
-
+        playerView?.cancelSurfaceDrag()
         startMediaItem(mediaItem, network, !holdForResume, Settings.MEDIA3_HDR, boostDb = boost)
         audioBoostFolder = boostFolder
     }
@@ -1305,7 +1309,6 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (player === exo) ffmpegVideo = decoderName.startsWith("ffmpeg-")
             }
         })
-        val defaultTracks = exo.trackSelectionParameters
         exo.addListener(
             object : Player.Listener {
                 override fun onTracksChanged(tracks: Tracks) {
@@ -1457,7 +1460,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             previous?.let { exo.playbackParameters = it.playbackParameters }
             exo.repeatMode = videoRepeatMode()
             exo.setMediaItem(mediaItem, positionMs)
-            val effects = deinterlace.effects(previous?.videoFormat?.frameRate ?: -1f, fieldOrder)
+            val frameRate = if (preservePlaybackSettings) previous?.videoFormat?.frameRate else null
+            val effects = deinterlace.effects(frameRate ?: -1f, fieldOrder)
             if (hdrMode != Settings.MEDIA3_HDR || effects.isNotEmpty()) {
                 // An empty effect list still enables the HDR shader graph.
                 exo.setVideoEffects(effects)
@@ -1467,7 +1471,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             playerUsesNetworkSource = network
             playerHdrMode = hdrMode
             playerAudioMode = audioOutputMode
-            defaultTrackSelection = defaultTracks
             audioBoostProcessor = boost
             audioBoostDb = boostDb
             updatePlaybackOptionButtons()
@@ -1785,7 +1788,6 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         private const val CONTROLLER_TIMEOUT_MS = 2_800
         private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
-        private const val PLAYLIST_TOAST_MIN_DURATION_MS = 10 * 60_000L
         private const val RESUME_AUTO_MIN_MS = 3 * 60 * 1000L
         private const val RESUME_END_MARGIN_MS = 3_000L
         private const val ACTION_PIP_PLAY_PAUSE = "com.hippo.ehviewer.action.PIP_PLAY_PAUSE"

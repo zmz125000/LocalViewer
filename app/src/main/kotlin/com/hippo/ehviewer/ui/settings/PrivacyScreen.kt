@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -11,6 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -40,6 +44,7 @@ import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.isAuthenticationSupported
 import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.NavigationIcon
+import com.hippo.ehviewer.ui.screen.HistorySection
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.util.AppConfig
 import com.hippo.ehviewer.util.ArchivePasswordStore
@@ -138,10 +143,7 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 entryValueRes = com.hippo.ehviewer.R.array.history_listing_values,
                 state = Settings.historyListingMode.asMutableState(),
             )
-            SwitchPreference(
-                title = stringResource(id = R.string.settings_privacy_hide_music_history),
-                state = Settings.hideMusicHistory.asMutableState(),
-            )
+            HistoryDefaultFilterPreference()
             Media3FrameGrabPreference()
             // Turning master history off also wipes browse history and device search history.
             LaunchedEffect(saveHistory.value) {
@@ -273,6 +275,35 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 runCatching { thumbCache.clear() }
                 AppConfig.clearAppCacheFolders()
                 launchSnackbar(appCacheCleared)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryDefaultFilterPreference() {
+    var mask by Settings.historyDefaultFilter.asMutableState()
+    var expanded by remember { mutableStateOf(false) }
+    val all = HistorySection.allMask
+    val selected = HistorySection.categories.filter { mask and it.bit != 0 }
+    Box {
+        Preference(
+            title = stringResource(com.hippo.ehviewer.R.string.history_default_filter),
+            summary = if (mask == all) stringResource(HistorySection.All.label) else selected.map { stringResource(it.label) }.joinToString(),
+        ) { expanded = true }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for (section in HistorySection.categories + HistorySection.All) {
+                val isAll = section == HistorySection.All
+                val checked = if (isAll) mask == all else section in selected
+                DropdownMenuItem(
+                    text = { Text(stringResource(section.label)) },
+                    leadingIcon = { Checkbox(checked = checked, onCheckedChange = null) },
+                    enabled = isAll || mask != section.bit,
+                    onClick = {
+                        mask = if (isAll) all else mask xor section.bit
+                        if (isAll) expanded = false
+                    },
+                )
             }
         }
     }

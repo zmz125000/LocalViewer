@@ -27,12 +27,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_FOLDER
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.library.MediaPermissions
@@ -64,6 +68,8 @@ fun LocalSourceAccessDialog(
     onChooseDeviceMusic: (role: Int) -> Unit,
 ) {
     val isLibrary = role == LIBRARY_ROOT_ROLE_LIBRARY
+    var browseOnly by rememberSaveable(role) { mutableStateOf(false) }
+    val selectedRole = if (browseOnly) LIBRARY_ROOT_ROLE_FOLDER else role
     // Custom layout: one padding column so title aligns with option cards (default
     // AlertDialog title/text slots use different horizontal insets).
     BasicAlertDialog(onDismissRequest = onDismiss) {
@@ -99,30 +105,12 @@ fun LocalSourceAccessDialog(
                         .padding(top = 10.dp),
                 ) {
                     SourceAccessOption(
-                        icon = Icons.Default.FolderOpen,
-                        title = stringResource(R.string.source_access_folder_media),
-                        summary = stringResource(R.string.source_access_folder_media_summary),
-                        onClick = {
-                            onDismiss()
-                            onChooseFolderMedia(role)
-                        },
-                    )
-                    SourceAccessOption(
-                        icon = Icons.Default.Inventory2,
-                        title = stringResource(R.string.source_access_folder_files),
-                        summary = stringResource(R.string.source_access_folder_files_summary),
-                        onClick = {
-                            onDismiss()
-                            onChooseFolderFiles(role)
-                        },
-                    )
-                    SourceAccessOption(
                         icon = Icons.Default.PermMedia,
                         title = stringResource(R.string.source_access_device_media),
                         summary = stringResource(R.string.source_access_device_media_summary),
                         onClick = {
                             onDismiss()
-                            onChooseDeviceMedia(role)
+                            onChooseDeviceMedia(selectedRole)
                         },
                     )
                     SourceAccessOption(
@@ -131,9 +119,42 @@ fun LocalSourceAccessDialog(
                         summary = stringResource(R.string.source_access_device_music_summary),
                         onClick = {
                             onDismiss()
-                            onChooseDeviceMusic(role)
+                            onChooseDeviceMusic(selectedRole)
                         },
                     )
+                    SourceAccessOption(
+                        icon = Icons.Default.FolderOpen,
+                        title = stringResource(R.string.source_access_folder_media),
+                        summary = stringResource(R.string.source_access_folder_media_summary),
+                        onClick = {
+                            onDismiss()
+                            onChooseFolderMedia(selectedRole)
+                        },
+                    )
+                    SourceAccessOption(
+                        icon = Icons.Default.Inventory2,
+                        title = stringResource(R.string.source_access_folder_files),
+                        summary = stringResource(R.string.source_access_folder_files_summary),
+                        onClick = {
+                            onDismiss()
+                            onChooseFolderFiles(selectedRole)
+                        },
+                    )
+                    if (isLibrary) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { browseOnly = !browseOnly }
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.source_add_browse_only),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Switch(checked = browseOnly, onCheckedChange = { browseOnly = it })
+                        }
+                    }
                 }
                 Row(
                     modifier = Modifier
@@ -316,6 +337,23 @@ internal fun SourceAccessOption(
     }
 }
 
+/** The SAF grant still permits folder access if any media permission is declined. */
+@Composable
+internal fun rememberMediaFolderRequest(openPicker: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (MediaPermissions.hasMediaAccess(context)) MediaStoreWatch.start(context)
+        openPicker()
+    }
+    return {
+        val permissions = buildSet {
+            if (!MediaPermissions.hasCompleteMediaAccess(context)) addAll(MediaPermissions.required)
+            if (!MediaPermissions.hasAudioAccess(context)) add(MediaPermissions.audioPermission)
+        }
+        if (permissions.isEmpty()) openPicker() else launcher.launch(permissions.toTypedArray())
+    }
+}
+
 /**
  * Permission launcher for device-media access. [onGranted] runs after permission is OK
  * (caller should call LocalLibrary.addMediaStoreRoot on IO).
@@ -326,7 +364,7 @@ fun rememberMediaPermissionLauncher(
     onDenied: () -> Unit,
 ): MediaPermissionLauncher {
     val context = LocalContext.current
-    var pendingRole by remember { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
+    var pendingRole by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
@@ -368,7 +406,7 @@ class MediaPermissionLauncher(
 @Composable
 internal fun rememberDeviceMusicRequest(onGranted: (Int) -> Unit, onDenied: () -> Unit): (Int) -> Unit {
     val context = LocalContext.current
-    var role by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
+    var role by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onGranted(role) else onDenied()
     }

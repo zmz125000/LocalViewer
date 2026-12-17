@@ -271,7 +271,15 @@ class HistoryFilterTest {
             assertEquals(listOf(file), result.shownFiles)
         }
         assertEquals(files.values.toList(), filterHistoryFileItems(files.values.toList(), HistorySection.All))
-        assertEquals(files.values.toList().dropLast(1), filterHistoryFileItems(files.values.toList(), HistorySection.Media))
+        val key = HistoryListKey("", HistorySection.Media, HistoryListingMode.Pdf)
+        val defaults = listOf(HistorySection.Gallery, HistorySection.Video, HistorySection.Music, HistorySection.File)
+        assertEquals(defaults.map(files::getValue), buildHistoryList(rows, key).shownFiles)
+        val withoutMusic = key.copy(defaultMask = key.defaultMask xor HistorySection.Music.bit)
+        assertEquals((defaults - HistorySection.Music).map(files::getValue), buildHistoryList(rows, withoutMusic).shownFiles)
+        val custom = key.copy(defaultMask = HistorySection.Music.bit or HistorySection.Documents.bit)
+        assertEquals(listOf(files.getValue(HistorySection.Music), files.getValue(HistorySection.Documents)), buildHistoryList(rows, custom).shownFiles)
+        assertEquals(files.values.toList(), buildHistoryList(rows, key.copy(defaultMask = HistorySection.allMask)).shownFiles)
+        assertEquals(HistorySection.All, HistorySection.entries.last())
     }
 
     private fun item(token: String, title: String, uploader: String, category: Int = 0) = BaseGalleryInfo(
