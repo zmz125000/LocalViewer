@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -79,6 +80,7 @@ import com.hippo.ehviewer.ui.screen.WebDavEditDialog
 import com.hippo.ehviewer.ui.screen.WebDavEditorState
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.ui.screen.rememberDeviceMusicRequest
+import com.hippo.ehviewer.ui.screen.rememberMediaFolderRequest
 import com.hippo.ehviewer.ui.screen.resolvedDisplayName
 import com.hippo.ehviewer.ui.screen.resolvedShareAndPath
 import com.hippo.ehviewer.ui.screen.toDuplicateEditorState
@@ -118,11 +120,10 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     val permissionDenied = stringResource(id = R.string.source_media_permission_denied)
     val deviceMusicName = stringResource(R.string.source_device_music_name)
     val deviceMediaName = stringResource(id = R.string.source_device_media_name)
-    var pendingSafRole by remember { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
-    var pendingSafAccessMode by remember { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
+    var pendingSafRole by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
+    var pendingSafAccessMode by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
     var accessChooserRole by remember { mutableStateOf<Int?>(null) }
     var mediaDenied by remember { mutableStateOf(false) }
-    var openSafAfterMediaPerm by remember { mutableStateOf(false) }
 
     /** After media permission grant, switch this SAF root to MediaStore mode. */
     var pendingMediaModeRootId by remember { mutableLongStateOf(-1L) }
@@ -191,9 +192,6 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                 launchIO {
                     LocalLibrary.setRootAccessMode(pendingRootId, LIBRARY_ROOT_ACCESS_MEDIA)
                 }
-            } else if (openSafAfterMediaPerm) {
-                openSafAfterMediaPerm = false
-                openSafPicker()
             } else {
                 addDeviceSource(role)
             }
@@ -202,9 +200,6 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
             if (pendingMediaModeRootId >= 0L) {
                 pendingMediaModeRootId = -1L
                 mediaDenied = true
-            } else if (openSafAfterMediaPerm) {
-                openSafAfterMediaPerm = false
-                openSafPicker()
             } else {
                 mediaDenied = true
             }
@@ -231,17 +226,11 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
         }
     }
 
+    val requestFolderMedia = rememberMediaFolderRequest { openSafPicker() }
     fun launchFolderPicker(role: Int, accessMode: Int) {
         pendingSafRole = role
         pendingSafAccessMode = accessMode
-        if (accessMode != LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE &&
-            MediaPermissions.shouldRequestMediaPermissionForSafAdd(context)
-        ) {
-            openSafAfterMediaPerm = true
-            mediaPermission.request(role)
-        } else {
-            openSafPicker()
-        }
+        if (accessMode == LIBRARY_ROOT_ACCESS_MEDIA) requestFolderMedia() else openSafPicker()
     }
 
     fun launchAddLocalSource(role: Int) {

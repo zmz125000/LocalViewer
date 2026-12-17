@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -27,10 +28,10 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
+import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.LocalLibrary
-import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.displayNameForTreeUri
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbRepository
@@ -48,15 +49,14 @@ private const val URI_FLAGS = FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE
 /** Owns the launchers and editors used by the Library empty-state add action. */
 @Composable
 context(_: MainActivity, _: SnackbarHostState, _: CoroutineScope)
-fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
+fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusicAdded: () -> Unit) {
     val context = LocalContext.current
     val alreadyAdded = stringResource(R.string.library_root_already_added)
     val cannotGetLocation = stringResource(R.string.settings_download_cant_get_download_location)
     val permissionDenied = stringResource(R.string.source_media_permission_denied)
     val deviceMusicName = stringResource(R.string.source_device_music_name)
     val deviceMediaName = stringResource(R.string.source_device_media_name)
-    var pendingSafAccessMode by remember { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
-    var openSafAfterMediaPerm by remember { mutableStateOf(false) }
+    var pendingSafAccessMode by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
     var mediaDenied by remember { mutableStateOf(false) }
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
@@ -76,8 +76,12 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
             when (val res = LocalLibrary.addMediaStoreRoot(if (music) deviceMusicName else deviceMediaName, role, music)) {
                 is AddRootResult.Created -> BrowseFavorites.addLocal(res.id)
                 is AddRootResult.UpgradedToLibrary -> BrowseFavorites.addLocal(res.id)
-                is AddRootResult.AlreadyExists -> launch { snackbar(alreadyAdded) }
+                is AddRootResult.AlreadyExists -> {
+                    launch { snackbar(alreadyAdded) }
+                    return@launchIO
+                }
             }
+            if (music) withUIContext { onMusicAdded() }
         }
     }
 
@@ -120,34 +124,14 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit) {
     }
 
     val mediaPermission = rememberMediaPermissionLauncher(
-        onGranted = {
-            if (openSafAfterMediaPerm) {
-                openSafAfterMediaPerm = false
-                openSafPicker()
-            } else {
-                addDeviceSource(LIBRARY_ROOT_ROLE_LIBRARY)
-            }
-        },
-        onDenied = {
-            if (openSafAfterMediaPerm) {
-                openSafAfterMediaPerm = false
-                openSafPicker()
-            } else {
-                mediaDenied = true
-            }
-        },
+        onGranted = { addDeviceSource(it) },
+        onDenied = { mediaDenied = true },
     )
 
+    val requestFolderMedia = rememberMediaFolderRequest { openSafPicker() }
     fun launchFolderPicker(accessMode: Int) {
         pendingSafAccessMode = accessMode
-        if (accessMode != LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE &&
-            MediaPermissions.shouldRequestMediaPermissionForSafAdd(context)
-        ) {
-            openSafAfterMediaPerm = true
-            mediaPermission.request(LIBRARY_ROOT_ROLE_LIBRARY)
-        } else {
-            openSafPicker()
-        }
+        if (accessMode == LIBRARY_ROOT_ACCESS_MEDIA) requestFolderMedia() else openSafPicker()
     }
 
     if (showDialog) {

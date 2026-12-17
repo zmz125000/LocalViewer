@@ -239,6 +239,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     LibraryAddMediaSourceFlow(
         showDialog = showAddMediaSource,
         onDismiss = { showAddMediaSource = false },
+        onMusicAdded = { showMusic = true },
     )
 
     // Survive NavHost dispose/restore (e.g. open favourite folder → back).
@@ -1342,7 +1343,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (hasLibrarySources || keyword.isNotBlank()) {
+                        if (keyword.isNotBlank()) {
                             Text(
                                 text = stringResource(
                                     if (librarySection == LibrarySection.Videos) {
