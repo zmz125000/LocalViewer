@@ -54,6 +54,7 @@ internal fun mp3FrameOffset(packet: ByteArray): Int {
 
 private val movPath = listOf("moov", "trak", "mdia", "minf", "stbl", "stsd")
 private val legacyMovTags = setOf(
+    "h263", "H263", "s263",
     "mjpb", "mjpa", "jpeg", "dmb1", "AVDJ", "AVRn",
     "dvcp", "dvc ", "dvlp", "dvl ", "dvpp", "dv5p", "dv5n", "AVdv", "AVd1",
     "dvhq", "dvhp", "dvh1", "dvh2", "dvh3", "dvh4", "dvh5", "dvh6",
@@ -292,6 +293,8 @@ internal class LegacyVideoExtractor(
                 "ac3" -> MimeTypes.AUDIO_AC3
                 "eac3" -> MimeTypes.AUDIO_E_AC3
                 "dca" -> MimeTypes.AUDIO_DTS
+                "pcm_mulaw" -> MimeTypes.AUDIO_MLAW
+                "pcm_alaw" -> MimeTypes.AUDIO_ALAW
                 "pcm_s16le" -> {
                     format.setPcmEncoding(C.ENCODING_PCM_16BIT)
                     MimeTypes.AUDIO_RAW

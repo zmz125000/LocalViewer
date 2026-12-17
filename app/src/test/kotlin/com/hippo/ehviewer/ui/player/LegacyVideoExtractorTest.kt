@@ -35,14 +35,18 @@ class LegacyVideoExtractorTest {
             val description = ByteArray(7) + 1.toByte() + box(tag, ByteArray(8))
             return listOf("stsd", "stbl", "minf", "mdia", "trak").fold(description) { data, type -> box(type, data) }
         }
-        fun matches(tag: String): Boolean {
+        fun matches(tag: String, audio: String = "sowt"): Boolean {
             val media = box("mdat", track("mjpb") + ByteArray(65536))
-            val movie = media + box("moov", track("sowt") + track(tag))
+            val movie = media + box("moov", track(audio) + track(tag))
             return legacyMovVideo(movie.size.toLong()) { offset, count ->
                 assertTrue(offset == 0L || offset >= media.size)
                 movie.copyOfRange(offset.toInt(), offset.toInt() + count)
             }
         }
+        assertTrue(matches("h263", "ulaw"))
+        assertTrue(matches("H263", "alaw"))
+        assertTrue(matches("s263"))
+        assertFalse(matches("avc1", "ulaw"))
         assertTrue(matches("mjpb"))
         assertTrue(matches("dvcp"))
         assertTrue(matches("dvc "))
