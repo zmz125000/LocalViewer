@@ -132,7 +132,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var trackSupportsHdrToneMapping: Boolean? = null
     private var wideColorOutputFailed = false
     private var hdrToneMappingFailed = false
-    private var deinterlace = DeinterlaceMode.OFF
+    private var deinterlace = if (Settings.media3AutoDeinterlace.value) DeinterlaceMode.AUTO else DeinterlaceMode.OFF
     private var fieldOrder = FieldOrder.AUTO
     private var playerAudioMode = Settings.MEDIA3_AUDIO_DEVICE
     private var defaultTrackSelection = TrackSelectionParameters.DEFAULT
@@ -612,7 +612,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.showControlMenu(anchor, choices.map { getString(it.label) }, deinterlace.ordinal, wrapText = true) { index ->
             val previous = deinterlace
             deinterlace = choices[index]
-            if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) deinterlace = previous
+            if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) {
+                deinterlace = previous
+            } else if (deinterlace == DeinterlaceMode.AUTO || deinterlace == DeinterlaceMode.OFF) {
+                // Manual modes also process progressive frames. Keep those overrides local.
+                Settings.media3AutoDeinterlace.value = deinterlace == DeinterlaceMode.AUTO
+            }
         }
     }
 
@@ -1068,6 +1073,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (changingItem || target == playlistIndex) return
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val source = session.items.getOrNull(target) ?: return
+        if (screenTimerExpired) {
+            screenTimerExpired = false
+            resetScreenTimer()
+        }
         changingItem = true
         PlaybackFocus.cancel(player)
         updatePlaylistButtons()
@@ -1177,8 +1186,14 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         // Start on the direct path. The selected video track enables tone mapping only if it is HDR.
         val boost = boostFolder?.let { sessionAudioBoostByFolder[it] } ?: 0
-        player?.takeIf { playerUsesNetworkSource == network && playerHdrMode == Settings.MEDIA3_HDR && audioBoostDb == boost }?.let { existing ->
-            playerView?.cancelSurfaceDrag()
+        playerView?.cancelSurfaceDrag()
+        // MP4 siblings can switch between platform and FFmpeg video tracks. Give
+        // them the same clean renderer and extractor state as a direct open.
+        val mp4 = mimeType.equals(MimeTypes.VIDEO_MP4, ignoreCase = true) ||
+            title?.endsWith(".mp4", ignoreCase = true) == true || title?.endsWith(".m4v", ignoreCase = true) == true
+        player?.takeIf {
+            !mp4 && playerUsesNetworkSource == network && playerHdrMode == Settings.MEDIA3_HDR && audioBoostDb == boost
+        }?.let { existing ->
             existing.playWhenReady = false
             existing.trackSelectionParameters = defaultTrackSelection
             existing.setMediaItem(mediaItem)
@@ -1448,7 +1463,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             previous?.let { exo.playbackParameters = it.playbackParameters }
             exo.repeatMode = videoRepeatMode()
             exo.setMediaItem(mediaItem, positionMs)
-            val effects = deinterlace.effects(previous?.videoFormat?.frameRate ?: -1f, fieldOrder)
+            val frameRate = if (preservePlaybackSettings) previous?.videoFormat?.frameRate else null
+            val effects = deinterlace.effects(frameRate ?: -1f, fieldOrder)
             if (hdrMode != Settings.MEDIA3_HDR || effects.isNotEmpty()) {
                 // An empty effect list still enables the HDR shader graph.
                 exo.setVideoEffects(effects)
