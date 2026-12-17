@@ -20,6 +20,8 @@ import com.hippo.ehviewer.smb.SmbArchiveByteSource
 import com.hippo.ehviewer.smb.SmbCache
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
+import com.hippo.ehviewer.smb.isSmbReadFailure
+import com.hippo.ehviewer.smb.retrySmbPage
 import com.hippo.ehviewer.util.FileUtils
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -320,10 +322,8 @@ suspend inline fun <T> useSmbFolderPageLoader(
                                 prefetchSlots = prefetchSlots,
                                 prefetchPermitCount = prefetchPermitCount,
                             ) {
-                                if (skipDisk) {
-                                    downloadToRam(index)
-                                } else {
-                                    downloadToCache(index)
+                                retrySmbPage {
+                                    if (skipDisk) downloadToRam(index) else downloadToCache(index)
                                 }
                             }
                             val ready = if (skipDisk) {
@@ -410,7 +410,8 @@ suspend inline fun <T> useSmbFolderPageLoader(
                             }
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (_: Throwable) {
+                        } catch (error: Throwable) {
+                            if (isSmbReadFailure(error)) throw error
                             null
                         }
                         if (jpeg != null && isDecodedDemand(index)) {
