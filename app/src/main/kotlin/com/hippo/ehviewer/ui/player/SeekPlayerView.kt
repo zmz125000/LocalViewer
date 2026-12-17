@@ -393,7 +393,8 @@ class SeekPlayerView @JvmOverloads constructor(
         MimeTypes.AUDIO_TRUEHD -> "TrueHD"
         MimeTypes.AUDIO_FLAC -> "FLAC"
         MimeTypes.AUDIO_OPUS -> "Opus"
-        MimeTypes.AUDIO_AAC -> "AAC"
+        MimeTypes.AUDIO_AAC, "audio/x-lv-aac" -> "AAC"
+        "audio/x-lv-cook" -> "Cook"
         else -> format.codecs?.takeIf { it.isNotBlank() }
             ?: format.sampleMimeType?.substringAfter('/')?.takeIf { it.isNotBlank() }
     }

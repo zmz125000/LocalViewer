@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.NalUnitUtil
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
@@ -49,7 +50,7 @@ internal fun videoExtractorsFactory(
         val defaults = configureExtractors(super.createExtractors(uri, responseHeaders), uri)
         if (sources == null || videoOnly || !FfmpegLibrary.isAvailable()) return defaults
         return Array(defaults.size + 1) { index ->
-            if (index == 0) LegacyVideoExtractor(uri, sources, uri == softwareAvchdUri) else SoftwareVideoExtractor(defaults[index - 1])
+            if (index == 0) LegacyVideoExtractor(uri, sources, uri == softwareAvchdUri) else SoftwareCodecExtractor(defaults[index - 1])
         }
     }
 
@@ -64,23 +65,45 @@ internal fun videoExtractorsFactory(
 
 // Media3 can derive codecs from the SPS, hiding a conflicting QuickTime avcC header.
 internal fun legacyCameraAvc(codecs: String?, width: Int, height: Int, rotation: Int): Boolean = (codecs?.startsWith("avc1.64", true) == true && codecs.takeLast(2).equals("0d", true)) ||
+    (codecs?.startsWith("avc1.42", true) == true && codecs.takeLast(2).equals("0d", true) && width > 0 && width % 16 != 0) ||
     (rotation != 0 && width in 1..720 && height in 1..576)
 
+// The first five AudioSpecificConfig bits are the MPEG-4 audio object type.
+internal fun isAacMain(config: ByteArray?): Boolean = config != null && config.size >= 2 && (config[0].toInt() ushr 3) == 1
+
+// Field-coded transport streams can stall hardware decoders after the first picture.
+// Inspect the SPS rather than guessing from the nominal frame rate or resolution.
 @UnstableApi
-private class SoftwareVideoExtractor(extractor: Extractor) : ForwardingExtractor(extractor) {
+internal fun allowsAvcFields(initialization: List<ByteArray>): Boolean = initialization.any { data ->
+    val start = NalUnitUtil.findNalUnit(data, 0, data.size, BooleanArray(3))
+    if (start + 3 >= data.size || NalUnitUtil.getNalUnitType(data, start) != NalUnitUtil.H264_NAL_UNIT_TYPE_SPS) return@any false
+    try {
+        !NalUnitUtil.parseSpsNalUnit(data, start + 3, data.size).frameMbsOnlyFlag
+    } catch (_: RuntimeException) {
+        false
+    }
+}
+
+@UnstableApi
+private class SoftwareCodecExtractor(extractor: Extractor) : ForwardingExtractor(extractor) {
+    private val transportStream = extractor is PacketizedTsExtractor
+
     override fun init(output: ExtractorOutput) {
         super.init(object : ForwardingExtractorOutput(output) {
             override fun track(id: Int, type: Int): TrackOutput {
                 val track = super.track(id, type)
-                if (type != C.TRACK_TYPE_VIDEO) return track
+                if (type != C.TRACK_TYPE_VIDEO && type != C.TRACK_TYPE_AUDIO) return track
                 return object : ForwardingTrackOutput(track) {
                     override fun format(format: Format) {
                         val mime = format.sampleMimeType
                         val softwareMime = when {
+                            mime == MimeTypes.AUDIO_AAC && format.drmInitData == null &&
+                                isAacMain(format.initializationData.firstOrNull()) -> "audio/x-lv-aac"
                             mime == MimeTypes.VIDEO_H263 -> "video/x-lv-h263"
                             mime == MimeTypes.VIDEO_MP4V -> "video/x-lv-mpeg4"
                             mime == MimeTypes.VIDEO_H264 && (
                                 isHigh10Avc(format.codecs, format.initializationData) ||
+                                    (transportStream && allowsAvcFields(format.initializationData)) ||
                                     legacyCameraAvc(format.codecs, format.width, format.height, format.rotationDegrees)
                                 ) -> "video/x-lv-h264"
                             else -> null
@@ -186,14 +209,28 @@ internal class AttachmentSkippingMatroskaExtractor(
         }
 
         override fun endMasterElement(id: Int) {
-            if (id == TRACK_ENTRY_ID && video < 0) {
-                val entry = getCurrentTrack(id)
-                if (entry.type == C.TRACK_TYPE_VIDEO) video = entry.number.toLong()
-            }
-            if (videoOnly && id == TRACK_ENTRY_ID) {
-                val track = getCurrentTrack(id)
+            if (id != TRACK_ENTRY_ID) return super.endMasterElement(id)
+            val track = getCurrentTrack(id)
+            if (track.type == C.TRACK_TYPE_VIDEO) {
+                if (video < 0) video = track.number.toLong()
+                val original = track.codecId
+                val software = matroskaSoftwareVideo(original, track.codecPrivate)
+                if (software != null && FfmpegLibrary.isAvailable()) {
+                    val (decoder, headers) = software
+                    // Media3 drops unknown tracks. Use its opaque VP8 block handling to
+                    // register the track, then restore the codec before Tracks emits formats.
+                    track.codecId = "V_VP8"
+                    super.endMasterElement(id)
+                    track.codecId = original
+                    track.format = checkNotNull(track.format).buildUpon()
+                        .setSampleMimeType("video/x-lv-$decoder")
+                        .setInitializationData(listOfNotNull(headers?.takeIf { it.isNotEmpty() }))
+                        .build()
+                    return
+                }
+            } else if (videoOnly && !track.codecId.isNullOrEmpty()) {
                 // Unsupported tracks take MatroskaExtractor's block-skip path, before sample parsing.
-                if (track.type != C.TRACK_TYPE_VIDEO && !track.codecId.isNullOrEmpty()) track.codecId = ""
+                track.codecId = ""
             }
             super.endMasterElement(id)
         }

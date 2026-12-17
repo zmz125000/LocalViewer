@@ -159,7 +159,6 @@ import eu.kanade.tachiyomi.ui.reader.collapseReaderPlayerOnOutsideInput
 import eu.kanade.tachiyomi.ui.reader.setting.PageTransitionType
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.SlideshowPlaybackMode
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -177,15 +176,6 @@ import kotlinx.serialization.Serializable
 import moe.tarsin.snackbar
 import moe.tarsin.string
 import okio.Path.Companion.toPath
-
-/**
- * Counts overlapping [ReaderScreen] destinations (e.g. prev/next folder replace with
- * exit/enter animations). System bars **and** window color mode are only restored when
- * the last instance leaves, so a sibling switch cannot drop immersive / WCG mid-transition
- * (old [DisposableEffect] onDispose must not clear [android.view.Window.colorMode] while
- * the next reader is already active).
- */
-private val activeReaderSessions = AtomicInteger(0)
 
 @Serializable
 sealed interface ReaderScreenArgs {
@@ -299,8 +289,10 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
     val advancedColorEnabled by Settings.readerAdvancedColor.collectAsState()
     val uiController = rememberSystemUiController()
     val activity = with(LocalContext.current) { remember { findActivity<MainActivity>() } }
+    val session = remember(activity) { Any() }
+    val ownsWindow = activity.readerSessions.lastOrNull() === session
     // Own immersive + session WCG for the whole destination (including page-loader wait).
-    // Sibling folder nav replaces this screen; without a session refcount the exiting
+    // Sibling folder nav replaces this screen; without tracking sessions the exiting
     // instance would show system bars / clear colorMode after the new one already
     // configured them (or while the new one is still loading).
     // Reader wants *reversed* bar icons vs app theme: light mode → white icons,
@@ -310,23 +302,19 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
         uiController.statusBarDarkContentEnabled = appDarkTheme
     }
     DisposableEffect(uiController, activity) {
-        activeReaderSessions.incrementAndGet()
+        activity.readerSessions.add(session)
         uiController.showTransientSystemBarsBySwipe = true
         if (Settings.fullscreen.value) {
             uiController.isSystemBarsVisible = false
         }
-        // Raise WCG immediately (advanced on) so ImageDecoder under the loader
-        // wait and after double-tap replace keeps embedded ICC — do not wait for
-        // the first Ready page. HDR is still upgraded by the inner page scan.
-        if (Settings.readerAdvancedColor.value) {
-            activity.setReaderColorMode(hdr = false, wideColor = true)
-        }
+        activity.setReaderColorMode(hdr = false, wideColor = Settings.readerAdvancedColor.value)
         onDispose {
-            if (activeReaderSessions.decrementAndGet() == 0) {
+            activity.readerSessions.remove(session)
+            if (activity.readerSessions.isEmpty()) {
                 uiController.isSystemBarsVisible = true
                 uiController.showTransientSystemBarsBySwipe = false
                 // Last reader left → DEFAULT (sibling replace keeps count > 0).
-                activity.setReaderColorMode(hdr = false, wideColor = false)
+                activity.setReaderColorMode(hdr = false, wideColor = false, force = true)
                 // Restore *normal* app bar icons from current night mode (not a stale
                 // enter-time snapshot). Outer EhTheme SideEffect may not re-run.
                 val night = activity.resources.configuration.uiMode and
@@ -346,10 +334,10 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
             uiController.isSystemBarsVisible = true
         }
     }
-    // Pref toggle / race after replace: keep session WCG while advanced is on.
-    LaunchedEffect(advancedColorEnabled, activity) {
-        if (advancedColorEnabled) {
-            activity.setReaderColorMode(hdr = false, wideColor = true)
+    // Clear the outgoing gallery's HDR even while waiting for the next loader.
+    LaunchedEffect(ownsWindow, advancedColorEnabled, args) {
+        if (activity.readerSessions.lastOrNull() === session) {
+            activity.setReaderColorMode(hdr = false, wideColor = advancedColorEnabled)
         }
     }
 
@@ -443,7 +431,7 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
                         }
                     }
                     key(loader) {
-                        ReaderScreen(pageLoader = loader, info = info, args = args)
+                        ReaderScreen(pageLoader = loader, info = info, args = args, session = session)
                     }
                 }
             }
@@ -453,7 +441,7 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
 
 @Composable
 context(activity: MainActivity, _: SnackbarHostState, _: DialogState, _: CoroutineScope, nav: DestinationsNavigator)
-fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: ReaderScreenArgs) {
+private fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: ReaderScreenArgs, session: Any) {
     val explorer = LocalExplorerPanel.current
     LaunchedEffect(Unit) {
         val orientation = activity.requestedOrientation
@@ -584,7 +572,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
         }
     }
     // Window color mode: HDR > WCG > default.
-    // Session WCG enter/leave is owned by the outer destination + [activeReaderSessions]
+    // Session WCG enter/leave is owned by the outer destination + the window session stack
     // (sibling double-tap must not clear colorMode). This scan only upgrades to HDR when
     // composed pages need it, or re-asserts WCG while advanced color stays on.
     val hdrDisplayEnabled by Settings.readerHdrDisplay.collectAsState()
@@ -782,7 +770,9 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
     }
 
     val configuration = LocalConfiguration.current
+    val ownsWindow = activity.readerSessions.lastOrNull() === session
     LaunchedEffect(
+        ownsWindow,
         pageLoader,
         hdrDisplayEnabled,
         advancedColorEnabled,
@@ -794,6 +784,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
         configuration.screenWidthDp,
         configuration.screenHeightDp,
     ) {
+        if (!ownsWindow || activity.readerSessions.lastOrNull() !== session) return@LaunchedEffect
         if (!hdrDisplayEnabled && !advancedColorEnabled) {
             activity.setReaderColorMode(hdr = false, wideColor = false, force = true)
             return@LaunchedEffect
@@ -801,6 +792,7 @@ fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: Reader
         // First write after (re)start must punch through a stale Window.colorMode getter.
         var forceColorMode = true
         fun applyColorMode(anyHdr: Boolean, maxBoost: Float = 1f) {
+            if (activity.readerSessions.lastOrNull() !== session) return
             activity.setReaderColorMode(
                 hdr = hdrDisplayEnabled && anyHdr,
                 contentBoost = maxBoost,

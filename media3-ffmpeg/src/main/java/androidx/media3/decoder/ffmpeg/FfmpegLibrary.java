@@ -117,6 +117,8 @@ public final class FfmpegLibrary {
   @Nullable
   /* package */ static String getCodecName(String mimeType) {
     switch (mimeType) {
+      case "audio/x-lv-cook":
+        return "cook";
       case "audio/x-lv-wmav1":
         return "wmav1";
       case "audio/x-lv-wmav2":
@@ -131,6 +133,7 @@ public final class FfmpegLibrary {
         return "pcm_dvd";
       case "audio/x-lv-mp2":
         return "mp2";
+      case "audio/x-lv-aac":
       case MimeTypes.AUDIO_AAC:
         return "aac";
       case MimeTypes.AUDIO_MPEG:

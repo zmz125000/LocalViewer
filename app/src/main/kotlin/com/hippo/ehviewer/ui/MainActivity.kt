@@ -523,6 +523,9 @@ private fun MainNavDestinationIcon(
 }
 
 class MainActivity : AppCompatActivity() {
+    // Reader destinations overlap during animated gallery switches.
+    internal val readerSessions = mutableStateListOf<Any>()
+
     internal val musicPlayer get() = (application as com.hippo.ehviewer.EhApplication).musicPlayer
 
     private var shareUrl: String? = null
