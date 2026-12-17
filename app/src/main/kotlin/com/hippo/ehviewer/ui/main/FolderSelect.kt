@@ -83,6 +83,7 @@ import com.hippo.ehviewer.library.TransferFile
 import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.provider.StreamKeepAlivePolicy
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.PlaylistMenuItems
 import com.hippo.ehviewer.ui.music.PlaylistSource
 import com.hippo.ehviewer.ui.music.playlistTracks
@@ -1719,10 +1720,27 @@ private fun SelectionOverflowControl(
                 if (selectionActions) {
                     val sources = picks.mapNotNull { it.playlistSource }
                     if (sources.isNotEmpty()) {
-                        PlaylistMenuItems(PlaylistSource { sources.playlistTracks() }) {
+                        val player = LocalMusicPlayer.current
+                        val source = PlaylistSource { sources.playlistTracks() }
+                        val dismiss = {
                             menu = false
                             FolderSelectHost.dialog = false
                         }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.add_to_favourites)) },
+                            onClick = {
+                                dismiss()
+                                player.addFavorite(source.load)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(com.hippo.ehviewer.R.string.music_add_playlist)) },
+                            onClick = {
+                                dismiss()
+                                player.addToQueue(source.load)
+                            },
+                        )
+                        PlaylistMenuItems(source, dismiss)
                     }
                 }
                 if (selectionActions && uploadable > 0) {

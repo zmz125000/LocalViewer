@@ -77,6 +77,7 @@ private class SoftwareVideoExtractor(extractor: Extractor) : ForwardingExtractor
                     override fun format(format: Format) {
                         val mime = format.sampleMimeType
                         val softwareMime = when {
+                            mime == MimeTypes.VIDEO_H263 -> "video/x-lv-h263"
                             mime == MimeTypes.VIDEO_MP4V -> "video/x-lv-mpeg4"
                             mime == MimeTypes.VIDEO_H264 && (
                                 isHigh10Avc(format.codecs, format.initializationData) ||

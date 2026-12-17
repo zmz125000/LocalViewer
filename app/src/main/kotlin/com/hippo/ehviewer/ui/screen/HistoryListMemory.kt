@@ -86,6 +86,7 @@ internal data class HistoryListKey(
     val keyword: String,
     val section: HistorySection,
     val listingMode: HistoryListingMode,
+    val defaultMask: Int = HistorySection.defaultMask,
 )
 
 internal data class HistoryListBuild<T : GalleryInfo>(
@@ -114,6 +115,7 @@ internal fun <T : GalleryInfo> buildHistoryList(source: List<T>, key: HistoryLis
         files,
         key.section,
         listingMode = key.listingMode,
+        defaultMask = key.defaultMask,
     )
     return HistoryListBuild(
         source = source,

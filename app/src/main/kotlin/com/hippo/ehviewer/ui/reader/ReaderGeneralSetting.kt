@@ -47,7 +47,7 @@ import com.hippo.ehviewer.library.ReaderGallerySortMode
 @Composable
 fun ReaderGeneralSetting(
     isDocument: Boolean = false,
-    showDirectImage: Boolean = false,
+    isPdfReader: Boolean = false,
 ) = Column(modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
     SpinnerChoice(
         title = stringResource(id = R.string.pref_reader_theme),
@@ -55,6 +55,16 @@ fun ReaderGeneralSetting(
         values = integerArrayResource(id = com.hippo.ehviewer.R.array.reader_themes_values).toList(),
         field = if (isDocument) Settings.ebookTheme.asMutableState() else Settings.readerTheme.asMutableState(),
     )
+    SwitchChoice(
+        title = stringResource(com.hippo.ehviewer.R.string.music_player),
+        field = Settings.musicShowInReader.asMutableState(),
+    )
+    if (isPdfReader) {
+        SwitchChoice(
+            title = stringResource(com.hippo.ehviewer.R.string.pdf_file_open_toast),
+            field = Settings.pdfFileOpenToast.asMutableState(),
+        )
+    }
     val hdrDisplay = Settings.readerHdrDisplay.asMutableState()
     val toneMapper = Settings.readerHdrToneMapper.asMutableState()
     SpinnerChoice(
@@ -181,7 +191,7 @@ fun ReaderGeneralSetting(
     AnimatedVisibility(visible = comicRendering.value || !hiResOptimize.value || softwareDownscale.value) {
         DecodeScalerChoice()
     }
-    if (showDirectImage) {
+    if (isPdfReader) {
         SwitchChoice(
             title = stringResource(id = R.string.pref_pdf_direct_image),
             summary = stringResource(id = R.string.pref_pdf_direct_image_summary),

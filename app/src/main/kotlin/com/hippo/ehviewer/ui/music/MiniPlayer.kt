@@ -99,6 +99,7 @@ import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.displayLabel
+import com.hippo.ehviewer.ui.screen.HistorySection
 import com.hippo.ehviewer.ui.screen.phonePanelWidth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -547,18 +548,13 @@ private fun AlbumButton(player: MusicPlayer, shelf: Boolean, hasHistory: Boolean
 @Composable
 internal fun UsbHostWarning(player: MusicPlayer) {
     val output = player.hostWarning ?: return
+    val track = player.queue.getOrNull(player.index) ?: return
     var skip by remember(output) { mutableStateOf(false) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { player.answerHostWarning(false) },
         text = {
             Column {
-                val warning = when (output) {
-                    MusicOutput.UsbNative -> R.string.music_usb_native_warning
-                    MusicOutput.UsbHost -> if (Settings.musicDopVolume.value) R.string.music_usb_host_warning else R.string.music_usb_unity_warning
-                    MusicOutput.UsbDirectDop -> R.string.music_direct_dop_warning
-                    else -> R.string.music_usb_pcm_warning
-                }
-                Text(stringResource(warning))
+                Text(stringResource(output.usbWarning(track, Settings.musicDopVolume.value)))
                 Row(Modifier.clickable { skip = !skip }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(checked = skip, onCheckedChange = null)
                     Text(stringResource(R.string.music_skip_usb_warning), Modifier.padding(start = 8.dp))
@@ -686,14 +682,20 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             var historyGrid by Settings.musicHistoryGrid.asMutableState()
             option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }
-            var hideMusicHistory by Settings.hideMusicHistory.asMutableState()
-            option(com.ehviewer.core.i18n.R.string.settings_privacy_hide_music_history, hideMusicHistory) { hideMusicHistory = !hideMusicHistory }
+            var historyMask by Settings.historyDefaultFilter.asMutableState()
+            val musicBit = HistorySection.Music.bit
+            option(
+                com.ehviewer.core.i18n.R.string.settings_privacy_hide_music_history,
+                checked = historyMask and musicBit == 0,
+                enabled = historyMask != musicBit,
+            ) { historyMask = historyMask xor musicBit }
             var showHearts by Settings.musicShowFavoriteTracks.asMutableState()
             option(R.string.music_show_favorite_tracks, showHearts) { showHearts = !showHearts }
             var showPlaylists by Settings.musicShowPlaylists.asMutableState()
             option(R.string.music_show_playlists, showPlaylists) { showPlaylists = !showPlaylists }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
-            option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
+            var showInReader by Settings.musicShowInReader.asMutableState()
+            option(R.string.music_show_in_reader, showInReader) { showInReader = !showInReader }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
             option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)

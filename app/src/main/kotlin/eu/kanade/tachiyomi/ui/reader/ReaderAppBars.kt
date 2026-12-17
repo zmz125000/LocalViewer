@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import com.ehviewer.core.ui.util.LocalWindowSizeClass
 import com.ehviewer.core.ui.util.isExpanded
 import com.hippo.ehviewer.EhApplication
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.music.MiniPlayer
 
 private val animationSpec = tween<IntOffset>(200)
@@ -51,7 +53,7 @@ private val animationSpec = tween<IntOffset>(200)
 internal fun Modifier.collapseReaderPlayerOnOutsideInput(chromeVisible: Boolean): Modifier {
     if (!chromeVisible) return this
     val player = (LocalContext.current.applicationContext as EhApplication).musicPlayer
-    if (!player.visible || !player.showInReader || !player.expanded) return this
+    if (!player.visible || !Settings.musicShowInReader.collectAsState().value || !player.expanded) return this
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     return onGloballyPositioned { coordinates = it }.pointerInput(player) {
         // The page hides chrome on down. Observe before children handle it, without
@@ -122,7 +124,7 @@ fun BoxScope.ReaderAppBars(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // PDF runs in its own activity. Both readers share the application player.
             val player = (LocalContext.current.applicationContext as EhApplication).musicPlayer
-            if (player.visible && player.showInReader) {
+            if (player.visible && Settings.musicShowInReader.collectAsState().value) {
                 val inset = if (LocalWindowSizeClass.current.isExpanded) 24.dp else 16.dp
                 MiniPlayer(
                     player,

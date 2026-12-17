@@ -37,14 +37,15 @@
     <string name="library_add_folder_source">フォルダソースを追加</string>
     <string name="library_root_already_added">このフォルダは既に追加されています</string>
     <string name="source_access_folder_media">フォルダ選択（メディア）</string>
-    <string name="source_access_folder_media_summary">フォルダを選び、画像と動画は MediaStore から読み取ります。</string>
+    <string name="source_access_folder_media_summary">写真、動画、音楽のフォルダを選択します。</string>
+    <string name="source_add_browse_only">フォルダとして追加（ブラウズのみ）</string>
     <string name="source_access_folder_files">フォルダ選択（ファイル）</string>
     <string name="source_access_folder_files_summary">フォルダを選び、アーカイブを含めてファイルを直接読み取ります。</string>
     <string name="source_device_music_name">端末の音楽</string>
     <string name="add_device_music">端末の音楽を追加</string>
     <string name="source_access_device_music_summary">システムの音声アクセス権限で音楽を読み取ります。</string>
     <string name="source_access_device_media">端末メディア</string>
-    <string name="source_access_device_media_summary">システムのメディア権限で画像と動画を読み取ります。アーカイブは含まれません。</string>
+    <string name="source_access_device_media_summary">システムのメディア権限で画像と動画を読み取ります。</string>
     <string name="source_device_media_name">端末メディア</string>
     <string name="source_media_permission_denied">メディア権限が拒否されました</string>
     <string name="error_local_network_permission">ローカルネットワーク権限が拒否されました。SMB/WebDAV に接続するには「付近のデバイス/ローカルネットワーク」を許可してください。</string>

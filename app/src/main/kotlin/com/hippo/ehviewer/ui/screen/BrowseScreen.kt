@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,7 +93,6 @@ import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.ExternalStorageKind
 import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.LocalLibrary
-import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.NavTabWindows
 import com.hippo.ehviewer.library.UsbVolume
 import com.hippo.ehviewer.library.UsbVolumes
@@ -194,13 +194,11 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     val haptic = LocalHapticFeedback.current
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
     // Pending role and access mode for the next OpenDocumentTree result.
-    var pendingSafRole by remember { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
-    var pendingSafAccessMode by remember { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
+    var pendingSafRole by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
+    var pendingSafAccessMode by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
     var accessChooserRole by remember { mutableStateOf<Int?>(null) }
     var mediaDenied by remember { mutableStateOf(false) }
 
-    /** After media-permission dialog for SAF add: open picker whether granted or denied. */
-    var openSafAfterMediaPerm by remember { mutableStateOf(false) }
     val permissionDenied = stringResource(id = R.string.source_media_permission_denied)
     val deviceMusicName = stringResource(R.string.source_device_music_name)
     val deviceMediaName = stringResource(id = R.string.source_device_media_name)
@@ -263,37 +261,15 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     val mediaPermission = rememberMediaPermissionLauncher(
-        onGranted = { role ->
-            if (openSafAfterMediaPerm) {
-                openSafAfterMediaPerm = false
-                openSafPicker()
-            } else {
-                addDeviceSource(role)
-            }
-        },
-        onDenied = {
-            if (openSafAfterMediaPerm) {
-                // Still open SAF — upgrade stays off without permission.
-                openSafAfterMediaPerm = false
-                openSafPicker()
-            } else {
-                mediaDenied = true
-            }
-        },
+        onGranted = { addDeviceSource(it) },
+        onDenied = { mediaDenied = true },
     )
 
+    val requestFolderMedia = rememberMediaFolderRequest { openSafPicker() }
     fun launchFolderPicker(role: Int, accessMode: Int) {
         pendingSafRole = role
         pendingSafAccessMode = accessMode
-        // MediaStore listing needs media permission. File access does not.
-        if (accessMode != LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE &&
-            MediaPermissions.shouldRequestMediaPermissionForSafAdd(context)
-        ) {
-            openSafAfterMediaPerm = true
-            mediaPermission.request(role)
-        } else {
-            openSafPicker()
-        }
+        if (accessMode == LIBRARY_ROOT_ACCESS_MEDIA) requestFolderMedia() else openSafPicker()
     }
 
     fun launchAddLocalSource(role: Int) {
