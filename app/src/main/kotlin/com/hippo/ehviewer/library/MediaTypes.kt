@@ -280,7 +280,7 @@ fun isArchiveFileName(name: String): Boolean {
  * Tap → in-app Media3 player; long-press → external app via StreamDocumentProvider.
  */
 val VIDEO_EXTENSIONS = setOf(
-    "mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "asf", "flv",
+    "mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "asf", "flv", "rm", "rmvb",
     "ts", "m2ts", "mts", "3gp", "mpg", "mpeg", "vob", "ogv",
 )
 
@@ -295,6 +295,8 @@ val PLATFORM_VIDEO_THUMB_BLOCKED_EXTENSIONS = setOf(
     "wmv",
     "asf",
     "flv",
+    "rm",
+    "rmvb",
     "mpg",
     "mpeg",
     "vob",
@@ -402,6 +404,7 @@ fun mimeTypeForFileName(name: String): String {
             "wmv" -> "video/x-ms-wmv"
             "asf" -> "video/x-ms-asf"
             "flv" -> "video/x-flv"
+            "rm", "rmvb" -> "video/vnd.rn-realvideo"
             "ts", "m2ts", "mts" -> "video/mp2t"
             "3gp" -> "video/3gpp"
             "mpg", "mpeg", "vob" -> "video/mpeg"

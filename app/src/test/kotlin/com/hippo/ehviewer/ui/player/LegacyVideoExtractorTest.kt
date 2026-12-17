@@ -96,6 +96,7 @@ class LegacyVideoExtractorTest {
     @Test
     fun matchesContainerSignaturesWithoutClaimingWavMp4OrMatroska() {
         fun header(vararg bytes: Int) = hasLegacyVideoHeader(ByteArray(12) { bytes.getOrNull(it)?.toByte() ?: 0 })
+        assertTrue(header(0x2e, 0x52, 0x4d, 0x46))
         assertTrue(header(0x30, 0x26, 0xb2, 0x75))
         assertTrue(header(0, 0, 1, 0xba))
         assertTrue(header(0x46, 0x4c, 0x56, 1))

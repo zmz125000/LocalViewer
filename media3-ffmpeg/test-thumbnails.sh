@@ -14,7 +14,7 @@ mkdir "$LV_THUMB_SAMPLES"
     "$source_dir/configure" --disable-x86asm --enable-pic --disable-programs --disable-everything \
         --disable-network --disable-avfilter --disable-avdevice --disable-doc --disable-debug \
         --disable-zlib --disable-bzlib --disable-lzma --disable-iconv \
-        --enable-decoder=h264,mjpeg,mjpegb,dvvideo,wmv2,flv,theora,mpeg1video,mpeg2video,mpeg4,mp2,ac3 "${formats[@]}"
+        --enable-decoder=rv10,rv20,rv30,rv40,h264,mjpeg,mjpegb,dvvideo,wmv2,flv,theora,mpeg1video,mpeg2video,mpeg4,mp2,ac3 "${formats[@]}"
     make -j6
     g++ -std=c++17 -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I. -I"$source_dir" -fPIC -shared \
         "$jni/video.cc" "$jni/legacy.cc" libavformat/libavformat.a libavcodec/libavcodec.a \
@@ -29,6 +29,7 @@ fixture() {
 fixture ts mpeg2video mp2 -f mpegts
 "${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i testsrc2=size=720x576:rate=25 \
     -t 1 -vf setsar=16/15 -c:v dvvideo -threads:v 1 -pix_fmt yuv420p "$LV_THUMB_SAMPLES/test.dv.mov"
+fixture rm rv10 ac3
 fixture wmv wmv2 wmav2
 fixture avi mpeg4 mp3
 "${FFMPEG:-ffmpeg}" -nostdin -loglevel error -f lavfi -i testsrc2=size=160x120:rate=30 \

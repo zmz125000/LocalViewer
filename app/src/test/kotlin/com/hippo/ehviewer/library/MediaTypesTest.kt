@@ -146,6 +146,8 @@ class MediaTypesTest {
         assertFalse(isPlatformVideoThumbFileName("tape.wmv"))
         assertFalse(isPlatformVideoThumbFileName("tape.asf"))
         assertFalse(isPlatformVideoThumbFileName("flash.flv"))
+        assertFalse(isPlatformVideoThumbFileName("movie.rmvb"))
+        assertFalse(isPlatformVideoThumbFileName("movie.rm"))
         assertFalse(isPlatformVideoThumbFileName("disc.mpg"))
         assertFalse(isPlatformVideoThumbFileName("disc.mpeg"))
         assertFalse(isPlatformVideoThumbFileName("dvd.vob"))
@@ -157,6 +159,8 @@ class MediaTypesTest {
         assertFalse(isPlatformVideoThumbFileName(".hidden.mp4"))
         assertTrue(isVideoFileName("old.avi"))
         assertTrue(isVideoFileName("tape.wmv"))
+        assertTrue(isVideoFileName("movie.RMVB"))
+        assertTrue(isVideoFileName("movie.rm"))
     }
 
     @Test

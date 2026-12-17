@@ -31,6 +31,7 @@ internal fun hasLegacyVideoHeader(bytes: ByteArray): Boolean {
     val header = ByteBuffer.wrap(bytes)
     return when (val magic = header.int) {
         0x52494646 -> header.getInt(8) == 0x41564920 // RIFF AVI
+        0x2e524d46, // .RMF
         0x3026b275, // ASF
         0x000001ba, // MPEG program stream
         0x4f676753, // Ogg
@@ -318,7 +319,7 @@ internal class LegacyVideoExtractor(
                     MimeTypes.AUDIO_MPEG
                 }
                 "aac" -> MimeTypes.AUDIO_AAC
-                "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
+                "cook", "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
                 else -> return
             }
             format.setSampleMimeType(mime).setSampleRate(first).setChannelCount(second)
