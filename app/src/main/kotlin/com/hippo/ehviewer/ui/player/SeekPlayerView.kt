@@ -894,6 +894,8 @@ class SeekPlayerView @JvmOverloads constructor(
         heldSpeed = current.playbackParameters
         current.setPlaybackSpeed(percent / 100f)
         speedBadge = TextView(context).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
             text = speedLabel(percent)
             textSize = 16f
             setTextColor(Color.WHITE)
@@ -1313,7 +1315,7 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     companion object {
-        internal fun speedLabel(percent: Int): String = (percent / 100f).toString().removeSuffix(".0") + "×"
+        internal fun speedLabel(percent: Int): String = "${percent / 100f}×"
 
         private const val FADE_MS = 120L
         private const val LEVEL_OVERLAY_FADE_MS = 100L

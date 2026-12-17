@@ -588,7 +588,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         menuChoice(R.string.video_filename_toast, toastLabels, toastModes, Settings.media3FilenameToastMinutes.value) {
             Settings.media3FilenameToastMinutes.value = it
         }
-        val speeds = intArrayOf(0, 125, 150, 175, 200)
+        val speeds = intArrayOf(0, 125, 150, 175, 200, 250, 300, 400)
         val speedLabels = speeds.map {
             if (it == 0) getString(I18nR.string.pref_keep_screen_on_off) else SeekPlayerView.speedLabel(it)
         }
