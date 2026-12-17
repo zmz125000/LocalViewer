@@ -73,6 +73,7 @@
     <string name="music_skip_usb_warning">此模式下不再提示</string>
     <string name="music_dop_volume">USB DoP 音量控制</string>
     <string name="history_filter_all">全部</string>
+    <string name="history_default_filter">歷史記錄預設篩選器</string>
     <string name="history_filter_default">預設</string>
     <string name="history_filter_gallery">畫廊</string>
     <string name="history_filter_video">影片</string>

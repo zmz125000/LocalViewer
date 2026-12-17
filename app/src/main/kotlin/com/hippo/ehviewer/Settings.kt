@@ -15,6 +15,7 @@ import com.ehviewer.core.preferences.edit
 import com.hippo.ehviewer.ui.reader.DEFAULT_PRESS_HOLD_ZOOM
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.TwoFingerDoubleTapAction
+import com.hippo.ehviewer.ui.screen.HistorySection
 import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
@@ -532,7 +533,6 @@ object Settings : DataStorePreferences(null) {
      * (off / hide from History screen / do not record). See [com.hippo.ehviewer.library.HistoryHidePersist].
      */
     val historyHideFolders = stringSetPref("history_hide_folders", emptySet())
-    val hideMusicHistory = boolPref("hide_music_history", false)
     val showVoteStatus = boolPref("show_vote_status", false)
     val showComments = boolPref("show_gallery_comments", true)
     val commentThreshold = intPref("comment_threshold", -100)
@@ -805,6 +805,7 @@ object Settings : DataStorePreferences(null) {
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
      * nav swaps the two lists when [historyListingMode] is not Omni.
      */
+    val historyDefaultFilter = intPref("history_default_filter", HistorySection.defaultMask)
     val historySection = intPref("history_section", 0)
 
     /**
