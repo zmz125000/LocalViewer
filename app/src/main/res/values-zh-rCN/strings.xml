@@ -135,7 +135,6 @@
     <string name="music_add_album">将专辑添加到队列</string>
     <string name="music_add_track">将曲目添加到队列</string>
     <string name="music_add_playlist">添加到队列</string>
-    <string name="music_play_folder">添加文件夹内所有文件</string>
     <string name="music_seamless">无缝播放</string>
     <string name="music_crossfade">交叉淡入淡出</string>
     <string name="music_background">后台播放</string>

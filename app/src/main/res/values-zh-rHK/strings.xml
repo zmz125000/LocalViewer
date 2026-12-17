@@ -109,7 +109,6 @@
     <string name="music_add_album">將專輯加入佇列</string>
     <string name="music_add_track">將曲目加入佇列</string>
     <string name="music_add_playlist">加入佇列</string>
-    <string name="music_play_folder">加入資料夾內所有檔案</string>
     <string name="music_seamless">無縫播放</string>
     <string name="music_crossfade">交叉淡入淡出</string>
     <string name="music_background">背景播放</string>

@@ -682,6 +682,7 @@ private fun PlayerSettings(player: MusicPlayer) {
             var dopVolume by Settings.musicDopVolume.asMutableState()
             option(R.string.music_dop_volume, dopVolume) { dopVolume = !dopVolume }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
+            option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             var historyGrid by Settings.musicHistoryGrid.asMutableState()
             option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }
             var historyMask by Settings.historyDefaultFilter.asMutableState()
@@ -695,12 +696,10 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_show_favorite_tracks, showHearts) { showHearts = !showHearts }
             var showPlaylists by Settings.musicShowPlaylists.asMutableState()
             option(R.string.music_show_playlists, showPlaylists) { showPlaylists = !showPlaylists }
-            option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
             var showInReader by Settings.musicShowInReader.asMutableState()
             option(R.string.music_show_in_reader, showInReader) { showInReader = !showInReader }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
-            option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)
             option(R.string.music_seamless, player.seamless, action = player::toggleSeamless)
             var crossfade by Settings.musicCrossfade.asMutableState()
             option(R.string.music_crossfade, crossfade) { crossfade = !crossfade }

@@ -385,14 +385,6 @@ internal class MusicPlayer(
         Settings.musicOpenMode.value = mode.name
     }
 
-    var playFolder by mutableStateOf(initial[Settings.musicPlayFolder])
-        private set
-
-    fun togglePlayFolder() {
-        playFolder = !playFolder
-        Settings.musicPlayFolder.value = playFolder
-    }
-
     fun toggleSeamless() {
         seamless = !seamless
         Settings.musicSeamless.value = seamless
@@ -649,13 +641,6 @@ internal class MusicPlayer(
         hiddenByScroll = false
     }
 
-    fun playFolderTracks(files: List<MusicTrack>, selected: MusicTrack, browser: MusicFolder<*>) {
-        // MusicFolder.queue already excludes standalone playlists and CUE sheets.
-        val start = files.indexOf(selected)
-        if (start < 0) return
-        playFromBrowser(files, start, browser = browser)
-    }
-
     fun playFromBrowser(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, folder: List<MusicTrack>? = null, browser: MusicFolder<*>? = null) {
         if (start !in tracks.indices) return
         play(tracks, start, resumeAlbum, folder = folder, browser = browser)
@@ -868,7 +853,6 @@ internal class MusicPlayer(
         remainingHistory = null
         afterPlayback = AfterPlayback.valueOf(Settings.musicAfterPlayback.defaultValue)
         openMode = MusicOpenMode.valueOf(Settings.musicOpenMode.defaultValue)
-        playFolder = Settings.musicPlayFolder.defaultValue
         resumeProgress = Settings.musicResumeProgress.defaultValue
         background = Settings.musicBackground.defaultValue
         pauseForVideo = Settings.musicPauseForVideo.defaultValue

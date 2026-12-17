@@ -137,7 +137,6 @@
     <string name="music_add_album">Add album to queue</string>
     <string name="music_add_track">Add track to queue</string>
     <string name="music_add_playlist">Add to queue</string>
-    <string name="music_play_folder">Add all files in folder</string>
     <string name="music_seamless">Seamless playback</string>
     <string name="music_crossfade">Crossfade</string>
     <string name="music_background">Play in background</string>

@@ -135,7 +135,6 @@
     <string name="music_add_album">アルバムをキューに追加</string>
     <string name="music_add_track">曲をキューに追加</string>
     <string name="music_add_playlist">キューに追加</string>
-    <string name="music_play_folder">フォルダ内の全ファイルを追加</string>
     <string name="music_seamless">ギャップレス再生</string>
     <string name="music_crossfade">クロスフェード</string>
     <string name="music_background">バックグラウンド再生</string>

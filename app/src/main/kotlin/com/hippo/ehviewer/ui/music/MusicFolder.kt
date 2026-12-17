@@ -317,7 +317,7 @@ internal class MusicFolder<T>(
     private val byFolder by lazy { queue.groupBy { promoted[fileFor(it)] } }
 
     // Keep playlist resolution and folder playback inside the original directory.
-    fun siblings(track: MusicTrack): List<MusicTrack> {
+    private fun siblings(track: MusicTrack): List<MusicTrack> {
         if (promoted.isEmpty()) return queue
         return byFolder[promoted[fileFor(track)]].orEmpty()
     }
@@ -595,11 +595,8 @@ internal fun <T> rememberMusicFolder(
     }
 }
 
-internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>, val folderTracks: List<MusicTrack> = tracks) {
-    fun preferEmbeddedArt(): MusicAlbum {
-        val songs = tracks.map { it.copy(preferEmbedded = true) }
-        return copy(tracks = songs, folderTracks = if (folderTracks === tracks) songs else folderTracks.map { it.copy(preferEmbedded = true) })
-    }
+internal data class MusicAlbum(val title: String, val tracks: List<MusicTrack>) {
+    fun preferEmbeddedArt(): MusicAlbum = copy(tracks = tracks.map { it.copy(preferEmbedded = true) })
 }
 
 internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
@@ -626,7 +623,6 @@ internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
                 browser = folder,
                 open = open,
                 scanOnPlay = folder.scanOnPlay,
-                folderTracks = folder.siblings(tracks.first()),
                 albumFallback = folder.promoted[first],
                 selectAlbum = {
                     FolderSelectHost.current?.apply {
@@ -652,7 +648,6 @@ internal fun MusicCell(
     overflow: BrowseOverflowActions? = null,
     openPlaylist: ((MusicAlbum) -> Unit)? = null,
     scanOnPlay: Boolean = false,
-    folderTracks: List<MusicTrack> = queue,
     albumFallback: String? = null,
     cue: MusicAlbum? = null,
     useFileName: Boolean = false,
@@ -727,8 +722,6 @@ internal fun MusicCell(
                     player.appendTracks(tracks, browser)
                 } else if (album != null) {
                     player.playFromBrowser(album.tracks, 0, resumeAlbum = true, browser = browser)
-                } else if (player.playFolder && open == null && track.entry == null) {
-                    player.playFolderTracks(folderTracks, track, browser)
                 } else if (scanOnPlay) {
                     player.playFromBrowser(listOf(track), 0, folder = queue, browser = browser)
                 } else {
@@ -759,7 +752,7 @@ internal fun MusicCell(
         when {
             embedded != null -> (openPlaylist ?: open)?.invoke(embedded)
             playlist -> load(null)
-            open != null -> open(MusicAlbum(title, queue, folderTracks))
+            open != null -> open(MusicAlbum(title, queue))
             player.openMode == MusicOpenMode.PlayAlbum -> openMusic(MusicOpenMode.AddTrack)
             else -> openMusic(MusicOpenMode.PlayAlbum)
         }
@@ -831,7 +824,6 @@ internal fun MusicAlbumList(album: MusicAlbum, state: LazyGridState, modifier: M
                 modifier = Modifier.hiddenBadge(hidden(song), grid = false),
                 browser = browser,
                 overflow = fileOverflow(song),
-                folderTracks = album.folderTracks,
             )
         }
     }
