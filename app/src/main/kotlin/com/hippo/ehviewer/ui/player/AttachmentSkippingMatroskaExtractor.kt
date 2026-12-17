@@ -213,16 +213,18 @@ internal class AttachmentSkippingMatroskaExtractor(
             val track = getCurrentTrack(id)
             if (track.type == C.TRACK_TYPE_VIDEO) {
                 if (video < 0) video = track.number.toLong()
-                val headers = track.codecPrivate
-                if (track.codecId == "V_THEORA" && headers != null && FfmpegLibrary.isAvailable()) {
+                val original = track.codecId
+                val software = matroskaSoftwareVideo(original, track.codecPrivate)
+                if (software != null && FfmpegLibrary.isAvailable()) {
+                    val (decoder, headers) = software
                     // Media3 drops unknown tracks. Use its opaque VP8 block handling to
-                    // register the track, then restore Theora before Tracks emits formats.
+                    // register the track, then restore the codec before Tracks emits formats.
                     track.codecId = "V_VP8"
                     super.endMasterElement(id)
-                    track.codecId = "V_THEORA"
+                    track.codecId = original
                     track.format = checkNotNull(track.format).buildUpon()
-                        .setSampleMimeType("video/x-lv-theora")
-                        .setInitializationData(listOf(headers))
+                        .setSampleMimeType("video/x-lv-$decoder")
+                        .setInitializationData(listOfNotNull(headers?.takeIf { it.isNotEmpty() }))
                         .build()
                     return
                 }

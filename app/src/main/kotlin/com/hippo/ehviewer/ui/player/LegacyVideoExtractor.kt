@@ -96,10 +96,11 @@ internal fun legacyMovVideo(length: Long, read: (Long, Int) -> ByteArray?): Bool
                 if (type == "stsd") {
                     if (span < prefix + 16 || header.getInt(prefix + 4) <= 0) return false
                     val tag = String(bytes, prefix + 12, 4, Charsets.US_ASCII)
-                    if (tag in legacyMovTags) return true
                     // Stop on common video entries, but keep searching past audio tracks.
-                    return when (tag) {
-                        "avc1", "avc3", "hvc1", "hev1", "mp4v", "vp09", "av01" -> false
+                    return when {
+                        tag == "avc1" || tag == "avc3" || tag == "hvc1" || tag == "hev1" ||
+                            tag == "mp4v" || tag == "vp09" || tag == "av01" -> false
+                        tag in legacyMovTags || legacyVideoDecoder(tag) != null -> true
                         else -> null
                     }
                 }

@@ -69,6 +69,10 @@ class LegacyVideoExtractorTest {
         assertTrue(matches("s263"))
         assertFalse(matches("avc1", "ulaw"))
         assertTrue(matches("mjpb"))
+        assertTrue(matches("FLV1"))
+        assertTrue(matches("vc-1"))
+        assertTrue(matches("WMV3"))
+        assertFalse(matches("mp4v"))
         assertTrue(matches("dvcp"))
         assertTrue(matches("dvc "))
         assertFalse(matches("avc1"))
@@ -82,6 +86,20 @@ class LegacyVideoExtractorTest {
         assertFalse(isAacMain(byteArrayOf(0x11, 0x90.toByte())))
         assertFalse(isAacMain(byteArrayOf(0x09)))
         assertFalse(isAacMain(null))
+    }
+
+    @Test
+    fun routesMatroskaPrivateVideoWithoutPassingBitmapHeadersToDecoder() {
+        fun vfw(tag: String) = matroskaSoftwareVideo("V_MS/VFW/FOURCC", ByteArray(16) + tag.toByteArray() + ByteArray(20) + byteArrayOf(5, 7))
+        val flv = checkNotNull(vfw("FLV1"))
+        assertEquals("flv", flv.first)
+        assertTrue(byteArrayOf(5, 7).contentEquals(flv.second))
+        assertEquals("wmv2", vfw("wmv2")?.first)
+        assertEquals("msmpeg4", vfw("DIV3")?.first)
+        assertEquals(null, vfw("ZZZZ"))
+        assertEquals(null, matroskaSoftwareVideo("V_MS/VFW/FOURCC", ByteArray(39)))
+        assertEquals(null, matroskaSoftwareVideo("V_MPEGH/ISO/HEVC", null))
+        assertEquals("rv40", matroskaSoftwareVideo("V_REAL/RV40", ByteArray(34))?.first)
     }
 
     @Test
