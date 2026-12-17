@@ -153,6 +153,7 @@
     <string name="video_player_settings">播放器设置</string>
     <string name="video_frame_grab_setting">截帧</string>
     <string name="video_fast_seek">快速定位</string>
+    <string name="video_filename_toast">文件名提示</string>
     <string name="video_hold_fast_forward">快进</string>
     <string name="video_swap_gestures">切换音量手势位置</string>
     <string name="video_deinterlace">去隔行 · %1$s</string>

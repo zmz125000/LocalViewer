@@ -155,6 +155,7 @@
     <string name="video_player_settings">Player settings</string>
     <string name="video_frame_grab_setting">Frame grab</string>
     <string name="video_fast_seek">Fast seek</string>
+    <string name="video_filename_toast">Filename toast</string>
     <string name="video_hold_fast_forward">Fast forward</string>
     <string name="video_swap_gestures">Swap volume gesture</string>
     <string name="video_deinterlace">Deinterlacing · %1$s</string>

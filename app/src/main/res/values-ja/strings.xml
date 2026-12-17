@@ -153,6 +153,7 @@
     <string name="video_player_settings">プレーヤー設定</string>
     <string name="video_frame_grab_setting">フレーム保存</string>
     <string name="video_fast_seek">高速シーク</string>
+    <string name="video_filename_toast">ファイル名のトースト表示</string>
     <string name="video_hold_fast_forward">早送り</string>
     <string name="video_swap_gestures">音量操作の左右を入れ替える</string>
     <string name="video_deinterlace">インターレース解除 · %1$s</string>

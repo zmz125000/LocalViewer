@@ -92,6 +92,7 @@ import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
 import com.hippo.ehviewer.ui.player.saveVideoFrame
+import com.hippo.ehviewer.ui.player.shouldShowFilenameToast
 import com.hippo.ehviewer.ui.player.siblingTrackChoice
 import com.hippo.ehviewer.ui.player.supportsHdrToneMapping
 import com.hippo.ehviewer.ui.player.updateVideoSubtitleHistory
@@ -535,14 +536,15 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showPlayerSettingsMenu(anchor: View) {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
-        fun choice(title: Int, entries: Int, values: Int, current: Int, select: (Int) -> Unit) {
-            val labels = resources.getStringArray(entries)
-            val modes = resources.getIntArray(values)
+        fun menuChoice(title: Int, labels: List<String>, modes: IntArray, current: Int, select: (Int) -> Unit) {
             val selected = modes.indexOf(current)
             val label = labels.getOrNull(selected)?.let { "${getString(title)} · $it" } ?: getString(title)
             actions += label to {
-                playerView?.showControlMenu(anchor, labels.toList(), selected, wrapText = true) { select(modes[it]) }
+                playerView?.showControlMenu(anchor, labels, selected, wrapText = true) { select(modes[it]) }
             }
+        }
+        fun choice(title: Int, entries: Int, values: Int, current: Int, select: (Int) -> Unit) {
+            menuChoice(title, resources.getStringArray(entries).toList(), resources.getIntArray(values), current, select)
         }
         fun toggle(title: Int, enabled: Boolean, change: (Boolean) -> Unit) {
             val state = if (enabled) I18nR.string.pref_keep_screen_on_on else I18nR.string.pref_keep_screen_on_off
@@ -572,6 +574,17 @@ class VideoPlayerActivity : AppCompatActivity() {
         ) {
             Settings.videoScrollToNext.value = it
             playerView?.playlistSwipeMinutes = it
+        }
+        val toastModes = intArrayOf(0, -1, 1, 2, 5, 10, 20, 30)
+        val toastLabels = toastModes.map { minutes ->
+            when (minutes) {
+                0 -> getString(I18nR.string.pref_keep_screen_on_off)
+                -1 -> getString(I18nR.string.pref_keep_screen_on_on)
+                else -> getString(I18nR.string.pref_keep_screen_on_minutes, minutes)
+            }
+        }
+        menuChoice(R.string.video_filename_toast, toastLabels, toastModes, Settings.media3FilenameToastMinutes.value) {
+            Settings.media3FilenameToastMinutes.value = it
         }
         toggle(R.string.video_fast_seek, Settings.media3FastSeeking.value) { Settings.media3FastSeeking.value = it }
         toggle(R.string.video_hold_fast_forward, Settings.media3HoldFastForward.value) { Settings.media3HoldFastForward.value = it }
@@ -999,7 +1012,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             spacedRows = true,
             wrapText = true,
         ) { index ->
-            if (playlistSessionId == session.id) openPlaylistItem(index)
+            if (playlistSessionId == session.id) openPlaylistItem(index, showFilename = false)
         }
     }
 
@@ -1043,8 +1056,12 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun moveInPlaylist(delta: Int) {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val target = adjacentPlaylistIndex(session.items, delta) ?: return
-        val showFilename = (player?.duration ?: C.TIME_UNSET) > PLAYLIST_TOAST_MIN_DURATION_MS
-        openPlaylistItem(target, showFilename)
+        openAdjacentVideo(target)
+    }
+
+    private fun openAdjacentVideo(target: Int) {
+        val duration = player?.duration ?: C.TIME_UNSET
+        openPlaylistItem(target, shouldShowFilenameToast(Settings.media3FilenameToastMinutes.value, duration))
     }
 
     private fun onVideoEnded(exo: ExoPlayer) {
@@ -1058,7 +1075,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (session?.discoverSiblings == true) return
                 val target = session?.items?.let { adjacentPlaylistIndex(it, 1) }
                 if (target != null) {
-                    openPlaylistItem(target)
+                    openAdjacentVideo(target)
                 } else if (loopMode == VideoLoopMode.PLAYLIST) {
                     exo.seekTo(0L)
                 }
@@ -1066,7 +1083,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun openPlaylistItem(target: Int, showFilename: Boolean = false) {
+    private fun openPlaylistItem(target: Int, showFilename: Boolean) {
         if (changingItem || target == playlistIndex) return
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val source = session.items.getOrNull(target) ?: return
@@ -1771,7 +1788,6 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         private const val CONTROLLER_TIMEOUT_MS = 2_800
         private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
-        private const val PLAYLIST_TOAST_MIN_DURATION_MS = 10 * 60_000L
         private const val RESUME_AUTO_MIN_MS = 3 * 60 * 1000L
         private const val RESUME_END_MARGIN_MS = 3_000L
         private const val ACTION_PIP_PLAY_PAUSE = "com.hippo.ehviewer.action.PIP_PLAY_PAUSE"
