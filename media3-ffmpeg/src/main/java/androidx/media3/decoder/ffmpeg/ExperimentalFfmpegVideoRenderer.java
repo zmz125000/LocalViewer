@@ -122,7 +122,8 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
       timing = new FieldTiming(format.frameRate);
       ByteArrayOutputStream csd = new ByteArrayOutputStream();
       for (byte[] bytes : format.initializationData) csd.write(bytes, 0, bytes.length);
-      handle = open(codec(format), format.width, format.height, csd.toByteArray());
+      handle = open(codec(format), format.width, format.height, csd.toByteArray(),
+          MimeTypes.VIDEO_AVI.equals(format.containerMimeType));
       if (handle == 0) throw new FfmpegDecoderException("Cannot open " + codec(format));
     }
 
@@ -200,7 +201,7 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
     }
   }
 
-  private static native long open(String codec, int width, int height, byte[] extra);
+  private static native long open(String codec, int width, int height, byte[] extra, boolean avi);
   private static native int send(long handle, ByteBuffer data, int length, long timeUs);
   private static native int receive(long handle, long[] info);
   private static native boolean render(long handle, Surface surface, int rotation, int deinterlaceMode);

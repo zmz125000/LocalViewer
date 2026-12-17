@@ -22,11 +22,12 @@ Surface output. Media3 tries platform video renderers first for ordinary AVC,
 MPEG-2 and MPEG-4 Visual tracks. High 10 AVC is routed directly to FFmpeg
 based on the codec string or SPS. MP4 and Matroska keep their Media3 extractors.
 
-LegacyVideoExtractor recognizes ASF/WMV, AVI, MPEG program streams (including
+LegacyVideoExtractor recognizes ASF/WMV, AVI, RealMedia, MPEG program streams (including
 unencrypted VOB), FLV and Ogg by signature. It passes compressed packets to
 Media3 and uses the player data source for sequential reads and index probes.
 These containers use software video decoding, including VC-1, WMV, MPEG-1/2,
-MPEG-4 Visual, Motion JPEG, FLV1 and Theora. Audio includes WMA, MP2, AC-3 and DVD LPCM.
+MPEG-4 Visual, Motion JPEG, FLV1, RV10–RV40 and Theora.
+Audio includes Cook, WMA, MP2, AC-3 and DVD LPCM.
 The legacy extractor publishes audio and video tracks only. External subtitles
 still use Media3. DVD menus, encrypted discs and embedded DVD subtitles are
 outside its scope. Software output is 8-bit RGBA, including for High 10 AVC.

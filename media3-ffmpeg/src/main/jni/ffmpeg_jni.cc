@@ -295,10 +295,10 @@ AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
     }
     env->GetByteArrayRegion(extraData, 0, size, (jbyte*)context->extradata);
   }
-  bool wma = codec->id == AV_CODEC_ID_WMAV1 || codec->id == AV_CODEC_ID_WMAV2 ||
+  bool hasStreamParams = codec->id == AV_CODEC_ID_COOK || codec->id == AV_CODEC_ID_WMAV1 || codec->id == AV_CODEC_ID_WMAV2 ||
              codec->id == AV_CODEC_ID_WMAPRO || codec->id == AV_CODEC_ID_WMALOSSLESS;
-  if (wma) {
-    // LegacyVideoExtractor prefixes the codec private bytes with ASF stream parameters.
+  if (hasStreamParams) {
+    // LegacyVideoExtractor prefixes the codec private bytes with stream parameters.
     if (context->extradata_size < 8) {
       releaseContext(context);
       return nullptr;
@@ -309,7 +309,7 @@ AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
     memmove(context->extradata, context->extradata + 8, context->extradata_size);
     memset(context->extradata + context->extradata_size, 0, 8);
   }
-  if (wma || context->codec_id == AV_CODEC_ID_PCM_MULAW ||
+  if (hasStreamParams || context->codec_id == AV_CODEC_ID_PCM_MULAW ||
       context->codec_id == AV_CODEC_ID_PCM_ALAW) {
     context->sample_rate = rawSampleRate;
     av_channel_layout_default(&context->ch_layout, rawChannelCount);

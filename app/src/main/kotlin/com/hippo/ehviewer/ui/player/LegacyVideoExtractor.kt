@@ -31,6 +31,7 @@ internal fun hasLegacyVideoHeader(bytes: ByteArray): Boolean {
     val header = ByteBuffer.wrap(bytes)
     return when (val magic = header.int) {
         0x52494646 -> header.getInt(8) == 0x41564920 // RIFF AVI
+        0x2e524d46, // .RMF
         0x3026b275, // ASF
         0x000001ba, // MPEG program stream
         0x4f676753, // Ogg
@@ -95,10 +96,11 @@ internal fun legacyMovVideo(length: Long, read: (Long, Int) -> ByteArray?): Bool
                 if (type == "stsd") {
                     if (span < prefix + 16 || header.getInt(prefix + 4) <= 0) return false
                     val tag = String(bytes, prefix + 12, 4, Charsets.US_ASCII)
-                    if (tag in legacyMovTags) return true
                     // Stop on common video entries, but keep searching past audio tracks.
-                    return when (tag) {
-                        "avc1", "avc3", "hvc1", "hev1", "mp4v", "vp09", "av01" -> false
+                    return when {
+                        tag == "avc1" || tag == "avc3" || tag == "hvc1" || tag == "hev1" ||
+                            tag == "mp4v" || tag == "vp09" || tag == "av01" -> false
+                        tag in legacyMovTags || legacyVideoDecoder(tag) != null -> true
                         else -> null
                     }
                 }
@@ -149,6 +151,7 @@ internal class LegacyVideoExtractor(
     private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
     private var avchd = false
+    private var avi = false
     private var deferredIndex = false
     private var seekUs = -1L
     private var input: ExtractorInput? = null
@@ -160,6 +163,7 @@ internal class LegacyVideoExtractor(
         if (!input.peekFully(bytes, 0, bytes.size, true)) return false
         if (!FfmpegLibrary.isAvailable()) return false
         if (hasLegacyVideoHeader(bytes)) {
+            avi = ByteBuffer.wrap(bytes).int == 0x52494646
             deferredIndex = deferAviIndex(bytes)
             return true
         }
@@ -297,6 +301,7 @@ internal class LegacyVideoExtractor(
         // AVI stores MPEGLAYER3WAVEFORMAT fields here, not MP3 codec initialization data.
         if (extra.isNotEmpty() && codec != "mp3") format.setInitializationData(listOf(extra))
         if (video) {
+            if (avi) format.setContainerMimeType(MimeTypes.VIDEO_AVI)
             if (codec == "h263") h263Tracks.add(id)
             format.setSampleMimeType("video/x-lv-$codec").setWidth(first).setHeight(second).setPixelWidthHeightRatio(aspect)
         } else {
@@ -315,7 +320,7 @@ internal class LegacyVideoExtractor(
                     MimeTypes.AUDIO_MPEG
                 }
                 "aac" -> MimeTypes.AUDIO_AAC
-                "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
+                "cook", "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
                 else -> return
             }
             format.setSampleMimeType(mime).setSampleRate(first).setChannelCount(second)
@@ -328,7 +333,7 @@ internal class LegacyVideoExtractor(
                 pendingAvchd[id] = format.build()
                 return
             }
-            format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
+            if (!allowsAvcFields(initialization)) format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
         }
         track.format(format.build())
     }
@@ -340,7 +345,7 @@ internal class LegacyVideoExtractor(
             pendingAvchd.remove(id)
             val initialization = avchdInitializationData(bytes)
             track.format(
-                if (initialization == null) fallback else fallback.buildUpon()
+                if (initialization == null || allowsAvcFields(initialization)) fallback else fallback.buildUpon()
                     .setId("avchd-$id")
                     .setSampleMimeType(MimeTypes.VIDEO_H264)
                     .setInitializationData(initialization)
