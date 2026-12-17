@@ -43,7 +43,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.StuckPlayerException
@@ -115,7 +114,6 @@ import kotlinx.coroutines.sync.withLock
  * Full-screen in-app Media3 player.
  *
  * Local: streamdoc content URI (seekable PFD). Network: [StreamDocDataSource] from the media URI.
- * Folder playlist next/prev / end-of-file reuses the same [ExoPlayer] when transport matches.
  */
 @UnstableApi
 class VideoPlayerActivity : AppCompatActivity() {
@@ -135,7 +133,6 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var deinterlace = if (Settings.media3AutoDeinterlace.value) DeinterlaceMode.AUTO else DeinterlaceMode.OFF
     private var fieldOrder = FieldOrder.AUTO
     private var playerAudioMode = Settings.MEDIA3_AUDIO_DEVICE
-    private var defaultTrackSelection = TrackSelectionParameters.DEFAULT
     private var audioBoostDb = 0
     private var audioBoostFolder: String? = null
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
@@ -1187,22 +1184,6 @@ class VideoPlayerActivity : AppCompatActivity() {
         // Start on the direct path. The selected video track enables tone mapping only if it is HDR.
         val boost = boostFolder?.let { sessionAudioBoostByFolder[it] } ?: 0
         playerView?.cancelSurfaceDrag()
-        // MP4 siblings can switch between platform and FFmpeg video tracks. Give
-        // them the same clean renderer and extractor state as a direct open.
-        val mp4 = mimeType.equals(MimeTypes.VIDEO_MP4, ignoreCase = true) ||
-            title?.endsWith(".mp4", ignoreCase = true) == true || title?.endsWith(".m4v", ignoreCase = true) == true
-        player?.takeIf {
-            !mp4 && playerUsesNetworkSource == network && playerHdrMode == Settings.MEDIA3_HDR && audioBoostDb == boost
-        }?.let { existing ->
-            existing.playWhenReady = false
-            existing.trackSelectionParameters = defaultTrackSelection
-            existing.setMediaItem(mediaItem)
-            if (playerView?.player === existing) existing.prepare()
-            existing.playWhenReady = !holdForResume
-            audioBoostFolder = boostFolder
-            return
-        }
-
         startMediaItem(mediaItem, network, !holdForResume, Settings.MEDIA3_HDR, boostDb = boost)
         audioBoostFolder = boostFolder
     }
@@ -1311,7 +1292,6 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (player === exo) ffmpegVideo = decoderName.startsWith("ffmpeg-")
             }
         })
-        val defaultTracks = exo.trackSelectionParameters
         exo.addListener(
             object : Player.Listener {
                 override fun onTracksChanged(tracks: Tracks) {
@@ -1474,7 +1454,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             playerUsesNetworkSource = network
             playerHdrMode = hdrMode
             playerAudioMode = audioOutputMode
-            defaultTrackSelection = defaultTracks
             audioBoostProcessor = boost
             audioBoostDb = boostDb
             updatePlaybackOptionButtons()

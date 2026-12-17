@@ -28,6 +28,18 @@ class LegacyVideoExtractorTest {
     }
 
     @Test
+    fun recognizesCameraMovieHeadersAndBaselineSyncPictures() {
+        assertTrue(hasMovieBox("....ftypisom".toByteArray()))
+        assertTrue(hasMovieBox("....ftyp3gp4".toByteArray()))
+        assertTrue(hasMovieBox("....free".toByteArray()))
+        assertFalse(hasMovieBox("RIFF....AVI ".toByteArray()))
+        assertTrue(isH263Intra(byteArrayOf(0, 0, -128, 2, 12)))
+        assertFalse(isH263Intra(byteArrayOf(0, 0, -128, 2, 14)))
+        assertFalse(isH263Intra(byteArrayOf(0, 0, -128, 2, 28)))
+        assertFalse(isH263Intra(byteArrayOf(0, 0, -128, 2)))
+    }
+
+    @Test
     fun movProbeSkipsMediaAndAudioBeforeVideo() {
         fun box(tag: String, data: ByteArray): ByteArray = ByteBuffer.allocate(8 + data.size)
             .putInt(8 + data.size).put(tag.toByteArray()).put(data).array()
