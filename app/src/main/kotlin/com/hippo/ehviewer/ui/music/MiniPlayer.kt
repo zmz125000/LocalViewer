@@ -95,6 +95,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.ui.confirmMenuReset
 import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
@@ -574,6 +575,7 @@ private enum class PlayerList { Queue, History, Music }
 
 @Composable
 private fun PlayerSettings(player: MusicPlayer) {
+    val context = LocalContext.current
     var options by remember { mutableStateOf(false) }
     if (options) {
         DisposableEffect(player) {
@@ -709,6 +711,9 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_clear_playlist, false, player.queue.isNotEmpty() || player.loadingAlbum, player::clearPlaylist)
             option(R.string.music_close, false) { player.close() }
             option(R.string.music_clear, false) { confirm = true }
+            option(R.string.reset_menu_settings, false) {
+                context.confirmMenuReset { toggleDocking(player::resetSettings) }
+            }
         }
     }
 }

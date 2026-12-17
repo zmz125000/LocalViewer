@@ -43,6 +43,8 @@ import com.hippo.ehviewer.image.hdr.NetworkCacheCompression
 import com.hippo.ehviewer.image.hdr.ReaderToneMapper
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.ReaderGallerySortMode
+import com.hippo.ehviewer.ui.confirmMenuReset
+import com.hippo.ehviewer.ui.settings.Preference
 
 @Composable
 fun ReaderGeneralSetting(
@@ -284,6 +286,11 @@ fun ReaderGeneralSetting(
             field = Settings.readWithVolumeKeysInverted.asMutableState(),
         )
     }
+    val context = LocalView.current.context
+    Preference(
+        title = stringResource(com.hippo.ehviewer.R.string.reset_menu_settings),
+        onClick = { context.confirmMenuReset { Settings.resetReaderGeneral(isDocument, isPdfReader) } },
+    )
 }
 
 @Composable

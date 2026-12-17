@@ -861,6 +861,34 @@ internal class MusicPlayer(
 
     private fun usbDevice() = manager.usbAudioDevice()
 
+    fun resetSettings() {
+        Settings.resetMusicSettings()
+        changeStopAfter(KeepScreenOnMode.OFF)
+        continuation?.cancel()
+        remainingHistory = null
+        afterPlayback = AfterPlayback.valueOf(Settings.musicAfterPlayback.defaultValue)
+        openMode = MusicOpenMode.valueOf(Settings.musicOpenMode.defaultValue)
+        playFolder = Settings.musicPlayFolder.defaultValue
+        resumeProgress = Settings.musicResumeProgress.defaultValue
+        background = Settings.musicBackground.defaultValue
+        pauseForVideo = Settings.musicPauseForVideo.defaultValue
+        seamless = Settings.musicSeamless.defaultValue
+        val wasDocked = docked
+        preferDock = Settings.musicDock.defaultValue
+        autoDock = Settings.musicAutoDock.defaultValue
+        undockedHere = false
+        if (wasDocked != docked) expanded = false
+        updateInterruption()
+        val defaults = MusicOutputs.restore(Settings.musicOutput.defaultValue, Settings.musicFallbackOutput.defaultValue)
+        if (outputs != defaults) {
+            outputs = defaults
+            confirmedHost = null
+            restartForOutput()
+        } else {
+            engine?.let(::updateNextTrack)
+        }
+    }
+
     fun changeOutput(value: MusicOutput) {
         val connected = if (value.usesHost || outputs.preferred.usesHost) usbManager?.audioDevice() != null else usbDevice() != null
         val previous = outputs
@@ -873,6 +901,10 @@ internal class MusicPlayer(
             android.widget.Toast.makeText(context, R.string.music_no_usb, android.widget.Toast.LENGTH_SHORT).show()
             if (previous.preferred.usesUsb && previous.preferred.usesHost == value.usesHost) return
         }
+        restartForOutput()
+    }
+
+    private fun restartForOutput() {
         val player = engine ?: return
         val play = !pausing && player.playWhenReady && player.playbackState != Player.STATE_ENDED
         startPlayer(index, player.currentPosition, play)

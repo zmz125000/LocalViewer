@@ -167,4 +167,6 @@
     <string name="video_field_order_top">Top field first</string>
     <string name="video_field_order_bottom">Bottom field first</string>
     <string name="open_as_text_file">Open as text file</string>
+    <string name="reset_menu_settings">Reset settings</string>
+    <string name="reset_menu_settings_confirm">Restore the settings in this menu to their defaults?</string>
 </resources>

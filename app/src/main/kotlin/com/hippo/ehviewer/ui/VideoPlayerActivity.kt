@@ -600,7 +600,33 @@ class VideoPlayerActivity : AppCompatActivity() {
             Settings.media3SwapLevelGestures.value = it
             playerView?.swapLevelGestures = it
         }
+        actions += getString(R.string.reset_menu_settings) to { confirmMenuReset(::resetPlayerSettings) }
         playerView?.showControlMenu(anchor, actions.map { it.first }, -1, wrapText = true) { actions[it].second() }
+    }
+
+    private fun resetPlayerSettings() {
+        val audio = Settings.media3AudioDownmixing.defaultValue
+        val restart = audio != playerAudioMode || deinterlace != DeinterlaceMode.OFF || fieldOrder != FieldOrder.AUTO
+        deinterlace = DeinterlaceMode.OFF
+        fieldOrder = FieldOrder.AUTO
+        screenMode = KeepScreenOnMode.fromPreference(Settings.media3KeepScreenOnMode.defaultValue)
+        screenTimerExpired = false
+        resetScreenTimer()
+        playerView?.playlistSwipeMinutes = Settings.videoScrollToNext.defaultValue
+        playerView?.swapLevelGestures = Settings.media3SwapLevelGestures.defaultValue
+        storePlayerSettings { prefs ->
+            prefs.remove(Settings.media3AudioDownmixing)
+            prefs.remove(Settings.media3AutoDeinterlace)
+            prefs.remove(Settings.media3KeepScreenOnMode)
+            prefs.remove(Settings.media3FrameGrab)
+            prefs.remove(Settings.media3PlaybackResume)
+            prefs.remove(Settings.videoScrollToNext)
+            prefs.remove(Settings.media3FilenameToastMinutes)
+            prefs.remove(Settings.media3HoldSpeedPercent)
+            prefs.remove(Settings.media3FastSeeking)
+            prefs.remove(Settings.media3SwapLevelGestures)
+        }
+        if (restart) restartCurrentMediaItem(playerHdrMode, audio)
     }
 
     private fun showKeepScreenOnMenu(anchor: View) {
