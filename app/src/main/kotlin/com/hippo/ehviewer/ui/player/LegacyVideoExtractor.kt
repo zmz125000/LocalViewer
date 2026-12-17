@@ -331,7 +331,7 @@ internal class LegacyVideoExtractor(
                 pendingAvchd[id] = format.build()
                 return
             }
-            format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
+            if (!allowsAvcFields(initialization)) format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
         }
         track.format(format.build())
     }
@@ -343,7 +343,7 @@ internal class LegacyVideoExtractor(
             pendingAvchd.remove(id)
             val initialization = avchdInitializationData(bytes)
             track.format(
-                if (initialization == null) fallback else fallback.buildUpon()
+                if (initialization == null || allowsAvcFields(initialization)) fallback else fallback.buildUpon()
                     .setId("avchd-$id")
                     .setSampleMimeType(MimeTypes.VIDEO_H264)
                     .setInitializationData(initialization)

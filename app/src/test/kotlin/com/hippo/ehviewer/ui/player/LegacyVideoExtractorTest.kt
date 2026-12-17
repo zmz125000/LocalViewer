@@ -9,6 +9,15 @@ import org.junit.Test
 
 class LegacyVideoExtractorTest {
     @Test
+    fun distinguishesFieldCapableAndProgressive1080Avc() {
+        // x264 High@4.0 SPS, 25 fps, with three- and four-byte Annex B prefixes.
+        assertTrue(allowsAvcFields(listOf("00000167640028ace401e0113f78088000000300800000190f8b1689".hexToByteArray())))
+        assertFalse(allowsAvcFields(listOf("0000000167640028ace401e0089f97011000000300100000030320f1831120".hexToByteArray())))
+        assertFalse(allowsAvcFields(listOf(byteArrayOf(0, 0, 1, 103))))
+        assertFalse(allowsAvcFields(emptyList()))
+    }
+
+    @Test
     fun splitsAvchdParameterSetsBeforePicture() {
         val packet = byteArrayOf(0, 0, 1, 9, 16, 0, 0, 1, 103, 100, 0, 0, 0, 1, 104, 12, 0, 0, 1, 101, 42)
         val config = checkNotNull(avchdInitializationData(packet))

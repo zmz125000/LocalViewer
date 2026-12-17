@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.NalUnitUtil
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
@@ -70,8 +71,23 @@ internal fun legacyCameraAvc(codecs: String?, width: Int, height: Int, rotation:
 // The first five AudioSpecificConfig bits are the MPEG-4 audio object type.
 internal fun isAacMain(config: ByteArray?): Boolean = config != null && config.size >= 2 && (config[0].toInt() ushr 3) == 1
 
+// Field-coded transport streams can stall hardware decoders after the first picture.
+// Inspect the SPS rather than guessing from the nominal frame rate or resolution.
+@UnstableApi
+internal fun allowsAvcFields(initialization: List<ByteArray>): Boolean = initialization.any { data ->
+    val start = NalUnitUtil.findNalUnit(data, 0, data.size, BooleanArray(3))
+    if (start + 3 >= data.size || NalUnitUtil.getNalUnitType(data, start) != NalUnitUtil.H264_NAL_UNIT_TYPE_SPS) return@any false
+    try {
+        !NalUnitUtil.parseSpsNalUnit(data, start + 3, data.size).frameMbsOnlyFlag
+    } catch (_: RuntimeException) {
+        false
+    }
+}
+
 @UnstableApi
 private class SoftwareCodecExtractor(extractor: Extractor) : ForwardingExtractor(extractor) {
+    private val transportStream = extractor is PacketizedTsExtractor
+
     override fun init(output: ExtractorOutput) {
         super.init(object : ForwardingExtractorOutput(output) {
             override fun track(id: Int, type: Int): TrackOutput {
@@ -87,6 +103,7 @@ private class SoftwareCodecExtractor(extractor: Extractor) : ForwardingExtractor
                             mime == MimeTypes.VIDEO_MP4V -> "video/x-lv-mpeg4"
                             mime == MimeTypes.VIDEO_H264 && (
                                 isHigh10Avc(format.codecs, format.initializationData) ||
+                                    (transportStream && allowsAvcFields(format.initializationData)) ||
                                     legacyCameraAvc(format.codecs, format.width, format.height, format.rotationDegrees)
                                 ) -> "video/x-lv-h264"
                             else -> null
