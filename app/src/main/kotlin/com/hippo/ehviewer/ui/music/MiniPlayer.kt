@@ -688,7 +688,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             var showPlaylists by Settings.musicShowPlaylists.asMutableState()
             option(R.string.music_show_playlists, showPlaylists) { showPlaylists = !showPlaylists }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
-            option(R.string.music_show_in_reader, player.showInReader, action = player::toggleShowInReader)
+            var showInReader by Settings.musicShowInReader.asMutableState()
+            option(R.string.music_show_in_reader, showInReader) { showInReader = !showInReader }
             option(R.string.music_pause_video, player.pauseForVideo, action = player::toggleVideo)
             option(R.string.music_resume_progress, player.resumeProgress, action = player::toggleResumeProgress)
             option(R.string.music_play_folder, player.playFolder, action = player::togglePlayFolder)

@@ -420,14 +420,6 @@ internal class MusicPlayer(
         hiddenByScroll = false
     }
 
-    var showInReader by mutableStateOf(initial[Settings.musicShowInReader])
-        private set
-
-    fun toggleShowInReader() {
-        showInReader = !showInReader
-        Settings.musicShowInReader.value = showInReader
-    }
-
     fun toggleAutoDock() {
         val previous = docked
         autoDock = !autoDock

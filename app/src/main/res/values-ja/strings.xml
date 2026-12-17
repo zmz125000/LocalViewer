@@ -106,6 +106,7 @@
     <string name="music_invalid_playlist">このプレイリストから再生可能な曲を読み込めませんでした</string>
     <string name="music_dock">サイドパネルに固定</string>
     <string name="music_player">音楽プレーヤー</string>
+    <string name="pdf_file_open_toast">ファイルを開いたときにファイル名を表示</string>
     <string name="music_show_in_reader">リーダーに表示</string>
     <string name="music_history_grid">履歴をグリッド表示</string>
     <string name="music_show_favorite_tracks">お気に入りの曲</string>

@@ -106,6 +106,7 @@
     <string name="music_invalid_playlist">無法從此播放清單讀取可播放的曲目</string>
     <string name="music_dock">停駐於側邊欄</string>
     <string name="music_player">音樂播放器</string>
+    <string name="pdf_file_open_toast">開啟檔案時顯示檔名</string>
     <string name="music_show_in_reader">在閱讀器中顯示</string>
     <string name="music_history_grid">歷史紀錄網格檢視</string>
     <string name="music_show_favorite_tracks">收藏曲目</string>

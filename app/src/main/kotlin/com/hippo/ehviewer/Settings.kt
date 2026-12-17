@@ -1129,6 +1129,7 @@ object Settings : DataStorePreferences(null) {
      * Comic ebooks use [comicEbookDirectImage]. The image reader does not read this flag.
      * Stored default is off.
      */
+    val pdfFileOpenToast = boolPref("pdf_file_open_toast", true)
     val pdfDirectImage = boolPref("pref_pdf_direct_image", false)
 
     /**

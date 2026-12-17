@@ -491,7 +491,7 @@ class PdfReaderActivity : AppCompatActivity() {
                     else -> null
                 }
                 opened = null
-                if (showFilename && title.isNotBlank()) {
+                if (showFilename && Settings.pdfFileOpenToast.value && title.isNotBlank()) {
                     launch { showBriefToast(title) }
                 }
                 if (model is PdfDocumentModel.Vector) {
@@ -2929,7 +2929,7 @@ private fun PdfReaderScreen(
                                     supportsSlideshow = false,
                                     supportsPageTransitions = false,
                                     supportsScreenWidget = false,
-                                    showDirectImage = true,
+                                    isPdfReader = true,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
