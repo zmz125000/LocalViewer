@@ -677,11 +677,6 @@ object SmbGateway {
             }
         }
 
-        /** Drop a dead tree without retiring the whole TCP session. */
-        fun dropShare(shareName: String) = synchronized(shareLock) {
-            shares.remove(shareName)?.let { runCatching { it.close() } }
-        }
-
         /**
          * Lightweight health check. Prefer a real tree op when a share is open;
          * otherwise rely on [Connection.isConnected] (half-open still possible).
@@ -697,7 +692,7 @@ object SmbGateway {
                     // Access / path errors still mean the session is alive.
                     isIgnorableListError(e) || !isSessionRejectError(e)
                 } catch (e: Throwable) {
-                    !isTransportError(e) && !isSessionRejectError(e) && isConnected
+                    !isSmbReadFailure(e) && !isSessionRejectError(e) && isConnected
                 }
             } else {
                 isConnected
@@ -1045,7 +1040,7 @@ object SmbGateway {
                     size.updateAndGet { (it - 1).coerceAtLeast(0) }
                 }
             }
-            ps.closeQuietly()
+            SmbAsyncClose.run { ps.closeQuietly() }
         }
 
         /**
@@ -1167,6 +1162,25 @@ object SmbGateway {
         }
 
         private data class Acquired(val session: PooledSession, val heldHostSlot: Boolean)
+
+        fun hasLiveSession(): Boolean = synchronized(sessionsLock) { sessions.any { it.isConnected } }
+
+        // Only change placement after a failure. A healthy multiplexed VPN session
+        // can spend many seconds transferring images before any whole file finishes.
+        private fun tryAlternate(credKey: String, kind: ShareOp): Acquired? = synchronized(sessionsLock) {
+            if (kind == ShareOp.Background && interactiveWaiters.get() > 0) return@synchronized null
+            val list = kind == ShareOp.List
+            val available = sessions.filter { it.credKey == credKey && it.isConnected && it.opSlots.availablePermits > 0 }
+                .sortedWith(compareBy<PooledSession> { it.reservedForList != list }.thenByDescending { it.lastUsedMs.get() })
+            for (ps in available) {
+                if (list && !ps.reservedForList && !canBorrowDataForList()) continue
+                val hostSlot = !list || !ps.reservedForList
+                if (hostSlot && !hostOpSlots.tryAcquire()) continue
+                takeSlot(ps)?.let { return@synchronized Acquired(it, hostSlot) }
+                if (hostSlot) hostOpSlots.release()
+            }
+            null
+        }
 
         private suspend fun acquire(
             credKey: String,
@@ -1404,10 +1418,12 @@ object SmbGateway {
             shareName: String,
             kind: ShareOp,
             openSession: suspend (reservedForList: Boolean) -> PooledSession,
+            retry: Boolean = false,
             block: suspend (DiskShare) -> T,
         ): T {
             check(!closed.get()) { "SMB host pool closed" }
-            val acquired = acquire(credKey, shareName, kind, openSession)
+            val alternate = if (retry) tryAlternate(credKey, kind) else null
+            val acquired = alternate ?: acquire(credKey, shareName, kind, openSession)
             val ps = acquired.session
             var killSession = false
             try {
@@ -1416,13 +1432,8 @@ object SmbGateway {
                     throw IOException("SMB session disconnected")
                 }
                 val disk = ps.diskShare(shareName)
-                val result = block(disk)
-                return result
+                return block(disk)
             } catch (e: Throwable) {
-                if (isShareClosedError(e)) {
-                    // Tree dead; drop cached DiskShare. Retire session if transport also gone.
-                    ps.dropShare(shareName)
-                }
                 val cancelledCaller = e is CancellationException ||
                     e.isYieldCancellation() ||
                     !coroutineContext.isActive
@@ -1432,7 +1443,7 @@ object SmbGateway {
                     // must not kill a TCP that is still connected.
                     isShareClosedError(e) -> true
                     cancelledCaller || fileAbort -> !ps.connection.isConnected
-                    else -> isTransportError(e) ||
+                    else -> isSmbReadFailure(e) ||
                         isSessionRejectError(e) ||
                         !ps.isConnected
                 }
@@ -4446,7 +4457,7 @@ object SmbGateway {
         share: String,
         connection: UploadConnection?,
         block: suspend (DiskShare) -> T,
-    ): T = if (connection != null) connection.withShare(share, block) else withShare(source, password, ShareOp.List, share, block)
+    ): T = if (connection != null) connection.withShare(share, block) else withShare(source, password, ShareOp.List, share, canReplay = { false }, block = block)
 
     suspend fun <T> transferRead(
         source: SmbSourceEntity,
@@ -4482,13 +4493,11 @@ object SmbGateway {
     ): T {
         val activeFile = AtomicReference<com.hierynomus.smbj.share.File?>(null)
         val cancelClose = downloadContext[Job]?.closeFileOnCancelling(activeFile)
-        var blockFailure: Throwable? = null
         var blockEntered = false
         try {
             val loc = resolveLocation(source, relativeFilePath)
-            return withShare(source, password, kind, loc.share) { share ->
-                // Pool reconnects may retry acquisition, but a streaming sink cannot be replayed.
-                if (blockEntered) throw blockFailure ?: IOException("SMB read cannot replay into an existing stream")
+            // After the first read only the owner can restart with a clean sink.
+            return withShare(source, password, kind, loc.share, canReplay = { !blockEntered }) { share ->
                 share.openFile(
                     loc.pathInShare,
                     EnumSet.of(AccessMask.GENERIC_READ),
@@ -4502,9 +4511,6 @@ object SmbGateway {
                     blockEntered = true
                     try {
                         block(file)
-                    } catch (error: Throwable) {
-                        blockFailure = error
-                        throw error
                     } finally {
                         activeFile.compareAndSet(file, null)
                     }
@@ -4524,6 +4530,7 @@ object SmbGateway {
         password: String,
         kind: ShareOp = ShareOp.Data,
         shareName: String = fixedShare(source),
+        canReplay: () -> Boolean = { true },
         block: suspend (DiskShare) -> T,
     ): T = withContext(Dispatchers.IO) {
         require(shareName.isNotBlank()) { "SMB share name required" }
@@ -4532,115 +4539,39 @@ object SmbGateway {
         val share = shareName.trim().trim('/')
         trackSource(source)
         ensureHostNotCoolingDown(host, source.port)
-        val pool = hostPoolFor(host, source.port)
-        val open: suspend (Boolean) -> PooledSession = { reserved ->
-            openSession(source, password, ck, reservedForList = reserved)
-        }
-
-        try {
-            val result = pool.borrowForShare(
-                credKey = ck,
-                shareName = share,
-                kind = kind,
-                openSession = open,
-                block = block,
-            )
-            clearHostCircuit(host, source.port)
-            setHostConnected(hostKey(host, source.port), true)
-            result
-        } catch (first: Throwable) {
-            if (first is SMBApiException && isIgnorableListError(first)) throw first
-            if (first is kotlinx.coroutines.CancellationException) throw first
-            if (isSmbAuthenticationFailure(first) || first is SmbConnectSuppressedException) throw first
-            // File.close() from a cancelled caller often surfaces as IOException.
-            // Do not treat that as a transport blip and restart the whole transfer.
+        for (attempt in 0..2) {
             ensureActive()
-            if (isFileHandleAbortError(first)) throw first
-            if (first is IOException && first.message?.contains("recovering") == true) throw first
-            if (first is IOException && first.message?.contains("busy:") == true) throw first
-            logcat(first)
-
-            // App background / video ON_STOP closed this pool under us — never circuit;
-            // lazy-recreate on a fresh HostPool.
-            if (isPoolClosedFailure(first)) {
-                logcat { "SmbGateway: pool closed mid-op — retry on fresh pool ($host:$share)" }
-                trackSource(source)
-                val result = hostPoolFor(host, source.port).borrowForShare(
+            val pool = hostPoolFor(host, source.port)
+            try {
+                val result = pool.borrowForShare(
                     credKey = ck,
                     shareName = share,
                     kind = kind,
-                    openSession = open,
+                    openSession = { reserved -> openSession(source, password, ck, reservedForList = reserved) },
+                    retry = attempt > 0,
                     block = block,
                 )
                 clearHostCircuit(host, source.port)
                 setHostConnected(hostKey(host, source.port), true)
                 return@withContext result
-            }
-
-            if (isHostCapacityError(first)) {
-                logcat { "SmbGateway: capacity reject — retry borrow without wiping host pool" }
-                return@withContext hostPoolFor(host, source.port).borrowForShare(
-                    credKey = ck,
-                    shareName = share,
-                    kind = kind,
-                    openSession = open,
-                    block = block,
-                )
-            }
-
-            // Only wipe the host pool for true path/network loss — not every transport blip.
-            if (isNetworkUnreachable(first)) {
-                noteConnectFailure(host, first)
-                disconnectHost(host, source.port)
-                tripHostCircuit(host, source.port, first)
-                throw first
-            }
-
-            // Transport error: failed op already retired its session; retry up to twice
-            // so multiple stale NAT/idle-reset pooled sessions can drain into a fresh TCP.
-            var lastError: Throwable = first
-            for (retry in 1..2) {
-                try {
-                    trackSource(source)
-                    val result = hostPoolFor(host, source.port).borrowForShare(
-                        credKey = ck,
-                        shareName = share,
-                        kind = kind,
-                        openSession = open,
-                        block = block,
-                    )
-                    clearHostCircuit(host, source.port)
-                    setHostConnected(hostKey(host, source.port), true)
-                    return@withContext result
-                } catch (err: Throwable) {
-                    if (err is kotlinx.coroutines.CancellationException) throw err
-                    ensureActive()
-                    logcat(err)
-                    lastError = err
-                    if (isPoolClosedFailure(err)) {
-                        // Closed-pool race: one fresh attempt, still no circuit.
-                        trackSource(source)
-                        return@withContext hostPoolFor(host, source.port).borrowForShare(
-                            credKey = ck,
-                            shareName = share,
-                            kind = kind,
-                            openSession = open,
-                            block = block,
-                        )
-                    }
-                    if (isSmbAuthenticationFailure(err) || err is SmbConnectSuppressedException) throw err
-                    if (isHostCapacityError(err)) throw err
-                    if (isNetworkUnreachable(err)) {
-                        noteConnectFailure(host, err)
-                        disconnectHost(host, source.port)
-                        tripHostCircuit(host, source.port, err)
-                        throw err
-                    }
-                    if (!isTransportError(err)) throw err
+            } catch (error: Throwable) {
+                ensureActive()
+                if (error is CancellationException || !canReplay()) throw error
+                val closed = isPoolClosedFailure(error)
+                val capacity = isHostCapacityError(error)
+                if (!closed && !capacity && !isSmbReadFailure(error)) throw error
+                if (isNetworkUnreachable(error) && !pool.hasLiveSession()) {
+                    setHostConnected(hostKey(host, source.port), false)
+                    noteConnectFailure(host, error)
+                    tripHostCircuit(host, source.port, error)
+                    throw error
                 }
+                if (attempt >= (if (closed || capacity) 1 else 2)) throw error
+                trackSource(source)
+                logcat(error)
             }
-            throw lastError
         }
+        error("SMB retry budget exhausted")
     }
 
     private fun isPoolClosedFailure(error: Throwable): Boolean {
@@ -5001,6 +4932,7 @@ private fun noteConnectFailure(host: String, error: Throwable) {
 
 /** Connect/lookup/capacity failures arm host backoff. A file-access error does not. */
 internal fun isSmbTransientConnectFailure(error: Throwable): Boolean = isHostCapacityError(error) ||
+    generateSequence(error) { it.cause }.any { it is java.util.concurrent.TimeoutException } ||
     isTransportError(error) ||
     isNetworkUnreachable(error) ||
     isNameLookupFailure(error)
@@ -5028,6 +4960,28 @@ internal fun isPeerResetError(t: Throwable): Boolean {
         cur = cur.cause
     }
     return false
+}
+
+@PublishedApi
+internal fun isSmbReadFailure(error: Throwable): Boolean {
+    if (error is CancellationException || error is SmbConnectSuppressedException ||
+        isSmbAuthenticationFailure(error) || isHostCapacityError(error)
+    ) return false
+    if (generateSequence(error) { it.cause }.any {
+            it is java.util.concurrent.TimeoutException || it is java.nio.channels.InterruptedByTimeoutException ||
+                it is java.nio.channels.ClosedChannelException || it.message == "SMB session disconnected"
+        }
+    ) return true
+    return !isFileHandleAbortError(error) && (isTransportError(error) || isSessionRejectError(error))
+}
+
+@PublishedApi
+internal suspend fun <T> retrySmbPage(download: suspend () -> T): T = try {
+    download()
+} catch (error: Throwable) {
+    coroutineContext.ensureActive()
+    if (!isSmbReadFailure(error)) throw error
+    download()
 }
 
 private fun isTransportError(t: Throwable): Boolean {
@@ -5083,7 +5037,6 @@ private fun isNetworkUnreachable(t: Throwable): Boolean {
             is java.net.UnknownHostException,
             is java.net.NoRouteToHostException,
             is java.nio.channels.UnresolvedAddressException,
-            is java.util.concurrent.TimeoutException,
             -> return true
         }
         val msg = cur.message.orEmpty()
