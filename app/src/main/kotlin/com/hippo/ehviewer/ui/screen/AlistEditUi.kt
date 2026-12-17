@@ -169,7 +169,7 @@ fun AlistStorageEditDialog(
         if (selectedDriver == driverName) return
         selectedDriver = driverName
         if (!customMountPath) {
-            val basePath = "/$driverName"
+            val basePath = "/" + driverName.filterNot { it.isWhitespace() }
             val usedPaths = storages.mapTo(hashSetOf()) { "/" + it.mountPath.trim('/') }
             mountPath = if (basePath !in usedPaths) {
                 basePath
