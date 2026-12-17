@@ -347,7 +347,7 @@ class PdfReaderActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun openFromIntent(intent: Intent, replace: Boolean) {
+    private fun openFromIntent(intent: Intent, replace: Boolean, showFilename: Boolean = false) {
         val token = intent.getStringExtra(EXTRA_STREAM_TOKEN)
         val nextTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         val uri = intent.data
@@ -491,6 +491,9 @@ class PdfReaderActivity : AppCompatActivity() {
                     else -> null
                 }
                 opened = null
+                if (showFilename && Settings.pdfFileOpenToast.value && title.isNotBlank()) {
+                    launch { showBriefToast(title) }
+                }
                 if (model is PdfDocumentModel.Vector) {
                     // Outline page numbers that are already in the file finish quickly.
                     // Page-object destinations walk the page tree. This child is cancelled
@@ -617,7 +620,7 @@ class PdfReaderActivity : AppCompatActivity() {
                             sibling,
                         )
                         setIntent(hopIntent)
-                        openFromIntent(hopIntent, replace = true)
+                        openFromIntent(hopIntent, replace = true, showFilename = true)
                     }
                     OpenPdfBySettings.shouldRedirect(sibling) -> {
                         streamToken?.let(StreamDocumentRegistry::remove)
@@ -2926,7 +2929,7 @@ private fun PdfReaderScreen(
                                     supportsSlideshow = false,
                                     supportsPageTransitions = false,
                                     supportsScreenWidget = false,
-                                    showDirectImage = true,
+                                    isPdfReader = true,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

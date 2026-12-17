@@ -15,6 +15,7 @@ import com.ehviewer.core.preferences.edit
 import com.hippo.ehviewer.ui.reader.DEFAULT_PRESS_HOLD_ZOOM
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.TwoFingerDoubleTapAction
+import com.hippo.ehviewer.ui.screen.HistorySection
 import eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode
 import eu.kanade.tachiyomi.ui.reader.setting.DecodeSizeType
 import eu.kanade.tachiyomi.ui.reader.setting.OrientationType
@@ -178,7 +179,8 @@ object Settings : DataStorePreferences(null) {
      */
     val useMedia3Player = boolPref("use_media3_player", true)
     val media3KeepScreenOnMode = intPref("media3_keep_screen_on_mode", KeepScreenOnMode.ON.prefValue)
-    val media3HoldFastForward = boolPref("media3_hold_fast_forward", false)
+    val media3HoldSpeedPercent = intPref("media3_hold_speed_percent", 0)
+    internal val media3AutoDeinterlace = boolPref("media3_auto_deinterlace", false)
     val media3FastSeeking = boolPref("media3_fast_seeking", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
 
@@ -202,6 +204,7 @@ object Settings : DataStorePreferences(null) {
 
     // Maximum video length in minutes for playlist swipes (-1 = always, 0 = off).
     val videoScrollToNext = intPref("video_scroll_to_next_mode", -1)
+    val media3FilenameToastMinutes = intPref("media3_filename_toast_minutes", 10)
     val media3SwapLevelGestures = boolPref("media3_swap_level_gestures", true)
 
     /**
@@ -531,7 +534,6 @@ object Settings : DataStorePreferences(null) {
      * (off / hide from History screen / do not record). See [com.hippo.ehviewer.library.HistoryHidePersist].
      */
     val historyHideFolders = stringSetPref("history_hide_folders", emptySet())
-    val hideMusicHistory = boolPref("hide_music_history", false)
     val showVoteStatus = boolPref("show_vote_status", false)
     val showComments = boolPref("show_gallery_comments", true)
     val commentThreshold = intPref("comment_threshold", -100)
@@ -808,6 +810,7 @@ object Settings : DataStorePreferences(null) {
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
      * nav swaps the two lists when [historyListingMode] is not Omni.
      */
+    val historyDefaultFilter = intPref("history_default_filter", HistorySection.defaultMask)
     val historySection = intPref("history_section", 0)
 
     /**
@@ -1132,6 +1135,7 @@ object Settings : DataStorePreferences(null) {
      * Comic ebooks use [comicEbookDirectImage]. The image reader does not read this flag.
      * Stored default is off.
      */
+    val pdfFileOpenToast = boolPref("pdf_file_open_toast", true)
     val pdfDirectImage = boolPref("pref_pdf_direct_image", false)
 
     /**
@@ -1218,6 +1222,74 @@ object Settings : DataStorePreferences(null) {
     internal val media3PlayerCrop = boolPref("media3_player_crop", false)
     internal val media3VideoLoopMode = intPref("media3_video_end_mode", 3)
 
+    internal fun resetReaderGeneral(isDocument: Boolean, isPdfReader: Boolean) = edit { prefs ->
+        prefs.remove(if (isDocument) ebookTheme else readerTheme)
+        if (isDocument) prefs.remove(ebookShowPictures)
+        if (isPdfReader) {
+            prefs.remove(pdfFileOpenToast)
+            prefs.remove(pdfDirectImage)
+            prefs.remove(comicEbookDirectImage)
+        }
+        prefs.remove(musicShowInReader)
+        prefs.remove(readerHdrDisplay)
+        prefs.remove(readerHdrToneMapper)
+        prefs.remove(readerOppoProxdr)
+        prefs.remove(readerAdvancedColor)
+        prefs.remove(readerCameraRaw)
+        prefs.remove(disableReaderNetworkCache)
+        prefs.remove(readerAllowNetworkCacheArchives)
+        prefs.remove(readerNetworkCacheCompression)
+        prefs.remove(readerAllowNetworkCacheRaw)
+        prefs.remove(readerNetworkCacheCompressLossy)
+        prefs.remove(readerLibDirectBitmap)
+        prefs.remove(readerHardwareBitmap)
+        prefs.remove(readerHiResOptimize)
+        prefs.remove(readerComicRendering)
+        prefs.remove(readerDecodeSize)
+        prefs.remove(readerHiResSoftwareDownscale)
+        prefs.remove(vectorComposeAhead)
+        prefs.remove(readerPhotoGrid)
+        prefs.remove(readerGeneratePageThumb)
+        prefs.remove(showPageNumber)
+        prefs.remove(readerHideTopBar)
+        prefs.remove(showReaderSeekbar)
+        prefs.remove(readerHideFab)
+        prefs.remove(doubleTapToZoom)
+        prefs.remove(fullscreen)
+        prefs.remove(cutoutShort)
+        prefs.remove(readerLongTapAction)
+        prefs.remove(readerTwoFingerDoubleTap)
+        prefs.remove(keepScreenOnMode)
+        prefs.remove(readWithVolumeKeysMode)
+        prefs.remove(readWithVolumeKeysInverted)
+        prefs.remove(readerGallerySortMode)
+        prefs.remove(readerGallerySortAscending)
+        prefs.remove(readerDecodeScaler)
+    }
+
+    internal fun resetMusicSettings() = edit { prefs ->
+        prefs.remove(musicDock)
+        prefs.remove(musicAutoDock)
+        prefs.remove(musicBackground)
+        prefs.remove(musicPauseForVideo)
+        prefs.remove(musicCrossfade)
+        prefs.remove(musicSeamless)
+        prefs.remove(musicResumeProgress)
+        prefs.remove(musicAfterPlayback)
+        prefs.remove(musicHistoryGrid)
+        prefs.remove(musicShowFavoriteTracks)
+        prefs.remove(musicShowPlaylists)
+        prefs.remove(musicShowInReader)
+        prefs.remove(musicOpenMode)
+        prefs.remove(musicDacStartupVolume)
+        prefs.remove(musicDacDefaultVolume)
+        prefs.remove(musicDopVolume)
+        prefs.remove(musicOutput)
+        prefs.remove(musicFallbackOutput)
+        val music = HistorySection.Music.bit
+        prefs[historyDefaultFilter] = (prefs[historyDefaultFilter] and music.inv()) or (historyDefaultFilter.defaultValue and music)
+    }
+
     internal val musicDock = boolPref("music_dock", false)
     internal val musicShowInReader = boolPref("music_show_in_reader", true)
     internal val musicAutoDock = boolPref("music_auto_dock", false)
@@ -1232,7 +1304,6 @@ object Settings : DataStorePreferences(null) {
     internal val musicShowPlaylists = boolPref("music_show_playlists", true)
     internal val musicShelf = stringPref("music_shelf", "")
     internal val musicOpenMode = stringPref("music_open_mode", "PlayAlbum")
-    internal val musicPlayFolder = boolPref("music_play_folder", false)
     val musicDacStartupVolume = boolPref("music_dac_startup_volume", false)
     val musicDacDefaultVolume = intPref("music_dac_default_volume", -10)
     internal fun musicDacVolume(vendorId: Int, productId: Int) = intPref("music_dac_volume_${vendorId}_$productId", musicDacDefaultVolume.value * 256)

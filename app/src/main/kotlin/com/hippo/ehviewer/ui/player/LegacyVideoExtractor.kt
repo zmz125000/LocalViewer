@@ -31,6 +31,7 @@ internal fun hasLegacyVideoHeader(bytes: ByteArray): Boolean {
     val header = ByteBuffer.wrap(bytes)
     return when (val magic = header.int) {
         0x52494646 -> header.getInt(8) == 0x41564920 // RIFF AVI
+        0x2e524d46, // .RMF
         0x3026b275, // ASF
         0x000001ba, // MPEG program stream
         0x4f676753, // Ogg
@@ -52,8 +53,22 @@ internal fun mp3FrameOffset(packet: ByteArray): Int {
     return -1
 }
 
+internal fun hasMovieBox(bytes: ByteArray): Boolean = bytes.size >= 8 && when (String(bytes, 4, 4, Charsets.US_ASCII)) {
+    "ftyp", "wide", "mdat", "moov", "free", "skip" -> true
+    else -> false
+}
+
+// Media3 discards samples until the first sync frame. Some camera files omit
+// sync flags. Only trust the baseline H.263 picture header, never PLUSPTYPE.
+internal fun isH263Intra(data: ByteArray): Boolean {
+    if (data.size < 5 || ByteBuffer.wrap(data).int and 0xfffffc03.toInt() != 0x8002) return false
+    val type = data[4].toInt()
+    return (type shr 2 and 7) in 1..5 && type and 2 == 0
+}
+
 private val movPath = listOf("moov", "trak", "mdia", "minf", "stbl", "stsd")
 private val legacyMovTags = setOf(
+    "h263", "H263", "s263",
     "mjpb", "mjpa", "jpeg", "dmb1", "AVDJ", "AVRn",
     "dvcp", "dvc ", "dvlp", "dvl ", "dvpp", "dv5p", "dv5n", "AVdv", "AVd1",
     "dvhq", "dvhp", "dvh1", "dvh2", "dvh3", "dvh4", "dvh5", "dvh6",
@@ -81,10 +96,11 @@ internal fun legacyMovVideo(length: Long, read: (Long, Int) -> ByteArray?): Bool
                 if (type == "stsd") {
                     if (span < prefix + 16 || header.getInt(prefix + 4) <= 0) return false
                     val tag = String(bytes, prefix + 12, 4, Charsets.US_ASCII)
-                    if (tag in legacyMovTags) return true
                     // Stop on common video entries, but keep searching past audio tracks.
-                    return when (tag) {
-                        "avc1", "avc3", "hvc1", "hev1", "mp4v", "vp09", "av01" -> false
+                    return when {
+                        tag == "avc1" || tag == "avc3" || tag == "hvc1" || tag == "hev1" ||
+                            tag == "mp4v" || tag == "vp09" || tag == "av01" -> false
+                        tag in legacyMovTags || legacyVideoDecoder(tag) != null -> true
                         else -> null
                     }
                 }
@@ -131,9 +147,11 @@ internal class LegacyVideoExtractor(
     private val pendingAvchd = mutableMapOf<Int, Format>()
     private lateinit var output: ExtractorOutput
     private val tracks = mutableMapOf<Int, TrackOutput>()
+    private val h263Tracks = mutableSetOf<Int>()
     private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
     private var avchd = false
+    private var avi = false
     private var deferredIndex = false
     private var seekUs = -1L
     private var input: ExtractorInput? = null
@@ -145,6 +163,7 @@ internal class LegacyVideoExtractor(
         if (!input.peekFully(bytes, 0, bytes.size, true)) return false
         if (!FfmpegLibrary.isAvailable()) return false
         if (hasLegacyVideoHeader(bytes)) {
+            avi = ByteBuffer.wrap(bytes).int == 0x52494646
             deferredIndex = deferAviIndex(bytes)
             return true
         }
@@ -156,12 +175,8 @@ internal class LegacyVideoExtractor(
             avchd = TsIndex.isClockedAvchd(head)
             if (avchd) return true
         }
-        val quickTime = when (String(bytes, 4, 4, Charsets.US_ASCII)) {
-            "ftyp" -> String(bytes, 8, 4, Charsets.US_ASCII) == "qt  "
-            "wide", "mdat", "moov" -> true
-            else -> false
-        }
-        if (!quickTime && uri.lastPathSegment?.endsWith(".mov", true) != true) return false
+        // The URI can be opaque and the container brand does not identify its codec.
+        if (!hasMovieBox(bytes) && uri.lastPathSegment?.endsWith(".mov", true) != true) return false
         return sniffMov(input)
     }
 
@@ -286,12 +301,16 @@ internal class LegacyVideoExtractor(
         // AVI stores MPEGLAYER3WAVEFORMAT fields here, not MP3 codec initialization data.
         if (extra.isNotEmpty() && codec != "mp3") format.setInitializationData(listOf(extra))
         if (video) {
+            if (avi) format.setContainerMimeType(MimeTypes.VIDEO_AVI)
+            if (codec == "h263") h263Tracks.add(id)
             format.setSampleMimeType("video/x-lv-$codec").setWidth(first).setHeight(second).setPixelWidthHeightRatio(aspect)
         } else {
             val mime = when (codec) {
                 "ac3" -> MimeTypes.AUDIO_AC3
                 "eac3" -> MimeTypes.AUDIO_E_AC3
                 "dca" -> MimeTypes.AUDIO_DTS
+                "pcm_mulaw" -> MimeTypes.AUDIO_MLAW
+                "pcm_alaw" -> MimeTypes.AUDIO_ALAW
                 "pcm_s16le" -> {
                     format.setPcmEncoding(C.ENCODING_PCM_16BIT)
                     MimeTypes.AUDIO_RAW
@@ -301,7 +320,7 @@ internal class LegacyVideoExtractor(
                     MimeTypes.AUDIO_MPEG
                 }
                 "aac" -> MimeTypes.AUDIO_AAC
-                "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
+                "cook", "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
                 else -> return
             }
             format.setSampleMimeType(mime).setSampleRate(first).setChannelCount(second)
@@ -314,7 +333,7 @@ internal class LegacyVideoExtractor(
                 pendingAvchd[id] = format.build()
                 return
             }
-            format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
+            if (!allowsAvcFields(initialization)) format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
         }
         track.format(format.build())
     }
@@ -326,7 +345,7 @@ internal class LegacyVideoExtractor(
             pendingAvchd.remove(id)
             val initialization = avchdInitializationData(bytes)
             track.format(
-                if (initialization == null) fallback else fallback.buildUpon()
+                if (initialization == null || allowsAvcFields(initialization)) fallback else fallback.buildUpon()
                     .setId("avchd-$id")
                     .setSampleMimeType(MimeTypes.VIDEO_H264)
                     .setInitializationData(initialization)
@@ -337,7 +356,8 @@ internal class LegacyVideoExtractor(
         if (offset < 0) return
         val size = bytes.size - offset
         track.sampleData(ParsableByteArray(bytes).apply { setPosition(offset) }, size)
-        track.sampleMetadata(timeUs, if (key) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
+        val sync = key || id in h263Tracks && isH263Intra(bytes)
+        track.sampleMetadata(timeUs, if (sync) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
     }
 
     private external fun open(size: Long, info: LongArray): Long

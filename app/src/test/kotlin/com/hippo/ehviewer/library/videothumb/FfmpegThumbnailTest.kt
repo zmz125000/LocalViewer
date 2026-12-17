@@ -88,7 +88,7 @@ class FfmpegThumbnailTest {
         assumeTrue(library != null && directory != null)
         System.load(requireNotNull(library))
         runBlocking {
-            for (ext in listOf("dv.mov", "ts", "mjpg.avi", "mov", "avi", "wmv", "flv", "vob", "mpg", "ogv", "mixed.mkv", "mkv", "mp4")) {
+            for (ext in listOf("dv.mov", "ts", "mjpg.avi", "mov", "avi", "wmv", "rm", "flv", "vob", "mpg", "ogv", "mixed.mkv", "mkv", "mp4")) {
                 val file = File(directory, "test.$ext")
                 var bytes = 0L
                 val source = object : ArchiveByteSource {

@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
 import com.ehviewer.core.files.delete
@@ -26,6 +27,7 @@ import com.hippo.ehviewer.ui.tools.DialogState
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.util.restartApplication
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okio.Path
@@ -428,4 +430,14 @@ suspend fun showRestartDialog() {
         Text(stringResource(R.string.settings_restart))
     }
     restartApplication()
+}
+
+internal suspend fun Context.showBriefToast(message: String) {
+    val toast = Toast.makeText(this, message, Toast.LENGTH_SHORT)
+    toast.show()
+    try {
+        delay(1_000L)
+    } finally {
+        toast.cancel()
+    }
 }

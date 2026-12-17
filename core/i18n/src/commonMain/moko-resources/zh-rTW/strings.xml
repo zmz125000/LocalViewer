@@ -38,14 +38,15 @@
     <string name="library_add_folder_source">新增瀏覽資料夾</string>
     <string name="library_root_already_added">此資料夾已新增</string>
     <string name="source_access_folder_media">資料夾選擇器（媒體）</string>
-    <string name="source_access_folder_media_summary">選擇資料夾，圖片和影片從媒體庫讀取。</string>
+    <string name="source_access_folder_media_summary">選擇包含圖片、影片和音樂的資料夾。</string>
+    <string name="source_add_browse_only">新增為資料夾（僅瀏覽）</string>
     <string name="source_access_folder_files">資料夾選擇器（檔案）</string>
     <string name="source_access_folder_files_summary">選擇資料夾並直接讀取檔案，包含壓縮檔。</string>
     <string name="source_device_music_name">裝置音樂</string>
     <string name="add_device_music">新增裝置音樂</string>
     <string name="source_access_device_music_summary">透過系統音訊權限讀取音樂。</string>
     <string name="source_access_device_media">裝置媒體</string>
-    <string name="source_access_device_media_summary">透過系統媒體權限讀取圖片和影片。不含壓縮檔。</string>
+    <string name="source_access_device_media_summary">透過系統媒體權限讀取圖片和影片。</string>
     <string name="source_device_media_name">裝置媒體</string>
     <string name="source_media_permission_denied">媒體權限被拒絕</string>
     <string name="error_local_network_permission">本機網路權限被拒絕。請允許「附近的裝置/本機網路」權限後再連線 SMB 和 WebDAV。</string>

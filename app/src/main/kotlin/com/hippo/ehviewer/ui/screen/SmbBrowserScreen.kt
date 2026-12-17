@@ -3179,7 +3179,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             browser = music,
                                             enabled = music.enabled,
                                             scanOnPlay = music.scanOnPlay,
-                                            folderTracks = music.siblings(song),
                                             cue = music.cueAlbums[entry],
                                             useFileName = music.fileListing,
                                             playlistTitle = music.playlistTitle(entry),

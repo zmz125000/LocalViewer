@@ -117,3 +117,6 @@ object InternalVideoPlaylistRegistry {
         if (id != null) sessions.remove(id)
     }
 }
+
+internal fun shouldShowFilenameToast(minutes: Int, durationMs: Long): Boolean =
+    minutes == -1 || (minutes > 0 && durationMs >= minutes * 60_000L)

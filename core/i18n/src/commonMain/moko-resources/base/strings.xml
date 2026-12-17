@@ -38,14 +38,15 @@
     <string name="library_add_folder_source">Add Folder Source</string>
     <string name="library_root_already_added">This folder is already added</string>
     <string name="source_access_folder_media">Folder picker (media)</string>
-    <string name="source_access_folder_media_summary">Pick a folder. Images and videos are read through MediaStore.</string>
+    <string name="source_access_folder_media_summary">Pick a folder for photos, videos, and music.</string>
+    <string name="source_add_browse_only">Add as folder (Browse only)</string>
     <string name="source_access_folder_files">Folder picker (files)</string>
     <string name="source_access_folder_files_summary">Pick a folder and read files directly, including archives.</string>
     <string name="source_device_music_name">Device music</string>
     <string name="add_device_music">Add device music</string>
     <string name="source_access_device_music_summary">Read music using the system audio permission.</string>
     <string name="source_access_device_media">Device media</string>
-    <string name="source_access_device_media_summary">Read images and videos via system media permission. Archives not included.</string>
+    <string name="source_access_device_media_summary">Read images and videos via system media permission.</string>
     <string name="source_device_media_name">Device media</string>
     <string name="source_media_permission_denied">Media permission denied</string>
     <string name="error_local_network_permission">Local network permission denied. Allow Nearby devices / Local network access to connect to SMB and WebDAV shares.</string>

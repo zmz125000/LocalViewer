@@ -12,15 +12,21 @@ import com.hippo.ehviewer.library.LocalHistory
 /** History file/gallery filter ([Settings.historySection]). Directory pins are not filtered. */
 enum class HistorySection(val prefValue: Int, val label: Int) {
     Media(0, R.string.history_filter_default),
-    All(2, R.string.history_filter_all),
     Gallery(3, R.string.history_filter_gallery),
     Video(4, R.string.history_filter_video),
     Music(5, R.string.history_filter_music),
     Documents(1, R.string.history_filter_ebook),
     File(6, R.string.history_filter_file),
+    All(2, R.string.history_filter_all),
     ;
 
+    val bit get() = 1 shl prefValue
+
     companion object {
+        val categories = entries.filter { it != Media && it != All }
+        val defaultMask = Gallery.bit or Video.bit or Music.bit or File.bit
+        val allMask = categories.fold(0) { mask, section -> mask or section.bit }
+
         fun fromPref(value: Int): HistorySection = entries.firstOrNull { it.prefValue == value } ?: Media
     }
 }
@@ -102,19 +108,12 @@ fun <T : GalleryInfo> filterHistoryFileItems(
     section: HistorySection,
     allTypes: Boolean = false,
     listingMode: HistoryListingMode = HistoryListingMode.Pdf,
+    defaultMask: Int = HistorySection.defaultMask,
 ): List<T> {
     if (allTypes || section == HistorySection.All || listingMode == HistoryListingMode.Omni) return items
-    return items.filter { info ->
-        when (section) {
-            HistorySection.All -> true
-            HistorySection.Media, HistorySection.Documents -> LocalHistory.matchesHistorySection(
-                info,
-                documents = section == HistorySection.Documents,
-                listingMode = listingMode,
-            )
-            else -> historyFileType(info, listingMode) == section
-        }
-    }
+    val mask = if (section == HistorySection.Media) defaultMask else section.bit
+    if (mask == HistorySection.allMask) return items
+    return items.filter { historyFileType(it, listingMode).bit and mask != 0 }
 }
 
 private fun historyFileType(info: GalleryInfo, mode: HistoryListingMode): HistorySection = when {

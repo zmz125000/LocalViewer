@@ -752,7 +752,6 @@ internal fun LibraryMusicCell(
         open = if (grouped) openAlbum else null,
         openPlaylist = openAlbum,
         scanOnPlay = music.scanOnPlay,
-        folderTracks = row.segments ?: music.siblings(track),
         albumFallback = file.label,
         cue = if (groupByAlbum) music.cueAlbums[file] else null,
         playlistTitle = music.playlistTitle(file),

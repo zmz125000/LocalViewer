@@ -165,6 +165,7 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     init {
+        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { positionSpeedBadge() })
         // Media3's default chrome animation slides the bottom bar. Fade instead.
         setControllerAnimationEnabled(false)
         findViewById<PlayerControlView>(androidx.media3.ui.R.id.exo_controller)?.setProgressUpdateListener { _, _ ->
@@ -392,7 +393,8 @@ class SeekPlayerView @JvmOverloads constructor(
         MimeTypes.AUDIO_TRUEHD -> "TrueHD"
         MimeTypes.AUDIO_FLAC -> "FLAC"
         MimeTypes.AUDIO_OPUS -> "Opus"
-        MimeTypes.AUDIO_AAC -> "AAC"
+        MimeTypes.AUDIO_AAC, "audio/x-lv-aac" -> "AAC"
+        "audio/x-lv-cook" -> "Cook"
         else -> format.codecs?.takeIf { it.isNotBlank() }
             ?: format.sampleMimeType?.substringAfter('/')?.takeIf { it.isNotBlank() }
     }
@@ -873,20 +875,54 @@ class SeekPlayerView @JvmOverloads constructor(
 
     internal var restorePlaybackSpeed: ((PlaybackParameters) -> Unit)? = null
     private var heldSpeed: PlaybackParameters? = null
+    private var speedBadge: TextView? = null
+
+    private fun positionSpeedBadge() {
+        val badge = speedBadge ?: return
+        val controls = findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)
+        val bottom = rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())?.bottom ?: 0
+        val clearance = if (controls?.isShown == true) maxOf(bottom, controls.height) else bottom
+        badge.translationY = -clearance.toFloat()
+    }
+
     private val startFastForward = Runnable {
         val current = player ?: return@Runnable
         if (!canStartDrag || !useController || !current.isPlaying ||
             !current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
         ) return@Runnable
+        val percent = AppSettings.media3HoldSpeedPercent.value
+        if (percent <= 0) return@Runnable
         heldSpeed = current.playbackParameters
-        current.setPlaybackSpeed(2f)
-        onPlayerMessage?.invoke("2×")
+        current.setPlaybackSpeed(percent / 100f)
+        speedBadge = TextView(context).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            text = speedLabel(percent)
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(6), dp(16), dp(6))
+            background = GradientDrawable().apply {
+                setColor(0xB3000000.toInt())
+                cornerRadius = dp(24).toFloat()
+            }
+        }
+        addView(
+            speedBadge,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ).apply { bottomMargin = dp(16) },
+        )
+        positionSpeedBadge()
     }
 
     private fun endFastForward() {
         removeCallbacks(startFastForward)
         val original = heldSpeed ?: return
         heldSpeed = null
+        speedBadge?.let { removeView(it) }
+        speedBadge = null
         restorePlaybackSpeed?.invoke(original)
     }
 
@@ -1148,7 +1184,7 @@ class SeekPlayerView @JvmOverloads constructor(
             return true
         }
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> if (canStartDrag && useController && AppSettings.media3HoldFastForward.value) {
+            MotionEvent.ACTION_DOWN -> if (canStartDrag && useController && AppSettings.media3HoldSpeedPercent.value > 0) {
                 postDelayed(startFastForward, 500L)
             }
             MotionEvent.ACTION_MOVE -> if (hypot(event.x - downX, event.y - downY) > touchSlop) removeCallbacks(startFastForward)
@@ -1280,6 +1316,8 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     companion object {
+        internal fun speedLabel(percent: Int): String = "${percent / 100f}×"
+
         private const val FADE_MS = 120L
         private const val LEVEL_OVERLAY_FADE_MS = 100L
     }

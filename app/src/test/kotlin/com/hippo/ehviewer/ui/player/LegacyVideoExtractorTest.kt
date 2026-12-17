@@ -9,6 +9,15 @@ import org.junit.Test
 
 class LegacyVideoExtractorTest {
     @Test
+    fun distinguishesFieldCapableAndProgressive1080Avc() {
+        // x264 High@4.0 SPS, 25 fps, with three- and four-byte Annex B prefixes.
+        assertTrue(allowsAvcFields(listOf("00000167640028ace401e0113f78088000000300800000190f8b1689".hexToByteArray())))
+        assertFalse(allowsAvcFields(listOf("0000000167640028ace401e0089f97011000000300100000030320f1831120".hexToByteArray())))
+        assertFalse(allowsAvcFields(listOf(byteArrayOf(0, 0, 1, 103))))
+        assertFalse(allowsAvcFields(emptyList()))
+    }
+
+    @Test
     fun splitsAvchdParameterSetsBeforePicture() {
         val packet = byteArrayOf(0, 0, 1, 9, 16, 0, 0, 1, 103, 100, 0, 0, 0, 1, 104, 12, 0, 0, 1, 101, 42)
         val config = checkNotNull(avchdInitializationData(packet))
@@ -28,6 +37,18 @@ class LegacyVideoExtractorTest {
     }
 
     @Test
+    fun recognizesCameraMovieHeadersAndBaselineSyncPictures() {
+        assertTrue(hasMovieBox("....ftypisom".toByteArray()))
+        assertTrue(hasMovieBox("....ftyp3gp4".toByteArray()))
+        assertTrue(hasMovieBox("....free".toByteArray()))
+        assertFalse(hasMovieBox("RIFF....AVI ".toByteArray()))
+        assertTrue(isH263Intra(byteArrayOf(0, 0, -128, 2, 12)))
+        assertFalse(isH263Intra(byteArrayOf(0, 0, -128, 2, 14)))
+        assertFalse(isH263Intra(byteArrayOf(0, 0, -128, 2, 28)))
+        assertFalse(isH263Intra(byteArrayOf(0, 0, -128, 2)))
+    }
+
+    @Test
     fun movProbeSkipsMediaAndAudioBeforeVideo() {
         fun box(tag: String, data: ByteArray): ByteArray = ByteBuffer.allocate(8 + data.size)
             .putInt(8 + data.size).put(tag.toByteArray()).put(data).array()
@@ -35,15 +56,23 @@ class LegacyVideoExtractorTest {
             val description = ByteArray(7) + 1.toByte() + box(tag, ByteArray(8))
             return listOf("stsd", "stbl", "minf", "mdia", "trak").fold(description) { data, type -> box(type, data) }
         }
-        fun matches(tag: String): Boolean {
+        fun matches(tag: String, audio: String = "sowt"): Boolean {
             val media = box("mdat", track("mjpb") + ByteArray(65536))
-            val movie = media + box("moov", track("sowt") + track(tag))
+            val movie = media + box("moov", track(audio) + track(tag))
             return legacyMovVideo(movie.size.toLong()) { offset, count ->
                 assertTrue(offset == 0L || offset >= media.size)
                 movie.copyOfRange(offset.toInt(), offset.toInt() + count)
             }
         }
+        assertTrue(matches("h263", "ulaw"))
+        assertTrue(matches("H263", "alaw"))
+        assertTrue(matches("s263"))
+        assertFalse(matches("avc1", "ulaw"))
         assertTrue(matches("mjpb"))
+        assertTrue(matches("FLV1"))
+        assertTrue(matches("vc-1"))
+        assertTrue(matches("WMV3"))
+        assertFalse(matches("mp4v"))
         assertTrue(matches("dvcp"))
         assertTrue(matches("dvc "))
         assertFalse(matches("avc1"))
@@ -52,7 +81,31 @@ class LegacyVideoExtractorTest {
     }
 
     @Test
+    fun detectsAacMainWithoutRedirectingLowComplexity() {
+        assertTrue(isAacMain(byteArrayOf(0x09, 0x90.toByte())))
+        assertFalse(isAacMain(byteArrayOf(0x11, 0x90.toByte())))
+        assertFalse(isAacMain(byteArrayOf(0x09)))
+        assertFalse(isAacMain(null))
+    }
+
+    @Test
+    fun routesMatroskaPrivateVideoWithoutPassingBitmapHeadersToDecoder() {
+        fun vfw(tag: String) = matroskaSoftwareVideo("V_MS/VFW/FOURCC", ByteArray(16) + tag.toByteArray() + ByteArray(20) + byteArrayOf(5, 7))
+        val flv = checkNotNull(vfw("FLV1"))
+        assertEquals("flv", flv.first)
+        assertTrue(byteArrayOf(5, 7).contentEquals(flv.second))
+        assertEquals("wmv2", vfw("wmv2")?.first)
+        assertEquals("msmpeg4", vfw("DIV3")?.first)
+        assertEquals(null, vfw("ZZZZ"))
+        assertEquals(null, matroskaSoftwareVideo("V_MS/VFW/FOURCC", ByteArray(39)))
+        assertEquals(null, matroskaSoftwareVideo("V_MPEGH/ISO/HEVC", null))
+        assertEquals("rv40", matroskaSoftwareVideo("V_REAL/RV40", ByteArray(34))?.first)
+    }
+
+    @Test
     fun routesLegacyCameraAvc() {
+        assertTrue(legacyCameraAvc("avc1.42C00D", 236, 352, 0))
+        assertFalse(legacyCameraAvc("avc1.42C00D", 240, 352, 0))
         assertTrue(legacyCameraAvc("avc1.64000D", 640, 480, 0))
         assertTrue(legacyCameraAvc("avc1.42C01E", 640, 480, 90))
         assertFalse(legacyCameraAvc("avc1.640029", 1920, 1080, 90))
@@ -61,6 +114,7 @@ class LegacyVideoExtractorTest {
     @Test
     fun matchesContainerSignaturesWithoutClaimingWavMp4OrMatroska() {
         fun header(vararg bytes: Int) = hasLegacyVideoHeader(ByteArray(12) { bytes.getOrNull(it)?.toByte() ?: 0 })
+        assertTrue(header(0x2e, 0x52, 0x4d, 0x46))
         assertTrue(header(0x30, 0x26, 0xb2, 0x75))
         assertTrue(header(0, 0, 1, 0xba))
         assertTrue(header(0x46, 0x4c, 0x56, 1))

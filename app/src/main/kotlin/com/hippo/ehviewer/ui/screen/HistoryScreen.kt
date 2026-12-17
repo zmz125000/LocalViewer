@@ -115,24 +115,15 @@ internal fun rememberHiddenHistoryIndicators(rows: List<GalleryEntity>): Set<Lon
     return hidden
 }
 
-internal fun visibleHistoryRows(forMusicPlayer: Boolean = false) = combine(
+internal fun visibleHistoryRows() = combine(
     RemovableHistory.visibleRowsFlow(),
     Settings.historyHideFolders.valueFlow(),
-    combine(Settings.hiddenFileHistoryMode.valueFlow(), Settings.hideMusicHistory.valueFlow()) { mode, hideMusic ->
-        (mode != Settings.HIDDEN_FILE_HISTORY_SHOW) to (hideMusic && !forMusicPlayer)
-    },
+    Settings.hiddenFileHistoryMode.valueFlow(),
     EhDB.hiddenHistoryGidsFlow,
     Settings.browseManualHiddenItems.valueFlow(),
-) { rows, stored, filters, hiddenGids, manualHidden ->
-    val (filterHidden, hideMusic) = filters
-    val afterHiddenFlag = if (hideMusic || (filterHidden && hiddenGids.isNotEmpty())) {
-        rows.filterNot {
-            (hideMusic && it.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) ||
-                (filterHidden && it.gid in hiddenGids)
-        }
-    } else {
-        rows
-    }
+) { rows, stored, mode, hiddenGids, manualHidden ->
+    val filterHidden = mode != Settings.HIDDEN_FILE_HISTORY_SHOW
+    val afterHiddenFlag = if (filterHidden && hiddenGids.isNotEmpty()) rows.filterNot { it.gid in hiddenGids } else rows
     HistoryHidePersist.withoutHiddenFolders(afterHiddenFlag, stored, if (filterHidden) manualHidden else emptySet())
 }
 
@@ -180,17 +171,11 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     }
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val filterQuery = keyword.trim()
-    // A snapshot from before the privacy setting changed can still contain music.
-    val hideMusic by Settings.hideMusicHistory.collectAsState()
-    val historySource = if (historyLoaded || visibleHistory.isNotEmpty()) {
-        visibleHistory
-    } else if (hideMusic) {
-        emptyList()
-    } else {
-        HistoryListMemory.source()
-    }
+    val historySource = if (historyLoaded || visibleHistory.isNotEmpty()) visibleHistory else HistoryListMemory.source()
     val hiddenIndicators = rememberHiddenHistoryIndicators(historySource)
+    val defaultMask by Settings.historyDefaultFilter.collectAsState()
     val historyKey = HistoryListKey(
+        defaultMask = defaultMask,
         keyword = filterQuery,
         section = historySection,
         listingMode = if (omni) HistoryListingMode.Pdf else listingMode,

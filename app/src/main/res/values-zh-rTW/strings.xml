@@ -73,6 +73,7 @@
     <string name="music_skip_usb_warning">此模式下不再提示</string>
     <string name="music_dop_volume">USB DoP 音量控制</string>
     <string name="history_filter_all">全部</string>
+    <string name="history_default_filter">歷史記錄預設篩選器</string>
     <string name="history_filter_default">預設</string>
     <string name="history_filter_gallery">畫廊</string>
     <string name="history_filter_video">影片</string>
@@ -106,6 +107,7 @@
     <string name="music_invalid_playlist">無法從此播放清單讀取可播放的曲目</string>
     <string name="music_dock">停駐於側邊欄</string>
     <string name="music_player">音樂播放器</string>
+    <string name="pdf_file_open_toast">開啟檔案時顯示檔名</string>
     <string name="music_show_in_reader">在閱讀器中顯示</string>
     <string name="music_history_grid">歷史紀錄網格檢視</string>
     <string name="music_show_favorite_tracks">收藏曲目</string>
@@ -133,7 +135,6 @@
     <string name="music_add_album">將專輯加入佇列</string>
     <string name="music_add_track">將曲目加入佇列</string>
     <string name="music_add_playlist">加入佇列</string>
-    <string name="music_play_folder">加入資料夾內所有檔案</string>
     <string name="music_seamless">無縫播放</string>
     <string name="music_crossfade">交叉淡入淡出</string>
     <string name="music_background">背景播放</string>
@@ -151,6 +152,7 @@
     <string name="video_player_settings">播放器設定</string>
     <string name="video_frame_grab_setting">擷取影格</string>
     <string name="video_fast_seek">快速定位</string>
+    <string name="video_filename_toast">檔名提示</string>
     <string name="video_hold_fast_forward">快轉</string>
     <string name="video_swap_gestures">切換音量手勢位置</string>
     <string name="video_deinterlace">去交錯 · %1$s</string>
@@ -162,4 +164,6 @@
     <string name="video_field_order_top">上場優先</string>
     <string name="video_field_order_bottom">下場優先</string>
     <string name="open_as_text_file">以文字檔開啟</string>
+    <string name="reset_menu_settings">重設設定</string>
+    <string name="reset_menu_settings_confirm">要將此選單中的設定還原為預設值嗎？</string>
 </resources>

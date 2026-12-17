@@ -93,7 +93,7 @@ struct Legacy {
           (st->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
       auto decoder = avcodec_find_decoder(p->codec_id);
       if (!decoder || p->extradata_size < 0 || p->extradata_size > 4194304) continue;
-      int prefix = p->codec_id == AV_CODEC_ID_WMAV1 || p->codec_id == AV_CODEC_ID_WMAV2 ||
+      int prefix = p->codec_id == AV_CODEC_ID_COOK || p->codec_id == AV_CODEC_ID_WMAV1 || p->codec_id == AV_CODEC_ID_WMAV2 ||
                    p->codec_id == AV_CODEC_ID_WMAPRO || p->codec_id == AV_CODEC_ID_WMALOSSLESS ? 8 : 0;
       auto extra = env->NewByteArray(prefix + p->extradata_size);
       if (!extra) return false;

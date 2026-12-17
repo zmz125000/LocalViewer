@@ -47,6 +47,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -84,6 +85,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -123,6 +125,9 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowLayoutInfo
 import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_ARCHIVE
+import com.ehviewer.core.database.model.LibraryRootEntity
+import com.ehviewer.core.database.model.SmbSourceEntity
+import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.hippo.ehviewer.Settings
@@ -183,6 +188,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.Path.Companion.toPath
@@ -578,6 +584,12 @@ private fun Modifier.explorerPane(
     }
 }
 
+private data class ExplorerSources(
+    val roots: List<LibraryRootEntity>,
+    val smb: List<SmbSourceEntity>,
+    val webDav: List<WebDavSourceEntity>,
+)
+
 @Composable
 private fun ExplorerPanel(
     navigator: DestinationsNavigator,
@@ -591,6 +603,11 @@ private fun ExplorerPanel(
     onNavigated: () -> Unit,
 ) {
     var showFavorites by rememberSaveable { mutableStateOf(false) }
+    // Keep both panes on the same source snapshot. Empty placeholder lists would
+    // hide saved paths and shift the rows below them as each database query returns.
+    val sources by remember {
+        combine(LocalLibrary.rootsFlow(), SmbRepository.sourcesFlow(), WebDavRepository.sourcesFlow(), ::ExplorerSources)
+    }.collectAsState(initial = null)
     val request = LocalExplorerPanel.current.playlistRequest
     if (request != null) {
         CompositionLocalProvider(LocalExplorerTablet provides tablet) {
@@ -797,6 +814,7 @@ private fun ExplorerPanel(
                     ),
             ) {
                 ExplorerWindowList(
+                    sources = sources,
                     windows = windows,
                     activeId = activeId,
                     navigator = navigator,
@@ -821,6 +839,7 @@ private fun ExplorerPanel(
                         ),
                 ) {
                     ExplorerFavoritesGrid(
+                        sources = sources,
                         navigator = navigator,
                         navTab = navTab,
                         tablet = tablet,
@@ -845,6 +864,7 @@ private fun ExplorerPanel(
 
 @Composable
 private fun ExplorerWindowList(
+    sources: ExplorerSources?,
     windows: List<ExplorerWindows.Window>,
     activeId: Long?,
     navigator: DestinationsNavigator,
@@ -857,9 +877,7 @@ private fun ExplorerWindowList(
     onToggleMode: () -> Unit,
     onNavigated: () -> Unit,
 ) {
-    val roots by LocalLibrary.rootsFlow().collectAsState(initial = emptyList())
-    val smb by SmbRepository.sourcesFlow().collectAsState(initial = emptyList())
-    val webDav by WebDavRepository.sourcesFlow().collectAsState(initial = emptyList())
+    val (roots, smb, webDav) = sources ?: return
     val savedRaw by Settings.savedExplorerPaths.collectAsState()
     val musicPlayer = LocalMusicPlayer.current
     val openMusicFolder = LocalOpenMusicFolder.current
@@ -873,6 +891,14 @@ private fun ExplorerWindowList(
     }
     val savedKeys = remember(saved) { saved.mapTo(mutableSetOf()) { it.key } }
     val viewingBrowser = isBrowserDestination(currentDestination)
+    val listState = rememberLazyListState()
+    val firstId = windows.firstOrNull()?.id ?: 0L
+    var previousFirstId by remember { mutableLongStateOf(firstId) }
+    SideEffect {
+        // New windows have increasing IDs and are prepended. Override the old row anchor only on insertion.
+        if (firstId > previousFirstId) listState.requestScrollToItem(0)
+        previousFirstId = firstId
+    }
     val choosingUpload = UploadTransfers.choosingDestination
     val selectLocal = rememberUploadLocalDestinationPicker(onNavigated)
     val pickLocal = { selectLocal(null, "", "") }
@@ -889,6 +915,7 @@ private fun ExplorerWindowList(
         LocalExplorerTablet provides tablet,
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 top = 8.dp,
@@ -1117,16 +1144,15 @@ private fun ExplorerWindowList(
 
 @Composable
 private fun ExplorerFavoritesGrid(
+    sources: ExplorerSources?,
     navigator: DestinationsNavigator,
     navTab: NavTabWindows.Tab?,
     tablet: Boolean,
     onToggleMode: () -> Unit,
     onNavigated: () -> Unit,
 ) {
-    val roots by LocalLibrary.rootsFlow().collectAsState(initial = emptyList())
-    val smb by SmbRepository.sourcesFlow().collectAsState(initial = emptyList())
-    val webDav by WebDavRepository.sourcesFlow().collectAsState(initial = emptyList())
-    val galleries by LocalLibrary.galleriesFlow().collectAsState(initial = emptyList())
+    val (roots, smb, webDav) = sources ?: return
+    val galleries = remember { LocalLibrary.galleriesFlow() }.collectAsState(initial = null).value ?: return
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val visibleGalleries = remember(galleries) { galleries.hideDuplicateGalleriesPreferMediaStore() }
     val favorites = remember(roots, smb, webDav, visibleGalleries, favoriteKeys) {
@@ -1475,7 +1501,7 @@ private fun isBrowserDestination(currentDestination: Any?): Boolean = when (curr
 private fun openSaved(
     navigator: DestinationsNavigator,
     item: SavedExplorerPaths.Resolved,
-    roots: List<com.ehviewer.core.database.model.LibraryRootEntity>,
+    roots: List<LibraryRootEntity>,
     navTab: NavTabWindows.Tab?,
 ) {
     val fromHistory = navTab.fromHistoryFlag()
@@ -1528,7 +1554,7 @@ private fun openSaved(
 private fun openFavorite(
     navigator: DestinationsNavigator,
     fav: FavoriteBrowseSource,
-    roots: List<com.ehviewer.core.database.model.LibraryRootEntity>,
+    roots: List<LibraryRootEntity>,
     navTab: NavTabWindows.Tab?,
 ) {
     val fromHistory = navTab.fromHistoryFlag()
@@ -1618,7 +1644,7 @@ private fun openFavorite(
 
 private fun DestinationsNavigator.openGalleryFavorite(
     fav: FavoriteBrowseSource.Gallery,
-    roots: List<com.ehviewer.core.database.model.LibraryRootEntity>,
+    roots: List<LibraryRootEntity>,
     navTab: NavTabWindows.Tab?,
 ) {
     val gallery = fav.gallery
@@ -1649,7 +1675,7 @@ private fun DestinationsNavigator.openGalleryFavorite(
 
 private fun openLocalRootWindow(
     navigator: DestinationsNavigator,
-    root: com.ehviewer.core.database.model.LibraryRootEntity,
+    root: LibraryRootEntity,
     navTab: NavTabWindows.Tab?,
 ) {
     val path = LocalLibrary.rootPath(root) ?: return
@@ -1679,7 +1705,7 @@ private fun openLocalRootWindow(
 
 private fun openSmbRoot(
     navigator: DestinationsNavigator,
-    source: com.ehviewer.core.database.model.SmbSourceEntity,
+    source: SmbSourceEntity,
     navTab: NavTabWindows.Tab?,
 ) {
     val fromHistory = navTab.fromHistoryFlag()
@@ -1707,7 +1733,7 @@ private fun openSmbRoot(
 
 private fun openWebDavRoot(
     navigator: DestinationsNavigator,
-    source: com.ehviewer.core.database.model.WebDavSourceEntity,
+    source: WebDavSourceEntity,
     navTab: NavTabWindows.Tab?,
 ) {
     val fromHistory = navTab.fromHistoryFlag()
@@ -1751,9 +1777,9 @@ private fun toggleFavorite(fav: FavoriteBrowseSource) {
 
 private fun windowSourceName(
     window: ExplorerWindows.Window,
-    roots: List<com.ehviewer.core.database.model.LibraryRootEntity>,
-    smb: List<com.ehviewer.core.database.model.SmbSourceEntity>,
-    webDav: List<com.ehviewer.core.database.model.WebDavSourceEntity>,
+    roots: List<LibraryRootEntity>,
+    smb: List<SmbSourceEntity>,
+    webDav: List<WebDavSourceEntity>,
 ): String {
     val live = when (window.kind) {
         ExplorerWindows.Kind.Local ->
