@@ -19,15 +19,18 @@ struct Video {
   AVPacket *packet = av_packet_alloc();
   AVFrame *frame = av_frame_alloc();
   SwsContext *scale = nullptr;
+  // AVI timestamps describe decode slots. Assign those slots in display order
+  // after the decoder reorders B frames, regardless of the video codec.
+  bool avi = false;
   // Packed DivX puts a reference picture and a B-picture in one AVI slot,
   // then a placeholder in the next. The decoder returns pictures in display
   // order but their packet PTS can be swapped. Keep the original time slots.
   std::vector<int64_t> slots;
 
   void accepted(int64_t time) {
-    if (codec->codec_id != AV_CODEC_ID_MPEG4) return;
+    if (!avi && codec->codec_id != AV_CODEC_ID_MPEG4) return;
     // Bound the backlog even when damaged packets produce no picture.
-    if (slots.size() == 16) slots.erase(slots.begin());
+    if (slots.size() == 32) slots.erase(slots.begin());
     slots.insert(std::upper_bound(slots.begin(), slots.end(), time), time);
   }
 
@@ -35,6 +38,7 @@ struct Video {
     if (slots.empty()) return frame->best_effort_timestamp;
     int64_t time = slots.front();
     slots.erase(slots.begin());
+    if (avi) return time;
     int64_t packed = 0;
     if (av_opt_get_int(codec->priv_data, "divx_packed", 0, &packed) == 0 && packed)
       return time;
@@ -67,13 +71,14 @@ struct Video {
 #define VIDEO(type, name) extern "C" JNIEXPORT type JNICALL \
   Java_androidx_media3_decoder_ffmpeg_ExperimentalFfmpegVideoRenderer_##name
 
-VIDEO(jlong, open)(JNIEnv *env, jclass, jstring name, jint width, jint height, jbyteArray extra) {
+VIDEO(jlong, open)(JNIEnv *env, jclass, jstring name, jint width, jint height, jbyteArray extra, jboolean avi) {
   auto chars = env->GetStringUTFChars(name, nullptr);
   if (!chars) return 0;
   auto decoder = avcodec_find_decoder_by_name(chars);
   env->ReleaseStringUTFChars(name, chars);
   if (!decoder || decoder->type != AVMEDIA_TYPE_VIDEO) return 0;
   std::unique_ptr<Video> v(new Video);
+  v->avi = avi;
   auto c = v->codec = avcodec_alloc_context3(decoder);
   if (!c || !v->frame || !v->packet) return 0;
   if (width > 0 && height > 0) {

@@ -149,6 +149,7 @@ internal class LegacyVideoExtractor(
     private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
     private var avchd = false
+    private var avi = false
     private var deferredIndex = false
     private var seekUs = -1L
     private var input: ExtractorInput? = null
@@ -160,6 +161,7 @@ internal class LegacyVideoExtractor(
         if (!input.peekFully(bytes, 0, bytes.size, true)) return false
         if (!FfmpegLibrary.isAvailable()) return false
         if (hasLegacyVideoHeader(bytes)) {
+            avi = ByteBuffer.wrap(bytes).int == 0x52494646
             deferredIndex = deferAviIndex(bytes)
             return true
         }
@@ -297,6 +299,7 @@ internal class LegacyVideoExtractor(
         // AVI stores MPEGLAYER3WAVEFORMAT fields here, not MP3 codec initialization data.
         if (extra.isNotEmpty() && codec != "mp3") format.setInitializationData(listOf(extra))
         if (video) {
+            if (avi) format.setContainerMimeType(MimeTypes.VIDEO_AVI)
             if (codec == "h263") h263Tracks.add(id)
             format.setSampleMimeType("video/x-lv-$codec").setWidth(first).setHeight(second).setPixelWidthHeightRatio(aspect)
         } else {

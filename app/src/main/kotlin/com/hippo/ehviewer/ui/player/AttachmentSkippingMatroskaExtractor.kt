@@ -186,14 +186,26 @@ internal class AttachmentSkippingMatroskaExtractor(
         }
 
         override fun endMasterElement(id: Int) {
-            if (id == TRACK_ENTRY_ID && video < 0) {
-                val entry = getCurrentTrack(id)
-                if (entry.type == C.TRACK_TYPE_VIDEO) video = entry.number.toLong()
-            }
-            if (videoOnly && id == TRACK_ENTRY_ID) {
-                val track = getCurrentTrack(id)
+            if (id != TRACK_ENTRY_ID) return super.endMasterElement(id)
+            val track = getCurrentTrack(id)
+            if (track.type == C.TRACK_TYPE_VIDEO) {
+                if (video < 0) video = track.number.toLong()
+                val headers = track.codecPrivate
+                if (track.codecId == "V_THEORA" && headers != null && FfmpegLibrary.isAvailable()) {
+                    // Media3 drops unknown tracks. Use its opaque VP8 block handling to
+                    // register the track, then restore Theora before Tracks emits formats.
+                    track.codecId = "V_VP8"
+                    super.endMasterElement(id)
+                    track.codecId = "V_THEORA"
+                    track.format = checkNotNull(track.format).buildUpon()
+                        .setSampleMimeType("video/x-lv-theora")
+                        .setInitializationData(listOf(headers))
+                        .build()
+                    return
+                }
+            } else if (videoOnly && !track.codecId.isNullOrEmpty()) {
                 // Unsupported tracks take MatroskaExtractor's block-skip path, before sample parsing.
-                if (track.type != C.TRACK_TYPE_VIDEO && !track.codecId.isNullOrEmpty()) track.codecId = ""
+                track.codecId = ""
             }
             super.endMasterElement(id)
         }

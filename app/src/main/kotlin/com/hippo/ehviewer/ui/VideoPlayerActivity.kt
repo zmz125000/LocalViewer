@@ -1340,7 +1340,13 @@ class VideoPlayerActivity : AppCompatActivity() {
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
-                if (player === exo) ffmpegVideo = decoderName.startsWith("ffmpeg-")
+                if (player !== exo) return
+                ffmpegVideo = decoderName.startsWith("ffmpeg-")
+                Log.d("VideoPlayer", "Decoder=$decoderName fps=${exo.videoFormat?.frameRate}")
+            }
+
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                if (player === exo) Log.w("VideoPlayer", "Dropped $droppedFrames video frames in ${elapsedMs}ms")
             }
         })
         exo.addListener(
