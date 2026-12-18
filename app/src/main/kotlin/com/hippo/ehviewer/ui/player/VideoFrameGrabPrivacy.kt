@@ -1,25 +1,30 @@
 package com.hippo.ehviewer.ui.player
 
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseHiddenRegistry
 import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.HistoryHideMode
-import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NOMEDIA_NAME
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.folderForAbsolutePath
+import com.hippo.ehviewer.library.historyHideMode
+import com.hippo.ehviewer.library.parseHistoryHide
 import java.io.File
-
-private fun BrowseFolderId.isHiddenVideoPath(): Boolean = BrowseManualHidePersist.hasDotHiddenSegment(relativePath) ||
-    BrowseManualHidePersist.isPathHidden(this) ||
-    BrowseHiddenRegistry.isPathHidden(this) ||
-    HistoryHidePersist.effective(this) != HistoryHideMode.Off
 
 internal suspend fun InternalVideoSource.isHiddenForFrameGrab(): Boolean = VideoPathPrivacy().hidden(this)
 
 /** Cache local roots and directory checks only for the lifetime of one menu request. */
 internal class VideoPathPrivacy {
+    private val manual = Settings.browseManualHiddenItems.value
+    private val history = parseHistoryHide(Settings.historyHideFolders.value)
+
+    private fun BrowseFolderId.isHiddenVideoPath(): Boolean = BrowseManualHidePersist.hasDotHiddenSegment(relativePath) ||
+        BrowseManualHidePersist.isPathHidden(this, manual) ||
+        BrowseHiddenRegistry.isPathHidden(this) ||
+        historyHideMode(this, history) != HistoryHideMode.Off
+
     private var localRoots: List<Pair<Long, String>>? = null
     private val noMedia = mutableMapOf<File, Boolean>()
 
