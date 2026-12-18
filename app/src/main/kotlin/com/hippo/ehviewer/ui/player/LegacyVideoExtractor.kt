@@ -345,11 +345,15 @@ internal class LegacyVideoExtractor(
             pendingAvchd.remove(id)
             val initialization = avchdInitializationData(bytes)
             track.format(
-                if (initialization == null || allowsAvcFields(initialization)) fallback else fallback.buildUpon()
-                    .setId("avchd-$id")
-                    .setSampleMimeType(MimeTypes.VIDEO_H264)
-                    .setInitializationData(initialization)
-                    .build(),
+                if (initialization == null || allowsAvcFields(initialization)) {
+                    fallback
+                } else {
+                    fallback.buildUpon()
+                        .setId("avchd-$id")
+                        .setSampleMimeType(MimeTypes.VIDEO_H264)
+                        .setInitializationData(initialization)
+                        .build()
+                },
             )
         }
         val offset = if (id in mp3Tracks) mp3FrameOffset(bytes) else 0

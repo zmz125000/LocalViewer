@@ -102,7 +102,7 @@ fun PagerViewer(
         }
     }
     val doubleTapListener = remember(isRtl, navigator, onPrevFolder, onNextFolder, onBack) {
-        doubleTapAction(
+        GalleryDoubleTap(
             isRtl = isRtl,
             getViewportSize = {
                 // Prefer live pager viewport; fall back to last known layoutSize
@@ -376,8 +376,7 @@ private fun DualPageContainer(
                     detectTapGestures(
                         onLongPress = if (hasLongClick) ({ currentFallbackLongClick?.invoke(it) }) else null,
                         onTap = {
-                            fastPair?.confirmClick()
-                            currentOnTap(null, it)
+                            if (fastPair == null) currentOnTap(null, it) else fastPair.confirmClick { currentOnTap(null, it) }
                         },
                     )
                 },
@@ -582,8 +581,7 @@ private fun PageContainer(
                     detectTapGestures(
                         onLongPress = if (hasLongClick) ({ currentFallbackLongClick?.invoke(it) }) else null,
                         onTap = {
-                            fastPair?.confirmClick()
-                            currentOnTap(null, it)
+                            if (fastPair == null) currentOnTap(null, it) else fastPair.confirmClick { currentOnTap(null, it) }
                         },
                     )
                 },

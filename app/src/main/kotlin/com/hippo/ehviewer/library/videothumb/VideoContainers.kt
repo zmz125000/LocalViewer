@@ -12,7 +12,9 @@ internal fun deferAviIndex(header: ByteArray): Boolean {
     val data = ByteBuffer.wrap(header)
     if (data.getInt(0) != 0x52494646 || data.getInt(8) != 0x41564920 ||
         data.getInt(20) != 0x6864726c || data.getInt(24) != 0x61766968
-    ) return false
+    ) {
+        return false
+    }
     data.order(ByteOrder.LITTLE_ENDIAN)
     val flags = data.getInt(44)
     // AVIF_MUSTUSEINDEX and non-interleaved files require the index for playback.

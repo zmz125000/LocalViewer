@@ -118,5 +118,4 @@ object InternalVideoPlaylistRegistry {
     }
 }
 
-internal fun shouldShowFilenameToast(minutes: Int, durationMs: Long): Boolean =
-    minutes == -1 || (minutes > 0 && durationMs >= minutes * 60_000L)
+internal fun shouldShowFilenameToast(minutes: Int, durationMs: Long): Boolean = minutes == -1 || (minutes > 0 && durationMs >= minutes * 60_000L)

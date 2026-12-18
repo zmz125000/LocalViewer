@@ -34,7 +34,9 @@ internal suspend fun <T : Any> scanMusicTags(
             while (true) {
                 delay(MUSIC_BATCH_MS)
                 val batch = synchronized(results) {
-                    if (completed == published || completed == count) null else {
+                    if (completed == published || completed == count) {
+                        null
+                    } else {
                         published = completed
                         buildMap<Int, T> { results.forEachIndexed { i, item -> if (item != null) put(i, item) } }
                     }
