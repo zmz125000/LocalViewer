@@ -8,7 +8,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 
-internal data class Chapter(val uid: UUID?, val startMs: Long, val endMs: Long)
+internal data class Chapter(val uid: UUID?, val startMs: Long, val endMs: Long, val name: String = "", val hidden: Boolean = false)
 
 private fun ByteArray.uid(at: Int, length: Long) = if (length == 16L) UUID(Ebml.uint(this, at, 8), Ebml.uint(this, at + 8, 8)) else null
 
@@ -67,8 +67,14 @@ internal class ChapterIndex(private val source: ArchiveByteSource) {
         return null
     }
 
-    fun ordered(): List<Chapter> {
-        val data = element(0x1043a770) ?: return emptyList()
+    private val chapterData by lazy { element(0x1043a770) }
+
+    fun ordered() = edition(true)
+
+    fun markers() = edition(false).filterNot { it.hidden }.map { VideoChapter(it.startMs, it.name) }.distinctBy { it.startMs }.sortedBy { it.startMs }
+
+    private fun edition(requireOrdered: Boolean): List<Chapter> {
+        val data = chapterData ?: return emptyList()
         Ebml.children(data, 0, data.size) { id, at, length ->
             if (id != 0x45b9L) return@children
             var ordered = false
@@ -80,20 +86,26 @@ internal class ChapterIndex(private val source: ArchiveByteSource) {
                 var start = -1L
                 var end = -1L
                 var enabled = true
+                var hidden = false
+                var name = ""
                 Ebml.children(data, p, p + n.toInt()) { field, i, len ->
                     when (field) {
                         0x6e67L -> uid = data.uid(i, len) ?: return emptyList()
+                        0x98L -> hidden = Ebml.uint(data, i, len) != 0L
+                        0x80L -> Ebml.children(data, i, i + len.toInt()) { tag, text, size ->
+                            if (tag == 0x85L && name.isBlank()) name = data.decodeToString(text, text + size.toInt()).trim()
+                        }
                         0x91L -> start = Ebml.uint(data, i, len)
                         0x92L -> end = Ebml.uint(data, i, len)
                         0x4598L -> enabled = Ebml.uint(data, i, len) != 0L
                     }
                 }
-                if (enabled && start >= 0 && end > start && end / 1000000 > start / 1000000) {
+                if (enabled && start >= 0 && (!requireOrdered || end / 1000000 > start / 1000000)) {
                     if (chapters.size >= 512) return emptyList()
-                    chapters += Chapter(uid, start / 1000000, end / 1000000)
+                    chapters += Chapter(uid, start / 1000000, end / 1000000, name, hidden)
                 }
             }
-            if (ordered) return chapters
+            if (ordered == requireOrdered) return chapters
         }
         return emptyList()
     }
@@ -107,14 +119,17 @@ private inline fun <T> probeChapter(block: () -> T): T? = try {
     null
 }
 
-internal suspend fun InternalVideoSource.orderedVideo(): PreparedInternalVideo? = withIOContext {
+internal suspend fun InternalVideoSource.orderedVideo(onMarkers: (List<VideoChapter>) -> Unit): PreparedInternalVideo? = withIOContext {
     val current = this@orderedVideo
     val track = current.discTrack()
     val (chapters, own, size) = probeChapter {
         track.open(readahead = false).use {
             val index = ChapterIndex(it)
             val chapters = index.ordered()
-            if (chapters.isEmpty()) return@use null
+            if (chapters.isEmpty()) {
+                onMarkers(index.markers())
+                return@use null
+            }
             Triple(chapters, index.uid(), it.size)
         }
     } ?: return@withIOContext null
@@ -153,6 +168,12 @@ internal suspend fun InternalVideoSource.orderedVideo(): PreparedInternalVideo? 
         }
         VideoSpan(base, file.range.length, chapter.endMs - chapter.startMs, chapter.startMs)
     }
-    val title = DiscTitle(current.displayName, spans.sumOf { it.durationMs }, parts, spans = spans)
+    var elapsed = 0L
+    val markers = chapters.mapNotNull { chapter ->
+        val start = elapsed
+        elapsed += chapter.endMs - chapter.startMs
+        if (chapter.hidden) null else VideoChapter(start, chapter.name)
+    }
+    val title = DiscTitle(current.displayName, elapsed, parts, spans = spans, chapters = markers)
     DiscPlaylist(listOf(title)) { tracks.getValue(it).open(sticky = true, readahead = false) }.prepare(0)
 }

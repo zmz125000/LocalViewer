@@ -191,4 +191,5 @@
     <string name="backup_source_conflict">A saved source ID belongs to another location. Restore sources to a fresh installation.</string>
     <string name="backup_failed">Backup operation failed. Check the file, key and available storage.</string>
     <string name="backup_done">Import complete. Restart the app and grant access to local folders and device media again.</string>
+    <string name="video_chapter_number">Chapter %1$d</string>
 </resources>

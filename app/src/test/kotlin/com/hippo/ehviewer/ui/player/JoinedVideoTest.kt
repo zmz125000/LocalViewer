@@ -9,10 +9,20 @@ import org.junit.Test
 
 class JoinedVideoTest {
     @Test
+    fun adjacentChaptersStopAtFileBoundaries() {
+        val markers = listOf(VideoChapter(0), VideoChapter(2000), VideoChapter(4000))
+        assertEquals(null, markers.adjacentChapter(100, -1))
+        assertEquals(markers.first(), markers.adjacentChapter(2000, -1))
+        assertEquals(markers.last(), markers.adjacentChapter(3999, 1))
+        assertEquals(null, markers.adjacentChapter(4000, 1))
+    }
+
+    @Test
     fun dvdClockResetsSplitTheDemuxerButPreserveTheTitleDuration() {
         val data = ByteBuffer.allocate(4096)
         data.put("DVDVIDEO-VTS".toByteArray()).putInt(204, 1)
         data.putShort(2048, 1).put(2056, 0x81.toByte()).putInt(2060, 16)
+        data.put(2066, 2).putShort(2064 + 230, 310).put(2374, 1).put(2375, 3)
         data.put(2067, 3).putInt(2068, 0x013909c0).putShort(2064 + 232, 236)
         for (i in 0..2) {
             val pos = 2300 + 24 * i
@@ -22,6 +32,7 @@ class JoinedVideoTest {
         }
         val title = dvdTitles("VTS_01", data.array()) { listOf(DiscPart(it, DiscExtent(0, 4096))) }.single()
         assertEquals(5949000L, title.durationMs)
+        assertEquals(listOf(0L, 3201033L), title.chapters.map { it.startMs })
         assertEquals(listOf(VideoSpan(0, 2048, 454033), VideoSpan(2048, 4096, 5494967)), title.spans)
     }
 
@@ -36,6 +47,8 @@ class JoinedVideoTest {
         val uid = ByteArray(16) { 1 }
         val atom = element(0xb6, element(0x91, number(200000000)) + element(0x92, number(900000000)) + element(0x6e67, uid))
         val edition = element(0x45b9, element(0x45dd, byteArrayOf(1)) + atom + atom)
+        val display = element(0x80, element(0x85, "Opening".toByteArray()))
+        val ordinary = element(0x45b9, element(0xb6, element(0x91, number(138000000)) + display))
         val head = element(0x114d9b74, seek(0x1549a966, 64) + seek(0x1043a770, 18000))
         val temp = File.createTempFile("ordered", ".mkv")
         try {
@@ -46,12 +59,13 @@ class JoinedVideoTest {
             bytes.position(base + 64)
             bytes.put(element(0x1549a966, element(0x73a4, uid)))
             bytes.position(base + 18000)
-            bytes.put(element(0x1043a770, edition))
+            bytes.put(element(0x1043a770, ordinary + edition))
             temp.writeBytes(bytes.array())
             FileArchiveByteSource(temp).use {
                 val index = ChapterIndex(it)
                 val id = UUID(0x0101010101010101, 0x0101010101010101)
                 assertEquals(id, index.uid())
+                assertEquals(listOf(VideoChapter(138, "Opening")), index.markers())
                 assertEquals(List(2) { Chapter(id, 200, 900) }, index.ordered())
             }
         } finally {

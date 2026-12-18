@@ -19,7 +19,7 @@ internal data class DiscPart(val file: String, val range: DiscExtent)
 internal data class VideoSpan(val offset: Long, val length: Long, val durationMs: Long, val clipStartMs: Long? = null)
 
 @kotlinx.serialization.Serializable
-internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList(), val listName: String = name) {
+internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList(), val listName: String = name, val chapters: List<VideoChapter> = emptyList()) {
     val byteSize get() = parts.sumOf { it.range.length }
     val label get() = when {
         durationMs > 0 -> String.format(Locale.ROOT, "%s · %d:%02d:%02d", listName, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
@@ -135,6 +135,15 @@ internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<
         if (b.byte(descriptor) and 128 == 0) continue
         val pgc = chains + b.getInt(descriptor + 4)
         val cells = pgc + b.word(pgc + 232)
+        val map = b.word(pgc + 230)
+        val programs = b.byte(pgc + 2)
+        val starts = if (map >= 236 && pgc + map + programs <= bytes.size) {
+            List(programs) { b.byte(pgc + map + it) - 1 }.toSet()
+        } else {
+            emptySet()
+        }
+        val chapters = mutableListOf<VideoChapter>()
+        var elapsed = 0L
         val parts = mutableListOf<DiscPart>()
         val spans = mutableListOf<VideoSpan>()
         var offset = 0L
@@ -157,7 +166,9 @@ internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<
                 break
             }
             // Only split at STC resets. Seamless cells may depend on the preceding GOP.
+            if (cell in starts) chapters += VideoChapter(elapsed)
             val duration = b.dvdTimeMs(p + 4)
+            elapsed += duration
             val length = end - start
             if (spans.isEmpty() || b.byte(p) and 2 != 0) {
                 spans += VideoSpan(offset, length, duration)
@@ -189,7 +200,7 @@ internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<
         } else {
             emptyList()
         }
-        add(DiscTitle(parts.first().file.substringAfterLast('/'), ms, parts, subtitles = dvdSubtitles(b, pgc), spans = timeline))
+        add(DiscTitle(parts.first().file.substringAfterLast('/'), ms, parts, subtitles = dvdSubtitles(b, pgc), spans = timeline, chapters = chapters.distinctBy { it.startMs }))
     }
 }
 

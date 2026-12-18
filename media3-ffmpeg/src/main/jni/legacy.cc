@@ -282,3 +282,29 @@ THUMB(jintArray, decodePacket)(JNIEnv *env, jobject, jlong handle, jint edge) {
 THUMB(void, close)(JNIEnv *, jobject, jlong handle) {
   delete reinterpret_cast<Legacy *>(handle);
 }
+
+// Header-only probe. MOV handles both Nero chpl and QuickTime chapter tracks.
+extern "C" JNIEXPORT void JNICALL
+Java_com_hippo_ehviewer_ui_player_ContainerChapters_probe(JNIEnv *env, jobject source, jlong size) {
+  Legacy l;
+  l.env = env;
+  l.source = source;
+  l.size = size;
+  if (!l.openInput(true)) return;
+  auto add = env->GetMethodID(env->GetObjectClass(source), "add", "(J[B)V");
+  if (!add) return;
+  for (unsigned i = 0; i < l.format->nb_chapters && i < 4096; ++i) {
+    auto c = l.format->chapters[i];
+    if (c->start < 0 || c->time_base.den <= 0) continue;
+    auto ms = av_rescale_q(c->start, c->time_base, AVRational{1, 1000});
+    auto title = av_dict_get(c->metadata, "title", nullptr, 0);
+    const char *text = title ? title->value : "";
+    auto n = static_cast<jsize>(strnlen(text, 4096));
+    auto bytes = env->NewByteArray(n);
+    if (!bytes) return;
+    env->SetByteArrayRegion(bytes, 0, n, reinterpret_cast<const jbyte *>(text));
+    env->CallVoidMethod(source, add, static_cast<jlong>(ms), bytes);
+    env->DeleteLocalRef(bytes);
+    if (env->ExceptionCheck()) return;
+  }
+}
