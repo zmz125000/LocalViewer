@@ -37,12 +37,14 @@ import com.hippo.ehviewer.ui.DefaultVideoPlayer
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.LibraryScreenDestination
 import com.hippo.ehviewer.ui.main.NavigationIcon
+import com.hippo.ehviewer.ui.player.videoResumeOptions
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.ui.theme.ThemeSelectorRequest
 import com.hippo.ehviewer.ui.tools.awaitSelectItem
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import me.zhanghai.compose.preference.DropdownListPreference
 import moe.tarsin.snackbar
 
 /**
@@ -341,16 +343,15 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                         state = Settings.media3SkipUnsupportedFormats.asMutableState(),
                     )
                     val playbackResume = Settings.media3PlaybackResume.asMutableState()
-                    val resumeEntries = stringArrayResource(id = com.hippo.ehviewer.R.array.media3_playback_resume_entries)
-                    val resumeValues = integerArrayResource(id = com.hippo.ehviewer.R.array.media3_playback_resume_values)
-                    val resumeIndex = resumeValues.indexOf(playbackResume.value).let { if (it >= 0) it else 0 }
-                    val resumeLabel = resumeEntries.getOrElse(resumeIndex) { resumeEntries.firstOrNull().orEmpty() }
-                    SimpleMenuPreferenceInt(
-                        title = stringResource(id = R.string.settings_media3_playback_resume),
-                        summary = stringResource(id = R.string.settings_media3_playback_resume_summary, resumeLabel),
-                        entry = com.hippo.ehviewer.R.array.media3_playback_resume_entries,
-                        entryValueRes = com.hippo.ehviewer.R.array.media3_playback_resume_values,
+                    val resumeOptions = context.videoResumeOptions()
+                    DropdownListPreference(
                         state = playbackResume,
+                        items = resumeOptions,
+                        title = { Text(stringResource(R.string.settings_media3_playback_resume)) },
+                        summary = {
+                            val label = resumeOptions[playbackResume.value] ?: resumeOptions.values.first()
+                            Text(stringResource(R.string.settings_media3_playback_resume_summary, label))
+                        },
                     )
                 }
             }
