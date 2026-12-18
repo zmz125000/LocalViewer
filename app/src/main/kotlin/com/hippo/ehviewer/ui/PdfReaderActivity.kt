@@ -216,6 +216,7 @@ import com.hippo.ehviewer.ui.reader.isWebtoonDualMode
 import com.hippo.ehviewer.ui.reader.isWebtoonHorizontalMode
 import com.hippo.ehviewer.ui.reader.keyEventHandler
 import com.hippo.ehviewer.ui.reader.readerDrawScaleProvider
+import com.hippo.ehviewer.ui.reader.readerFastTaps
 import com.hippo.ehviewer.ui.reader.readerKeepScreenOn
 import com.hippo.ehviewer.ui.reader.readerMouseWheelList
 import com.hippo.ehviewer.ui.reader.readerMouseWheelPages
@@ -2543,6 +2544,7 @@ private fun PdfReaderScreen(
                     val webtoonPressHoldZoom = rememberPressHoldZoom(zoomableState)
                     val viewerModifier = Modifier
                         .fillMaxSize()
+                        .readerFastTaps(taps)
                         .onSizeChanged { size ->
                             if (size != viewportPx) viewportPx = size
                         }

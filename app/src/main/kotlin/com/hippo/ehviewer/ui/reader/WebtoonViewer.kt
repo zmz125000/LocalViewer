@@ -170,6 +170,7 @@ fun WebtoonViewer(
     }
 
     val listModifier = modifier
+        .readerFastTaps(taps)
         .onGloballyPositioned { viewportBoundsInRoot = it.boundsInRoot() }
         .onSizeChanged { size ->
             if (size != viewportPx) viewportPx = size

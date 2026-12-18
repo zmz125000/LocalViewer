@@ -1,8 +1,12 @@
 package com.hippo.ehviewer.ui.reader
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -17,30 +21,28 @@ import me.saket.telephoto.zoomable.zoomable
 // The first tap can change the page. Keep the pair in the viewer, above individual page slots.
 internal class FastTapPair {
     private var firstUp: Long? = null
-    private var second = false
-    private var up = 0L
+    private var pendingUp: Long? = null
 
-    fun down(time: Long, minimum: Long, timeout: Long) {
-        second = firstUp?.let { time - it in minimum until timeout } == true
+    fun down(time: Long, minimum: Long, timeout: Long): Boolean {
+        val previous = firstUp
         firstUp = null
+        pendingUp = null
+        return previous != null && time - previous in minimum until timeout
     }
 
     fun released(time: Long) {
-        up = time
+        pendingUp = time
     }
 
-    // Only a confirmed Telephoto click can start or complete a pair.
-    fun click(): Boolean {
-        val double = second
-        second = false
-        if (!double) firstUp = up
-        return double
+    // Arm only after the page actually accepted the first tap.
+    fun confirmClick() {
+        firstUp = pendingUp
     }
 }
 
 internal class ReaderTaps(
     val listener: DoubleClickToZoomListener?,
-    val gallery: GalleryDoubleTap,
+    val gallery: State<GalleryDoubleTap>,
     val pair: FastTapPair?,
 )
 
@@ -54,7 +56,35 @@ internal fun rememberReaderTaps(gallery: GalleryDoubleTap): ReaderTaps {
         Settings.DOUBLE_TAP_GALLERY -> gallery
         else -> null
     }
-    return ReaderTaps(listener, gallery, pair)
+    return ReaderTaps(listener, rememberUpdatedState(gallery), pair)
+}
+
+// The outgoing page can disappear between the second down and up. Recognize that tap
+// in viewport coordinates before the pager or an animated page can consume it.
+internal fun Modifier.readerFastTaps(taps: ReaderTaps): Modifier {
+    val pair = taps.pair ?: return this
+    return pointerInput(pair) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val second = pair.down(down.uptimeMillis, viewConfiguration.doubleTapMinTimeMillis, viewConfiguration.doubleTapTimeoutMillis)
+            val hold = viewConfiguration.longPressTimeoutMillis
+            val limit = if (pressHoldZoomFactor(Settings.pressHoldZoom.value) > 0f) pressHoldZoomTimeoutMillis(hold) else hold
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                if (change.id != down.id || change.uptimeMillis - down.uptimeMillis >= limit) break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                if (!change.pressed) {
+                    if (second) {
+                        change.consume()
+                        taps.gallery.value.navigate(down.position)
+                    } else {
+                        pair.released(change.uptimeMillis)
+                    }
+                    break
+                }
+            }
+        }
+    }
 }
 
 internal fun Modifier.readerZoomable(
@@ -68,23 +98,12 @@ internal fun Modifier.readerZoomable(
     if (pair == null) {
         return zoomable(state, gestures, onClick, onLongClick, onDoubleClick = taps.listener)
     }
-    // Observe event times without consuming touch. Telephoto still handles pan, pinch and long press.
-    return pointerInput(pair) {
-        awaitPointerEventScope {
-            while (true) {
-                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: continue
-                if (change.pressed && !change.previousPressed) {
-                    pair.down(change.uptimeMillis, viewConfiguration.doubleTapMinTimeMillis, viewConfiguration.doubleTapTimeoutMillis)
-                } else if (!change.pressed && change.previousPressed) {
-                    pair.released(change.uptimeMillis)
-                }
-            }
-        }
-    }.zoomable(
+    return zoomable(
         state = state,
         gestures = gestures,
-        onClick = { offset ->
-            if (pair.click()) taps.gallery.navigate(offset) else onClick(offset)
+        onClick = {
+            pair.confirmClick()
+            onClick(it)
         },
         onLongClick = onLongClick,
         onDoubleClick = null,

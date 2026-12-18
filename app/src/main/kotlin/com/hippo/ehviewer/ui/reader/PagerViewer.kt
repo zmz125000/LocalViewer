@@ -182,7 +182,7 @@ fun PagerViewer(
         content()
     }
     Box(
-        modifier = modifier.readerDiscretePageSwipes(
+        modifier = modifier.readerFastTaps(taps).readerDiscretePageSwipes(
             enabled = canScroll && (slideshow || transitionModifier.type != 0),
             vertical = isVertical,
             rtl = isRtl,
@@ -364,6 +364,7 @@ private fun DualPageContainer(
     }
 
     val currentOnTap by rememberUpdatedState(onTap)
+    val fastPair = taps.pair
     val pressHoldZoom = rememberPressHoldZoom(zoomableState, onFallbackLongClick = onLongClick)
     val hasLongClick = pressHoldZoom.onLongClick != null
     val currentFallbackLongClick by rememberUpdatedState(pressHoldZoom.onLongClick)
@@ -371,10 +372,13 @@ private fun DualPageContainer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(hasLongClick) {
+                .pointerInput(hasLongClick, fastPair) {
                     detectTapGestures(
                         onLongPress = if (hasLongClick) ({ currentFallbackLongClick?.invoke(it) }) else null,
-                        onTap = { currentOnTap(null, it) },
+                        onTap = {
+                            fastPair?.confirmClick()
+                            currentOnTap(null, it)
+                        },
                     )
                 },
             contentAlignment = Alignment.Center,
@@ -563,6 +567,7 @@ private fun PageContainer(
         }
     }
     val currentOnTap by rememberUpdatedState(onTap)
+    val fastPair = taps.pair
     val pressHoldZoom = rememberPressHoldZoom(zoomableState, onFallbackLongClick = onLongClick)
     val hasLongClick = pressHoldZoom.onLongClick != null
     val currentFallbackLongClick by rememberUpdatedState(pressHoldZoom.onLongClick)
@@ -573,10 +578,13 @@ private fun PageContainer(
                 pageLoader = pageLoader,
                 contentScale = ContentScale.Inside,
                 viewportSize = layoutSize,
-                modifier = Modifier.pointerInput(hasLongClick) {
+                modifier = Modifier.pointerInput(hasLongClick, fastPair) {
                     detectTapGestures(
                         onLongPress = if (hasLongClick) ({ currentFallbackLongClick?.invoke(it) }) else null,
-                        onTap = { currentOnTap(null, it) },
+                        onTap = {
+                            fastPair?.confirmClick()
+                            currentOnTap(null, it)
+                        },
                     )
                 },
                 contentModifier = pressHoldZoom.releaseModifier.readerZoomable(

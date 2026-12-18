@@ -1157,7 +1157,7 @@ object Settings : DataStorePreferences(null) {
     const val DOUBLE_TAP_ZOOM = 1
     const val DOUBLE_TAP_GALLERY = 2
     val readerDoubleTapAction = intPref("reader_double_tap_action", DOUBLE_TAP_GALLERY)
-    val readerFastTap = boolPref("reader_fast_tap", false)
+    val readerFastTap = boolPref("reader_fast_tap", true)
 
     /**
      * Fit-rotate mode: 0=off, 1=CW, 2=CCW ([eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode]).

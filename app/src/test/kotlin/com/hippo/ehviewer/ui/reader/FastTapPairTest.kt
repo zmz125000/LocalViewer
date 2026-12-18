@@ -8,9 +8,10 @@ class FastTapPairTest {
     private val pair = FastTapPair()
 
     private fun tap(down: Long, up: Long): Boolean {
-        pair.down(down, minimum = 40, timeout = 300)
+        if (pair.down(down, minimum = 40, timeout = 300)) return true
         pair.released(up)
-        return pair.click()
+        pair.confirmClick()
+        return false
     }
 
     @Test
@@ -18,6 +19,14 @@ class FastTapPairTest {
         assertFalse(tap(0, 50))
         assertTrue(tap(90, 140))
         assertFalse(tap(200, 260))
+    }
+
+    @Test
+    fun secondTapNeedsNoClickFromReplacementPage() {
+        assertFalse(tap(0, 50))
+        assertTrue(pair.down(150, minimum = 40, timeout = 300))
+        // No page click callback during the transition.
+        assertFalse(tap(230, 280))
     }
 
     @Test
