@@ -30,7 +30,7 @@ internal object BackupArchive {
         }
     }
 
-    private val names = listOf("history", "sources", "settings", "easytier", "openlist", "cloudKey", "cloudSources")
+    private val names = listOf("history", "sources", "settings", "easytier", "openlist", "cloudKey", "cloudSources", "alist")
 
     fun write(directory: File, output: OutputStream): String {
         val key = newKey()

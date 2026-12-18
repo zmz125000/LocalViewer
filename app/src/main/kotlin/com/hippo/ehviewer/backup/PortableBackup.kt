@@ -9,6 +9,7 @@ import androidx.room.useWriterConnection
 import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.database.model.SmbSourceEntity
 import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.localLibraryDb
@@ -28,7 +29,14 @@ import splitties.init.appCtx
 internal object PortableBackup {
     private val lock = Mutex()
     private val db get() = localLibraryDb
-    private val cloudDb get() = File(appCtx.filesDir, "openlist/data.db")
+    private fun cloudDb(name: String) = File(appCtx.filesDir, "$name/data.db")
+
+    // Keep AList snapshots in their original directory for OpenList's first-run migration.
+    private fun cloudPart(): String? {
+        val order = if (BuildConfig.RELEASE_CHANNEL == "alist") listOf("alist", "openlist") else listOf("openlist", "alist")
+        return order.firstOrNull { cloudDb(it).isFile }
+    }
+
     private val cloudSecrets by lazy { KeystoreSecretStore("alist_secrets_ks", "localviewer_alist_aes") }
     private val proxy get() = appCtx.getSharedPreferences("easytier_preferences", Context.MODE_PRIVATE)
     private const val TOML = "toml_config_string"
@@ -38,7 +46,7 @@ internal object PortableBackup {
         add("sources")
         add("settings")
         if (proxy.contains(TOML)) add("easytier")
-        if (cloudDb.isFile) add("openlist")
+        cloudPart()?.let { add(it) }
     }
 
     private suspend fun <T> staged(block: suspend (File) -> T) = withContext(Dispatchers.IO) {
@@ -60,14 +68,14 @@ internal object PortableBackup {
         if ("settings" in selected) File(dir, "settings").outputStream().use { Settings.exportPreferences(it) }
         if ("sources" in selected) File(dir, "sources").writeText(sourceData().toString())
         if ("easytier" in selected) File(dir, "easytier").writeText(requireNotNull(proxy.getString(TOML, null)))
-        if ("openlist" in selected) {
+        selected.firstOrNull { it == "openlist" || it == "alist" }?.let { name ->
             val key = cloudSecrets.get(2L)
             require(key.isNotEmpty())
             File(dir, "cloudKey").writeText(key)
             File(dir, "cloudSources").writeText(davData(true).toString())
             // The embedded server can retain a WAL even after its HTTP listener stops.
-            SQLiteDatabase.openDatabase(cloudDb.path, null, SQLiteDatabase.OPEN_READWRITE).use {
-                it.execSQL("VACUUM INTO ?", arrayOf(File(dir, "openlist").path))
+            SQLiteDatabase.openDatabase(cloudDb(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("VACUUM INTO ?", arrayOf(File(dir, name).path))
             }
         }
         requireNotNull(appCtx.contentResolver.openOutputStream(uri, "wt")).use { BackupArchive.write(dir, it) }
@@ -99,8 +107,9 @@ internal object PortableBackup {
         requireNotNull(appCtx.contentResolver.openInputStream(uri)).use { BackupArchive.read(dir, it, key) }
         fun part(name: String) = File(dir, name).takeIf { it.isFile }
         val prefs = part("settings")?.inputStream()?.use { PreferencesFileSerializer.readFrom(it) }
-        val cloud = part("openlist")
-        if (cloud != null && cloudDb.exists()) throw ExistingCloudDatabase()
+        val cloud = listOfNotNull(part("openlist"), part("alist")).also { require(it.size <= 1) }.singleOrNull()
+        if (cloud != null && cloudPart() != null) throw ExistingCloudDatabase()
+        if (cloud?.name == "openlist" && BuildConfig.RELEASE_CHANNEL == "alist") throw UnsupportedCloudDatabase()
         val secret = cloud?.let {
             requireNotNull(part("cloudKey")).readText().also { require(java.util.Base64.getDecoder().decode(it).size == 32) }
         }
@@ -138,6 +147,7 @@ internal object PortableBackup {
         smb.forEach { (item, password) -> SmbPasswordStore.set(item.id, password) }
         dav.forEach { (item, password) -> if (item.alistStorageId == null) WebDavPasswordStore.set(item.id, password) }
         if (cloud != null) {
+            val cloudDb = cloudDb(cloud.name)
             cloudDb.parentFile?.mkdirs()
             check(!cloudDb.exists())
             cloudSecrets.restoreKey(2L, requireNotNull(secret))
@@ -148,6 +158,7 @@ internal object PortableBackup {
         if (prefs != null) Settings.restorePreferences(prefs)
     }
 
+    class UnsupportedCloudDatabase : Exception()
     class ExistingCloudDatabase : Exception()
     class SourceConflict : Exception()
 }

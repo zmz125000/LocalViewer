@@ -58,6 +58,7 @@ internal fun BackupPreferences() {
                 throw e
             } catch (e: Exception) {
                 message = when (e) {
+                    is PortableBackup.UnsupportedCloudDatabase -> R.string.backup_cloud_incompatible
                     is PortableBackup.ExistingCloudDatabase -> R.string.backup_cloud_exists
                     is PortableBackup.SourceConflict -> R.string.backup_source_conflict
                     else -> R.string.backup_failed
@@ -100,6 +101,7 @@ internal fun BackupPreferences() {
                                     "settings" -> stringResource(Strings.string.settings)
                                     "history" -> stringResource(R.string.backup_records)
                                     "easytier" -> "EasyTier"
+                                    "alist" -> "AList"
                                     else -> "OpenList"
                                 },
                             )

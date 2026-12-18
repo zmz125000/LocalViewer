@@ -188,7 +188,8 @@
     <string name="backup_saved">I saved the key</string>
     <string name="backup_restore_notice">Only import your own trusted backup. Paste the key to restore all included items. Matching settings and credentials will be replaced.</string>
     <string name="backup_legacy">Import an older .db file without a key</string>
-    <string name="backup_cloud_exists">OpenList already has a database. Restore to a fresh installation before starting OpenList.</string>
+    <string name="backup_cloud_incompatible">Use an OpenList build to restore an OpenList database.</string>
+    <string name="backup_cloud_exists">A cloud database already exists. Restore to a fresh installation before starting cloud storage.</string>
     <string name="backup_source_conflict">A saved source ID belongs to another location. Restore sources to a fresh installation.</string>
     <string name="backup_failed">Backup operation failed. Check the file, key and available storage.</string>
     <string name="backup_done">Import complete. Restart the app and grant access to local folders and device media again.</string>

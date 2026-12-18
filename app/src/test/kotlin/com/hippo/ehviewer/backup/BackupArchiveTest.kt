@@ -16,12 +16,13 @@ class BackupArchiveTest {
             File(dir, "history").writeBytes(content)
             File(dir, "settings").writeBytes(byteArrayOf())
             File(dir, "openlist").writeBytes(content)
+            File(dir, "alist").writeBytes(content.reversedArray())
             val out = ByteArrayOutputStream()
             val key = BackupArchive.write(dir, out)
             val encoded = out.toByteArray()
             val target = File(dir, "out").apply { mkdir() }
             BackupArchive.read(target, encoded.inputStream(), key)
-            listOf("history", "settings", "openlist").forEach {
+            listOf("history", "settings", "openlist", "alist").forEach {
                 assertArrayEquals(File(dir, it).readBytes(), File(target, it).readBytes())
             }
             fun reject(bytes: ByteArray, password: String = key) {
