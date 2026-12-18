@@ -42,10 +42,13 @@ import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_VIDEO
 import com.hippo.ehviewer.library.HistoryHidePersist
+import com.hippo.ehviewer.library.LOCAL_BROWSE_TOKEN
 import com.hippo.ehviewer.library.LOCAL_FILE_TOKEN
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.RemovableHistory
+import com.hippo.ehviewer.library.SMB_BROWSE_TOKEN
 import com.hippo.ehviewer.library.SMB_FILE_TOKEN
+import com.hippo.ehviewer.library.WEBDAV_BROWSE_TOKEN
 import com.hippo.ehviewer.library.WEBDAV_FILE_TOKEN
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -255,6 +258,13 @@ object EhDB {
 
     val historyLazyList
         get() = db.historyDao().joinListLazy()
+
+    private val folderTokens = listOf(LOCAL_BROWSE_TOKEN, SMB_BROWSE_TOKEN, WEBDAV_BROWSE_TOKEN)
+
+    internal val historyFolderPins
+        get() = db.historyDao().folderPins(folderTokens)
+
+    internal suspend fun historyFiles(limit: Int, offset: Int) = db.historyDao().historyFiles(folderTokens, limit, offset)
 
     private val fileTokens = listOf(LOCAL_FILE_TOKEN, SMB_FILE_TOKEN, WEBDAV_FILE_TOKEN)
 

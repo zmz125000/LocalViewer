@@ -34,12 +34,14 @@ import androidx.compose.material3.fork.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -52,14 +54,12 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewModelScope
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_ARCHIVE
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.ehviewer.core.ui.icons.EhIcons
 import com.ehviewer.core.ui.icons.big.History
-import com.ehviewer.core.ui.util.rememberInVM
 import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.withIOContext
@@ -96,8 +96,15 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.tarsin.snackbar
@@ -116,8 +123,8 @@ internal fun rememberHiddenHistoryIndicators(rows: List<GalleryEntity>): Set<Lon
     return hidden
 }
 
-internal fun visibleHistoryRows() = combine(
-    RemovableHistory.visibleRowsFlow(),
+private fun visibleHistoryRows(rows: List<GalleryEntity>) = combine(
+    RemovableHistory.connectedRowsFlow(flowOf(rows)),
     Settings.historyHideFolders.valueFlow(),
     Settings.hiddenFileHistoryMode.valueFlow(),
     EhDB.hiddenHistoryGidsFlow,
@@ -126,6 +133,27 @@ internal fun visibleHistoryRows() = combine(
     val filterHidden = mode != Settings.HIDDEN_FILE_HISTORY_SHOW
     val afterHiddenFlag = if (filterHidden && hiddenGids.isNotEmpty()) rows.filterNot { it.gid in hiddenGids } else rows
     HistoryHidePersist.withoutHiddenFolders(afterHiddenFlag, stored, if (filterHidden) manualHidden else emptySet())
+}
+
+internal data class HistoryWindow<T>(val rows: List<T>, val limit: Int, val hasMore: Boolean)
+
+// Room re-emits pins for changes to either joined table, even when only files changed.
+// Restart the offsets on those invalidations so inserts and deletions cannot shift pages.
+internal fun <T> historyWindows(
+    pins: Flow<List<T>>,
+    limits: Flow<Int>,
+    load: suspend (limit: Int, offset: Int) -> List<T>,
+): Flow<HistoryWindow<T>> = pins.flatMapLatest { folders ->
+    flow {
+        val files = ArrayList<T>()
+        limits.collect { limit ->
+            if (limit <= files.size) return@collect
+            val count = limit - files.size
+            val page = load(count + 1, files.size)
+            files.addAll(page.take(count))
+            emit(HistoryWindow(folders + files, limit, page.size > count))
+        }
+    }
 }
 
 @Destination<RootGraph>
@@ -145,21 +173,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     ExplorerGestureEnabled(!searchFocused)
 
     val density = LocalDensity.current
-    // Hide-from-history is applied before this list is published, so the grid never composes those rows.
-    // The tab reads the RAM snapshot first. Keyword and Media/Documents filtering run
-    // off the main thread when that snapshot is stale.
-    var historyLoaded by rememberInVM { mutableStateOf(false) }
-    val visibleHistory by rememberInVM {
-        mutableStateOf(emptyList<GalleryEntity>()).also { state ->
-            viewModelScope.launch {
-                visibleHistoryRows().flowOn(Dispatchers.Default).collect { shown ->
-                    HistoryListMemory.store(shown)
-                    state.value = shown
-                    historyLoaded = true
-                }
-            }
-        }
-    }
     val historySectionPref by Settings.historySection.collectAsState()
     val historyListingPref by Settings.historyListingMode.collectAsState()
     val listingMode = HistoryListingMode.fromPref(historyListingPref)
@@ -172,7 +185,23 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     }
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val filterQuery = keyword.trim()
-    val historySource = if (historyLoaded || visibleHistory.isNotEmpty()) visibleHistory else HistoryListMemory.source()
+    val pageSize by Settings.historyPageSize.collectAsState()
+    val listMode by Settings.listMode.collectAsState()
+    val limits = remember(pageSize) {
+        val index = HistoryListMemory.scroll(listMode, historySection)?.index ?: 0
+        MutableStateFlow((index / pageSize + 1) * pageSize)
+    }
+    val window by remember(limits) {
+        historyWindows(EhDB.historyFolderPins, limits, EhDB::historyFiles)
+            .flatMapLatest { page ->
+                visibleHistoryRows(page.rows).map { page.copy(rows = it) }
+            }
+            .flowOn(Dispatchers.Default)
+    }.collectAsState(initial = null)
+    val historySource = window?.rows ?: HistoryListMemory.source<GalleryEntity>()
+    LaunchedEffect(window) {
+        window?.let { HistoryListMemory.store(it.rows) }
+    }
     val hiddenIndicators = rememberHiddenHistoryIndicators(historySource)
     val defaultMask by Settings.historyDefaultFilter.collectAsState()
     val historyKey = HistoryListKey(
@@ -182,7 +211,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         listingMode = if (omni) HistoryListingMode.Pdf else listingMode,
     )
     // A filter-only first layout would animate the folder pins in and clamp the saved scroll.
-    val sourceReady = historyLoaded || historySource.isNotEmpty()
+    val sourceReady = window != null || historySource.isNotEmpty()
     var lastSnapshot by remember {
         mutableStateOf(if (sourceReady) HistoryListMemory.display(historySource, historyKey) else null)
     }
@@ -197,7 +226,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val allDirectoryItems = snapshot?.directories.orEmpty()
     val historyItems = snapshot?.shownFiles.orEmpty()
 
-    val listMode by Settings.listMode.collectAsState()
     LaunchedEffect(historySection, listingMode, listMode) { searchBarOffsetY = 0 }
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
@@ -422,8 +450,21 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         val historyModifier = Modifier.fillMaxSize()
             .nestedScroll(searchBarConnection)
 
+        val gridState = rememberHistoryGridState(listMode, historySection)
+        val page = window
+        if (page != null && page.hasMore && snapshot.source == page.rows && snapshot.key == historyKey) {
+            // One filter row and, when present, one gap below the folder pins.
+            val expectedCount = historyItems.size + 1 + if (directoryItems.isEmpty()) 0 else directoryItems.size + 1
+            LaunchedEffect(gridState, page.limit, historyKey, expectedCount) {
+                snapshotFlow {
+                    val layout = gridState.layoutInfo
+                    val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    layout.totalItemsCount == expectedCount && last >= expectedCount - 24
+                }.first { it }
+                limits.value = page.limit + pageSize
+            }
+        }
         if (listMode == 0) {
-            val listState = rememberHistoryGridState(listMode, historySection)
             // Match browse folder list: no extra horizontal marginH (ListItem inset only).
             val listPadding = PaddingValues(
                 top = paddingValues.calculateTopPadding() + marginV,
@@ -432,7 +473,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             FastScrollLazyVerticalGrid(
                 columns = GalleryGridDefaults.listColumns(),
                 modifier = historyModifier,
-                state = listState,
+                state = gridState,
                 contentPadding = listPadding,
             ) {
                 if (directoryItems.isNotEmpty()) {
@@ -496,7 +537,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                 }
             }
         } else {
-            val gridState = rememberHistoryGridState(listMode, historySection)
             val gridSpacing = GalleryGridDefaults.spacedBy()
             FastScrollLazyVerticalGrid(
                 columns = GalleryGridDefaults.columns(),
@@ -544,7 +584,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
-        if (directoryItems.isEmpty() && historyItems.isEmpty()) {
+        if (directoryItems.isEmpty() && historyItems.isEmpty() && page?.hasMore == false) {
             Column(
                 modifier = Modifier.padding(paddingValues).padding(horizontal = marginH).fillMaxSize(),
                 verticalArrangement = Arrangement.Center,

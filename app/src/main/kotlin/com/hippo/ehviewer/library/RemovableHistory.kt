@@ -54,6 +54,11 @@ object RemovableHistory {
 
     // One subscription/index for History and Library Recent. Room opens only when collected.
     private val visibleRows by lazy {
+        connectedRowsFlow(EhDB.historyListFlow)
+            .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0), replay = 1)
+    }
+
+    internal fun connectedRowsFlow(history: Flow<List<GalleryEntity>>): Flow<List<GalleryEntity>> {
         val roots = LocalLibrary.rootsFlow()
             .map { rows -> rows.associate { it.id to it.treeUri } }
             .distinctUntilChanged()
@@ -61,7 +66,7 @@ object RemovableHistory {
             // Bounded to current history rows and released when the shared upstream stops.
             val indexer = HistoryStorageIndexer()
             emitAll(
-                EhDB.historyListFlow.flatMapLatest { rows ->
+                history.flatMapLatest { rows ->
                     rows.forEach { row ->
                         if (row.category == HISTORY_FILE_CATEGORY_MUSIC) {
                             val name = LocalHistory.fileNameOfHistory(row)
@@ -90,10 +95,9 @@ object RemovableHistory {
         val mountedIds = UsbVolumes.mounted
             .map { volumes -> volumes.map { it.uuid.lowercase() }.toSet() }
             .distinctUntilChanged()
-        combine(indexes, mountedIds) { index, mounted -> index.connectedRows(mounted) }
+        return combine(indexes, mountedIds) { index, mounted -> index.connectedRows(mounted) }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
-            .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0), replay = 1)
     }
 
     fun visibleRowsFlow(): Flow<List<GalleryEntity>> = visibleRows
