@@ -192,6 +192,18 @@
                     android:tint="@android:color/white" />
 
                 <ImageButton
+                    android:id="@+id/video_history"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/history"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_video_history"
+                    android:tint="@android:color/white" />
+
+                <ImageButton
                     android:id="@+id/video_playlist"
                     android:layout_width="@dimen/video_action_size"
                     android:layout_height="@dimen/video_action_height"

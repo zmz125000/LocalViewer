@@ -1453,6 +1453,9 @@
     <string name="http_share_access_always">始终允许</string>
     <string name="settings_privacy_clear_http_share_access">清除 HTTP 分享访问控制</string>
     <string name="http_share_access_cleared">已清除通过 HTTP 分享的访问控制列表</string>
+    <string name="settings_media3_smart_history">Media3 智能历史记录</string>
+    <string name="media3_history_folder">同一文件夹</string>
+    <string name="media3_history_tree">同一目录树</string>
     <string name="settings_media3_frame_grab">Media3 帧截取</string>
     <string name="settings_media3_frame_grab_off">关</string>
     <string name="settings_media3_frame_grab_on">开</string>

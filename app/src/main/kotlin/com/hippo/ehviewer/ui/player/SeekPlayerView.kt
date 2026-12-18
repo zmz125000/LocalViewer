@@ -512,6 +512,7 @@ class SeekPlayerView @JvmOverloads constructor(
         if (!canShowSteps) transportWidth = minTransportWidth
         findViewById<View>(R.id.video_frame_grab).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_playlist).visibility = if (phonePortrait) GONE else VISIBLE
+        findViewById<View>(R.id.video_history).visibility = if (phonePortrait) GONE else VISIBLE
         findViewById<View>(R.id.video_loop).visibility = if (phonePortrait) GONE else VISIBLE
         val portraitFrameGrab = findViewById<View>(R.id.video_portrait_frame_grab)
         portraitFrameGrab.visibility = if (phonePortrait) VISIBLE else GONE
@@ -958,6 +959,10 @@ class SeekPlayerView @JvmOverloads constructor(
             cornerRadius = 12 * resources.displayMetrics.density
             setColor(color)
         }
+    }
+
+    internal fun dismissControlMenu() {
+        controlMenu?.dismiss()
     }
 
     private fun showControlsPopup(anchor: View, content: View, contentWidth: Int): PopupWindow? {

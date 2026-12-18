@@ -98,6 +98,7 @@ import com.hippo.ehviewer.ui.player.siblingTrackChoice
 import com.hippo.ehviewer.ui.player.supportsHdrToneMapping
 import com.hippo.ehviewer.ui.player.updateVideoSubtitleHistory
 import com.hippo.ehviewer.ui.player.videoExtractorsFactory
+import com.hippo.ehviewer.ui.player.videoHistory
 import com.hippo.ehviewer.ui.player.videoTrackKey
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.displayLabel
@@ -149,6 +150,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playlistSessionId: String? = null
     private var playlistIndex: Int = 0
     private var loopMode = VideoLoopMode.NEXT
+    private var historyRequest: Job? = null
     private var playlistDiscovery: Job? = null
     private var playerToastJob: Job? = null
     private var changingItem = false
@@ -486,6 +488,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             savePlaybackProgress()
         }
+        findViewById<ImageButton>(R.id.video_history).apply {
+            tooltipText = contentDescription
+            setOnClickListener(::showVideoHistory)
+        }
         findViewById<ImageButton>(R.id.video_playlist).apply {
             tooltipText = contentDescription
             setOnClickListener(::showPlaylist)
@@ -797,7 +803,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.id.video_playback_speed,
             R.id.video_hdr,
         ).map { findViewById<ImageButton>(it) }.filter { it.isEnabled && it.visibility == View.VISIBLE }.toMutableList()
-        for (id in listOf(R.id.video_playlist, R.id.video_loop, R.id.video_fit)) {
+        for (id in listOf(R.id.video_history, R.id.video_playlist, R.id.video_loop, R.id.video_fit)) {
             val button = findViewById<ImageButton>(id)
             if (button.isEnabled && button.visibility == View.GONE) buttons += button
         }
@@ -811,6 +817,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_audio_output -> showPlayerSettingsMenu(anchor)
                 R.id.video_playback_speed -> view.showPlaybackSpeedMenu(anchor)
                 R.id.video_hdr -> showHdrMenu(anchor)
+                R.id.video_history -> showVideoHistory(anchor)
                 R.id.video_playlist -> showPlaylist(anchor)
                 R.id.video_loop -> showLoopMenu(anchor)
                 R.id.video_fit -> toggleVideoFit()
@@ -1036,18 +1043,50 @@ class VideoPlayerActivity : AppCompatActivity() {
         exo.seekTo(target)
     }
 
+    private fun showVideoHistory(anchor: View) {
+        historyRequest?.cancel()
+        val current = currentSource()
+        historyRequest = lifecycleScope.launch {
+            val items = try {
+                withIOContext { videoHistory(current) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("VideoPlayer", "Unable to load video history", e)
+                return@launch
+            }
+            if (changingItem || current != currentSource() || !anchor.isAttachedToWindow) return@launch
+            if (items.isEmpty()) {
+                showPlayerToast(getString(I18nR.string.library_empty_videos))
+                return@launch
+            }
+            showVideoList(anchor, items, items.indexOf(current)) { index ->
+                if (current != currentSource() || changingItem) return@showVideoList
+                val source = items[index]
+                if (source == current) return@showVideoList
+                val sibling = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.indexOf(source) ?: -1
+                if (sibling >= 0) openPlaylistItem(sibling, showFilename = false) else openVideo(source, null, false)
+            }
+        }
+    }
+
     private fun showPlaylist(anchor: View) {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
+        showVideoList(anchor, session.items, playlistIndex) { index ->
+            if (playlistSessionId == session.id) openPlaylistItem(index, showFilename = false)
+        }
+    }
+
+    private fun showVideoList(anchor: View, items: List<InternalVideoSource>, selected: Int, open: (Int) -> Unit) {
         playerView?.showControlMenu(
             anchor,
-            session.items.map { it.displayName },
-            playlistIndex,
+            items.map { it.displayName },
+            selected,
             widthDp = 360,
             spacedRows = true,
             wrapText = true,
-        ) { index ->
-            if (playlistSessionId == session.id) openPlaylistItem(index, showFilename = false)
-        }
+            onSelection = open,
+        )
     }
 
     private fun loopModeLabel(mode: VideoLoopMode): String = getString(
@@ -1121,6 +1160,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (changingItem || target == playlistIndex) return
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val source = session.items.getOrNull(target) ?: return
+        openVideo(source, target, showFilename)
+    }
+
+    private fun openVideo(source: InternalVideoSource, target: Int?, showFilename: Boolean) {
         if (screenTimerExpired) {
             screenTimerExpired = false
             resetScreenTimer()
@@ -1140,6 +1183,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 throw e
             } catch (e: Throwable) {
                 Log.e("VideoPlayer", "Unable to open the media item", e)
+                if (target == null) showPlayerToast(getString(I18nR.string.history_unavailable))
             } finally {
                 changingItem = false
                 updatePlaylistButtons()
@@ -1147,7 +1191,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun switchToPrepared(index: Int, source: InternalVideoSource, prepared: PreparedInternalVideo) {
+    private fun switchToPrepared(index: Int?, source: InternalVideoSource, prepared: PreparedInternalVideo) {
         val oldToken = streamToken
         val oldSubtitleTokens = subtitleTokens
         val playUri = if (prepared.network) {
@@ -1163,7 +1207,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 network = prepared.network,
                 subtitleTokens = prepared.subtitleTokens,
                 holdForResume = true,
-                inheritTracks = true,
+                inheritTracks = index != null,
                 boostFolder = source.audioBoostFolder(),
             )
         } catch (e: Throwable) {
@@ -1173,7 +1217,16 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         streamToken = prepared.token
         subtitleTokens = prepared.subtitleTokens
-        playlistIndex = index
+        if (index == null) {
+            // History can leave the current playlist. Replace it only after playback preparation succeeded.
+            val created = InternalVideoPlaylistRegistry.create(source, emptyList())
+            InternalVideoPlaylistRegistry.remove(playlistSessionId)
+            playlistSessionId = created.session.id
+            playlistIndex = created.initialIndex
+            discoverPlaylistSiblings(source)
+        } else {
+            playlistIndex = index
+        }
         if (oldToken != prepared.token) oldToken?.let(StreamDocumentRegistry::remove)
         oldSubtitleTokens.filterNot(prepared.subtitleTokens::contains).forEach(StreamDocumentRegistry::remove)
         armResume(source)
@@ -1189,6 +1242,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         inheritTracks: Boolean,
         boostFolder: String?,
     ) {
+        historyRequest?.cancel()
+        playerView?.dismissControlMenu()
         // Drop the previous file's id before prepare callbacks, so a reset position
         // is not written over the progress just saved for that file.
         progressGid = 0L
@@ -1816,6 +1871,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val nextEnabled = !changingItem && adjacentPlaylistIndex(items, 1) != null
         findViewById<ImageButton>(R.id.video_previous).setEnabledAppearance(previousEnabled)
         findViewById<ImageButton>(R.id.video_next).setEnabledAppearance(nextEnabled)
+        findViewById<ImageButton>(R.id.video_history).setEnabledAppearance(!changingItem)
         val playlistEnabled = !changingItem && session?.discoverSiblings == false
         findViewById<ImageButton>(R.id.video_playlist).setEnabledAppearance(playlistEnabled)
         updatePipParams()

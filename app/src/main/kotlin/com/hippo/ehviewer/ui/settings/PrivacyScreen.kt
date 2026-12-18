@@ -145,6 +145,12 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
             )
             HistoryDefaultFilterPreference()
             Media3FrameGrabPreference()
+            SimpleMenuPreferenceInt(
+                title = stringResource(R.string.settings_media3_smart_history),
+                entry = com.hippo.ehviewer.R.array.media3_smart_history_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.media3_smart_history_values,
+                state = Settings.media3SmartHistory.asMutableState(),
+            )
             // Turning master history off also wipes browse history and device search history.
             LaunchedEffect(saveHistory.value) {
                 if (previousSaveHistory && !saveHistory.value) {
