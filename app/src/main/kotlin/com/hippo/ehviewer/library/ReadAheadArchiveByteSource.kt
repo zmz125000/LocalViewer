@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.library
 
+import com.hippo.ehviewer.smb.SmbReadCancelledException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -88,6 +89,8 @@ class ReadAheadArchiveByteSource(
 
             val fetch = chooseFetch(offset, want, fileSize)
             fillWindowSync(offset, fetch, want, buf, off, fileSize)
+        } catch (e: SmbReadCancelledException) {
+            throw e
         } catch (e: RemoteRangeNotSupportedException) {
             throw e
         } catch (_: Throwable) {
@@ -238,6 +241,8 @@ class ReadAheadArchiveByteSource(
         val tail = ByteArray(fetch)
         val got = try {
             inner.readAt(fetchOff, tail, 0, fetch)
+        } catch (e: SmbReadCancelledException) {
+            throw e
         } catch (e: RemoteRangeNotSupportedException) {
             throw e
         } catch (_: Throwable) {
@@ -400,6 +405,8 @@ class ReadAheadArchiveByteSource(
         val fresh = ByteArray(fetch)
         val got = try {
             inner.readAt(offset, fresh, 0, fetch)
+        } catch (e: SmbReadCancelledException) {
+            throw e
         } catch (e: RemoteRangeNotSupportedException) {
             throw e
         } catch (_: Throwable) {

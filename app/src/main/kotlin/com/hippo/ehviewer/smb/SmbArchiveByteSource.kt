@@ -91,6 +91,7 @@ class SmbArchiveByteSource(
      * (e.g. [com.hippo.ehviewer.library.BlockCacheArchiveByteSource]) owns caching.
      */
     readahead: Boolean = true,
+    readTimeoutMs: Long? = null,
 ) : ArchiveByteSource {
     // Only plain sticky files opt in; ZIP members and browse/reader retain their windows.
     internal val videoReadWindowBytes: Int = if (videoPlay && stickySession && !readahead && ZipAsDirListing.zipMemberPath(remoteRelativeFile) == null) {
@@ -122,6 +123,7 @@ class SmbArchiveByteSource(
                     httpStickyWait = httpStickyWait,
                     videoPlay = videoPlay,
                     readahead = readahead,
+                    readTimeoutMs = readTimeoutMs,
                 )
             }
         } else {
@@ -135,6 +137,7 @@ class SmbArchiveByteSource(
                 knownSize,
                 videoPlay,
                 yieldable,
+                readTimeoutMs,
             )
             raw = smb
             inner = if (readahead) {
@@ -193,6 +196,7 @@ private class KeepOpenSmbFileSource(
     knownSize: Long = -1L,
     private val videoPlay: Boolean = false,
     private val yieldable: Boolean = false,
+    private val readTimeoutMs: Long? = null,
 ) : ArchiveByteSource {
     private val remote = RemoteArchiveOpen.normalizeRemoteRelative(remoteRelativeFile)
 
@@ -208,6 +212,16 @@ private class KeepOpenSmbFileSource(
 
     /** Active handle so close/deadline cancellation interrupts a blocking smbj read. */
     private val activeFile = AtomicReference<File?>(null)
+
+    // A half-open TCP can hang CREATE before there is a file handle to invalidate.
+    private val playbackShare = AtomicReference<com.hierynomus.smbj.share.DiskShare?>(null)
+
+    private fun expireRead() {
+        if (closed.get()) return
+        playbackShare.getAndSet(null)?.let { SmbGateway.invalidateSticky(it) }
+        close()
+    }
+
     private val sizeReady = CompletableDeferred<Long>().also { deferred ->
         if (knownSize > 0L) deferred.complete(knownSize)
     }
@@ -282,13 +296,16 @@ private class KeepOpenSmbFileSource(
                                                         ) { op.cancel.get() },
                                                     )
                                                 } catch (e: Throwable) {
+                                                    if (stickySession && !closed.get() && !op.cancel.get() && isSmbReadFailure(e)) {
+                                                        SmbGateway.invalidateSticky(file.diskShare)
+                                                    }
                                                     if (!isSmbExpectedCloseError(e)) logcat("SmbArchive", e)
                                                     if (closed.get() || isSmbExpectedCloseError(e)) {
                                                         op.result.complete(-1)
                                                     } else {
                                                         op.result.completeExceptionally(e)
                                                     }
-                                                    if (isSmbExpectedCloseError(e) || closed.get() || (stickySession && isSmbTransientConnectFailure(e))) throw e
+                                                    if (isSmbExpectedCloseError(e) || closed.get() || (stickySession && (isSmbReadFailure(e) || isSmbTransientConnectFailure(e)))) throw e
                                                 }
                                             }
                                             suspend fun runBatch(first: Op) {
@@ -332,6 +349,7 @@ private class KeepOpenSmbFileSource(
                                                             file.fileInformation.standardInformation.endOfFile
                                                         } catch (e: Throwable) {
                                                             if (closed.get() || !isActive) break
+                                                            if (isSmbReadFailure(e)) SmbGateway.invalidateSticky(file.diskShare)
                                                             if (isSmbExpectedCloseError(e)) {
                                                                 logcat("SmbArchive") {
                                                                     "sticky idle: transport gone, reconnect on demand"
@@ -391,6 +409,7 @@ private class KeepOpenSmbFileSource(
                                             password,
                                             remote,
                                             videoPlayEpoch = playEpoch,
+                                            onShare = playbackShare::set,
                                             block = ::drain,
                                         )
                                     }
@@ -439,11 +458,21 @@ private class KeepOpenSmbFileSource(
                                 }
                                 openAttempts++
                                 if (!isSmbExpectedCloseError(e) || openAttempts >= MAX_OPEN_ATTEMPTS) {
+                                    // Keep a known-size playback source usable after a failed handoff.
+                                    // Fail this batch, then let the next range reopen on the new route.
+                                    val reopen = stickySession && sizeReady.isCompleted &&
+                                        (isSmbReadFailure(e) || e is SmbConnectSuppressedException || isSmbExpectedCloseError(e))
                                     if (!sizeReady.isCompleted) sizeReady.completeExceptionally(e)
+                                    if (!reopen) urgent.close(e)
                                     while (true) {
                                         val op = ops.tryReceive().getOrNull() ?: break
                                         op.result.completeExceptionally(e)
                                     }
+                                    while (true) {
+                                        val op = urgent.tryReceive().getOrNull() ?: break
+                                        op.result.completeExceptionally(e)
+                                    }
+                                    if (reopen) break
                                     ops.close(e)
                                     demand.close(e)
                                     return@launch
@@ -487,7 +516,13 @@ private class KeepOpenSmbFileSource(
                 throw IOException("SMB archive source closed")
             }
             if (!sizeReady.isCompleted) demand.trySend(Unit)
-            return runBlocking { sizeReady.await() }
+            return runBlocking {
+                if (readTimeoutMs == null) return@runBlocking sizeReady.await()
+                withTimeoutOrNull(readTimeoutMs) { sizeReady.await() } ?: run {
+                    expireRead()
+                    throw IOException("SMB size timed out")
+                }
+            }
         }
 
     override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int = submit(offset, buf, off, len, urgentRead = true)
@@ -516,9 +551,16 @@ private class KeepOpenSmbFileSource(
         return try {
             runBlocking {
                 if (closed.get()) return@runBlocking -1
-                demand.trySend(Unit)
                 channel.send(op)
-                result.await()
+                demand.trySend(Unit)
+                if (readTimeoutMs == null) return@runBlocking result.await()
+                withTimeoutOrNull(readTimeoutMs) { result.await() } ?: run {
+                    // Music uses private readahead buffers. A late SMB read cannot
+                    // overwrite bytes delivered by the replacement handle.
+                    op.cancel.set(true)
+                    expireRead()
+                    -1
+                }
             }
         } catch (e: Throwable) {
             // Player seek interrupts the loader thread. runBlocking surfaces that as
@@ -630,7 +672,7 @@ private class KeepOpenSmbFileSource(
                     if (n > 0 || len == 0 || shouldAbort()) return n
                     last = IOException("SMB read returned 0 at offset=$fileOffset len=$len")
                 } catch (e: Throwable) {
-                    if (e is CancellationException || e is SmbReadCancelledException || isSmbExpectedCloseError(e)) throw e
+                    if (e is CancellationException || e is SmbReadCancelledException || isSmbExpectedCloseError(e) || isSmbReadFailure(e)) throw e
                     last = e
                 }
                 if (attempt < READ_ATTEMPTS - 1) {

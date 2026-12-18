@@ -71,6 +71,7 @@ import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.library.OriginDiskCache
+import com.hippo.ehviewer.library.PlaybackHandoff
 import com.hippo.ehviewer.library.VideoThumbnail
 import com.hippo.ehviewer.provider.ExternalHttpStreamServer
 import com.hippo.ehviewer.provider.StreamKeepAlivePolicy
@@ -267,9 +268,11 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
      */
     private fun registerNetworkPathCallbacks() {
         fun notifyPath(reason: String) {
+            if (reason == "default-lost") PlaybackHandoff.lost()
+            runCatching { SmbGateway.onNetworkPathChanged(reason) }.onFailure { logcat(it) }
+            runCatching { WebDavClient.onNetworkPathChanged(reason) }.onFailure { logcat(it) }
+            if (reason == "default-up" || reason == "default-switch") PlaybackHandoff.available()
             runCatching {
-                SmbGateway.onNetworkPathChanged(reason)
-                WebDavClient.onNetworkPathChanged(reason)
                 // Warm HTTP video bodies keep a KeepOpen worker across sticky drop; seek
                 // Ranges reuse that lane until an in-app open evicts it. Drop them here.
                 ExternalHttpStreamServer.evictAllSmbVideoBodies(reason)

@@ -31,6 +31,7 @@ import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.FolderGalleryIndex
 import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.PlaybackHandoff
 import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.RemoteDirectorySlimPlan
 import com.hippo.ehviewer.library.RemoteFileStat
@@ -3505,9 +3506,10 @@ object SmbGateway {
         password: String,
         relativeFilePath: String,
         videoPlayEpoch: Int? = null,
+        onShare: (DiskShare) -> Unit = {},
         block: (file: com.hierynomus.smbj.share.File, size: Long) -> T,
     ): T = withIOContext {
-        openStickyConnection(source, password, relativeFilePath, videoPlayEpoch, block)
+        openStickyConnection(source, password, relativeFilePath, videoPlayEpoch, block, onShare)
     }
 
     /**
@@ -3589,6 +3591,14 @@ object SmbGateway {
         var files = 0
         var lastRead = 0L
         var retirement: Job? = null
+    }
+
+    // Invalidate before waking a failed reader. Another open may already have installed a replacement.
+    internal fun invalidateSticky(share: DiskShare) {
+        val failed = synchronized(reusableStickyLock) {
+            reusableStickies.firstOrNull { it.share === share }?.also { reusableStickies.remove(it) }
+        } ?: return
+        retireReusable(failed, "read-failed")
     }
 
     internal fun noteStickyRead(share: DiskShare) {
@@ -3676,7 +3686,9 @@ object SmbGateway {
         relativeFilePath: String,
         videoPlayEpoch: Int? = null,
         block: (file: com.hierynomus.smbj.share.File, size: Long) -> T,
+        onShare: (DiskShare) -> Unit = {},
     ): T {
+        PlaybackHandoff.awaitRoute()
         val host = endpointHost(source)
         ensureHostNotCoolingDown(host, source.port)
         val loc = resolveLocation(source, relativeFilePath)
@@ -3689,6 +3701,7 @@ object SmbGateway {
                 logcat {
                     "SmbGateway: sticky reuse ${reused.key} file=${PrivacyLog.file(path)}"
                 }
+                onShare(reused.share)
                 return withStickyFile(reused.share, path, block)
             } catch (e: Throwable) {
                 // Closing this file (player done, warm-cache trim) must not drop the
@@ -3696,9 +3709,11 @@ object SmbGateway {
                 if (e is CancellationException || isFileHandleAbortError(e) || e is SmbStickyMovedException) {
                     throw e
                 }
-                if (!isShareClosedError(e) && !isTransportError(e)) throw e
+                if (!isSmbReadFailure(e)) throw e
                 logcat { "SmbGateway: sticky reuse failed, reconnect: ${e.message}" }
-                retireReusable(reused, "reuse-fail")
+                invalidateSticky(reused.share)
+                coroutineContext.ensureActive()
+                PlaybackHandoff.awaitRoute()
                 if (!mayReplaceForeignSticky(source, host, loc.share, videoPlayEpoch)) {
                     throw SmbStickyMovedException()
                 }
@@ -3726,11 +3741,12 @@ object SmbGateway {
             }
         }
         try {
+            onShare(share)
             return withStickyFile(share, path, block)
         } catch (e: Throwable) {
             // A newly installed session can die on its first file too. Never evict
             // the replacement session or siblings on a normal seek/file close.
-            if (e !is CancellationException && !isFileHandleAbortError(e) && isTransportError(e)) {
+            if (isSmbReadFailure(e)) {
                 synchronized(reusableStickyLock) { reusableStickies.firstOrNull { it.share === share } }
                     ?.let { retireReusable(it, "first-file-fail") }
             }
@@ -3813,6 +3829,7 @@ object SmbGateway {
             )
             val dead = ArrayList<ReusableSticky>()
             val previous = synchronized(reusableStickyLock) {
+                if (connection !in stickyConnections) throw java.net.SocketException("SMB route changed during open")
                 val gone = reusableStickies.filter { !stickyStillUp(it) }
                 if (gone.isNotEmpty()) reusableStickies.removeAll(gone.toSet())
                 dead.addAll(gone)
@@ -3912,22 +3929,23 @@ object SmbGateway {
      * on the next demand read.
      */
     fun dropStickySessions(reason: String) {
-        val reused = synchronized(reusableStickyLock) {
-            reusableStickies.toList().also { reusableStickies.clear() }
+        val (reused, connections) = synchronized(reusableStickyLock) {
+            val old = reusableStickies.toList()
+            reusableStickies.clear()
+            val sockets = stickyConnections.toSet()
+            stickyConnections.removeAll(sockets)
+            videoStickies.removeIf { it.connection in sockets }
+            old to sockets
         }
-        val list = stickyConnections.toList()
-        if (list.isEmpty() && reused.isEmpty()) return
-        list.forEach { stickyConnections.remove(it) }
-        videoStickies.clear()
-        logcat { "SmbGateway: drop sticky sessions ($reason) count=${list.size}" }
-        gatewayScope.launch {
-            reused.forEach { sticky ->
-                runCatching { sticky.share.close() }
-                runCatching { sticky.session.close() }
-                runCatching { sticky.client.close() }
-            }
-            list.forEach { conn ->
-                runCatching { conn.close() }
+        if (connections.isEmpty() && reused.isEmpty()) return
+        logcat { "SmbGateway: drop sticky sessions ($reason) count=${connections.size}" }
+        // LOGOFF and TREE_DISCONNECT can wait for the full SMB timeout on a lost route.
+        // Force-disconnect first, then wake outstanding SMB requests on each socket.
+        connections.forEach { connection ->
+            gatewayScope.launch {
+                runCatching { connection.close(true) }
+                runCatching { connection.handleError(java.net.SocketException("SMB route closed: $reason")) }
+                reused.firstOrNull { it.connection === connection }?.let { runCatching { it.client.close() } }
             }
         }
     }
@@ -4808,13 +4826,11 @@ internal fun planSmbNetworkPathChange(
     hasBrowseWork: Boolean,
     hasStickyWork: Boolean,
 ): SmbNetworkPathPlan {
-    if (debounced) {
-        return SmbNetworkPathPlan(clearCircuits = true, dropSticky = false, dropBrowse = false)
-    }
+    // A second callback may be the new Wi-Fi replacing a short-lived cellular route.
     return SmbNetworkPathPlan(
         clearCircuits = true,
         dropSticky = hasStickyWork,
-        dropBrowse = hasBrowseWork,
+        dropBrowse = hasBrowseWork && !debounced,
     )
 }
 
