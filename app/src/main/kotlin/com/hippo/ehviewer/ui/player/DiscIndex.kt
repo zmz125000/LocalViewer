@@ -18,7 +18,7 @@ internal data class IndexedDisc(val identity: String, val size: Long, val modifi
 internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, val size: Long, val modified: Long) {
     suspend fun read(root: InternalVideoSource, full: Boolean, step: (Int) -> Unit): IndexedDisc? {
         val cached = folder?.let { NetworkFolderIndexCache.disc(it, path) }
-        if (cached != null && cached.video?.programs?.firstOrNull()?.name?.endsWith(".mpls", true) != true &&
+        if (cached != null &&
             cached.identity == root.identity && cached.size == size && cached.modified == modified &&
             (!full || cached.sacd || cached.video != null)
         ) {

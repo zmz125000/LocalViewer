@@ -186,7 +186,7 @@ internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit,
 @Composable
 internal fun DiscProgramList(disc: VideoDisc, modifier: Modifier) {
     LazyColumn(modifier) {
-        items(disc.programs, key = { it.name }) { program ->
+        items(disc.programs, key = { it.title.listName }) { program ->
             BrowseVideoRow(program.label, disc.play(program), fileName = program.name)
         }
     }

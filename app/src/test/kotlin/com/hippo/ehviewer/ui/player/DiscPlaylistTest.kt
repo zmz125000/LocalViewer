@@ -133,6 +133,33 @@ class DiscPlaylistTest {
     }
 
     @Test
+    fun dvdListsTimedIfoTitlesBeforeCompleteVobs() {
+        val data = ByteBuffer.allocate(4096)
+        data.put("DVDVIDEO-VTS".toByteArray()).putInt(204, 1)
+        data.putShort(2048, 2)
+        for (index in 0..1) {
+            val descriptor = 2056 + index * 8
+            val pgc = 2080 + index * 300
+            data.put(descriptor, 0x81.toByte()).putInt(descriptor + 4, pgc - 2048)
+            data.put(pgc + 3, 1).put(pgc + 6, (0x16 + index).toByte()).putShort(pgc + 232, 236)
+            data.putInt(pgc + 244, 1).putInt(pgc + 256, 2)
+        }
+        val paths = listOf("VTS_02_2.VOB", "VTS_02_0.IFO", "VTS_02_1.VOB", "VIDEO_TS.VOB")
+        val programs = dvdPrograms(paths, {}, { data.array() }) { listOf(DiscPart(it, DiscExtent(0, 4096))) }
+        val disc = VideoDisc(InternalVideoSource.Local("/disc.iso"), programs, emptyMap())
+        val playlist = disc.playlist(programs.last())
+        assertEquals(4, playlist.initialIndex)
+        assertEquals(
+            listOf("VTS_02_0.IFO #1 · 0:00:16", "VTS_02_0.IFO #2 · 0:00:17", "VIDEO_TS.VOB · 4.0 KB", "VTS_02_1.VOB · 4.0 KB", "VTS_02_2.VOB · 4.0 KB"),
+            programs.map { it.label },
+        )
+        assertEquals(programs.map { it.label }, playlist.titles.map { it.label })
+        assertEquals(2, playlist.titles.first().parts.size)
+        assertEquals(DiscExtent(0, 4096), playlist.titles.last().parts.single().range)
+        assertEquals(programs[1], disc.feature)
+    }
+
+    @Test
     fun readsAcrossExtentsAndSeeksBack() {
         val temp = File.createTempFile("disc", ".iso")
         try {

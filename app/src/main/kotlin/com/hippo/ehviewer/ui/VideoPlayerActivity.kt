@@ -1713,8 +1713,14 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun armResume(source: InternalVideoSource?) {
         val base = source?.progressGid() ?: return
-        val gid = if (playlistIndex > 0 && InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc?.let { it.streamSources == null } == true) {
-            com.hippo.ehviewer.library.stableGalleryId(base, "disc:$playlistIndex")
+        val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
+        val titleIndex = if (disc?.streamSources != null) {
+            disc.streamSources.take(playlistIndex).count { it == source }
+        } else {
+            playlistIndex
+        }
+        val gid = if (titleIndex > 0 && disc != null) {
+            com.hippo.ehviewer.library.stableGalleryId(base, "disc:$titleIndex")
         } else {
             base
         }

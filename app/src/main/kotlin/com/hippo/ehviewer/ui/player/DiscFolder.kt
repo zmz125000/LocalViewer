@@ -19,14 +19,12 @@ internal data class VideoDisc(
     val name: String = root.displayName,
     @kotlinx.serialization.Transient val lookup: DiscLookup? = null,
 ) {
-    private val streamList get() = programs.first().name.let { it.endsWith(".m2ts", true) || it.endsWith(".mts", true) }
-    val feature get() = if (streamList) programs.first() else programs.maxBy { it.featureLength }
+    val feature get() = programs.maxBy { it.title.durationMs }
     fun source(program: DiscProgram) = sources[program.name] ?: root
     fun playlist(program: DiscProgram): DiscPlaylist {
-        val streams = streamList
-        val titles = if (streams) programs.map { it.titles.single() } else program.titles
-        val index = if (streams) programs.indexOf(program) else 0
-        val files = if (streams && !root.displayName.endsWith(".iso", true)) programs.map(::source) else null
+        val titles = programs.map { it.title }
+        val index = programs.indexOf(program)
+        val files = if (root.displayName.endsWith(".iso", true)) null else programs.map(::source)
         return DiscPlaylist(titles, index, files) { path ->
             (sources[path] ?: root).discTrack().open(sticky = true, readahead = false)
         }
@@ -77,8 +75,7 @@ internal suspend fun InternalVideoSource.scanDisc(onSacd: () -> Unit = {}, step:
     } else {
         val streams = files()
         val names = streams.keys.associateBy { it.uppercase() }
-        val paths = streams.keys.filter { it.endsWith("_0.ifo", true) }
-        dvdPrograms(paths, step, { name ->
+        dvdPrograms(streams.keys.toList(), step, { name ->
             val source = child(name)
             sources[name] = source
             source.discTrack().open(readahead = false).use { it.discBytes(0, Math.toIntExact(it.size)) }

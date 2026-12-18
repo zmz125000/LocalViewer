@@ -19,10 +19,11 @@ internal data class DiscPart(val file: String, val range: DiscExtent)
 internal data class VideoSpan(val offset: Long, val length: Long, val durationMs: Long, val clipStartMs: Long? = null)
 
 @kotlinx.serialization.Serializable
-internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList()) {
+internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList(), val listName: String = name) {
     val byteSize get() = parts.sumOf { it.range.length }
     val label get() = when {
-        durationMs > 0 -> String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
+        durationMs > 0 -> String.format(Locale.ROOT, "%s · %d:%02d:%02d", listName, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
+        listName != name -> listName
         byteSize >= 1L shl 30 -> String.format(Locale.ROOT, "%s · %.2f GB", name, byteSize / 1073741824.0)
         byteSize > 0 -> "$name · ${com.hippo.ehviewer.ui.main.browseListSizeLabel(byteSize)}"
         else -> name
@@ -294,13 +295,11 @@ private fun dvdSets(data: ByteArray): List<String> {
 }
 
 @kotlinx.serialization.Serializable
-internal data class DiscProgram(val name: String, val titles: List<DiscTitle>) {
-    @kotlinx.serialization.Transient
-    val featureLength = titles.distinctBy { it.name }.sumOf { it.durationMs }
-    val label get() = titles.first().copy(name = name, durationMs = titles.sumOf { it.durationMs }).label
+internal data class DiscProgram(val name: String, val title: DiscTitle) {
+    val label get() = title.label
 }
 
-internal fun readDiscImage(source: ArchiveByteSource): List<DiscTitle> = imagePrograms(source).flatMap { it.titles }
+internal fun readDiscImage(source: ArchiveByteSource): List<DiscTitle> = imagePrograms(source).map { it.title }
 
 // A Blu-ray playlist may repeat a menu loop, trim a feature, or refer to missing clips.
 // For bundled discs use each actual STREAM file exactly once, without clipping.
@@ -309,8 +308,8 @@ internal fun bluRayStreams(files: Map<String, List<DiscExtent>>): List<DiscProgr
     val parts = extents.filter { it.length > 0 }.map { DiscPart(path, it) }
     if (parts.isEmpty()) return@mapNotNull null
     val name = path.substringAfterLast('/')
-    DiscProgram(name, listOf(DiscTitle(name, 0, parts)))
-}.sortedWith(compareByDescending<DiscProgram> { it.titles.single().byteSize }.thenBy { it.name })
+    DiscProgram(name, DiscTitle(name, 0, parts))
+}.sortedWith(compareByDescending<DiscProgram> { it.title.byteSize }.thenBy { it.name })
 
 internal fun imagePrograms(source: ArchiveByteSource, step: (Int) -> Unit = {}): List<DiscProgram> {
     val files = DiscImage(source).index()
@@ -325,7 +324,7 @@ internal fun imagePrograms(source: ArchiveByteSource, step: (Int) -> Unit = {}):
     }
     val streams = bluRayStreams(files.filterKeys { it.startsWith("BDMV/STREAM/") })
     if (streams.isNotEmpty()) return streams
-    val paths = files.keys.filter { it.startsWith("VIDEO_TS/VTS_") && it.endsWith("_0.IFO") }
+    val paths = files.keys.filter { it.startsWith("VIDEO_TS/") }
     return dvdPrograms(paths, step, ::bytes) { parts("VIDEO_TS/$it") }
 }
 
@@ -335,19 +334,34 @@ internal fun dvdPrograms(
     bytes: (String) -> ByteArray,
     file: (String) -> List<DiscPart>,
 ): List<DiscProgram> {
-    var remaining = 65536
-    return paths.sorted().mapNotNull { path ->
-        step(paths.size)
-        val name = path.substringAfterLast('/')
-        val titles = try {
-            dvdTitles(name.substringBeforeLast('_'), bytes(path), file)
-        } catch (e: java.util.concurrent.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return@mapNotNull null
+    val ifos = paths.filter { it.endsWith("_0.ifo", true) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+    val vobs = paths.filter { it.endsWith(".vob", true) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+    val count = ifos.size + vobs.size
+    val ranges = mutableMapOf<String, List<DiscPart>>()
+    fun parts(name: String) = ranges.getOrPut(name.uppercase()) { file(name).filter { it.range.length > 0 } }
+    return buildList {
+        for (path in ifos) {
+            step(count)
+            val name = path.substringAfterLast('/')
+            val titles = try {
+                dvdTitles(name.substringBeforeLast('_'), bytes(path), ::parts)
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+            require(size + titles.size <= 65536)
+            titles.forEachIndexed { index, title ->
+                val label = if (titles.size == 1) name else "$name #${index + 1}"
+                // Keep the VOB extension for demuxing and use the IFO name for display.
+                add(DiscProgram(name, title.copy(listName = label)))
+            }
         }
-        remaining -= titles.size
-        require(remaining >= 0)
-        if (titles.isEmpty()) null else DiscProgram(name, titles)
+        for (path in vobs) {
+            step(count)
+            val name = path.substringAfterLast('/')
+            val data = parts(name)
+            if (data.isNotEmpty()) add(DiscProgram(name, DiscTitle(name, 0, data)))
+        }
     }
 }
