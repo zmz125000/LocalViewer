@@ -76,6 +76,8 @@ import com.hippo.ehviewer.ui.music.UsbDirectProcessor
 import com.hippo.ehviewer.ui.music.usbAudioDevice
 import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
 import com.hippo.ehviewer.ui.player.DeinterlaceMode
+import com.hippo.ehviewer.ui.player.DiscOpener
+import com.hippo.ehviewer.ui.player.DiscPlaylist
 import com.hippo.ehviewer.ui.player.FieldOrder
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
@@ -86,13 +88,18 @@ import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.player.SiblingTrackChoice
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
+import com.hippo.ehviewer.ui.player.VideoChapter
 import com.hippo.ehviewer.ui.player.VideoHistoryRows
 import com.hippo.ehviewer.ui.player.VideoLevelAdjustment
 import com.hippo.ehviewer.ui.player.VideoLevelControl
 import com.hippo.ehviewer.ui.player.VideoLoopMode
+import com.hippo.ehviewer.ui.player.VideoScrubTimeBar
+import com.hippo.ehviewer.ui.player.adjacentChapter
 import com.hippo.ehviewer.ui.player.applyVideoSubtitleDefault
 import com.hippo.ehviewer.ui.player.audioBoostFolder
+import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
+import com.hippo.ehviewer.ui.player.joinedSource
 import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
@@ -102,6 +109,7 @@ import com.hippo.ehviewer.ui.player.shouldShowFilenameToast
 import com.hippo.ehviewer.ui.player.siblingTrackChoice
 import com.hippo.ehviewer.ui.player.supportsHdrToneMapping
 import com.hippo.ehviewer.ui.player.updateVideoSubtitleHistory
+import com.hippo.ehviewer.ui.player.videoChapters
 import com.hippo.ehviewer.ui.player.videoDurationMinutes
 import com.hippo.ehviewer.ui.player.videoExtractorsFactory
 import com.hippo.ehviewer.ui.player.videoHistoryRows
@@ -305,6 +313,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 holdForResume = nextSource != null,
                 inheritTracks = nextSource != null && nextSource != previousSource && previousSource in nextItems,
                 boostFolder = nextSource?.audioBoostFolder(),
+                clip = intent.getLongArrayExtra(EXTRA_DISC_CLIP)?.takeIf { it.size == 2 }?.let { it[0] until it[1] },
             )
         } catch (e: Throwable) {
             Log.e("VideoPlayer", "Unable to open the media item", e)
@@ -442,8 +451,12 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun bindControls() {
-        findViewById<ImageButton>(R.id.video_previous).setOnClickListener { moveInPlaylist(-1) }
-        findViewById<ImageButton>(R.id.video_next).setOnClickListener { moveInPlaylist(1) }
+        findViewById<VideoScrubTimeBar>(androidx.media3.ui.R.id.exo_progress).apply {
+            onChapterTap = { player?.seekTo(it) }
+            onChapterChange = ::updatePlaylistButtons
+        }
+        findViewById<ImageButton>(R.id.video_previous).setOnClickListener { moveChapterOrFile(-1) }
+        findViewById<ImageButton>(R.id.video_next).setOnClickListener { moveChapterOrFile(1) }
         for (id in listOf(R.id.video_frame_grab, R.id.video_portrait_frame_grab)) {
             findViewById<ImageButton>(id).apply {
                 tooltipText = contentDescription
@@ -1137,17 +1150,52 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPlaylist(anchor: View) {
-        val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
-        showVideoList(anchor, session.items, playlistIndex) { index ->
-            if (playlistSessionId == session.id) openPlaylistItem(index, showFilename = false)
+    private var chapterJob: Job? = null
+    private var chapters = emptyList<VideoChapter>()
+
+    private fun loadChapters(source: InternalVideoSource?) {
+        chapterJob?.cancel()
+        val entry = streamToken?.let { StreamDocumentRegistry.get(it) }
+        val known = (entry?.openSource as? DiscOpener)?.title?.chapters ?: entry?.videoChapters
+        fun applyMarkers(markers: List<VideoChapter>) {
+            chapters = markers
+            findViewById<VideoScrubTimeBar>(androidx.media3.ui.R.id.exo_progress).chapters = markers
+            updatePlaylistButtons()
+        }
+        applyMarkers(known.orEmpty())
+        if (known != null || source == null) return
+        chapterJob = lifecycleScope.launch {
+            val markers = try {
+                withContext(Dispatchers.IO) { source.videoChapters() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (markers.isNotEmpty()) applyMarkers(markers)
         }
     }
 
-    private fun showVideoList(anchor: View, items: List<InternalVideoSource>, selected: Int, onListReady: ((ListView, ArrayAdapter<String>) -> Unit)? = null, open: (Int) -> Unit) {
+    private fun moveChapterOrFile(delta: Int) {
+        val exo = player ?: return
+        val chapter = chapters.adjacentChapter(exo.currentPosition, delta)
+        if (chapter != null) exo.seekTo(chapter.startMs) else moveInPlaylist(delta)
+    }
+
+    private fun showPlaylist(anchor: View) {
+        val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
+        val current = playlistIndex
+        val labels = session.disc?.titles?.map { it.label }
+        showVideoList(anchor, session.items, current, labels = labels) { row ->
+            if (playlistSessionId != session.id || playlistIndex != current) return@showVideoList
+            openPlaylistItem(row, showFilename = false)
+        }
+    }
+
+    private fun showVideoList(anchor: View, items: List<InternalVideoSource>, selected: Int, labels: List<String>? = null, onListReady: ((ListView, ArrayAdapter<String>) -> Unit)? = null, open: (Int) -> Unit) {
         playerView?.showControlMenu(
             anchor,
-            items.map { it.displayName },
+            labels ?: items.map { it.displayName },
             selected,
             widthDp = 360,
             spacedRows = true,
@@ -1237,8 +1285,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         savePlaybackProgress()
         lifecycleScope.launch {
             try {
-                switchToPrepared(target, source, OpenFileExternally.prepareInternalVideo(source))
-                if (showFilename) showPlayerToast(source.displayName)
+                val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
+                val existing = if (target != null) session?.disc else null
+                val disc = existing ?: source.discPlaylist()
+                val prepared = disc?.prepare(if (existing == null) 0 else requireNotNull(target)) ?: OpenFileExternally.prepareInternalVideo(source)
+                switchToPrepared(target, source, prepared, disc.takeIf { existing == null })
+                if (showFilename) showPlayerToast(prepared.displayName)
                 // Next/prev (and end-of-file auto-next) skips browse open — record here.
                 // Parent browse-dir pin is bumped inside putHistoryInfo.
                 OpenFileExternally.scheduleRecordVideoPlaybackHistory(source)
@@ -1254,7 +1306,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun switchToPrepared(index: Int?, source: InternalVideoSource, prepared: PreparedInternalVideo) {
+    private fun switchToPrepared(index: Int?, source: InternalVideoSource, prepared: PreparedInternalVideo, disc: DiscPlaylist?) {
         val oldToken = streamToken
         val oldSubtitleTokens = subtitleTokens
         val playUri = if (prepared.network) {
@@ -1272,6 +1324,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 holdForResume = true,
                 inheritTracks = index != null,
                 boostFolder = source.audioBoostFolder(),
+                clip = prepared.clip,
             )
         } catch (e: Throwable) {
             prepared.subtitleTokens.forEach(StreamDocumentRegistry::remove)
@@ -1280,9 +1333,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         streamToken = prepared.token
         subtitleTokens = prepared.subtitleTokens
-        if (index == null) {
+        if (index == null || disc != null) {
             // History can leave the current playlist. Replace it only after playback preparation succeeded.
-            val created = InternalVideoPlaylistRegistry.create(source, emptyList())
+            val created = if (disc == null) InternalVideoPlaylistRegistry.create(source, emptyList()) else InternalVideoPlaylistRegistry.createDisc(source, disc)
             InternalVideoPlaylistRegistry.remove(playlistSessionId)
             playlistSessionId = created.session.id
             playlistIndex = created.initialIndex
@@ -1304,6 +1357,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         holdForResume: Boolean,
         inheritTracks: Boolean,
         boostFolder: String?,
+        clip: LongRange?,
     ) {
         historyRequest?.cancel()
         playerView?.dismissControlMenu()
@@ -1327,6 +1381,14 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setUri(uri)
             .apply {
                 if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
+                if (clip != null) {
+                    setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(clip.first)
+                            .setEndPositionMs(clip.last + 1)
+                            .build(),
+                    )
+                }
                 var selectFirstSubtitle = true
                 val subtitles = subtitleTokens.mapNotNull { token ->
                     val entry = StreamDocumentRegistry.get(token) ?: return@mapNotNull null
@@ -1446,9 +1508,10 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val subtitles = Media3SubtitleParserFactory()
         val sources = if (network) DefaultDataSource.Factory(this, StreamDocDataSource.Factory()) else DefaultDataSource.Factory(this)
-        val mediaSourceFactory = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = sources, softwareAvchdUri = softwareAvchdUri))
-            .setDataSourceFactory(sources)
+        fun factory(data: androidx.media3.datasource.DataSource.Factory) = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = data, softwareAvchdUri = softwareAvchdUri))
+            .setDataSourceFactory(data)
             .setSubtitleParserFactory(subtitles)
+        val mediaSourceFactory = factory(sources)
         val exo = builder.setMediaSourceFactory(mediaSourceFactory).build()
         if (usb != null) exo.setPreferredAudioDevice(usb)
         exo.addAnalyticsListener(object : AnalyticsListener {
@@ -1617,7 +1680,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             previous?.let { exo.playbackParameters = it.playbackParameters }
             exo.repeatMode = videoRepeatMode()
-            exo.setMediaItem(mediaItem, positionMs)
+            val joined = mediaItem.joinedSource(sources, ::factory)
+            if (joined == null) exo.setMediaItem(mediaItem, positionMs) else exo.setMediaSource(joined, positionMs)
             val frameRate = if (preservePlaybackSettings) previous?.videoFormat?.frameRate else null
             val effects = deinterlace.effects(frameRate ?: -1f, fieldOrder)
             if (hdrMode != Settings.MEDIA3_HDR || effects.isNotEmpty()) {
@@ -1692,7 +1756,19 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun currentSource(): InternalVideoSource? = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.getOrNull(playlistIndex)
 
     private fun armResume(source: InternalVideoSource?) {
-        val gid = source?.progressGid() ?: return
+        loadChapters(source)
+        val base = source?.progressGid() ?: return
+        val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
+        val titleIndex = if (disc?.streamSources != null) {
+            disc.streamSources.take(playlistIndex).count { it == source }
+        } else {
+            playlistIndex
+        }
+        val gid = if (titleIndex > 0 && disc != null) {
+            com.hippo.ehviewer.library.stableGalleryId(base, "disc:$titleIndex")
+        } else {
+            base
+        }
         progressGid = gid
         pendingResumeGid = gid
         readProgressJob = lifecycleScope.launch {
@@ -1929,8 +2005,9 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun updatePlaylistButtons() {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
         val items = session?.items.orEmpty()
-        val previousEnabled = !changingItem && adjacentPlaylistIndex(items, -1) != null
-        val nextEnabled = !changingItem && adjacentPlaylistIndex(items, 1) != null
+        val position = player?.currentPosition ?: 0L
+        val previousEnabled = !changingItem && (chapters.adjacentChapter(position, -1) != null || adjacentPlaylistIndex(items, -1) != null)
+        val nextEnabled = !changingItem && (chapters.adjacentChapter(position, 1) != null || adjacentPlaylistIndex(items, 1) != null)
         findViewById<ImageButton>(R.id.video_previous).setEnabledAppearance(previousEnabled)
         findViewById<ImageButton>(R.id.video_next).setEnabledAppearance(nextEnabled)
         findViewById<ImageButton>(R.id.video_history).setEnabledAppearance(!changingItem)
@@ -1953,6 +2030,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     companion object {
+        internal const val EXTRA_DISC_CLIP = "discClip"
         const val EXTRA_STREAM_TOKEN = "stream_token"
         const val EXTRA_SUBTITLE_TOKENS = "subtitle_tokens"
         const val EXTRA_TITLE = "title"

@@ -1,0 +1,193 @@
+package com.hippo.ehviewer.ui.screen
+
+import android.widget.Toast
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.hippo.ehviewer.R
+import com.hippo.ehviewer.library.BrowseContentMode
+import com.hippo.ehviewer.library.BrowseEntry
+import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.BrowseVisibility
+import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
+import com.hippo.ehviewer.ui.OpenFileExternally
+import com.hippo.ehviewer.ui.main.BrowseOverflowActions
+import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
+import com.hippo.ehviewer.ui.main.BrowseVideoRow
+import com.hippo.ehviewer.ui.main.hiddenBadge
+import com.hippo.ehviewer.ui.music.MusicCoverBadge
+import com.hippo.ehviewer.ui.music.MusicScanProgress
+import com.hippo.ehviewer.ui.player.DiscLookup
+import com.hippo.ehviewer.ui.player.DiscProgram
+import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.player.VideoDisc
+import com.hippo.ehviewer.ui.player.resolve
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
+    is BrowseEntry.Directory -> relativeName
+    is BrowseEntry.RegularFile -> relativeName
+    is BrowseEntry.VideoFile -> relativeName
+    is BrowseEntryRemote.Directory -> relativeName
+    is BrowseEntryRemote.RegularFile -> fileName
+    is BrowseEntryRemote.VideoFile -> fileName
+    else -> null
+}
+
+internal fun BrowseVisibility.inDisc(names: Set<String>) = pathInFolder()?.let { it in names || it.substringBefore('/') in names } == true
+
+internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet()) {
+    fun allowMusic(entry: BrowseVisibility): Boolean {
+        val path = entry.pathInFolder() ?: return true
+        return !path.endsWith(".iso", true) || path in sacds
+    }
+}
+
+@Composable
+internal fun <T : BrowseVisibility> rememberVideoDiscs(
+    entries: List<T>,
+    folder: MusicFolderKey?,
+    mode: BrowseContentMode,
+    enabled: Boolean,
+    showHidden: Boolean,
+    onScanning: (Boolean) -> Unit,
+    source: (T) -> InternalVideoSource,
+): ScannedDiscs {
+    if (!enabled || mode == BrowseContentMode.Galleries || mode == BrowseContentMode.Document) return ScannedDiscs()
+    val candidates = remember(entries, showHidden, mode) {
+        entries.filter {
+            val name = it.pathInFolder() ?: return@filter false
+            if (!showHidden && it.isHidden) return@filter false
+            when (it) {
+                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> mode != BrowseContentMode.Music && (name.equals("BDMV", true) || name.equals("VIDEO_TS", true))
+                else -> name.endsWith(".iso", true)
+            }
+        }
+    }
+    if (candidates.isEmpty()) return ScannedDiscs()
+    val roots = candidates.map(source)
+    var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs()) }
+    LaunchedEffect(roots, candidates, folder, mode) {
+        val progress = MusicScanProgress(100, R.string.video_scanning_discs)
+        val scans = listOf(progress)
+        val indicator = launch {
+            delay(120)
+            onScanning(true)
+            delay(380)
+            MusicScanProgress.current = scans
+        }
+        try {
+            for ((index, root) in roots.withIndex()) {
+                val entry = candidates[index]
+                val path = requireNotNull(entry.pathInFolder())
+                val lookup = when (entry) {
+                    is BrowseEntry -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
+                    is BrowseEntryRemote -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
+                    else -> continue
+                }
+                val result = withContext(Dispatchers.IO) {
+                    var done = 0
+                    try {
+                        lookup.read(root, false) { count ->
+                            ensureActive()
+                            progress.completed.value = (index * 100 + done++ * 100 / count) / roots.size
+                        }
+                    } catch (_: Exception) {
+                        ensureActive()
+                        null
+                    }
+                }
+                if (result?.sacd == true) {
+                    discs = discs.copy(sacds = discs.sacds + path)
+                } else if (result != null && mode != BrowseContentMode.Music) {
+                    val disc = result.video ?: VideoDisc(root, emptyList(), emptyMap(), lookup = lookup)
+                    discs = discs.copy(videos = discs.videos + disc.copy(hidden = entry.isHidden, name = path, lookup = lookup))
+                }
+                progress.completed.value = (index + 1) * 100 / roots.size
+            }
+        } finally {
+            indicator.cancel()
+            onScanning(false)
+            if (MusicScanProgress.current === scans) MusicScanProgress.current = null
+        }
+    }
+    return discs
+}
+
+@Composable
+private fun VideoDisc.play(program: DiscProgram? = null, open: ((VideoDisc) -> Unit)? = null): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    return {
+        scope.launch {
+            try {
+                val loaded = resolve()
+                if (open != null) {
+                    open(loaded)
+                    return@launch
+                }
+                val selected = program ?: loaded.feature
+                val video = loaded.source(selected)
+                OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, loaded.playlist(selected))
+                OpenFileExternally.scheduleRecordVideoPlaybackHistory(video)
+            } catch (_: Exception) {
+                ensureActive()
+                Toast.makeText(context, R.string.video_disc_error, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit, overflow: BrowseOverflowActions?) {
+    val play = disc.play()
+    val browse = disc.play(open = open)
+    val actions = overflow?.copy(onPlayDisc = play)
+    val modifier = Modifier.hiddenBadge(disc.hidden, grid)
+    val iso = disc.name.endsWith(".iso", true)
+    if (grid) {
+        BrowseVideoGridItem(disc.name, play, modifier, onLongClick = browse, overflow = actions) {
+            MusicCoverBadge(disc = iso)
+        }
+    } else {
+        val title = when {
+            iso -> disc.name.dropLast(4)
+            disc.name.equals("BDMV", true) -> "Blu-ray"
+            else -> "DVD"
+        }
+        BrowseVideoRow(
+            title,
+            play,
+            modifier,
+            onLongClick = browse,
+            overflow = actions,
+            fileName = disc.name,
+            showFileName = true,
+            typeLabel = if (iso) "ISO" else stringResource(com.ehviewer.core.i18n.R.string.folder),
+            sizeBytes = disc.lookup?.size ?: 0L,
+            lastModifiedMs = disc.lookup?.modified ?: 0L,
+        )
+    }
+}
+
+@Composable
+internal fun DiscProgramList(disc: VideoDisc, modifier: Modifier) {
+    LazyColumn(modifier) {
+        items(disc.programs, key = { it.title.listName }) { program ->
+            BrowseVideoRow(program.label, disc.play(program), fileName = program.name)
+        }
+    }
+}

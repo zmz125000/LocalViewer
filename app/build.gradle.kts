@@ -34,9 +34,9 @@ android {
         applicationId = providers.gradleProperty("playApplicationId").getOrElse("moe.tarsin.localviewer")
         versionCode = 38
         versionName = if (snapshot) {
-            "1.14.21-SNAPSHOT"
+            "1.14.22-SNAPSHOT"
         } else {
-            "1.14.21"
+            "1.14.22"
         }
         buildConfigField("boolean", "SNAPSHOT", "$snapshot")
         buildConfigField("boolean", "JXL_ENCODER_ENABLED", "$jxlEncoderEnabled")

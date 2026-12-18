@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -257,6 +258,7 @@ fun rememberSquareGridLockedOff(
 }
 
 internal class BrowseFilterPreview {
+    var explicitMode by mutableStateOf<BrowseContentMode?>(null)
     var mode by mutableStateOf<BrowseContentMode?>(null)
     var hiddenFiles by mutableStateOf<Boolean?>(null)
     var virtualGalleries by mutableStateOf<Boolean?>(null)
@@ -287,7 +289,7 @@ internal fun BrowseViewModeMenu(
     hideContentModes: Boolean = false,
     /**
      * Temporary content-mode override for the current folder (e.g. auto-fallback to Folder
-     * when the active filter hides every file). Shown ticked without mutating saved state.
+     * when the active filter hides every file). A clock identifies a temporary Folder fallback.
      */
     tempContentMode: BrowseContentMode? = null,
     /**
@@ -313,7 +315,9 @@ internal fun BrowseViewModeMenu(
         folder?.let { BrowseModePersist.resolve(it, skipAncestorKeys) }
     }
     val realContentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
-    val contentMode = tempContentMode ?: filterPreview.mode ?: realContentMode
+    val selectedMode = filterPreview.mode ?: realContentMode
+    val contentMode = tempContentMode ?: selectedMode
+    val folderFallback = tempContentMode == BrowseContentMode.Folder && selectedMode != BrowseContentMode.Folder
 
     // Preview an unlocked choice in this folder until the user locks it or closes the menu.
     fun dismissMenu() {
@@ -325,7 +329,7 @@ internal fun BrowseViewModeMenu(
         filterPreview.hiddenFiles = null
         expanded = false
     }
-    val showContentModeLock = tempContentMode == null && match?.showLock == true
+    val showContentModeLock = (tempContentMode == null || folderFallback) && match?.showLock == true
     val squareGridMode = rememberEffectiveSquareGridMode(virtualGalleriesFolder, skipAncestorKeys)
     val squareGridRevision by BrowseSquareGridPersist.revision.collectAsState()
     val squareGridSaved by Settings.persistSquareGrid.collectAsState()
@@ -413,12 +417,14 @@ internal fun BrowseViewModeMenu(
                     ContentModeItem(
                         label = stringResource(label),
                         mark = when {
-                            mode != contentMode -> ModeMark.None
+                            folderFallback && mode == BrowseContentMode.Folder -> ModeMark.Clock
+                            mode != (if (folderFallback) selectedMode else contentMode) -> ModeMark.None
                             showContentModeLock -> ModeMark.Lock
                             tappedMode == mode -> ModeMark.OpenLock
                             else -> ModeMark.Tick
                         },
                         onClick = {
+                            filterPreview.explicitMode = mode
                             if (folder != null) tappedMode = mode
                             if (folder != null && match == null) {
                                 filterPreview.mode = mode
@@ -429,6 +435,7 @@ internal fun BrowseViewModeMenu(
                         onToggleLock = folder?.let { id ->
                             {
                                 tappedMode = mode
+                                filterPreview.explicitMode = mode
                                 filterPreview.mode = null
                                 val locked = BrowseModePersist.longPress(id, mode, skipAncestorKeys)
                                 if (locked && mode == BrowseContentMode.Music) {
@@ -657,7 +664,7 @@ internal fun LockableMenuItem(
     )
 }
 
-private enum class ModeMark { None, Tick, OpenLock, Lock }
+private enum class ModeMark { None, Tick, Clock, OpenLock, Lock }
 
 @Composable
 private fun ContentModeItem(
@@ -767,6 +774,7 @@ private fun MenuMarkSlot(mark: ModeMark) {
         val icon = when (mark) {
             ModeMark.None -> return@Box
             ModeMark.Tick -> Icons.Default.Check
+            ModeMark.Clock -> Icons.Default.Schedule
             ModeMark.OpenLock -> Icons.Default.LockOpen
             ModeMark.Lock -> Icons.Default.Lock
         }

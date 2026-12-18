@@ -20,7 +20,7 @@ import com.hippo.ehviewer.ui.theme.snackbarDismissContentColor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
-internal class MusicScanProgress(val total: Int) {
+internal class MusicScanProgress(val total: Int, val label: Int = R.string.music_reading_tags) {
     val completed = MutableStateFlow(0)
 
     fun advance(count: Int = 1) = completed.update { (it + count).coerceAtMost(total) }
@@ -44,7 +44,7 @@ internal fun MusicScanSnackbar() {
         contentColor = color,
     ) {
         Column {
-            Text(stringResource(R.string.music_reading_tags, done, total))
+            Text(stringResource(scans.first().label, done, total))
             LinearProgressIndicator(
                 progress = { done.toFloat() / total },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),

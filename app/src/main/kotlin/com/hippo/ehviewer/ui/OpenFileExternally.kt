@@ -73,6 +73,8 @@ import com.hippo.ehviewer.ui.main.ByteCounter
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
+import com.hippo.ehviewer.ui.player.discPlaylist
+import com.hippo.ehviewer.ui.player.orderedVideo
 import com.hippo.ehviewer.util.PrivacyLog
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -683,19 +685,21 @@ object OpenFileExternally {
         }
     }
 
-    private suspend fun launchInternalVideo(
+    internal suspend fun launchInternalVideo(
         context: Context,
         current: InternalVideoSource,
         candidates: List<InternalVideoSource>,
         displayName: String,
         mimeType: String,
+        scannedDisc: com.hippo.ehviewer.ui.player.DiscPlaylist? = null,
     ) {
-        val created = InternalVideoPlaylistRegistry.create(current, candidates)
+        val disc = scannedDisc ?: current.discPlaylist()
+        val created = if (disc == null) InternalVideoPlaylistRegistry.create(current, candidates) else InternalVideoPlaylistRegistry.createDisc(current, disc)
         try {
             if (current !is InternalVideoSource.Local) {
                 SmbGateway.beginVideoPlay("prepare:${current.javaClass.simpleName}")
             }
-            val prepared = prepareInternalVideo(current, displayName, mimeType)
+            val prepared = disc?.prepare(created.initialIndex) ?: prepareInternalVideo(current, displayName, mimeType)
             launchStreamdoc(
                 context = context,
                 token = prepared.token,
@@ -706,6 +710,7 @@ object OpenFileExternally {
                 playlistSessionId = created.session.id,
                 playlistIndex = created.initialIndex,
                 subtitleTokens = prepared.subtitleTokens,
+                clip = prepared.clip,
             )
         } catch (e: Throwable) {
             InternalVideoPlaylistRegistry.remove(created.session.id)
@@ -742,6 +747,8 @@ object OpenFileExternally {
         displayName: String = source.displayName,
         mimeType: String = source.mimeType,
     ): PreparedInternalVideo {
+        var markers: List<com.hippo.ehviewer.ui.player.VideoChapter>? = null
+        if (displayName.endsWith(".mkv", true)) source.orderedVideo { markers = it }?.let { return it }
         val token = when (source) {
             is InternalVideoSource.Local ->
                 registerLocalStreamdoc(source.path, displayName, mimeType)
@@ -750,6 +757,7 @@ object OpenFileExternally {
             is InternalVideoSource.WebDav ->
                 registerWebDavStreamdoc(source.sourceId, source.remotePath, displayName, mimeType)
         }
+        StreamDocumentRegistry.get(token)?.videoChapters = markers
         val subtitleTokens = ArrayList<String>()
         try {
             val names = when (source) {
@@ -2663,6 +2671,7 @@ object OpenFileExternally {
         playlistIndex: Int = 0,
         subtitleTokens: List<String> = emptyList(),
         usePreferredPlayer: Boolean = true,
+        clip: LongRange? = null,
     ) {
         val uri = StreamDocumentProvider.uriFor(token, displayName)
         try {
@@ -2680,6 +2689,7 @@ object OpenFileExternally {
                     playlistIndex = playlistIndex,
                     subtitleTokens = subtitleTokens,
                 ).apply {
+                    if (clip != null) putExtra(VideoPlayerActivity.EXTRA_DISC_CLIP, longArrayOf(clip.first, clip.last + 1))
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }

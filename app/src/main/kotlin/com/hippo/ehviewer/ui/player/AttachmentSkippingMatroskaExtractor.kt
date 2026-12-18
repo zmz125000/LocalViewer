@@ -57,7 +57,7 @@ internal fun videoExtractorsFactory(
     private fun configureExtractors(extractors: Array<Extractor>, uri: Uri? = null): Array<Extractor> = Array(extractors.size) { index ->
         when (val extractor = extractors[index]) {
             is MatroskaExtractor -> AttachmentSkippingMatroskaExtractor(subtitles, videoOnly, uri, sources)
-            is TsExtractor -> PacketizedTsExtractor(extractor, uri, sources).let { if (videoOnly) VideoTrackExtractor(it) else it }
+            is TsExtractor -> PacketizedTsExtractor(if (videoOnly) extractor else subtitleTsExtractor(subtitles), uri, sources).let { if (videoOnly) VideoTrackExtractor(it) else it }
             else -> if (videoOnly) VideoTrackExtractor(extractor) else extractor
         }
     }

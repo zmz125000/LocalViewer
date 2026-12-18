@@ -51,7 +51,7 @@
                 android:layout_marginHorizontal="10dp"
                 android:layout_weight="1"
                 app:bar_gravity="center"
-                app:bar_height="3dp"
+                app:bar_height="@dimen/video_seekbar_height"
                 app:scrubber_dragged_size="20dp"
                 app:scrubber_enabled_size="16dp"
                 app:touch_target_height="@dimen/video_action_height" />

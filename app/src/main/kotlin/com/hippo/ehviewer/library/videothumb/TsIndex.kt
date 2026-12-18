@@ -256,18 +256,16 @@ class TsIndex private constructor(
                 val start = table.first
                 if (start + 11 > table.last || head.u8(start) != 2) continue
                 var pos = start + 12 + (head.u16(start + 10) and 0xfff)
-                var avc = false
-                var ac3 = false
+                var video = false
+                var audio = false
                 while (pos + 4 <= table.last) {
                     when (head.u8(pos)) {
-                        0x1b -> avc = true
-                        0x81 -> ac3 = true
-                        0x90 -> Unit // Presentation graphics
-                        else -> return false
+                        0x02, 0x1b, 0x24, 0xea -> video = true // MPEG-2, AVC, HEVC, VC-1
+                        0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86 -> audio = true // LPCM, Dolby and DTS families
                     }
                     pos += 5 + (head.u16(pos + 3) and 0xfff)
                 }
-                if (avc && ac3) clock = head.u16(start + 8) and 0x1fff
+                if (video && audio) clock = head.u16(start + 8) and 0x1fff
             }
             return false
         }
