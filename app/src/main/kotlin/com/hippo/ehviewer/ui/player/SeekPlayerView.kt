@@ -549,7 +549,6 @@ class SeekPlayerView @JvmOverloads constructor(
         widthDp: Int? = null,
         spacedRows: Boolean = false,
         wrapText: Boolean = false,
-        compactRows: IntRange = IntRange.EMPTY,
         onListReady: ((ListView, ArrayAdapter<String>) -> Unit)? = null,
         onSelection: (Int) -> Unit,
     ) {
@@ -563,19 +562,9 @@ class SeekPlayerView @JvmOverloads constructor(
             android.R.layout.simple_list_item_1
         }
         val adapter = object : ArrayAdapter<String>(context, itemLayout, labels) {
-            override fun getViewTypeCount() = if (compactRows.isEmpty()) 1 else 2
-            override fun getItemViewType(position: Int) = if (position in compactRows) 1 else 0
-
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val item = super.getView(position, convertView, parent) as TextView
-                if (convertView == null) {
-                    item.applyControlMenuRowStyle(wrapText)
-                    if (position in compactRows) {
-                        item.setPaddingRelative(item.paddingStart + dp(12), dp(2), item.paddingEnd, dp(2))
-                        item.minHeight = dp(28)
-                        item.minimumHeight = item.minHeight
-                    }
-                }
+                if (convertView == null) item.applyControlMenuRowStyle(wrapText)
                 return item
             }
         }

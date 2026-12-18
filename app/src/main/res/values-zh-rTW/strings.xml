@@ -174,5 +174,4 @@
     <string name="open_as_text_file">以文字檔開啟</string>
     <string name="reset_menu_settings">重設設定</string>
     <string name="reset_menu_settings_confirm">要將此選單中的設定還原為預設值嗎？</string>
-    <string name="video_chapter_number">第 %1$d 章</string>
 </resources>

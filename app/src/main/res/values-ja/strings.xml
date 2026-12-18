@@ -174,5 +174,4 @@
     <string name="open_as_text_file">テキストファイルとして開く</string>
     <string name="reset_menu_settings">設定をリセット</string>
     <string name="reset_menu_settings_confirm">このメニューの設定を初期値に戻しますか？</string>
-    <string name="video_chapter_number">第 %1$d 章</string>
 </resources>

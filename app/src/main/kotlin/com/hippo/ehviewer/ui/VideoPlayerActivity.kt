@@ -1185,27 +1185,14 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun showPlaylist(anchor: View) {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val current = playlistIndex
-        val markers = chapters
-        val labels = (session.disc?.titles?.map { it.label } ?: session.items.map { it.displayName }).toMutableList()
-        labels.addAll(
-            current + 1,
-            markers.mapIndexed { index, chapter ->
-                val name = chapter.name.ifBlank { getString(R.string.video_chapter_number, index + 1) }
-                val time = android.text.format.DateUtils.formatElapsedTime(chapter.startMs / 1000)
-                "$time - $name"
-            },
-        )
-        showVideoList(anchor, session.items, current, labels = labels, chapterRows = (current + 1)..(current + markers.size)) { row ->
+        val labels = session.disc?.titles?.map { it.label }
+        showVideoList(anchor, session.items, current, labels = labels) { row ->
             if (playlistSessionId != session.id || playlistIndex != current) return@showVideoList
-            when {
-                row <= current -> openPlaylistItem(row, showFilename = false)
-                row <= current + markers.size -> player?.seekTo(markers[row - current - 1].startMs)
-                else -> openPlaylistItem(row - markers.size, showFilename = false)
-            }
+            openPlaylistItem(row, showFilename = false)
         }
     }
 
-    private fun showVideoList(anchor: View, items: List<InternalVideoSource>, selected: Int, labels: List<String>? = null, chapterRows: IntRange = IntRange.EMPTY, onListReady: ((ListView, ArrayAdapter<String>) -> Unit)? = null, open: (Int) -> Unit) {
+    private fun showVideoList(anchor: View, items: List<InternalVideoSource>, selected: Int, labels: List<String>? = null, onListReady: ((ListView, ArrayAdapter<String>) -> Unit)? = null, open: (Int) -> Unit) {
         playerView?.showControlMenu(
             anchor,
             labels ?: items.map { it.displayName },
@@ -1213,7 +1200,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             widthDp = 360,
             spacedRows = true,
             wrapText = true,
-            compactRows = chapterRows,
             onListReady = onListReady,
             onSelection = open,
         )
