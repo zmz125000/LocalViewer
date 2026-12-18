@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -758,15 +758,12 @@ private fun LibraryPreviewOption(
     setVisible: (Boolean) -> Unit,
     setExpanded: (Boolean) -> Unit,
 ) {
-    LibraryMenuMarkItem(
+    LockableMenuItem(
         label = label,
-        mark = when {
-            !visible -> LibraryMenuMark.None
-            expanded -> LibraryMenuMark.Lock
-            else -> LibraryMenuMark.Tick
-        },
+        checked = visible,
+        locked = expanded,
         onClick = { setVisible(!visible) },
-        onLongClick = {
+        onToggleLock = {
             setExpanded(!visible || !expanded)
             setVisible(true)
         },

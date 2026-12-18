@@ -88,6 +88,9 @@ import com.hippo.ehviewer.library.WEBDAV_BROWSE_TOKEN
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.library.safFolderLabel
+import com.hippo.ehviewer.ui.music.MusicCoverBadge
+import com.hippo.ehviewer.ui.music.isMusicHistoryItem
+import com.hippo.ehviewer.ui.music.musicDiscBadge
 import okio.Path.Companion.toPath
 
 @Composable
@@ -103,16 +106,7 @@ internal fun historyIcon(info: GalleryInfo, kind: LocalHistory.KindLabel = Local
     LocalHistory.KindLabel.Smb -> Icons.Default.Lan
     LocalHistory.KindLabel.WebDav -> Icons.Default.Cloud
     LocalHistory.KindLabel.Library -> Icons.AutoMirrored.Filled.InsertDriveFile
-    LocalHistory.KindLabel.File -> {
-        val name = LocalHistory.fileNameOfHistory(info)
-        if (info.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC ||
-            com.hippo.ehviewer.ui.music.isMusic(name) || com.hippo.ehviewer.ui.music.isPlaylist(name)
-        ) {
-            Icons.Default.MusicNote
-        } else {
-            browseFileIcon(name)
-        }
-    }
+    LocalHistory.KindLabel.File -> if (info.isMusicHistoryItem()) Icons.Default.MusicNote else browseFileIcon(LocalHistory.fileNameOfHistory(info))
     LocalHistory.KindLabel.Video -> Icons.Default.Movie
     else -> Icons.Default.Folder
 }
@@ -672,6 +666,7 @@ fun HistoryGridItem(
                 placeholderSize = BrowseGridPlaceholderIconSize,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (info.isMusicHistoryItem()) info.musicDiscBadge()?.let { MusicCoverBadge(it) }
             if (showPages && LocalHistory.showsPageProgress(info)) {
                 val savedPage by remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0)
                 val readProgress = if (showProgress) savedPage else 0
@@ -1150,6 +1145,7 @@ private fun HistoryGridItemCard(
                     placeholderSize = BrowseGridPlaceholderIconSize,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (info.isMusicHistoryItem()) info.musicDiscBadge()?.let { MusicCoverBadge(it) }
                 if (showPages && LocalHistory.showsPageProgress(info)) {
                     Badge(
                         modifier = Modifier

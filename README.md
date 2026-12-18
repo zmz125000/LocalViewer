@@ -98,7 +98,7 @@ https://github.com/zmz125000/JXRConverter
 RAW image samples from [rawsamples.ch](https://www.rawsamples.ch/index.php/en/canon).
 ## Features
 * Webtoon gallery reader.
-* Local and network libraries for photo/video/comic/ebook.
+* Local and network libraries for photo/video/comic/ebook/music.
 * Easy to use, just add your folders and done.
 * Window manager and folder tab, clean navigation flow between multiple sources.
 * Instant scanning and classification for media files in local and network folders.
@@ -118,7 +118,7 @@ RAW image samples from [rawsamples.ch](https://www.rawsamples.ch/index.php/en/ca
 * ZIP/RAR/CBZ/CBR/CBT/PDF/EPUB stream over network.
 * PDF/EPUB/MOBI/FB2/TXT/AZW3/Markdown Ebook support with text formatting.
 * JXL/JXR/JPG/PNG/AVIF/HEIC HDR support.
-* Music player, MP3, AAC, ALAC, Vorbis, Opus, FLAC, Ogg FLAC, WAV, AC3, WavPack, APE, TAK, MKA, MP1, MP2, raw DTS, PCM AIFF/AIFC, AU/SND, Wave64, RF64 recognition, WebA, M4B, AMR.
+* Music player, MP3, AAC, ALAC, DSD, ISO, Vorbis, Opus, FLAC, Ogg FLAC, WAV, AC3, WavPack, APE, TAK, MKA, MP1, MP2, raw DTS, PCM AIFF/AIFC, AU/SND, Wave64, RF64 recognition, WebA, M4B, AMR.
 * 16-bit RAW formats decoding with true HDR output.
 * RAW controls sliders for tone curve, HDR headroom, HDR brightness target.
 * RAW formats support dng/cr2/cr3/nef/nrw/arw/raf/orf/rw2/pef/srw/raw.

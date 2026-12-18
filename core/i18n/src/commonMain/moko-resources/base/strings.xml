@@ -80,6 +80,7 @@
     <string name="usb_drive_connected">%1$s connected</string>
     <string name="usb_drive_open">Open</string>
     <string name="browse_menu_hide_from_history">Hide from history</string>
+    <string name="browse_history_locked">History locked. New records won’t be saved.</string>
     <string name="browse_galleries">Galleries</string>
     <string name="browse_photos">Photos</string>
     <string name="browse_favorites">Favorites</string>
@@ -898,6 +899,9 @@
     <string name="history_listing_omni">Omni</string>
     <string name="history_listing_pdf">PDF</string>
     <string name="history_listing_textbook">Textbook</string>
+    <string name="settings_media3_smart_history">Media3 smart history</string>
+    <string name="media3_history_folder">Same folder</string>
+    <string name="media3_history_tree">Same tree</string>
     <string name="settings_media3_frame_grab">Media3 frame grab</string>
     <string name="settings_media3_frame_grab_off">Off</string>
     <string name="settings_media3_frame_grab_on">On</string>
@@ -1072,7 +1076,10 @@
     <string name="pref_comic_ebook_direct_image_summary">Extract MOBI and AZW3 comics as images files.</string>
     <string name="pref_reader_hide_top_bar">Hide top bar</string>
     <string name="pref_show_reader_seekbar">Show page jumping seekbar</string>
-    <string name="pref_double_tap_to_zoom">Double tap to zoom (off: prev/next gallery)</string>
+    <string name="pref_double_tap_actions">Double tap actions</string>
+    <string name="pref_double_tap_zoom">Zoom</string>
+    <string name="pref_double_tap_gallery">Next gallery</string>
+    <string name="pref_fast_tap">Fast tap</string>
     <string name="pref_auto_rotate_to_fit">Auto-rotate to fit screen</string>
     <string name="pref_auto_rotate_to_fit_summary">Rotate pages so the long side matches the screen</string>
     <string name="pref_auto_rotate_clockwise">Auto-rotate clockwise (off: counter-clockwise)</string>

@@ -229,10 +229,23 @@ fun ReaderGeneralSetting(
         title = stringResource(id = R.string.pref_reader_hide_fab),
         field = Settings.readerHideFab.asMutableState(),
     )
-    SwitchChoice(
-        title = stringResource(id = R.string.pref_double_tap_to_zoom),
-        field = Settings.doubleTapToZoom.asMutableState(),
+    val doubleTapAction = Settings.readerDoubleTapAction.asMutableState()
+    SpinnerChoice(
+        title = stringResource(R.string.pref_double_tap_actions),
+        entries = arrayOf(
+            stringResource(R.string.pref_keep_screen_on_off),
+            stringResource(R.string.pref_double_tap_zoom),
+            stringResource(R.string.pref_double_tap_gallery),
+        ),
+        values = listOf(Settings.DOUBLE_TAP_OFF, Settings.DOUBLE_TAP_ZOOM, Settings.DOUBLE_TAP_GALLERY),
+        field = doubleTapAction,
     )
+    AnimatedVisibility(visible = doubleTapAction.value == Settings.DOUBLE_TAP_GALLERY) {
+        SwitchChoice(
+            title = stringResource(R.string.pref_fast_tap),
+            field = Settings.readerFastTap.asMutableState(),
+        )
+    }
     val fullscreen = Settings.fullscreen.asMutableState()
     SwitchChoice(
         title = stringResource(id = R.string.pref_fullscreen),

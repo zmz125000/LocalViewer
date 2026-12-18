@@ -188,6 +188,7 @@ object Settings : DataStorePreferences(null) {
     const val MEDIA3_FRAME_GRAB_ON = 1
     const val MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS = 2
     const val MEDIA3_FRAME_GRAB_HIDDEN_OFF = 3
+    val media3SmartHistory = intPref("media3_smart_history", 1)
     val media3FrameGrab = intPref("media3_frame_grab", MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS)
 
     /**
@@ -1152,8 +1153,11 @@ object Settings : DataStorePreferences(null) {
      */
     val ebookTheme = intPref("pref_ebook_theme_key", 3)
 
-    /** Off = double-tap prev/next gallery (folder mode). Default: off. */
-    val doubleTapToZoom = boolPref("pref_double_tap_to_zoom", false)
+    const val DOUBLE_TAP_OFF = 0
+    const val DOUBLE_TAP_ZOOM = 1
+    const val DOUBLE_TAP_GALLERY = 2
+    val readerDoubleTapAction = intPref("reader_double_tap_action", DOUBLE_TAP_GALLERY)
+    val readerFastTap = boolPref("reader_fast_tap", true)
 
     /**
      * Fit-rotate mode: 0=off, 1=CW, 2=CCW ([eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode]).
@@ -1216,6 +1220,7 @@ object Settings : DataStorePreferences(null) {
     internal val media3PlayerBrightness = intPref("media3_player_brightness", -1)
     internal val media3PlayerVolume = floatPref("media3_player_volume", -1f)
     internal val media3PlayerCrop = boolPref("media3_player_crop", false)
+    internal val media3RotateMode = intPref("media3_rotate_mode", 0)
     internal val media3VideoLoopMode = intPref("media3_video_end_mode", 3)
 
     internal fun resetReaderGeneral(isDocument: Boolean, isPdfReader: Boolean) = edit { prefs ->
@@ -1250,7 +1255,8 @@ object Settings : DataStorePreferences(null) {
         prefs.remove(readerHideTopBar)
         prefs.remove(showReaderSeekbar)
         prefs.remove(readerHideFab)
-        prefs.remove(doubleTapToZoom)
+        prefs.remove(readerDoubleTapAction)
+        prefs.remove(readerFastTap)
         prefs.remove(fullscreen)
         prefs.remove(cutoutShort)
         prefs.remove(readerLongTapAction)
@@ -1688,6 +1694,11 @@ object Settings : DataStorePreferences(null) {
         edit { pref ->
             if ("CN" == Locale.getDefault().country) {
                 if (showTagTranslations !in pref) pref[showTagTranslations] = true
+            }
+            val legacyZoom = boolPref("pref_double_tap_to_zoom", false)
+            if (legacyZoom in pref) {
+                if (readerDoubleTapAction !in pref && pref[legacyZoom]) pref[readerDoubleTapAction] = DOUBLE_TAP_ZOOM
+                pref.remove(legacyZoom)
             }
             val orientation = pref[orientationMode]
             if (OrientationType.entries.none { it.prefValue == orientation }) {
