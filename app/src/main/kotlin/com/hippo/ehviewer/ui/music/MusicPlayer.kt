@@ -39,6 +39,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.ui.PlaybackFocus
+import com.hippo.ehviewer.ui.player.NetworkPlaybackRetry
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import kotlinx.coroutines.CoroutineStart
@@ -1177,6 +1178,7 @@ internal class MusicPlayer(
                 if (engine === player && usbDirectRequested) android.util.Log.w("UsbDirect", "Audio sink error", audioSinkError)
             }
         })
+        val retry = NetworkPlaybackRetry(player) { engine === player && (index in remoteSources || queue.getOrNull(index)?.streamUrl != null) }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (engine !== player || reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
@@ -1197,6 +1199,7 @@ internal class MusicPlayer(
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (engine !== player) return
+                retry.update()
                 if (!playWhenReady) {
                     finishOutgoing()
                     hostWarning = null
@@ -1256,6 +1259,7 @@ internal class MusicPlayer(
             override fun onPlayerError(error: PlaybackException) {
                 if (engine !== player) return
                 finishOutgoing()
+                if (retry.update(error)) return
                 if (directDop && error.errorCode in 5000..5999) {
                     failure = context.getString(R.string.music_dop_failed)
                     return
