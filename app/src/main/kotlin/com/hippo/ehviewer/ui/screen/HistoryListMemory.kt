@@ -17,8 +17,27 @@ internal object HistoryListMemory {
     private var sourceRef: List<*> = emptyList<GalleryInfo>()
     private var prepared: Map<HistorySection, HistoryListBuild<*>> = emptyMap()
 
-    /** List/grid scroll across tab switches (History nav entry is destroyed on leave). */
-    private val scroll = mutableMapOf<String, HistoryScrollPosition>()
+    private val scroll = mutableMapOf<Pair<Int, HistorySection>, HistoryScrollPosition>()
+
+    // Shared across filters, independently of the per-section file positions.
+    private val headers = mutableMapOf<Pair<Int, HistoryListingMode>, HistoryHeaderPosition>()
+
+    fun saveHeader(listMode: Int, mode: HistoryListingMode, position: HistoryHeaderPosition) {
+        synchronized(gate) { headers[listMode to mode] = position }
+    }
+
+    fun header(listMode: Int, mode: HistoryListingMode) = synchronized(gate) {
+        headers[listMode to mode] ?: HistoryHeaderPosition()
+    }
+
+    fun saveScroll(listMode: Int, section: HistorySection, position: HistoryScrollPosition?) {
+        synchronized(gate) {
+            val key = listMode to section
+            if (position == null) scroll.remove(key) else scroll[key] = position
+        }
+    }
+
+    fun scroll(listMode: Int, section: HistorySection) = synchronized(gate) { scroll[listMode to section] }
 
     fun store(list: List<*>) {
         synchronized(gate) {
@@ -58,29 +77,28 @@ internal object HistoryListMemory {
         return built.getValue(key.section)
     }
 
-    fun saveScroll(listMode: Int, section: HistorySection, index: Int, offset: Int) {
-        synchronized(gate) {
-            scroll[scrollKey(listMode, section)] =
-                HistoryScrollPosition(index, offset.coerceAtLeast(0))
-        }
-    }
-
-    fun scroll(listMode: Int, section: HistorySection): HistoryScrollPosition? = synchronized(gate) {
-        scroll[scrollKey(listMode, section)]
-    }
-
     fun resetForTest() {
         synchronized(gate) {
             sourceRef = emptyList<GalleryInfo>()
             prepared = emptyMap()
             scroll.clear()
+            headers.clear()
         }
     }
-
-    private fun scrollKey(listMode: Int, section: HistorySection) = "$listMode#${section.name}"
 }
 
-internal data class HistoryScrollPosition(val index: Int, val offset: Int = 0)
+internal data class HistoryHeaderPosition(
+    val searchOffset: Int = 0,
+    val folderOffset: Int = 0,
+    val expanded: Boolean = false,
+    val folderIndex: Int = 0,
+    val folderScroll: Int = 0,
+    val filterScroll: Int = 0,
+    val section: HistorySection = HistorySection.All,
+)
+
+// File grid coordinates exclude the independently scrolling header.
+internal data class HistoryScrollPosition(val index: Int, val offset: Int, val limit: Int)
 
 internal data class HistoryListKey(
     val keyword: String,

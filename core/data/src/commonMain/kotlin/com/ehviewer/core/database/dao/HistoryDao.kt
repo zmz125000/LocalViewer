@@ -45,10 +45,18 @@ interface HistoryDao {
         """SELECT h.GID AS gid, h.TIME AS time, h.HIDDEN AS hidden, g.TOKEN AS token, g.UPLOADER AS uploader
            FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
            WHERE g.CATEGORY = :category AND g.TOKEN IN (:tokens)
+             AND (:includeHidden OR h.HIDDEN = 0)
              AND (h.TIME < :beforeTime OR (h.TIME = :beforeTime AND h.GID < :beforeGid))
            ORDER BY h.TIME DESC, h.GID DESC LIMIT :pageSize""",
     )
-    fun filePage(category: Int, tokens: List<String>, beforeTime: Long, beforeGid: Long, pageSize: Int): Flow<List<FileHistoryRow>>
+    fun filePage(
+        category: Int,
+        tokens: List<String>,
+        beforeTime: Long,
+        beforeGid: Long,
+        pageSize: Int,
+        includeHidden: Boolean,
+    ): Flow<List<FileHistoryRow>>
 
     @Query(
         """SELECT g.*, h.HIDDEN AS hidden FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
@@ -59,6 +67,18 @@ interface HistoryDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM HISTORY WHERE GID = :gid AND HIDDEN = 1)")
     suspend fun isHidden(gid: Long): Boolean
+
+    @Query(
+        """SELECT g.* FROM HISTORY h JOIN GALLERIES g USING(GID)
+           WHERE g.TOKEN IN (:folders) ORDER BY h.TIME DESC, h.GID DESC""",
+    )
+    fun folderPins(folders: List<String>): Flow<List<GalleryEntity>>
+
+    @Query(
+        """SELECT g.* FROM HISTORY h JOIN GALLERIES g USING(GID)
+           WHERE g.TOKEN NOT IN (:folders) ORDER BY h.TIME DESC, h.GID DESC LIMIT :limit OFFSET :offset""",
+    )
+    suspend fun historyFiles(folders: List<String>, limit: Int, offset: Int): List<GalleryEntity>
 
     /** Full history for live in-UI filtering (Library/History search box). */
     @Query("SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID) ORDER BY TIME DESC")

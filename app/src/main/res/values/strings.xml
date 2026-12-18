@@ -78,6 +78,7 @@
     <string name="music_skip_usb_warning">Do not show again for this mode</string>
     <string name="music_dop_volume">USB DoP volume control</string>
     <string name="history_filter_all">All</string>
+    <string name="history_pagination">History pagination</string>
     <string name="history_default_filter">Default history filter</string>
     <string name="history_filter_default">Default</string>
     <string name="history_filter_gallery">Gallery</string>

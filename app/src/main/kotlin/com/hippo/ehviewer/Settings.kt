@@ -188,7 +188,7 @@ object Settings : DataStorePreferences(null) {
     const val MEDIA3_FRAME_GRAB_ON = 1
     const val MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS = 2
     const val MEDIA3_FRAME_GRAB_HIDDEN_OFF = 3
-    val media3SmartHistory = intPref("media3_smart_history", 1)
+    val media3SmartHistory = intPref("media3_smart_history", 0)
     val media3FrameGrab = intPref("media3_frame_grab", MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS)
 
     /**
@@ -811,6 +811,7 @@ object Settings : DataStorePreferences(null) {
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
      * nav swaps the two lists when [historyListingMode] is not Omni.
      */
+    val historyPageSize = intPref("history_page_size", 1000)
     val historyDefaultFilter = intPref("history_default_filter", HistorySection.defaultMask)
     val historySection = intPref("history_section", 0)
 

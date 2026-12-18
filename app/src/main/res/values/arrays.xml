@@ -62,6 +62,24 @@
         <item>@string/history_listing_pdf</item>
         <item>@string/history_listing_textbook</item>
     </string-array>
+    <string-array name="history_page_entries" translatable="false">
+        <item>500</item>
+        <item>1000</item>
+        <item>1500</item>
+        <item>2000</item>
+        <item>2500</item>
+        <item>3000</item>
+    </string-array>
+
+    <integer-array name="history_page_values" translatable="false">
+        <item>500</item>
+        <item>1000</item>
+        <item>1500</item>
+        <item>2000</item>
+        <item>2500</item>
+        <item>3000</item>
+    </integer-array>
+
     <integer-array name="history_listing_values">
         <item>0</item>
         <item>1</item>
