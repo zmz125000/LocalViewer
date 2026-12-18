@@ -47,14 +47,12 @@ class FastTapPairTest {
     }
 
     @Test
-    fun sideTapBreaksCenterPairAndFiresImmediately() {
+    fun sideTapBreaksCenterPair() {
         assertFalse(tap(0, 40))
-        var clicks = 0
         for (time in listOf(100L, 200L, 300L)) {
             assertFalse(pair.down(time, 40, 300, eligible = false))
-            pair.confirmClick { clicks++ }
+            pair.confirmClick()
         }
-        org.junit.Assert.assertEquals(3, clicks)
         assertFalse(tap(400, 450))
         assertTrue(tap(520, 560))
     }

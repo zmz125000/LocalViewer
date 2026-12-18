@@ -47,7 +47,8 @@ import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.rememberZoomableState
 
 @Composable
-fun WebtoonViewer(
+internal fun WebtoonViewer(
+    tapPolicy: ReaderTapPolicy,
     stripState: WebtoonStripState,
     withGaps: Boolean,
     pageLoader: ReaderSession,
@@ -104,7 +105,7 @@ fun WebtoonViewer(
             onBack = onBack,
         )
     }
-    val taps = rememberReaderTaps(doubleTapListener)
+    val taps = rememberReaderTaps(doubleTapListener, tapPolicy)
 
     // At 1×: pinch only — one-finger drag belongs to WebtoonStrip.
     // When zoomed: pan + pinch so content can be moved; edge pass-through via Telephoto canPan.
@@ -170,7 +171,7 @@ fun WebtoonViewer(
     }
 
     val listModifier = modifier
-        .readerFastTaps(taps)
+        .readerFastTaps(taps, onMenuRegionClick)
         .onGloballyPositioned { viewportBoundsInRoot = it.boundsInRoot() }
         .onSizeChanged { size ->
             if (size != viewportPx) viewportPx = size
@@ -200,7 +201,7 @@ fun WebtoonViewer(
                         // Index++ = next page. With physical RTL horizontal, that is still scrollRight().
                         // LEFT/RIGHT zones flip in RTL so the left side advances (manga).
                         when (navigator().getAction(Offset(x / w, y / h))) {
-                            NavigationRegion.MENU -> onMenuRegionClick()
+                            NavigationRegion.MENU -> if (taps.listener == null) onMenuRegionClick()
                             NavigationRegion.NEXT -> {
                                 if (horizontal) scrollRight() else scrollDown()
                             }
