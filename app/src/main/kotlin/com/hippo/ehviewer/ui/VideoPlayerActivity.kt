@@ -84,6 +84,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.Media3AudioBoostProcessor
 import com.hippo.ehviewer.ui.player.Media3AudioRenderersFactory
 import com.hippo.ehviewer.ui.player.Media3SubtitleParserFactory
+import com.hippo.ehviewer.ui.player.NetworkPlaybackRetry
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.player.SiblingTrackChoice
@@ -1530,6 +1531,9 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (player === exo) Log.w("VideoPlayer", "Dropped $droppedFrames video frames in ${elapsedMs}ms")
             }
         })
+        val retry = NetworkPlaybackRetry(exo) {
+            player === exo && network && !isFinishing && currentSource() !is InternalVideoSource.Local
+        }
         exo.addListener(
             object : Player.Listener {
                 override fun onTracksChanged(tracks: Tracks) {
@@ -1573,6 +1577,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                     if (player !== exo) return
+                    retry.update()
                     if (playWhenReady && screenTimerExpired) {
                         screenTimerExpired = false
                         resetScreenTimer()
@@ -1609,6 +1614,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    if (retry.update(error)) return
                     val failed = (error as? ExoPlaybackException)?.rendererFormat
                     val uri = exo.currentMediaItem?.localConfiguration?.uri
                     if (player === exo && uri != null && uri != softwareAvchdUri &&
