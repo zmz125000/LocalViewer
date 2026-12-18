@@ -70,7 +70,6 @@ private fun author() = AnnotatedString.fromHtml(stringResource(R.string.settings
 @Composable
 fun AnimatedVisibilityScope.AboutScreen(navigator: DestinationsNavigator) = Screen(navigator) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    fun launchSnackbar(message: String) = launch { snackbar(message) }
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -117,52 +116,6 @@ fun AnimatedVisibilityScope.AboutScreen(navigator: DestinationsNavigator) = Scre
                 title = stringResource(id = R.string.settings_about_version),
                 summary = versionCode(),
             )
-            SwitchPreference(
-                title = stringResource(id = R.string.backup_before_update),
-                state = Settings.backupBeforeUpdate.asMutableState(),
-            )
-            SwitchPreference(
-                title = stringResource(id = R.string.use_ci_update_channel),
-                state = Settings.useCIUpdateChannel.asMutableState(),
-            )
-            SimpleMenuPreferenceInt(
-                title = stringResource(id = R.string.auto_updates),
-                entry = com.hippo.ehviewer.R.array.update_frequency,
-                entryValueRes = com.hippo.ehviewer.R.array.update_frequency_values,
-                state = Settings.updateIntervalDays.asMutableState(),
-            )
-            WorkPreference(title = stringResource(id = R.string.settings_about_check_for_updates)) {
-                runSuspendCatching {
-                    AppUpdater.checkForUpdate(true)?.let { showNewVersion(it) } ?: launchSnackbar(string(R.string.already_latest_version))
-                }.onFailure {
-                    launchSnackbar(string(R.string.update_failed, it.displayString()))
-                }
-            }
         }
     }
-}
-
-context(_: Context, _: DialogState)
-suspend fun showNewVersion(release: Release) {
-    awaitConfirmationOrCancel(
-        confirmText = R.string.download,
-        title = R.string.new_version_available,
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text(
-                text = release.version,
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(text = release.changelog)
-        }
-    }
-    if (Settings.backupBeforeUpdate.value) {
-        val time = ReadableTime.getFilenamableTime()
-        EhDB.exportDB(downloadLocation / "$time.db")
-    }
-    // Background download with notification progress is not implemented yet.
-    val path = AppConfig.tempDir / "update.apk"
-    AppUpdater.downloadUpdate(release.downloadLink, path.apply { delete() })
-    withUIContext { installPackage(path.toFile()) }
 }

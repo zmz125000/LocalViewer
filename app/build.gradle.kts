@@ -1,10 +1,6 @@
-import com.android.build.api.variant.FilterConfiguration
 import com.mikepenz.aboutlibraries.plugin.DuplicateMode
 import com.mikepenz.aboutlibraries.plugin.DuplicateRule
 import java.util.regex.Pattern
-
-val isRelease: Boolean
-    get() = gradle.startParameter.taskNames.any { it.contains("Release") }
 
 plugins {
     alias(libs.plugins.ehviewer.android.application)
@@ -15,50 +11,10 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-// App ships all three ABIs in release; HDR *convert codecs* (jxr/avif/jxl/uhdr)
-// are only compiled into arm64-v8a + x86_64 (see CMake EHVIEWER_HDR_CODECS).
-// armeabi-v7a still gets libehviewer.so (archive/rust) with HDR JNI stubs.
-val supportedAbis = arrayOf("arm64-v8a", "x86_64", "armeabi-v7a")
 // Ship JPEG XL export by default; allow smaller builds with -PjxlEncoder=false.
 val jxlEncoderEnabled = providers.gradleProperty("jxlEncoder").map(String::toBoolean).getOrElse(true)
 
-// Product flavor stays "default"; channel identifies the installed build family.
-val releaseChannel = when {
-    file("src/main/jniLibs/arm64-v8a/libopenlist_jni.so").exists() -> "openlist"
-    file("src/main/jniLibs/arm64-v8a/libalist_jni.so").exists() -> "alist"
-    file("src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so").exists() -> "easytier"
-    else -> "default"
-}
-val hasEmbeddedCloudStorage = releaseChannel == "alist" || releaseChannel == "openlist"
-
 android {
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            when {
-                isRelease && releaseChannel == "easytier" -> {
-                    include("arm64-v8a")
-                    isUniversalApk = false
-                }
-                isRelease && !hasEmbeddedCloudStorage -> {
-                    include(*supportedAbis)
-                    isUniversalApk = true
-                }
-                else -> include("arm64-v8a", "x86_64")
-            }
-        }
-    }
-
-    val signConfig = signingConfigs.create("release") {
-        storeFile = File(projectDir.path + "/keystore/androidkey.jks")
-        storePassword = "000000"
-        keyAlias = "key0"
-        keyPassword = "000000"
-        enableV3Signing = true
-        enableV4Signing = true
-    }
-
     val commitSha = providers.exec {
         commandLine = "git rev-parse --short=7 HEAD".split(' ')
     }.standardOutput.asText.get().trim()
@@ -75,7 +31,7 @@ android {
     val snapshot = !hasProperty("release")
 
     defaultConfig {
-        applicationId = "moe.tarsin.localviewer"
+        applicationId = providers.gradleProperty("playApplicationId").getOrElse("moe.tarsin.localviewer")
         versionCode = 38
         versionName = if (snapshot) {
             "1.14.21-SNAPSHOT"
@@ -93,11 +49,8 @@ android {
         buildConfigField("String", "COMMIT_SHA", "\"$commitSha\"")
         buildConfigField("long", "COMMIT_TIME", commitTime)
         buildConfigField("String", "REPO_NAME", "\"$repoName\"")
-        buildConfigField("String", "RELEASE_CHANNEL", "\"$releaseChannel\"")
+        buildConfigField("String", "RELEASE_CHANNEL", "\"googleplay\"")
         ndk {
-            if (isRelease && releaseChannel == "default") {
-                abiFilters.addAll(supportedAbis)
-            }
             debugSymbolLevel = "FULL"
         }
     }
@@ -125,7 +78,6 @@ android {
             useLegacyPackaging = false
         }
         jniLibs {
-            if (hasEmbeddedCloudStorage) useLegacyPackaging = true
             excludes += "**/libdatastore_shared_counter.so" // DataStore multi-process
         }
         resources {
@@ -164,12 +116,22 @@ android {
 
     dependenciesInfo.includeInApk = false
 
+    val playSigning = providers.environmentVariable("PLAY_KEYSTORE").orNull?.let { path ->
+        signingConfigs.create("play") {
+            storeFile = file(path)
+            storePassword = providers.environmentVariable("PLAY_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("PLAY_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("PLAY_KEY_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = playSigning
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles("proguard-rules.pro")
-            signingConfig = signConfig
+            ndk.abiFilters.add("arm64-v8a")
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -189,19 +151,6 @@ android {
     }
 
     namespace = "com.hippo.ehviewer"
-}
-
-androidComponents {
-    if (hasEmbeddedCloudStorage) {
-        onVariants(selector().withBuildType("release")) { variant ->
-            // Keep x86_64 available to the baseline-profile emulator and debug builds.
-            variant.outputs.forEach { output ->
-                output.enabled.set(
-                    output.filters.any { it.filterType == FilterConfiguration.FilterType.ABI && it.identifier == "arm64-v8a" },
-                )
-            }
-        }
-    }
 }
 
 baselineProfile {

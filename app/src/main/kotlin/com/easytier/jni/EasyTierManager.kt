@@ -10,10 +10,6 @@ import logcat.LogPriority
 import org.json.JSONException
 import org.json.JSONObject
 
-/**
- * Runs an EasyTier network instance and keeps the [EasyTierVpnService] in sync with
- * virtual IP / proxy CIDR topology changes.
- */
 class EasyTierManager(
     context: Context,
     private val instanceName: String,
@@ -27,12 +23,6 @@ class EasyTierManager(
 
     @Volatile
     private var isRunning = false
-
-    @Volatile
-    private var currentIpv4: String? = null
-
-    @Volatile
-    private var currentProxyCidrs: List<String> = emptyList()
 
     @Volatile
     var latestNetworkInfoJson: String? = null
@@ -71,14 +61,12 @@ class EasyTierManager(
             return false
         }
         return try {
-            val endpoint = if (config.proxyMode) EasyTierProxy.allocate() else null
-            val toml = if (endpoint == null) networkConfig else "socks5_proxy = \"socks5://127.0.0.1:${endpoint.port}\"\n$networkConfig"
+            val endpoint = EasyTierProxy.allocate()
+            val toml = "socks5_proxy = \"socks5://127.0.0.1:${endpoint.port}\"\n$networkConfig"
             val rc = EasyTierJNI.runNetworkInstance(toml)
             if (rc == 0) {
-                if (endpoint != null) {
-                    EasyTierProxy.start(appContext, endpoint, config.ipv4)
-                    EasyTierProxy.awaitReady(endpoint)
-                }
+                EasyTierProxy.start(appContext, endpoint, config.ipv4)
+                EasyTierProxy.awaitReady(endpoint)
                 isRunning = true
                 logcat(TAG) { "EasyTier instance started: $instanceName" }
                 scheduleMonitor(immediate = true)
@@ -96,34 +84,14 @@ class EasyTierManager(
         }
     }
 
-    /**
-     * @param closeVpnService when false, only tear down the native instance (e.g. system
-     * already revoked the VPN via [android.net.VpnService.onRevoke]).
-     */
-    fun stop(closeVpnService: Boolean = true) {
-        val wasRunning = isRunning
+    fun stop() {
         isRunning = false
         handler.removeCallbacks(monitorRunnable)
-        try {
-            if (config.proxyMode) {
-                EasyTierProxy.stop(appContext)
-            } else if (closeVpnService && wasRunning) {
-                EasyTierVpnService.stop(appContext)
-            }
-            if (EasyTierJNI.isLibraryLoaded()) {
-                EasyTierJNI.stopAllInstances()
-            }
-            latestNetworkInfoJson = null
-            currentIpv4 = null
-            currentProxyCidrs = emptyList()
-            logcat(TAG) { "EasyTier instance stopped: $instanceName (vpn=$closeVpnService)" }
-        } catch (e: Exception) {
-            logcat(TAG, LogPriority.ERROR) { "stop exception: ${e.message}" }
-            if (config.proxyMode) {
-                EasyTierProxy.stop(appContext)
-            } else if (closeVpnService && wasRunning) {
-                runCatching { EasyTierVpnService.stop(appContext) }
-            }
+        latestNetworkInfoJson = null
+        EasyTierProxy.stop(appContext)
+        if (EasyTierJNI.isLibraryLoaded()) {
+            runCatching { EasyTierJNI.stopAllInstances() }
+                .onFailure { logcat(TAG, LogPriority.ERROR) { "Stop failed: ${it.message}" } }
         }
     }
 
@@ -132,31 +100,13 @@ class EasyTierManager(
             val infosJson = EasyTierJNI.collectNetworkInfos(1)
             latestNetworkInfoJson = infosJson
 
-            if (infosJson.isNullOrEmpty()) {
-                if (currentIpv4 != null) {
-                    logcat(TAG, LogPriority.WARN) { "Empty network info; stopping VPN" }
-                    EasyTierVpnService.stop(appContext)
-                    currentIpv4 = null
-                    currentProxyCidrs = emptyList()
-                }
-                return
-            }
-
+            if (infosJson.isNullOrEmpty()) return
             var newIpv4: String? = null
             val newProxyCidrs = ArrayList<String>()
 
             try {
                 val root = JSONObject(infosJson)
-                val instance = resolveInstanceInfo(root)
-                if (instance == null) {
-                    if (currentIpv4 != null) {
-                        EasyTierVpnService.stop(appContext)
-                        currentIpv4 = null
-                        currentProxyCidrs = emptyList()
-                    }
-                    return
-                }
-
+                val instance = resolveInstanceInfo(root) ?: return
                 val myNodeInfo = instance.optJSONObject("my_node_info")
                 if (myNodeInfo != null) {
                     val virtualIpv4 = myNodeInfo.optJSONObject("virtual_ipv4")
@@ -182,40 +132,12 @@ class EasyTierManager(
                 }
             } catch (e: JSONException) {
                 logcat(TAG, LogPriority.ERROR) { "Parse network info failed: ${e.message}" }
-                if (currentIpv4 != null) {
-                    EasyTierVpnService.stop(appContext)
-                    currentIpv4 = null
-                    currentProxyCidrs = emptyList()
-                }
                 return
             }
-
-            val ipv4Changed = currentIpv4 != newIpv4
-            val proxyCidrsChanged = newProxyCidrs != currentProxyCidrs
-
-            if (config.proxyMode) {
-                EasyTierProxy.updateRoutes(newIpv4, newProxyCidrs)
-                return
-            }
-            if (ipv4Changed || proxyCidrsChanged) {
-                logcat(TAG) { "Topology change; VPN $newIpv4 cidrs=${newProxyCidrs.size}" }
-                currentIpv4 = newIpv4
-                currentProxyCidrs = ArrayList(newProxyCidrs)
-                if (newIpv4 != null) {
-                    // Replace TUN in the running service (no full stop between route updates).
-                    EasyTierVpnService.start(appContext, newIpv4, newProxyCidrs, instanceName)
-                } else {
-                    EasyTierVpnService.stop(appContext)
-                }
-            }
+            EasyTierProxy.updateRoutes(newIpv4, newProxyCidrs)
         } catch (e: Exception) {
             logcat(TAG, LogPriority.ERROR) { "Monitor error: ${e.message}" }
             latestNetworkInfoJson = null
-            if (currentIpv4 != null) {
-                EasyTierVpnService.stop(appContext)
-                currentIpv4 = null
-                currentProxyCidrs = emptyList()
-            }
         }
     }
 

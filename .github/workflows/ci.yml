@@ -49,6 +49,7 @@ jobs:
         run: ./gradlew spotlessCheck
 
   default:
+    if: false # Google Play builds stay disabled until signing is configured.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

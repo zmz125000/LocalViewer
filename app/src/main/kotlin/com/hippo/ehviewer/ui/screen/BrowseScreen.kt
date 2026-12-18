@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lan
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE
+import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_FOLDER
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
 import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.database.model.SmbSourceEntity
@@ -115,6 +117,8 @@ import com.hippo.ehviewer.ui.main.BrowseFavoriteTitle
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
+import com.hippo.ehviewer.ui.settings.PluginConsent
+import com.hippo.ehviewer.ui.settings.pluginAction
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -157,7 +161,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
             }
         }
     }
-    val webDavSources by rememberInVM {
+    val allDavSources by rememberInVM {
         mutableStateOf(emptyList<WebDavSourceEntity>()).also { state ->
             viewModelScope.launch {
                 WebDavRepository.sourcesFlow().collect { state.value = it }
@@ -190,7 +194,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     var showNetworkSourceChooser by remember { mutableStateOf(false) }
     var showEasyTierDialog by remember { mutableStateOf(false) }
     val easyTierState by EasyTierRuntime.state.collectAsState()
-    val startEasyTierVpn = rememberEasyTierStartButtonAction()
+    val plugins by Settings.pluginsEnabled.collectAsState()
+    val webDavSources = if (plugins) allDavSources else allDavSources.filterNot { it.alistStorageId != null }
+    val startProxy = pluginAction(PluginConsent.EasyTier, rememberEasyTierStartButtonAction())
+    val configureProxy = pluginAction(PluginConsent.EasyTier) { showEasyTierDialog = true }
     val haptic = LocalHapticFeedback.current
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
     // Pending role and access mode for the next OpenDocumentTree result.
@@ -303,7 +310,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         navigate(SmbBrowserScreenDestination(source.id, ""))
     }
 
-    fun openWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
+    fun enterWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
         ExplorerWindows.prepareSpawn()
         BrowseSession.setWebDavSegments(source.id, emptyList())
         BrowseSession.setWebDavPhotoGrid(source.id, null)
@@ -311,6 +318,17 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         ExplorerWindows.finishWebDavSpawn(source.id, source.displayName)
         ExplorerWindows.activeId?.let { NavTabWindows.remember(NavTabWindows.Tab.Browse, it) }
         navigate(WebDavBrowserScreenDestination(source.id, ""))
+    }
+
+    var pendingCloud by remember { mutableStateOf<com.ehviewer.core.database.model.WebDavSourceEntity?>(null) }
+    val openCloud = pluginAction(PluginConsent.OpenList) { pendingCloud?.let { enterWebDav(it) } }
+    fun openWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
+        if (source.alistStorageId == null) {
+            enterWebDav(source)
+        } else {
+            pendingCloud = source
+            openCloud()
+        }
     }
 
     fun saveSmb(saved: SmbEditorState, password: String) {
@@ -407,27 +425,29 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                 colors = adaptiveTopAppBarColors(),
                 actions = {
-                    Box(
-                        modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .combinedClickable(
-                                onClick = startEasyTierVpn,
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showEasyTierDialog = true
+                    if (plugins) {
+                        Box(
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .combinedClickable(
+                                    onClick = startProxy,
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        configureProxy()
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.Hub,
+                                contentDescription = stringResource(R.string.settings_easytier),
+                                tint = if (easyTierState.connectingOrRunning) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    LocalContentColor.current
                                 },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Hub,
-                            contentDescription = stringResource(R.string.settings_easytier),
-                            tint = if (easyTierState.connectingOrRunning) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                LocalContentColor.current
-                            },
-                        )
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { launchAddLocalSource(LIBRARY_ROOT_ROLE_LIBRARY) },
@@ -438,8 +458,13 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                             contentDescription = stringResource(R.string.library_add_library_source),
                         )
                     }
+                    if (!plugins) {
+                        IconButton(onClick = { launchAddLocalSource(LIBRARY_ROOT_ROLE_FOLDER) }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(Icons.Default.CreateNewFolder, stringResource(R.string.library_add_folder_source))
+                        }
+                    }
                     IconButton(
-                        onClick = { showNetworkSourceChooser = true },
+                        onClick = { if (plugins) showNetworkSourceChooser = true else smbEditor = SmbEditorState() },
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
@@ -447,14 +472,20 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                             contentDescription = stringResource(R.string.network_add_source),
                         )
                     }
-                    IconButton(
-                        onClick = { alistEditor = AlistEditorState() },
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            painter = painterResource(com.hippo.ehviewer.R.drawable.ic_openlist),
-                            contentDescription = stringResource(R.string.alist_add_storage),
-                        )
+                    if (!plugins) {
+                        IconButton(onClick = { webDavEditor = WebDavEditorState() }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(Icons.Default.Cloud, stringResource(R.string.webdav_add))
+                        }
+                    } else {
+                        IconButton(
+                            onClick = pluginAction(PluginConsent.OpenList) { alistEditor = AlistEditorState() },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                painter = painterResource(com.hippo.ehviewer.R.drawable.ic_openlist),
+                                contentDescription = stringResource(R.string.alist_add_storage),
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { navigate(LibrarySettingsScreenDestination) },

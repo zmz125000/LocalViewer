@@ -1,10 +1,5 @@
 package com.hippo.ehviewer.easytier
 
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.io.IOException
@@ -13,20 +8,18 @@ import java.net.ServerSocket
 import java.nio.ByteBuffer
 import java.nio.channels.AsynchronousSocketChannel
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class EasyTierProxyTest {
     @Test
     fun proxyIsDefaultAndListenerIsNeverPersisted() {
-        assertTrue(EasyTierTomlCodec.parseConfig(EasyTierTomlCodec.defaultToml()).proxyMode)
-        val saved = EasyTierTomlCodec.build(EasyTierConfigUiState(proxyMode = true))
-        assertTrue(EasyTierTomlCodec.parseConfig(saved).proxyMode)
+        val saved = EasyTierTomlCodec.build(EasyTierTomlCodec.parseConfig("[flags]\nno_tun = false"))
+        assertTrue(saved.contains("no_tun = true"))
         assertFalse(saved.contains("socks5_proxy"))
-    }
-
-    @Test
-    fun savedVpnModeSurvivesReload() {
-        val saved = EasyTierTomlCodec.build(EasyTierConfigUiState(proxyMode = false))
-        assertFalse(EasyTierTomlCodec.parseConfig(saved).proxyMode)
     }
 
     @Test

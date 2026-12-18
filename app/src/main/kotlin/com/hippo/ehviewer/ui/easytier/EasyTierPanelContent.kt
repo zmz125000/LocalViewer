@@ -252,9 +252,6 @@ fun EasyTierConfigContent(
             }
             if (advancedExpanded) {
                 SectionTitle(stringResource(R.string.easytier_section_core))
-                FlagRow(stringResource(R.string.easytier_proxy_mode), config.proxyMode) {
-                    onConfigChange(config.copy(proxyMode = it))
-                }
                 FlagRow(stringResource(R.string.easytier_use_smoltcp), config.useSmoltcp) {
                     onConfigChange(config.copy(useSmoltcp = it))
                 }

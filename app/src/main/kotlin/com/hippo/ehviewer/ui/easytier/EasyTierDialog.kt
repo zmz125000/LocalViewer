@@ -1,11 +1,7 @@
 package com.hippo.ehviewer.ui.easytier
 
-import android.app.Activity
 import android.content.Context
-import android.net.VpnService
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,33 +45,18 @@ fun rememberEasyTierStartButtonAction(beforeStart: () -> Unit = {}): () -> Unit 
     val latestState by rememberUpdatedState(runtimeState)
     val latestBeforeStart by rememberUpdatedState(beforeStart)
 
-    val vpnLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            scope.launch { startEasyTierAndToast(context) }
-        } else {
-            toastEasyTier(context, context.getString(R.string.easytier_vpn_permission_required))
-        }
-    }
-
-    return remember(vpnLauncher, context, scope) {
+    return remember(context, scope) {
         {
             val state = latestState
             if (!state.supported) {
                 toastEasyTier(context, context.getString(R.string.easytier_unsupported_abi))
             } else if (state.connectingOrRunning) {
                 EasyTierRuntime.stop()
-                val message = if (state.config.proxyMode) R.string.easytier_proxy_stopped else R.string.easytier_stopped
+                val message = R.string.easytier_proxy_stopped
                 toastEasyTier(context, context.getString(message))
             } else {
                 latestBeforeStart()
-                val prepare = if (EasyTierRuntime.state.value.config.proxyMode) null else VpnService.prepare(context)
-                if (prepare != null) {
-                    vpnLauncher.launch(prepare)
-                } else {
-                    scope.launch { startEasyTierAndToast(context) }
-                }
+                scope.launch { startEasyTierAndToast(context) }
             }
         }
     }
@@ -88,7 +69,7 @@ private fun toastEasyTier(context: Context, msg: String) {
 private suspend fun startEasyTierAndToast(context: Context) {
     val ok = withContext(Dispatchers.IO) { EasyTierRuntime.start() }
     if (ok) {
-        val message = if (EasyTierRuntime.state.value.config.proxyMode) R.string.easytier_proxy_starting else R.string.easytier_starting
+        val message = R.string.easytier_proxy_starting
         toastEasyTier(context, context.getString(message))
     } else {
         val err = EasyTierRuntime.state.value.lastError ?: "?"
@@ -141,12 +122,7 @@ fun EasyTierDialog(
                     Text(stringResource(R.string.easytier_unsupported_abi))
                     return@Column
                 }
-                Text(
-                    stringResource(R.string.easytier_vpn_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
+
                 EasyTierTabRow(selected = tab, onSelect = { tab = it })
                 when (tab) {
                     EasyTierUiTab.STATUS -> EasyTierStatusContent(

@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import com.ehviewer.core.i18n.R
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.destinations.AboutScreenDestination
 import com.hippo.ehviewer.ui.destinations.AdvancedScreenDestination
@@ -93,12 +95,14 @@ fun AnimatedVisibilityScope.SettingsScreen(navigator: DestinationsNavigator) = S
                 childRoute = DownloadScreenDestination,
                 navigator = navigator,
             )
-            PreferenceHeader(
-                icon = Icons.Default.Hub,
-                title = R.string.settings_easytier,
-                childRoute = EasyTierScreenDestination,
-                navigator = navigator,
-            )
+            if (Settings.pluginsEnabled.collectAsState().value && Settings.enableEasyTier.collectAsState().value) {
+                PreferenceHeader(
+                    icon = Icons.Default.Hub,
+                    title = R.string.settings_easytier,
+                    childRoute = EasyTierScreenDestination,
+                    navigator = navigator,
+                )
+            }
             PreferenceHeader(
                 icon = Icons.Default.Adb,
                 title = R.string.settings_advanced,

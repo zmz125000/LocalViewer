@@ -1,9 +1,5 @@
 package com.hippo.ehviewer.ui.settings
 
-import android.app.Activity
-import android.net.VpnService
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,21 +62,11 @@ fun AnimatedVisibilityScope.EasyTierScreen(navigator: DestinationsNavigator) = S
     suspend fun startAndTip() {
         val ok = withContext(Dispatchers.IO) { EasyTierRuntime.start() }
         if (ok) {
-            val message = if (EasyTierRuntime.state.value.config.proxyMode) R.string.easytier_proxy_starting else R.string.easytier_starting
+            val message = R.string.easytier_proxy_starting
             tip(context.getString(message))
         } else {
             val err = EasyTierRuntime.state.value.lastError ?: "?"
             tip(context.getString(R.string.easytier_start_failed, err))
-        }
-    }
-
-    val vpnLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            launch { startAndTip() }
-        } else {
-            tip(context.getString(R.string.easytier_vpn_permission_required))
         }
     }
 
@@ -90,12 +76,7 @@ fun AnimatedVisibilityScope.EasyTierScreen(navigator: DestinationsNavigator) = S
             return
         }
         EasyTierRuntime.saveConfig(config)
-        val prepare = if (EasyTierRuntime.state.value.config.proxyMode) null else VpnService.prepare(context)
-        if (prepare != null) {
-            vpnLauncher.launch(prepare)
-        } else {
-            launch { startAndTip() }
-        }
+        launch { startAndTip() }
     }
 
     // Match other settings screens: nestedScroll on Scaffold, rail-safe zero content insets,
@@ -129,12 +110,6 @@ fun AnimatedVisibilityScope.EasyTierScreen(navigator: DestinationsNavigator) = S
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 4.dp),
-            )
-            Text(
-                stringResource(R.string.easytier_vpn_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp),
             )
 
             if (!runtimeState.supported) {
@@ -188,7 +163,7 @@ fun AnimatedVisibilityScope.EasyTierScreen(navigator: DestinationsNavigator) = S
                     onClick = {
                         if (runtimeState.connectingOrRunning) {
                             EasyTierRuntime.stop()
-                            val message = if (runtimeState.config.proxyMode) R.string.easytier_proxy_stopped else R.string.easytier_stopped
+                            val message = R.string.easytier_proxy_stopped
                             tip(string(message))
                         } else {
                             requestStart()

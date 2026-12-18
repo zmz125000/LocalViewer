@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_FOLDER
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
 import com.ehviewer.core.i18n.R
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
 
@@ -223,14 +224,16 @@ fun AddMediaSourceDialog(
                             onChooseWebDav()
                         },
                     )
-                    SourceAccessOption(
-                        icon = ImageVector.vectorResource(com.hippo.ehviewer.R.drawable.ic_openlist),
-                        title = stringResource(R.string.alist_add_storage),
-                        onClick = {
-                            onDismiss()
-                            onChooseAlist()
-                        },
-                    )
+                    if (com.hippo.ehviewer.Settings.pluginsEnabled.collectAsState().value) {
+                        SourceAccessOption(
+                            icon = ImageVector.vectorResource(com.hippo.ehviewer.R.drawable.ic_openlist),
+                            title = stringResource(R.string.alist_add_storage),
+                            onClick = {
+                                onDismiss()
+                                onChooseAlist()
+                            },
+                        )
+                    }
                     SourceAccessOption(
                         icon = Icons.Default.PermMedia,
                         title = stringResource(R.string.add_device_media),

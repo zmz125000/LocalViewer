@@ -39,6 +39,7 @@ object AlistRuntime {
     suspend fun ensureStarted(): Result<Int> = withServer { it }
 
     suspend fun resolveMount(storageId: Long): Pair<Int, String> {
+        check(com.hippo.ehviewer.Settings.openListAllowed) { "OpenList is disabled" }
         val port = currentPortOrNull() ?: ensureStarted().getOrThrow()
         val mount = _storages.value.firstOrNull { it.id == storageId && !it.disabled }
             ?: throw IOException("OpenList storage $storageId is unavailable")
@@ -46,6 +47,7 @@ object AlistRuntime {
     }
 
     private suspend fun startLocked(): Int {
+        check(com.hippo.ehviewer.Settings.openListAllowed) { "OpenList is disabled" }
         currentPortOrNull()?.let { return it }
         if (!AlistJni.isAvailable) {
             _state.value = AlistServerState.Unavailable
@@ -58,6 +60,7 @@ object AlistRuntime {
             val error = AlistJni.start(dataDir.absolutePath, LOOPBACK_HOST, 0, password, AlistPasswordStore.storageKey())
             if (error.isNotEmpty()) throw IOException(error)
             val port = AlistJni.getPort().takeIf { it > 0 } ?: throw IOException("OpenList started without a valid port")
+            check(com.hippo.ehviewer.Settings.openListAllowed) { "OpenList is disabled" }
             awaitReady(port)
             refreshStoragesLocked(port)
             _state.value = AlistServerState.Running(port, AlistJni.getVersion())

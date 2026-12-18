@@ -53,6 +53,7 @@ import com.ehviewer.core.files.deleteContent
 import com.ehviewer.core.ui.util.initSETConnection
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.coil.CoverPathFetcher
 import com.hippo.ehviewer.coil.CoverPathKeyer
 import com.hippo.ehviewer.coil.CropBorderInterceptor
@@ -87,6 +88,7 @@ import com.hippo.ehviewer.webdav.WebDavClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
@@ -125,6 +127,14 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // onCreate body is `with(lifecycleScope)` — use Application receiver explicitly.
         EasyTierRuntime.init(this@EhApplication)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            combine(Settings.pluginsEnabled.valueFlow(), Settings.enableEasyTier.valueFlow(), Settings.enableOpenList.valueFlow()) { master, proxy, cloud ->
+                (master && proxy) to (master && cloud)
+            }.collect { (proxy, cloud) ->
+                if (!proxy && EasyTierRuntime.state.value.connectingOrRunning) EasyTierRuntime.stop()
+                if (!cloud && AlistRuntime.state.value !is com.hippo.ehviewer.alist.AlistServerState.Stopped) AlistRuntime.stop()
+            }
+        }
         // Older builds scheduled a MediaStore content job. It wakes the process on any
         // photo or video change, including off the library tab. Live updates are
         // library-resume only; drop the leftover trigger before this start can run it.

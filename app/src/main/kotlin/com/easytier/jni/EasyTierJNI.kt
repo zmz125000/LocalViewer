@@ -38,8 +38,6 @@ object EasyTierJNI {
 
     fun libraryLoadError(): String? = loadError
 
-    external fun setTunFd(instanceName: String, fd: Int): Int
-
     external fun parseConfig(config: String): Int
 
     external fun runNetworkInstance(config: String): Int

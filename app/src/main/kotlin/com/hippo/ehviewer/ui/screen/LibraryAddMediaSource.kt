@@ -1,12 +1,11 @@
 package com.hippo.ehviewer.ui.screen
 
-import android.content.Intent
-import android.widget.Toast
-import androidx.core.net.toUri
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
@@ -20,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
@@ -39,6 +39,8 @@ import com.hippo.ehviewer.library.displayNameForTreeUri
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.MainActivity
+import com.hippo.ehviewer.ui.settings.PluginConsent
+import com.hippo.ehviewer.ui.settings.pluginAction
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -64,6 +66,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
+    val addCloud = pluginAction(PluginConsent.OpenList) { alistEditor = AlistEditorState() }
 
     LaunchedEffect(mediaDenied) {
         if (mediaDenied) {
@@ -143,7 +146,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
             onDismiss = onDismiss,
             onChooseSmb = { smbEditor = SmbEditorState() },
             onChooseWebDav = { webDavEditor = WebDavEditorState() },
-            onChooseAlist = { alistEditor = AlistEditorState() },
+            onChooseAlist = addCloud,
             onChooseDeviceMusic = { requestMusic(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseDeviceMedia = { mediaPermission.request(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseFolderMedia = { launchFolderPicker(LIBRARY_ROOT_ACCESS_MEDIA) },

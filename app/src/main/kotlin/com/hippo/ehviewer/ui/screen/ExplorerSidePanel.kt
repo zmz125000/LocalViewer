@@ -180,6 +180,8 @@ import com.hippo.ehviewer.ui.openLocalBrowseDir
 import com.hippo.ehviewer.ui.openLocalFolderPhotoGrid
 import com.hippo.ehviewer.ui.openSmbBrowseDir
 import com.hippo.ehviewer.ui.openWebDavBrowseDir
+import com.hippo.ehviewer.ui.settings.PluginConsent
+import com.hippo.ehviewer.ui.settings.pluginAction
 import com.hippo.ehviewer.ui.theme.ThemeSelectorRequest
 import com.hippo.ehviewer.util.findActivity
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -634,7 +636,10 @@ private fun ExplorerPanel(
     val layoutDirection = LocalLayoutDirection.current
     var showEasyTierDialog by remember { mutableStateOf(false) }
     val easyTierState by EasyTierRuntime.state.collectAsState()
-    val startEasyTierVpn = rememberEasyTierStartButtonAction()
+    val plugins by Settings.pluginsEnabled.collectAsState()
+    var cloudEditor by remember { mutableStateOf<AlistEditorState?>(null) }
+    val startProxy = pluginAction(PluginConsent.EasyTier, rememberEasyTierStartButtonAction())
+    val configureProxy = pluginAction(PluginConsent.EasyTier) { showEasyTierDialog = true }
     val haptic = LocalHapticFeedback.current
     Column(
         Modifier
@@ -743,27 +748,39 @@ private fun ExplorerPanel(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val duplicateEnabled = activeId != null
-                Icon(
-                    Icons.Default.Hub,
-                    contentDescription = stringResource(R.string.settings_easytier),
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .size(headerIconSize)
-                        .combinedClickable(
+                if (plugins) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(com.hippo.ehviewer.R.drawable.ic_openlist),
+                        contentDescription = stringResource(R.string.alist_add_storage),
+                        modifier = Modifier.padding(8.dp).size(headerIconSize).clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null,
-                            onClick = startEasyTierVpn,
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showEasyTierDialog = true
-                            },
+                            onClick = pluginAction(PluginConsent.OpenList) { cloudEditor = AlistEditorState() },
                         ),
-                    tint = if (easyTierState.connectingOrRunning) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        Icons.Default.Hub,
+                        contentDescription = stringResource(R.string.settings_easytier),
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .size(headerIconSize)
+                            .combinedClickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClick = startProxy,
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    configureProxy()
+                                },
+                            ),
+                        tint = if (easyTierState.connectingOrRunning) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
                 Icon(
                     Icons.Default.ContentCopy,
                     contentDescription = stringResource(R.string.explorer_duplicate),
@@ -849,6 +866,9 @@ private fun ExplorerPanel(
                 }
             }
         }
+    }
+    cloudEditor?.let {
+        AlistStorageEditDialog(state = it, onDismiss = { cloudEditor = null }, onSaved = { cloudEditor = null })
     }
     if (showEasyTierDialog) {
         EasyTierDialog(

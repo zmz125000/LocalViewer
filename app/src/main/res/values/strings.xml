@@ -172,4 +172,24 @@
     <string name="open_as_text_file">Open as text file</string>
     <string name="reset_menu_settings">Reset settings</string>
     <string name="reset_menu_settings_confirm">Restore the settings in this menu to their defaults?</string>
+    <string name="enable_plugins">Enable third-party plugins</string>
+    <string name="enable_easytier">Enable EasyTier</string>
+    <string name="enable_openlist">Enable OpenList</string>
+    <string name="enable_plugin">Enable</string>
+    <string name="warn_easytier">EasyTier is third-party software. It connects to peers and runs a local proxy for this app. Peers can advertise routes for your file connections. Only join networks you trust.</string>
+    <string name="warn_openlist">OpenList is third-party software. It runs a local server and uses your cloud credentials to access files. Only connect accounts and providers you trust.</string>
+    <string name="backup_export_summary">Choose what to include in an encrypted backup</string>
+    <string name="backup_import_summary">Restore a backup with its key or import an older database</string>
+    <string name="backup_warning">Sources include saved passwords. Plugin data may include access tokens and network secrets. Keep your backup key separate.</string>
+    <string name="backup_sources">Sources and passwords</string>
+    <string name="backup_records">History, favorites and reading progress</string>
+    <string name="backup_key">Backup key</string>
+    <string name="backup_save_key">Save this key now. Long press to copy it. It will only appear once and cannot be recovered.</string>
+    <string name="backup_saved">I saved the key</string>
+    <string name="backup_restore_notice">Only import your own trusted backup. Paste the key to restore all included items. Matching settings and credentials will be replaced.</string>
+    <string name="backup_legacy">Import an older .db file without a key</string>
+    <string name="backup_cloud_exists">OpenList already has a database. Restore to a fresh installation before starting OpenList.</string>
+    <string name="backup_source_conflict">A saved source ID belongs to another location. Restore sources to a fresh installation.</string>
+    <string name="backup_failed">Backup operation failed. Check the file, key and available storage.</string>
+    <string name="backup_done">Import complete. Restart the app and grant access to local folders and device media again.</string>
 </resources>

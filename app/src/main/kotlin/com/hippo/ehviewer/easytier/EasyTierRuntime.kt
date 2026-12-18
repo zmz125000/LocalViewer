@@ -6,7 +6,6 @@ import android.os.Looper
 import android.os.PowerManager
 import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.EasyTierManager
-import com.easytier.jni.EasyTierVpnService
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -50,15 +49,12 @@ object EasyTierRuntime {
 
     private fun isInteractive() = appForeground && screenInteractive
 
-    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-
     fun init(context: Context) {
         if (appContext != null) return
         val app = context.applicationContext
         appContext = app
         store = EasyTierConfigStore(app)
         screenInteractive = app.getSystemService(PowerManager::class.java)?.isInteractive != false
-        EasyTierVpnService.onVpnLostListener = ::onSystemVpnLost
         _state.update {
             it.copy(
                 supported = isArm64Device(),
@@ -112,7 +108,6 @@ object EasyTierRuntime {
     }
 
     /**
-     * Start EasyTier after VPN permission has been granted if required.
      * Must not run [System.loadLibrary] on the main thread (StrictMode disk read).
      * @return true if native start succeeded
      */
@@ -126,6 +121,7 @@ object EasyTierRuntime {
     private val startLock = Any()
 
     private fun startOnWorker(): Boolean = synchronized(startLock) {
+        if (!com.hippo.ehviewer.Settings.easyTierAllowed) return false
         if (manager?.running == true) return true
         val ctx = appContext
         if (ctx == null) {
@@ -145,9 +141,12 @@ object EasyTierRuntime {
         rebuildManager()
         val m = manager ?: return false
         val ok = m.start()
-        if (manager !== m) return false
+        if (manager !== m || !com.hippo.ehviewer.Settings.easyTierAllowed) {
+            if (manager === m) stop() else m.stop()
+            return false
+        }
         if (ok) {
-            // Virtual routes / TUN just came up — drop half-open SMB sockets on the old path.
+            // Proxy routes just came up — drop half-open SMB sockets on the old path.
             notifyPathChanged("easytier-start")
             publishStatus(m, clearError = true)
         } else {
@@ -164,7 +163,7 @@ object EasyTierRuntime {
     }
 
     fun stop() {
-        manager?.stop(closeVpnService = true)
+        manager?.stop()
         manager = null
         notifyPathChanged("easytier-stop")
         _state.update {
@@ -174,35 +173,6 @@ object EasyTierRuntime {
                 statusJson = null,
                 lastError = null,
             )
-        }
-    }
-
-    /**
-     * Android revoked the VPN or destroyed the active service without a stop request.
-     * TUN is already gone; stop native EasyTier and mark UI stopped.
-     */
-    private fun onSystemVpnLost() {
-        val apply = Runnable {
-            if (manager?.config?.proxyMode == true) return@Runnable
-            val wasActive = _state.value.connectingOrRunning || _state.value.running
-            if (!wasActive && manager == null) return@Runnable
-            logcat(TAG, LogPriority.WARN) { "VPN service lost — stopping EasyTier" }
-            manager?.stop(closeVpnService = false)
-            manager = null
-            notifyPathChanged("easytier-vpn-lost")
-            _state.update {
-                it.copy(
-                    running = false,
-                    connectingOrRunning = false,
-                    statusJson = null,
-                    lastError = "vpn_disconnected",
-                )
-            }
-        }
-        if (android.os.Looper.myLooper() == mainHandler.looper) {
-            apply.run()
-        } else {
-            mainHandler.post(apply)
         }
     }
 
@@ -226,14 +196,12 @@ object EasyTierRuntime {
     private fun rebuildManager() {
         val ctx = appContext ?: return
         val s = store ?: EasyTierConfigStore(ctx).also { store = it }
-        manager?.stop(closeVpnService = true)
-        manager = EasyTierManager(ctx, INSTANCE_NAME, s.loadToml(), s.loadUiState(), ::isInteractive) { publishStatus(it) }
+        manager?.stop()
+        manager = EasyTierManager(ctx, INSTANCE_NAME, EasyTierTomlCodec.build(s.loadUiState()), s.loadUiState(), ::isInteractive) { publishStatus(it) }
     }
 
     /**
      * Drop pooled WebDAV and SMB sessions when the EasyTier path appears/disappears.
-     * Complements [com.hippo.ehviewer.EhApplication] VPN ConnectivityManager callbacks
-     * (covers app-only TUN timing and explicit start/stop/revoke).
      */
     private fun notifyPathChanged(reason: String) {
         WebDavClient.resetClient()

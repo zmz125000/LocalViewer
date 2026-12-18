@@ -184,7 +184,6 @@ import com.hippo.ehviewer.ui.screen.LocalFolderExitHistory
 import com.hippo.ehviewer.ui.screen.openMusicFolder
 import com.hippo.ehviewer.ui.screen.openSelectionPlace
 import com.hippo.ehviewer.ui.screen.toggleLibraryGrouping
-import com.hippo.ehviewer.ui.settings.showNewVersion
 import com.hippo.ehviewer.ui.theme.ThemeSelectorDialog
 import com.hippo.ehviewer.ui.theme.snackbarActionContentColor
 import com.hippo.ehviewer.ui.theme.snackbarContainerColor
@@ -574,25 +573,6 @@ class MainActivity : AppCompatActivity() {
             val navController = rememberNavController()
             val navigator = navController.rememberDestinationsNavigator()
             val explorerPanel = remember { ExplorerPanelActions() }
-
-            val hasNetwork = remember { connectivityManager.activeNetwork != null }
-            if (!AppConfig.isBenchmark) {
-                val noNetwork = stringResource(R.string.no_network)
-                LaunchedEffect(Unit) {
-                    // Local viewer: skip EH download-location / app-link checks
-                    if (hasNetwork) {
-                        runSuspendCatching {
-                            withIOContext {
-                                AppUpdater.checkForUpdate()?.let { showNewVersion(it) }
-                            }
-                        }.onFailure {
-                            snackbarState.showSnackbar(getString(R.string.update_failed, it.displayString()))
-                        }
-                    } else {
-                        snackbarState.showSnackbar(noNetwork)
-                    }
-                }
-            }
 
             LaunchedEffect(Unit) {
                 Settings.enabledSecurity.valueFlow().collect {

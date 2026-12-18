@@ -19,7 +19,6 @@
     <!-- Android 17+: LAN sockets (SMB / local WebDAV) require this runtime permission.
          Without it, TCP connect fails as TimeoutException instead of a permission error. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Network streamdoc proxy for external players (SMB/WebDAV movies/PDFs). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -375,15 +374,6 @@
                 android:value="User-started EasyTier overlay proxy for SMB and WebDAV connections without a VPN" />
         </service>
 
-        <!-- EasyTier split-tunnel VPN (app-only routes; not full-device tunnel). -->
-        <service
-            android:name="com.easytier.jni.EasyTierVpnService"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
         <!-- Range-backed stream for external viewers (PDF / non-video open-with). -->
         <provider
             android:name="com.hippo.ehviewer.provider.StreamDocumentProvider"
