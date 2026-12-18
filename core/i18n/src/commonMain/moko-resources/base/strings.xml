@@ -1504,4 +1504,6 @@
     <string name="http_share_access_always">Always</string>
     <string name="settings_privacy_clear_http_share_access">Clear Share via HTTP access</string>
     <string name="http_share_access_cleared">Share via HTTP access cleared</string>
+    <string name="alist_add_storage">Add cloud storage (OpenList)</string>
+    <string name="openlist_download_hint">Download LocalViewer-openlist-arm64-v8a.apk from the latest release to add cloud storage.</string>
 </resources>

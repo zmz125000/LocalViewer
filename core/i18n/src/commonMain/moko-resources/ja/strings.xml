@@ -1398,4 +1398,6 @@
     <string name="video_frame_grab_off">フレーム保存はオフです。</string>
     <string name="video_frame_grab_hidden_off">非表示の動画ではフレーム保存はオフです。</string>
     <string name="video_frame_grab_hidden_hint">この非表示の動画のフレームを保存するには、フレーム保存ボタンを長押ししてください。</string>
+    <string name="alist_add_storage">OpenList クラウドストレージを追加</string>
+    <string name="openlist_download_hint">クラウドストレージを追加するには、最新リリースから LocalViewer-openlist-arm64-v8a.apk をダウンロードしてください。</string>
 </resources>

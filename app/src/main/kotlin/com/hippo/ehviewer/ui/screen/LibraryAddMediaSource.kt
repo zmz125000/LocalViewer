@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.ui.screen
 
+import android.content.Intent
+import android.widget.Toast
+import androidx.core.net.toUri
 import android.content.ActivityNotFoundException
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -139,6 +142,12 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
             onDismiss = onDismiss,
             onChooseSmb = { smbEditor = SmbEditorState() },
             onChooseWebDav = { webDavEditor = WebDavEditorState() },
+            onChooseAlist = {
+                Toast.makeText(context, R.string.openlist_download_hint, Toast.LENGTH_LONG).show()
+                val release = "https://github.com/zmz125000/LocalViewer/releases/latest"
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, release.toUri())) }
+                    .onFailure { Toast.makeText(context, release, Toast.LENGTH_LONG).show() }
+            },
             onChooseDeviceMusic = { requestMusic(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseDeviceMedia = { mediaPermission.request(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseFolderMedia = { launchFolderPicker(LIBRARY_ROOT_ACCESS_MEDIA) },

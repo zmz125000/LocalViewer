@@ -1468,4 +1468,6 @@
     <string name="video_frame_grab_off">帧截取已关闭。</string>
     <string name="video_frame_grab_hidden_off">隐藏视频的帧截取已关闭。</string>
     <string name="video_frame_grab_hidden_hint">长按帧截取按钮，保存此隐藏视频的当前帧。</string>
+    <string name="alist_add_storage">添加 OpenList 网盘</string>
+    <string name="openlist_download_hint">请从最新版本下载 LocalViewer-openlist-arm64-v8a.apk 以添加云存储。</string>
 </resources>

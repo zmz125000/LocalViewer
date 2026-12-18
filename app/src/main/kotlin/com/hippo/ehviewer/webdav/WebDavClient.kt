@@ -7,7 +7,6 @@ import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseSession
-import com.hippo.ehviewer.library.PlaybackHandoff
 import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.RemoteFileStat
 import com.hippo.ehviewer.library.RemoteRangeNotSupportedException
@@ -709,14 +708,12 @@ object WebDavClient {
      * Auth / 4xx-style failures are not retried (they rethrow immediately).
      */
     private suspend fun <T> withTransportRetry(sticky: Boolean = false, block: suspend () -> T): T {
-        if (sticky) PlaybackHandoff.awaitRoute()
         val route = playbackRoute.get()
         try {
             return block()
         } catch (e: Throwable) {
             coroutineContext.ensureActive()
             if (sticky && playbackRoute.get() != route && e !is RemoteRangeNotSupportedException) {
-                PlaybackHandoff.awaitRoute()
                 return block()
             }
             if (!isRetryableTransport(e)) throw e
