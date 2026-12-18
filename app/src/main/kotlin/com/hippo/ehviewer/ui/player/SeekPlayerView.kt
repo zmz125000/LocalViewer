@@ -544,13 +544,14 @@ class SeekPlayerView @JvmOverloads constructor(
         widthDp: Int? = null,
         spacedRows: Boolean = false,
         wrapText: Boolean = false,
+        onListReady: ((ListView, ArrayAdapter<String>) -> Unit)? = null,
         onSelection: (Int) -> Unit,
     ) {
         if (!anchor.isAttachedToWindow) return
         val density = resources.displayMetrics.density
         val gap = (8 * density).toInt()
 
-        val itemLayout = if (selected in labels.indices) {
+        val itemLayout = if (onListReady != null || selected in labels.indices) {
             R.layout.video_control_menu_choice
         } else {
             android.R.layout.simple_list_item_1
@@ -575,9 +576,9 @@ class SeekPlayerView @JvmOverloads constructor(
         }
         list.apply {
             setAdapter(adapter)
-            if (selected in labels.indices) {
+            if (onListReady != null || selected in labels.indices) {
                 choiceMode = ListView.CHOICE_MODE_SINGLE
-                setItemChecked(selected, true)
+                if (selected in labels.indices) setItemChecked(selected, true)
             }
         }
 
@@ -593,6 +594,7 @@ class SeekPlayerView @JvmOverloads constructor(
         }
 
         val popup = showControlsPopup(anchor, list, contentWidth) ?: return
+        onListReady?.invoke(list, adapter)
         list.setOnItemClickListener { _, _, position, _ ->
             popup.dismiss()
             onSelection(position)
