@@ -169,6 +169,31 @@
                     android:src="@drawable/ic_video_hdr"
                     android:tint="@android:color/white" />
 
+                <ImageButton
+                    android:id="@+id/video_more"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/abc_action_menu_overflow_description"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_video_more"
+                    android:tint="@android:color/white" />
+
+                <ImageButton
+                    android:id="@+id/video_portrait_frame_grab"
+                    android:layout_width="@dimen/video_action_size"
+                    android:layout_height="@dimen/video_action_height"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/video_frame_grab"
+                    android:paddingHorizontal="@dimen/video_action_icon_padding"
+                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_video_frame_grab"
+                    android:tint="@android:color/white"
+                    android:visibility="gone" />
+
             </LinearLayout>
 
             <LinearLayout
@@ -216,18 +241,6 @@
                     android:tint="@android:color/white" />
 
                 <ImageButton
-                    android:id="@+id/video_loop"
-                    android:layout_width="@dimen/video_action_size"
-                    android:layout_height="@dimen/video_action_height"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/video_loop"
-                    android:paddingHorizontal="@dimen/video_action_icon_padding"
-                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_video_loop"
-                    android:tint="@android:color/white" />
-
-                <ImageButton
                     android:id="@+id/video_rotate"
                     android:layout_width="@dimen/video_action_size"
                     android:layout_height="@dimen/video_action_height"
@@ -263,41 +276,6 @@
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_video_pip"
                     android:tint="@android:color/white" />
-
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/video_compact_buttons"
-                android:layout_width="wrap_content"
-                android:layout_height="@dimen/video_action_height"
-                android:layout_gravity="start|center_vertical"
-                android:orientation="horizontal"
-                android:visibility="gone">
-
-                <ImageButton
-                    android:id="@+id/video_more"
-                    android:layout_width="@dimen/video_action_size"
-                    android:layout_height="@dimen/video_action_height"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/abc_action_menu_overflow_description"
-                    android:paddingHorizontal="@dimen/video_action_icon_padding"
-                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_video_more"
-                    android:tint="@android:color/white" />
-
-                <ImageButton
-                    android:id="@+id/video_portrait_frame_grab"
-                    android:layout_width="@dimen/video_action_size"
-                    android:layout_height="@dimen/video_action_height"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/video_frame_grab"
-                    android:paddingHorizontal="@dimen/video_action_icon_padding"
-                    android:paddingVertical="@dimen/video_action_icon_padding_vertical"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_video_frame_grab"
-                    android:tint="@android:color/white"
-                    android:visibility="gone" />
 
             </LinearLayout>
 
