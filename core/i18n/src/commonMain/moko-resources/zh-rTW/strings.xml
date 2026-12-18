@@ -80,6 +80,7 @@
     <string name="usb_drive_connected">已連接 %1$s</string>
     <string name="usb_drive_open">開啟</string>
     <string name="browse_menu_hide_from_history">從歷史中隱藏</string>
+    <string name="browse_history_locked">歷史紀錄已鎖定，不再儲存新紀錄。</string>
     <string name="browse_galleries">圖庫</string>
     <string name="browse_photos">相片</string>
     <string name="browse_favorites">收藏</string>
@@ -1419,6 +1420,9 @@
     <string name="http_share_access_always">永遠允許</string>
     <string name="settings_privacy_clear_http_share_access">清除 HTTP 分享存取控制</string>
     <string name="http_share_access_cleared">已清除透過 HTTP 分享的存取控制清單</string>
+    <string name="settings_media3_smart_history">Media3 智慧歷史紀錄</string>
+    <string name="media3_history_folder">同一資料夾</string>
+    <string name="media3_history_tree">同一目錄樹</string>
     <string name="settings_media3_frame_grab">Media3 影格擷取</string>
     <string name="settings_media3_frame_grab_off">關</string>
     <string name="settings_media3_frame_grab_on">開</string>

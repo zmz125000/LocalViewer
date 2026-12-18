@@ -80,6 +80,7 @@
     <string name="usb_drive_connected">%1$s connected</string>
     <string name="usb_drive_open">Open</string>
     <string name="browse_menu_hide_from_history">Hide from history</string>
+    <string name="browse_history_locked">History locked. New records won’t be saved.</string>
     <string name="browse_galleries">Galleries</string>
     <string name="browse_photos">Photos</string>
     <string name="browse_favorites">Favorites</string>
@@ -901,6 +902,9 @@
     <string name="history_listing_omni">Omni</string>
     <string name="history_listing_pdf">PDF</string>
     <string name="history_listing_textbook">Textbook</string>
+    <string name="settings_media3_smart_history">Media3 smart history</string>
+    <string name="media3_history_folder">Same folder</string>
+    <string name="media3_history_tree">Same tree</string>
     <string name="settings_media3_frame_grab">Media3 frame grab</string>
     <string name="settings_media3_frame_grab_off">Off</string>
     <string name="settings_media3_frame_grab_on">On</string>

@@ -188,6 +188,7 @@ object Settings : DataStorePreferences(null) {
     const val MEDIA3_FRAME_GRAB_ON = 1
     const val MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS = 2
     const val MEDIA3_FRAME_GRAB_HIDDEN_OFF = 3
+    val media3SmartHistory = intPref("media3_smart_history", 1)
     val media3FrameGrab = intPref("media3_frame_grab", MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS)
 
     /**

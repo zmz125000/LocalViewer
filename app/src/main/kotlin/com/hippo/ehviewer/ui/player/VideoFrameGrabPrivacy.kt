@@ -11,30 +11,39 @@ import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.folderForAbsolutePath
 import java.io.File
 
-/** Apply the same path tags used by folder browsing, including tags on ancestors. Call on IO. */
-internal suspend fun InternalVideoSource.isHiddenForFrameGrab(): Boolean = when (this) {
-    is InternalVideoSource.Local -> isLocalVideoHidden(path)
-    is InternalVideoSource.Smb -> BrowseFolderId.smb(sourceId, remotePath).isHiddenVideoPath()
-    is InternalVideoSource.WebDav -> BrowseFolderId.webDav(sourceId, remotePath).isHiddenVideoPath()
-}
-
 private fun BrowseFolderId.isHiddenVideoPath(): Boolean = BrowseManualHidePersist.hasDotHiddenSegment(relativePath) ||
     BrowseManualHidePersist.isPathHidden(this) ||
     BrowseHiddenRegistry.isPathHidden(this) ||
     HistoryHidePersist.effective(this) != HistoryHideMode.Off
 
-private suspend fun isLocalVideoHidden(path: String): Boolean {
-    val zip = ZipPaths.parse(path)
-    val physicalPath = zip?.first ?: path
-    val browsePath = if (zip != null) "$physicalPath/${zip.second}" else path
-    if (BrowseManualHidePersist.hasDotHiddenSegment(browsePath)) return true
+internal suspend fun InternalVideoSource.isHiddenForFrameGrab(): Boolean = VideoPathPrivacy().hidden(this)
 
-    val roots = LocalLibrary.listRoots().mapNotNull { root ->
-        LocalLibrary.rootPath(root)?.let { root.id to it.toString() }
+/** Cache local roots and directory checks only for the lifetime of one menu request. */
+internal class VideoPathPrivacy {
+    private var localRoots: List<Pair<Long, String>>? = null
+    private val noMedia = mutableMapOf<File, Boolean>()
+
+    suspend fun hidden(source: InternalVideoSource, directory: Boolean = false): Boolean = when (source) {
+        is InternalVideoSource.Local -> isLocalVideoHidden(source.path, directory)
+        is InternalVideoSource.Smb -> BrowseFolderId.smb(source.sourceId, source.remotePath).isHiddenVideoPath()
+        is InternalVideoSource.WebDav -> BrowseFolderId.webDav(source.sourceId, source.remotePath).isHiddenVideoPath()
     }
-    // A hidden mark can belong to any root that contains the video, including an outer root.
-    if (roots.any { root -> folderForAbsolutePath(browsePath, listOf(root))?.isHiddenVideoPath() == true }) return true
 
-    return physicalPath.startsWith('/') &&
-        generateSequence(File(physicalPath).parentFile) { it.parentFile }.any { File(it, NOMEDIA_NAME).isFile }
+    private suspend fun isLocalVideoHidden(path: String, directory: Boolean): Boolean {
+        val zip = ZipPaths.parse(path)
+        val physicalPath = zip?.first ?: path
+        val browsePath = if (zip != null) "$physicalPath/${zip.second}" else path
+        if (BrowseManualHidePersist.hasDotHiddenSegment(browsePath)) return true
+
+        val roots = localRoots ?: LocalLibrary.listRoots().mapNotNull { root ->
+            LocalLibrary.rootPath(root)?.let { root.id to it.toString() }
+        }.also { localRoots = it }
+        // A hidden mark can belong to any root that contains the video, including an outer root.
+        if (roots.any { root -> folderForAbsolutePath(browsePath, listOf(root))?.isHiddenVideoPath() == true }) return true
+
+        return physicalPath.startsWith('/') &&
+            generateSequence(if (directory) File(physicalPath) else File(physicalPath).parentFile) { it.parentFile }.any { dir ->
+                noMedia.getOrPut(dir) { File(dir, NOMEDIA_NAME).isFile }
+            }
+    }
 }
