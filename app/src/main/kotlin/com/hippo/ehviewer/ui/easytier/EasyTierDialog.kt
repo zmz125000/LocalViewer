@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Same action as the EasyTier dialog Start/Stop button: start the VPN when stopped,
+ * Same action as the EasyTier dialog Start/Stop button: start EasyTier when stopped,
  * stop it when connecting or running. [beforeStart] runs only on the start path
  * (e.g. persist in-dialog config edits).
  */
@@ -69,7 +69,7 @@ fun rememberEasyTierStartButtonAction(beforeStart: () -> Unit = {}): () -> Unit 
                 toastEasyTier(context, context.getString(R.string.easytier_stopped))
             } else {
                 latestBeforeStart()
-                val prepare = VpnService.prepare(context)
+                val prepare = if (EasyTierRuntime.state.value.config.proxyMode) null else VpnService.prepare(context)
                 if (prepare != null) {
                     vpnLauncher.launch(prepare)
                 } else {
@@ -104,7 +104,7 @@ fun EasyTierDialog(
     var tab by remember { mutableStateOf(EasyTierUiTab.STATUS) }
     var config by remember { mutableStateOf(EasyTierRuntime.loadConfig()) }
     var advanced by remember { mutableStateOf(false) }
-    val startOrStopVpn = rememberEasyTierStartButtonAction {
+    val startOrStop = rememberEasyTierStartButtonAction {
         EasyTierRuntime.saveConfig(config)
     }
 
@@ -187,7 +187,7 @@ fun EasyTierDialog(
                 ) {
                     Text(stringResource(R.string.easytier_save))
                 }
-                Button(onClick = startOrStopVpn) {
+                Button(onClick = startOrStop) {
                     Text(
                         stringResource(
                             if (runtimeState.connectingOrRunning) {

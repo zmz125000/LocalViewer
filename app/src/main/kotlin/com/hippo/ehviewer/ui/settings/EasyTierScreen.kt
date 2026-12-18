@@ -89,7 +89,7 @@ fun AnimatedVisibilityScope.EasyTierScreen(navigator: DestinationsNavigator) = S
             return
         }
         EasyTierRuntime.saveConfig(config)
-        val prepare = VpnService.prepare(context)
+        val prepare = if (EasyTierRuntime.state.value.config.proxyMode) null else VpnService.prepare(context)
         if (prepare != null) {
             vpnLauncher.launch(prepare)
         } else {

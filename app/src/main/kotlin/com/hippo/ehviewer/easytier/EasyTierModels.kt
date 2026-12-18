@@ -6,6 +6,7 @@ data class EasyTierConfigUiState(
     val ipv4: String = "",
     val listeners: String = "",
     val peers: String = "",
+    val proxyMode: Boolean = false,
     val useSmoltcp: Boolean = false,
     val latencyFirst: Boolean = false,
     val disableP2p: Boolean = false,

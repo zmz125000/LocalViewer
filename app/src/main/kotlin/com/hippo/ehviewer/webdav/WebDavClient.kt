@@ -6,6 +6,7 @@ import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.easytier.EasyTierPath
+import com.hippo.ehviewer.easytier.EasyTierProxy
 import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.RemoteChild
@@ -501,7 +502,7 @@ object WebDavClient {
         val config = Settings.webDavInsecureTls.value to Settings.webDavHttp2.value
         mutationClient?.let { if (mutationClientConfig == config) return it }
         runCatching { mutationClient?.close() }
-        val built = if (config.second) buildOkHttpClient(config.first, replay = false) else buildCioClient(config.first, redirects = false)
+        val built = if (config.second || EasyTierProxy.active) buildOkHttpClient(config.first, replay = false) else buildCioClient(config.first, redirects = false)
         mutationClient = built
         mutationClientConfig = config
         return built
@@ -578,7 +579,7 @@ object WebDavClient {
 
     private val okHttpThreadSeq = AtomicInteger(0)
 
-    private fun buildClient(insecureTls: Boolean, http2: Boolean): HttpClient = if (http2) buildOkHttpClient(insecureTls) else buildCioClient(insecureTls)
+    private fun buildClient(insecureTls: Boolean, http2: Boolean): HttpClient = if (http2 || EasyTierProxy.active) buildOkHttpClient(insecureTls) else buildCioClient(insecureTls)
 
     private fun buildCioClient(insecureTls: Boolean, redirects: Boolean = true): HttpClient = HttpClient(CIO) {
         followRedirects = redirects
@@ -601,7 +602,7 @@ object WebDavClient {
         engine {
             config {
                 socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
-                protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                protocols(if (Settings.webDavHttp2.value) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1) else listOf(Protocol.HTTP_1_1))
                 dispatcher(
                     Dispatcher(taggedExecutor("webdav-okhttp")).apply {
                         maxRequests = 32
