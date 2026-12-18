@@ -95,6 +95,7 @@ import com.hippo.ehviewer.ui.player.applyVideoSubtitleDefault
 import com.hippo.ehviewer.ui.player.audioBoostFolder
 import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
+import com.hippo.ehviewer.ui.player.joinedSource
 import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
@@ -1463,9 +1464,10 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val subtitles = Media3SubtitleParserFactory()
         val sources = if (network) DefaultDataSource.Factory(this, StreamDocDataSource.Factory()) else DefaultDataSource.Factory(this)
-        val mediaSourceFactory = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = sources, softwareAvchdUri = softwareAvchdUri))
-            .setDataSourceFactory(sources)
+        fun factory(data: androidx.media3.datasource.DataSource.Factory) = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = data, softwareAvchdUri = softwareAvchdUri))
+            .setDataSourceFactory(data)
             .setSubtitleParserFactory(subtitles)
+        val mediaSourceFactory = factory(sources)
         val exo = builder.setMediaSourceFactory(mediaSourceFactory).build()
         if (usb != null) exo.setPreferredAudioDevice(usb)
         exo.addAnalyticsListener(object : AnalyticsListener {
@@ -1634,7 +1636,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             previous?.let { exo.playbackParameters = it.playbackParameters }
             exo.repeatMode = videoRepeatMode()
-            exo.setMediaItem(mediaItem, positionMs)
+            val joined = mediaItem.joinedSource(sources, ::factory)
+            if (joined == null) exo.setMediaItem(mediaItem, positionMs) else exo.setMediaSource(joined, positionMs)
             val frameRate = if (preservePlaybackSettings) previous?.videoFormat?.frameRate else null
             val effects = deinterlace.effects(frameRate ?: -1f, fieldOrder)
             if (hdrMode != Settings.MEDIA3_HDR || effects.isNotEmpty()) {

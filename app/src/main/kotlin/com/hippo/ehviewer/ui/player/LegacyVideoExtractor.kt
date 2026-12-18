@@ -24,8 +24,6 @@ import androidx.media3.extractor.text.SubtitleTranscodingExtractorOutput
 import com.hippo.ehviewer.library.videothumb.AVI_HEADER_BYTES
 import com.hippo.ehviewer.library.videothumb.TsIndex
 import com.hippo.ehviewer.library.videothumb.deferAviIndex
-import com.hippo.ehviewer.provider.StreamDocumentProvider
-import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -151,6 +149,7 @@ internal class LegacyVideoExtractor(
     private lateinit var output: SubtitleTranscodingExtractorOutput
     private val bitmapTracks = mutableMapOf<Int, BitmapPackets>()
     private var dvd: DvdSubtitles? = null
+    private var dvdDurationUs: Long? = null
     private var dvdHeight = 480
     private val tracks = mutableMapOf<Int, TrackOutput>()
     private val h263Tracks = mutableSetOf<Int>()
@@ -222,8 +221,12 @@ internal class LegacyVideoExtractor(
 
     override fun init(output: ExtractorOutput) {
         this.output = SubtitleTranscodingExtractorOutput(output, Media3SubtitleParserFactory())
-        val entry = StreamDocumentProvider.tokenOf(uri)?.let { StreamDocumentRegistry.get(it) }
-        dvd = (entry?.openSource as? DiscOpener)?.title?.subtitles
+        val title = uri.discTitle()
+        dvd = title?.subtitles
+        if (title != null && title.name.endsWith(".vob", true)) {
+            val index = uri.getQueryParameter("span")?.toIntOrNull()
+            dvdDurationUs = (index?.let { title.spans.getOrNull(it)?.durationMs } ?: title.durationMs).takeIf { it > 0 }?.times(1000)
+        }
     }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
@@ -234,7 +237,7 @@ internal class LegacyVideoExtractor(
                 handle = open(if (deferredIndex && seekUs < 0) C.LENGTH_UNSET.toLong() else input.length, info)
                 if (seekUs >= 0) deferredIndex = false
                 if (handle == 0L) throw IOException("No supported video stream")
-                val duration = info[0].takeIf { it > 0 } ?: C.TIME_UNSET
+                val duration = dvdDurationUs ?: info[0].takeIf { it > 0 } ?: C.TIME_UNSET
                 val canSeek = input.length > 0 && duration > 0
                 output.seekMap(object : SeekMap {
                     override fun isSeekable() = canSeek

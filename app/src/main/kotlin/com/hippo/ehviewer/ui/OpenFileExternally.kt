@@ -74,6 +74,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.ui.player.discPlaylist
+import com.hippo.ehviewer.ui.player.orderedVideo
 import com.hippo.ehviewer.util.PrivacyLog
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -746,6 +747,7 @@ object OpenFileExternally {
         displayName: String = source.displayName,
         mimeType: String = source.mimeType,
     ): PreparedInternalVideo {
+        if (displayName.endsWith(".mkv", true)) source.orderedVideo()?.let { return it }
         val token = when (source) {
             is InternalVideoSource.Local ->
                 registerLocalStreamdoc(source.path, displayName, mimeType)

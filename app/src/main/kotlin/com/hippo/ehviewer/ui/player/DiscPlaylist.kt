@@ -12,7 +12,11 @@ import java.util.Locale
 import okio.Path.Companion.toPath
 
 internal data class DiscPart(val file: String, val range: DiscExtent)
-internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null) {
+
+// Byte ranges are relative to DiscStream, even when a cell crosses VOBs or ISO extents.
+internal data class VideoSpan(val offset: Long, val length: Long, val durationMs: Long, val clipStartMs: Long? = null)
+
+internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList()) {
     val label get() = String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
 }
 
@@ -101,6 +105,12 @@ internal fun dvdSubtitles(b: ByteBuffer, pgc: Int): DvdSubtitles? {
     return DvdSubtitles("size: 720x$height\npalette: $palette", languages)
 }
 
+private fun ByteBuffer.dvdTimeMs(at: Int): Long {
+    val seconds = bcd(at) * 3600 + bcd(at + 1) * 60 + bcd(at + 2)
+    val frames = byte(at + 3) and 63
+    return seconds * 1000L + (frames / 16 * 10 + frames % 16) * 1000 / if (byte(at + 3) >= 192) 30 else 25
+}
+
 internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<DiscPart>): List<DiscTitle> = buildList {
     require(String(bytes, 0, 12) == "DVDVIDEO-VTS")
     val b = ByteBuffer.wrap(bytes)
@@ -115,6 +125,8 @@ internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<
         val pgc = chains + b.getInt(descriptor + 4)
         val cells = pgc + b.word(pgc + 232)
         val parts = mutableListOf<DiscPart>()
+        val spans = mutableListOf<VideoSpan>()
+        var offset = 0L
         for (cell in 0 until b.byte(pgc + 3)) {
             val p = cells + cell * 24
             if (b.byte(p) and 0x30 == 0x10 && b.byte(p) shr 6 > 1) continue
@@ -133,7 +145,17 @@ internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<
                 parts.clear()
                 break
             }
-            var left = end - start
+            // Only split at STC resets. Seamless cells may depend on the preceding GOP.
+            val duration = b.dvdTimeMs(p + 4)
+            val length = end - start
+            if (spans.isEmpty() || b.byte(p) and 2 != 0) {
+                spans += VideoSpan(offset, length, duration)
+            } else {
+                val last = spans.last()
+                spans[spans.lastIndex] = last.copy(length = last.length + length, durationMs = last.durationMs + duration)
+            }
+            offset += length
+            var left = length
             for ((name, range) in vobs) {
                 if (start < range.length) {
                     val length = minOf(range.length - start, left)
@@ -147,10 +169,16 @@ internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<
             }
         }
         if (parts.isEmpty()) continue
-        val seconds = b.bcd(pgc + 4) * 3600 + b.bcd(pgc + 5) * 60 + b.bcd(pgc + 6)
-        val frames = b.byte(pgc + 7) and 63
-        val ms = seconds * 1000L + (frames / 16 * 10 + frames % 16) * 1000 / if (b.byte(pgc + 7) >= 192) 30 else 25
-        add(DiscTitle(parts.first().file.substringAfterLast('/'), ms, parts, subtitles = dvdSubtitles(b, pgc)))
+        val ms = b.dvdTimeMs(pgc + 4)
+        // The PGC total is authoritative when cell frame rounding differs.
+        val tail = ms - spans.dropLast(1).sumOf { it.durationMs }
+        val timeline = if (tail > 0 && spans.dropLast(1).all { it.durationMs > 0 }) {
+            spans[spans.lastIndex] = spans.last().copy(durationMs = tail)
+            spans
+        } else {
+            emptyList()
+        }
+        add(DiscTitle(parts.first().file.substringAfterLast('/'), ms, parts, subtitles = dvdSubtitles(b, pgc), spans = timeline))
     }
 }
 
