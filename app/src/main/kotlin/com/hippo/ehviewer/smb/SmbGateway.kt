@@ -31,7 +31,6 @@ import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.FolderGalleryIndex
 import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
-import com.hippo.ehviewer.library.PlaybackHandoff
 import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.RemoteDirectorySlimPlan
 import com.hippo.ehviewer.library.RemoteFileStat
@@ -3688,7 +3687,6 @@ object SmbGateway {
         block: (file: com.hierynomus.smbj.share.File, size: Long) -> T,
         onShare: (DiskShare) -> Unit = {},
     ): T {
-        PlaybackHandoff.awaitRoute()
         val host = endpointHost(source)
         ensureHostNotCoolingDown(host, source.port)
         val loc = resolveLocation(source, relativeFilePath)
@@ -3713,7 +3711,6 @@ object SmbGateway {
                 logcat { "SmbGateway: sticky reuse failed, reconnect: ${e.message}" }
                 invalidateSticky(reused.share)
                 coroutineContext.ensureActive()
-                PlaybackHandoff.awaitRoute()
                 if (!mayReplaceForeignSticky(source, host, loc.share, videoPlayEpoch)) {
                     throw SmbStickyMovedException()
                 }
