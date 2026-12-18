@@ -1577,4 +1577,7 @@
     <string name="alist_reload">重新加载存储</string>
     <string name="alist_retry">重试</string>
     <string name="alist_error">OpenList 操作失败</string>
+    <string name="easytier_proxy_mode">代理模式</string>
+    <string name="easytier_proxy_starting">EasyTier 代理模式正在启动…</string>
+    <string name="easytier_proxy_stopped">EasyTier 代理模式已停止</string>
 </resources>

@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Same action as the EasyTier dialog Start/Stop button: start the VPN when stopped,
+ * Same action as the EasyTier dialog Start/Stop button: start EasyTier when stopped,
  * stop it when connecting or running. [beforeStart] runs only on the start path
  * (e.g. persist in-dialog config edits).
  */
@@ -66,10 +66,11 @@ fun rememberEasyTierStartButtonAction(beforeStart: () -> Unit = {}): () -> Unit 
                 toastEasyTier(context, context.getString(R.string.easytier_unsupported_abi))
             } else if (state.connectingOrRunning) {
                 EasyTierRuntime.stop()
-                toastEasyTier(context, context.getString(R.string.easytier_stopped))
+                val message = if (state.config.proxyMode) R.string.easytier_proxy_stopped else R.string.easytier_stopped
+                toastEasyTier(context, context.getString(message))
             } else {
                 latestBeforeStart()
-                val prepare = VpnService.prepare(context)
+                val prepare = if (EasyTierRuntime.state.value.config.proxyMode) null else VpnService.prepare(context)
                 if (prepare != null) {
                     vpnLauncher.launch(prepare)
                 } else {
@@ -87,7 +88,8 @@ private fun toastEasyTier(context: Context, msg: String) {
 private suspend fun startEasyTierAndToast(context: Context) {
     val ok = withContext(Dispatchers.IO) { EasyTierRuntime.start() }
     if (ok) {
-        toastEasyTier(context, context.getString(R.string.easytier_starting))
+        val message = if (EasyTierRuntime.state.value.config.proxyMode) R.string.easytier_proxy_starting else R.string.easytier_starting
+        toastEasyTier(context, context.getString(message))
     } else {
         val err = EasyTierRuntime.state.value.lastError ?: "?"
         toastEasyTier(context, context.getString(R.string.easytier_start_failed, err))
@@ -104,7 +106,7 @@ fun EasyTierDialog(
     var tab by remember { mutableStateOf(EasyTierUiTab.STATUS) }
     var config by remember { mutableStateOf(EasyTierRuntime.loadConfig()) }
     var advanced by remember { mutableStateOf(false) }
-    val startOrStopVpn = rememberEasyTierStartButtonAction {
+    val startOrStop = rememberEasyTierStartButtonAction {
         EasyTierRuntime.saveConfig(config)
     }
 
@@ -187,7 +189,7 @@ fun EasyTierDialog(
                 ) {
                     Text(stringResource(R.string.easytier_save))
                 }
-                Button(onClick = startOrStopVpn) {
+                Button(onClick = startOrStop) {
                     Text(
                         stringResource(
                             if (runtimeState.connectingOrRunning) {

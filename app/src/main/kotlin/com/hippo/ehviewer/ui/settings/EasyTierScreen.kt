@@ -66,7 +66,8 @@ fun AnimatedVisibilityScope.EasyTierScreen(navigator: DestinationsNavigator) = S
     suspend fun startAndTip() {
         val ok = withContext(Dispatchers.IO) { EasyTierRuntime.start() }
         if (ok) {
-            tip(context.getString(R.string.easytier_starting))
+            val message = if (EasyTierRuntime.state.value.config.proxyMode) R.string.easytier_proxy_starting else R.string.easytier_starting
+            tip(context.getString(message))
         } else {
             val err = EasyTierRuntime.state.value.lastError ?: "?"
             tip(context.getString(R.string.easytier_start_failed, err))
@@ -89,7 +90,7 @@ fun AnimatedVisibilityScope.EasyTierScreen(navigator: DestinationsNavigator) = S
             return
         }
         EasyTierRuntime.saveConfig(config)
-        val prepare = VpnService.prepare(context)
+        val prepare = if (EasyTierRuntime.state.value.config.proxyMode) null else VpnService.prepare(context)
         if (prepare != null) {
             vpnLauncher.launch(prepare)
         } else {
@@ -187,7 +188,8 @@ fun AnimatedVisibilityScope.EasyTierScreen(navigator: DestinationsNavigator) = S
                     onClick = {
                         if (runtimeState.connectingOrRunning) {
                             EasyTierRuntime.stop()
-                            tip(string(R.string.easytier_stopped))
+                            val message = if (runtimeState.config.proxyMode) R.string.easytier_proxy_stopped else R.string.easytier_stopped
+                            tip(string(message))
                         } else {
                             requestStart()
                         }

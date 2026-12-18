@@ -1613,4 +1613,7 @@
     <string name="alist_reload">Reload storages</string>
     <string name="alist_retry">Retry</string>
     <string name="alist_error">OpenList operation failed</string>
+    <string name="easytier_proxy_mode">Proxy mode</string>
+    <string name="easytier_proxy_starting">EasyTier is starting in proxy mode…</string>
+    <string name="easytier_proxy_stopped">EasyTier proxy mode stopped</string>
 </resources>
