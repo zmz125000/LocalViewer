@@ -76,6 +76,7 @@
     <string name="music_skip_usb_warning">このモードでは次回から表示しない</string>
     <string name="music_dop_volume">USB DoP 音量調節</string>
     <string name="history_filter_all">すべて</string>
+    <string name="history_pagination">履歴のページサイズ</string>
     <string name="history_default_filter">履歴のデフォルトフィルター</string>
     <string name="history_filter_default">デフォルト</string>
     <string name="history_filter_gallery">ギャラリー</string>

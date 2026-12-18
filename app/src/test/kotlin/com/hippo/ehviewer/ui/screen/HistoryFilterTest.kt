@@ -261,6 +261,18 @@ class HistoryFilterTest {
     }
 
     @Test
+    fun headerSurvivesSectionChangesIndependentlyOfFileScroll() {
+        HistoryListMemory.resetForTest()
+        val header = HistoryHeaderPosition(-64, 0, true, 12, 34, 180, HistorySection.Music)
+        HistoryListMemory.saveHeader(1, HistoryListingMode.Omni, header)
+        HistoryListMemory.saveScroll(1, HistorySection.Music, HistoryScrollPosition(9, 12, 1000))
+        HistoryListMemory.saveScroll(1, HistorySection.Video, null)
+        assertEquals(header, HistoryListMemory.header(1, HistoryListingMode.Omni))
+        assertEquals(HistoryHeaderPosition(), HistoryListMemory.header(0, HistoryListingMode.Omni))
+        HistoryListMemory.resetForTest()
+    }
+
+    @Test
     fun historyTabPreparesAllFiltersTogether() {
         HistoryListMemory.resetForTest()
         val dir = item(LOCAL_BROWSE_TOKEN, "Notes", "/root/Notes")
