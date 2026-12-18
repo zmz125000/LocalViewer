@@ -73,6 +73,7 @@ import com.hippo.ehviewer.ui.main.ByteCounter
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
+import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.util.PrivacyLog
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -683,19 +684,20 @@ object OpenFileExternally {
         }
     }
 
-    private suspend fun launchInternalVideo(
+    internal suspend fun launchInternalVideo(
         context: Context,
         current: InternalVideoSource,
         candidates: List<InternalVideoSource>,
         displayName: String,
         mimeType: String,
     ) {
-        val created = InternalVideoPlaylistRegistry.create(current, candidates)
+        val disc = current.discPlaylist()
+        val created = if (disc == null) InternalVideoPlaylistRegistry.create(current, candidates) else InternalVideoPlaylistRegistry.createDisc(current, disc)
         try {
             if (current !is InternalVideoSource.Local) {
                 SmbGateway.beginVideoPlay("prepare:${current.javaClass.simpleName}")
             }
-            val prepared = prepareInternalVideo(current, displayName, mimeType)
+            val prepared = disc?.prepare(0) ?: prepareInternalVideo(current, displayName, mimeType)
             launchStreamdoc(
                 context = context,
                 token = prepared.token,
@@ -706,6 +708,7 @@ object OpenFileExternally {
                 playlistSessionId = created.session.id,
                 playlistIndex = created.initialIndex,
                 subtitleTokens = prepared.subtitleTokens,
+                clip = prepared.clip,
             )
         } catch (e: Throwable) {
             InternalVideoPlaylistRegistry.remove(created.session.id)
@@ -2663,6 +2666,7 @@ object OpenFileExternally {
         playlistIndex: Int = 0,
         subtitleTokens: List<String> = emptyList(),
         usePreferredPlayer: Boolean = true,
+        clip: LongRange? = null,
     ) {
         val uri = StreamDocumentProvider.uriFor(token, displayName)
         try {
@@ -2680,6 +2684,7 @@ object OpenFileExternally {
                     playlistIndex = playlistIndex,
                     subtitleTokens = subtitleTokens,
                 ).apply {
+                    if (clip != null) putExtra(VideoPlayerActivity.EXTRA_DISC_CLIP, longArrayOf(clip.first, clip.last + 1))
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }

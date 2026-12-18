@@ -47,6 +47,7 @@ import com.hippo.ehviewer.library.IndexedMusic
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.main.BrowseCoverThumb
 import com.hippo.ehviewer.ui.main.BrowseFileGridItem
@@ -59,6 +60,7 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.GridCoverCaptionColor
 import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.main.toPick
+import com.hippo.ehviewer.ui.player.InternalVideoSource
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -693,6 +695,21 @@ internal fun MusicCell(
         scope.launch {
             val album = cue ?: withContext(Dispatchers.IO) { runCatching { track.loadPlaylist(queue) }.getOrNull() }
             if (album == null) {
+                if (track.isDisc && mode != null) {
+                    val video = when (val location = track.source) {
+                        is BrowseCover.Local -> InternalVideoSource.Local(location.path.toString())
+                        is BrowseCover.Smb -> InternalVideoSource.Smb(location.sourceId, location.remoteRelativeFile)
+                        is BrowseCover.WebDav -> InternalVideoSource.WebDav(location.sourceId, location.remoteRelativeFile)
+                        else -> null
+                    }
+                    if (video != null && runCatching {
+                            OpenFileExternally.launchInternalVideo(context, video, emptyList(), track.name, video.mimeType)
+                            OpenFileExternally.scheduleRecordVideoPlaybackHistory(video)
+                        }.isSuccess
+                    ) {
+                        return@launch
+                    }
+                }
                 Toast.makeText(context, R.string.music_invalid_playlist, Toast.LENGTH_SHORT).show()
             } else if (mode == null) {
                 openPlaylist?.invoke(album)

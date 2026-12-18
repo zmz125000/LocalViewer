@@ -1,0 +1,246 @@
+package com.hippo.ehviewer.ui.player
+
+import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.library.mimeTypeForFileName
+import com.hippo.ehviewer.provider.StreamDocumentProvider
+import com.hippo.ehviewer.provider.StreamDocumentRegistry
+import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.ui.music.MusicTrack
+import com.hippo.ehviewer.ui.music.resolveSong
+import java.nio.ByteBuffer
+import java.util.Locale
+import okio.Path.Companion.toPath
+
+internal data class DiscPart(val file: String, val range: DiscExtent)
+internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null) {
+    val label get() = String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
+}
+
+internal class DiscStream(private val parts: List<DiscPart>, private val open: (String) -> ArchiveByteSource) : ArchiveByteSource {
+    override val size = parts.sumOf { it.range.length }
+    private var current: String? = null
+    private var reader: ArchiveByteSource? = null
+
+    override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
+        var skip = offset
+        for ((file, range) in parts) {
+            if (skip < range.length) {
+                if (current != file) {
+                    close()
+                    reader = open(file)
+                    current = file
+                }
+                return requireNotNull(reader).readAt(range.offset + skip, buf, off, minOf(len.toLong(), range.length - skip).toInt())
+            }
+            skip -= range.length
+        }
+        return 0
+    }
+
+    override fun requestReconnect() {
+        reader?.requestReconnect()
+    }
+
+    override fun close() {
+        current = null
+        reader?.close()
+        reader = null
+    }
+}
+
+private fun ByteBuffer.word(i: Int) = getShort(i).toInt() and 65535
+private fun ByteBuffer.byte(i: Int) = get(i).toInt() and 255
+private fun ByteBuffer.bcd(i: Int) = byte(i) / 16 * 10 + byte(i) % 16
+
+internal fun bluRayTitles(bytes: ByteArray, file: (String) -> List<DiscPart>): List<DiscTitle> = buildList {
+    val b = ByteBuffer.wrap(bytes)
+    require(String(bytes, 0, 4) == "MPLS")
+    val table = b.getInt(8)
+    var i = table + 10
+    repeat(b.word(table + 6).also { require(it <= 4096) }) {
+        val size = b.word(i)
+        require(size >= 20 && i + 2 + size <= bytes.size)
+        val clip = String(bytes, i + 2, 5)
+        require(clip.all { it in '0'..'9' } && String(bytes, i + 7, 4) == "M2TS")
+        val ticks = (b.getInt(i + 18) - b.getInt(i + 14)).toUInt().toLong()
+        val name = "$clip.m2ts"
+        val parts = file(name)
+        if (parts.isNotEmpty() && ticks > 0) add(DiscTitle(name, ticks / 45, parts, b.getInt(i + 14).toUInt().toLong()))
+        i += size + 2
+    }
+}
+
+internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<DiscPart>): List<DiscTitle> = buildList {
+    require(String(bytes, 0, 12) == "DVDVIDEO-VTS")
+    val b = ByteBuffer.wrap(bytes)
+    val chains = Math.multiplyExact(b.getInt(204), 2048)
+    val vobs = mutableListOf<DiscPart>()
+    var available = 0L
+    var number = 1
+    // Title program chains contain sector addresses across the concatenated title VOBs.
+    for (index in 0 until b.word(chains).coerceAtMost(1024)) {
+        val descriptor = chains + 8 + index * 8
+        if (b.byte(descriptor) and 128 == 0) continue
+        val pgc = chains + b.getInt(descriptor + 4)
+        val cells = pgc + b.word(pgc + 232)
+        val parts = mutableListOf<DiscPart>()
+        for (cell in 0 until b.byte(pgc + 3)) {
+            val p = cells + cell * 24
+            if (b.byte(p) and 0x30 == 0x10 && b.byte(p) shr 6 > 1) continue
+            var start = (b.getInt(p + 8).toLong() and 0xffffffffL) * 2048
+            val end = ((b.getInt(p + 20).toLong() and 0xffffffffL) + 1) * 2048
+            while (available < end && number <= 9) {
+                val next = file("${prefix}_${number++}.VOB")
+                if (next.isEmpty()) {
+                    number = 10
+                    break
+                }
+                vobs += next
+                available += next.sumOf { it.range.length }
+            }
+            if (end > available || start >= end) {
+                parts.clear()
+                break
+            }
+            var left = end - start
+            for ((name, range) in vobs) {
+                if (start < range.length) {
+                    val length = minOf(range.length - start, left)
+                    parts += DiscPart(name, DiscExtent(range.offset + start, length))
+                    left -= length
+                    start = 0
+                    if (left == 0L) break
+                } else {
+                    start -= range.length
+                }
+            }
+        }
+        if (parts.isEmpty()) continue
+        val seconds = b.bcd(pgc + 4) * 3600 + b.bcd(pgc + 5) * 60 + b.bcd(pgc + 6)
+        val frames = b.byte(pgc + 7) and 63
+        val ms = seconds * 1000L + (frames / 16 * 10 + frames % 16) * 1000 / if (b.byte(pgc + 7) >= 192) 30 else 25
+        add(DiscTitle(parts.first().file.substringAfterLast('/'), ms, parts))
+    }
+}
+
+private val discExtensions = setOf("mpls", "ifo", "iso")
+
+class DiscPlaylist internal constructor(internal val titles: List<DiscTitle>, private val opener: (String) -> ArchiveByteSource) {
+    init {
+        require(titles.isNotEmpty())
+    }
+
+    suspend fun prepare(index: Int): PreparedInternalVideo = com.ehviewer.core.util.withIOContext {
+        val title = titles[index]
+        val mime = mimeTypeForFileName(title.name)
+        val clip = title.inTicks?.let { ticks ->
+            val start = DiscStream(title.parts, opener).use { stream ->
+                val prefix = stream.discBytes(0, minOf(192L * 512, stream.size).toInt())
+                val origin = videoPts(prefix) ?: ticks * 2
+                ((ticks * 2 - origin) / 90).coerceAtLeast(0)
+            }
+            start until start + title.durationMs
+        }
+        val token = StreamDocumentRegistry.register(title.name, mime, title.parts.sumOf { it.range.length }) {
+            DiscStream(title.parts, opener)
+        }
+        PreparedInternalVideo(token, StreamDocumentProvider.uriFor(token, title.name), title.name, mime, true, clip = clip)
+    }
+}
+
+// MPLS uses absolute 45 kHz timestamps. Media3 exposes the stream relative to its first PTS.
+internal fun videoPts(prefix: ByteArray): Long? {
+    val b = ByteBuffer.wrap(prefix)
+    for (ts in 4..prefix.size - 188 step 192) {
+        if (b.byte(ts) != 0x47 || b.byte(ts + 1) and 0x40 == 0) continue
+        val flags = b.byte(ts + 3)
+        if (flags and 0x10 == 0) continue
+        val pes = ts + 4 + if (flags and 0x20 != 0) 1 + b.byte(ts + 4) else 0
+        if (pes + 14 > ts + 188 || b.getInt(pes) !in 0x1e0..0x1ef || b.byte(pes + 7) and 128 == 0) continue
+        return ((b.byte(pes + 9) and 14).toLong() shl 29) or
+            ((b.word(pes + 10) shr 1).toLong() shl 15) or (b.word(pes + 12) shr 1).toLong()
+    }
+    return null
+}
+
+internal suspend fun InternalVideoSource.discPlaylist(): DiscPlaylist? {
+    if (displayName.substringAfterLast('.').lowercase() !in discExtensions) return null
+    return com.ehviewer.core.util.withIOContext { readPlaylist() }
+}
+
+internal fun InternalVideoSource.readPlaylist(): DiscPlaylist {
+    val cover = when (this) {
+        is InternalVideoSource.Local -> BrowseCover.Local(path.toPath())
+        is InternalVideoSource.Smb -> BrowseCover.Smb(sourceId, remotePath)
+        is InternalVideoSource.WebDav -> BrowseCover.WebDav(sourceId, remotePath)
+    }
+    val root = MusicTrack(displayName, cover, 0, 0)
+    fun relative(path: String) = root.copy(name = path.substringAfterLast('/'), source = requireNotNull(root.resolveSong(path)))
+    if (displayName.endsWith(".iso", true)) {
+        val titles = root.open().use { readDiscImage(it) }
+        return DiscPlaylist(titles) { root.open(sticky = true, readahead = false) }
+    }
+    fun bytes(track: MusicTrack) = track.open().use { it.discBytes(0, Math.toIntExact(it.size)) }
+    val cache = mutableMapOf<String, List<DiscPart>>()
+    fun file(path: String): List<DiscPart> = cache.getOrPut(path) {
+        val size = runCatching { relative(path).open().use { it.size } }.getOrNull() ?: return@getOrPut emptyList()
+        if (size > 0) listOf(DiscPart(path, DiscExtent(0, size))) else emptyList()
+    }
+    val data = bytes(root)
+    val titles = when (String(data, 0, 4)) {
+        "MPLS" -> bluRayTitles(data) { file("../STREAM/$it").ifEmpty { file("../stream/$it") }.ifEmpty { file(it) } }
+        else -> {
+            val upper = displayName.endsWith(".IFO")
+            fun dvd(name: String) = if (upper) name else name.lowercase()
+            if (displayName.equals("VIDEO_TS.IFO", true)) {
+                dvdSets(data).flatMap { prefix ->
+                    val info = runCatching { bytes(relative(dvd("${prefix}_0.IFO"))) }.getOrNull() ?: return@flatMap emptyList()
+                    dvdTitles(prefix, info) { file(dvd(it)) }
+                }
+            } else {
+                dvdTitles(displayName.substringBeforeLast('_'), data) { file(dvd(it)) }
+            }
+        }
+    }
+    return DiscPlaylist(titles) { relative(it).open(sticky = true, readahead = false) }
+}
+
+private fun dvdSets(data: ByteArray): List<String> {
+    require(String(data, 0, 12) == "DVDVIDEO-VMG")
+    val b = ByteBuffer.wrap(data)
+    val table = Math.multiplyExact(b.getInt(196), 2048)
+    return List(b.word(table).coerceAtMost(99)) { b.byte(table + 8 + 12 * it + 6) }.distinct().map { "VTS_${it.toString().padStart(2, '0')}" }
+}
+
+internal fun readDiscImage(source: ArchiveByteSource): List<DiscTitle> {
+    val files = DiscImage(source).index()
+    fun parts(path: String) = files[path.uppercase()].orEmpty().map { DiscPart(path, it) }
+    fun bytes(path: String): ByteArray {
+        val extents = files.getValue(path)
+        val size = extents.sumOf { it.length }
+        require(size <= 8388608)
+        val data = ByteBuffer.allocate(size.toInt())
+        for (e in extents) data.put(source.discBytes(e.offset, e.length.toInt()))
+        return data.array()
+    }
+    val playlists = files.keys.filter { it.startsWith("BDMV/PLAYLIST/") && it.endsWith(".MPLS") }
+    if (playlists.isNotEmpty()) {
+        val streams = mutableMapOf<String, List<DiscPart>>()
+        var remainingItems = 65536
+        return playlists.sorted().mapNotNull { path ->
+            val list = runCatching { bluRayTitles(bytes(path)) { streams.getOrPut(it) { parts("BDMV/STREAM/$it") } } }.getOrNull()
+            remainingItems -= list?.size ?: 0
+            require(remainingItems >= 0)
+            list
+        }.let { playlistsByClip ->
+            // Menu loops can have a longer runtime than the feature by repeating a short clip.
+            val lists = playlistsByClip.sortedByDescending { list -> list.distinctBy { it.name }.sumOf { it.durationMs } }
+            val main = lists.firstOrNull().orEmpty()
+            val seen = main.mapTo(mutableSetOf()) { it.name }
+            main + lists.drop(1).flatten().filter { seen.add(it.name) }
+        }
+    }
+    return files.keys.sorted().filter { it.startsWith("VIDEO_TS/VTS_") && it.endsWith("_0.IFO") }.flatMap { path ->
+        dvdTitles(path.substringAfterLast('/').substringBeforeLast('_'), bytes(path)) { parts("VIDEO_TS/$it") }
+    }
+}

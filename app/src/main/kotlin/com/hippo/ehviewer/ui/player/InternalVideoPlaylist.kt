@@ -62,6 +62,7 @@ data class PreparedInternalVideo(
     val mimeType: String,
     val network: Boolean,
     val subtitleTokens: List<String> = emptyList(),
+    val clip: LongRange? = null,
 )
 
 object InternalVideoPlaylistRegistry {
@@ -69,6 +70,7 @@ object InternalVideoPlaylistRegistry {
         val id: String,
         val items: List<InternalVideoSource>,
         val discoverSiblings: Boolean = false,
+        internal val disc: DiscPlaylist? = null,
     )
 
     data class Created(
@@ -77,6 +79,12 @@ object InternalVideoPlaylistRegistry {
     )
 
     private val sessions = ConcurrentHashMap<String, Session>()
+
+    internal fun createDisc(current: InternalVideoSource, disc: DiscPlaylist): Created {
+        val session = Session(UUID.randomUUID().toString(), List(disc.titles.size) { current }, disc = disc)
+        sessions[session.id] = session
+        return Created(session, 0)
+    }
 
     fun create(
         current: InternalVideoSource,
