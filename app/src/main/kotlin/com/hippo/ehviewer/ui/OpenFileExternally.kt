@@ -690,8 +690,9 @@ object OpenFileExternally {
         candidates: List<InternalVideoSource>,
         displayName: String,
         mimeType: String,
+        scannedDisc: com.hippo.ehviewer.ui.player.DiscPlaylist? = null,
     ) {
-        val disc = current.discPlaylist()
+        val disc = scannedDisc ?: current.discPlaylist()
         val created = if (disc == null) InternalVideoPlaylistRegistry.create(current, candidates) else InternalVideoPlaylistRegistry.createDisc(current, disc)
         try {
             if (current !is InternalVideoSource.Local) {

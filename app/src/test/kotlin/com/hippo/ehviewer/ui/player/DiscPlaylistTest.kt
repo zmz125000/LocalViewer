@@ -3,10 +3,38 @@ package com.hippo.ehviewer.ui.player
 import com.hippo.ehviewer.library.FileArchiveByteSource
 import java.io.File
 import java.nio.ByteBuffer
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DiscPlaylistTest {
+    @Test
+    fun folderScanKeepsSeparatePlaylistsAndIgnoresBrokenEntries() = runBlocking {
+        val parent = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val root = parent.resolve("BDMV")
+            val lists = root.resolve("PLAYLIST").apply { mkdirs() }
+            root.resolve("STREAM").apply { mkdirs() }.resolve("00001.m2ts").writeBytes(ByteArray(192))
+            lists.resolve("broken.mpls").writeText("bad")
+            for ((number, times) in listOf(3, 1).withIndex()) {
+                val data = ByteBuffer.allocate(200)
+                data.put("MPLS0200".toByteArray()).putInt(40).putShort(46, times.toShort())
+                repeat(times) {
+                    val i = 50 + 34 * it
+                    data.position(i)
+                    data.putShort(32).put("00001M2TS".toByteArray()).putInt(i + 18, 45000 * (number + 1))
+                }
+                lists.resolve("0000$number.mpls").writeBytes(data.array())
+            }
+            val disc = requireNotNull(InternalVideoSource.Local(root.path).scanDisc {})
+            assertEquals(listOf("00001.mpls · 0:00:02", "00000.mpls · 0:00:03"), disc.programs.map { it.label })
+            assertEquals("00001.mpls", disc.source(disc.feature).displayName)
+            assertEquals(3, disc.playlist(disc.programs.last()).titles.size)
+        } finally {
+            parent.deleteRecursively()
+        }
+    }
+
     @Test
     fun repeatedClipsKeepPlaylistOrderAndDuration() {
         val data = ByteBuffer.allocate(200)
@@ -90,6 +118,8 @@ class DiscPlaylistTest {
         val temp = File.createTempFile("feature", ".iso")
         try {
             temp.writeBytes(image.array())
+            val program = FileArchiveByteSource(temp).use { imagePrograms(it) }.single()
+            assertEquals("00800.MPLS · 0:00:02", program.label)
             val title = FileArchiveByteSource(temp).use { readDiscImage(it) }.single()
             assertEquals("00800.m2ts", title.name)
             assertEquals(2000L, title.durationMs)

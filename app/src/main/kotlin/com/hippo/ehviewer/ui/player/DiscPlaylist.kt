@@ -168,13 +168,17 @@ internal suspend fun InternalVideoSource.discPlaylist(): DiscPlaylist? {
     return com.ehviewer.core.util.withIOContext { readPlaylist() }
 }
 
-internal fun InternalVideoSource.readPlaylist(): DiscPlaylist {
+internal fun InternalVideoSource.discTrack(): MusicTrack {
     val cover = when (this) {
         is InternalVideoSource.Local -> BrowseCover.Local(path.toPath())
         is InternalVideoSource.Smb -> BrowseCover.Smb(sourceId, remotePath)
         is InternalVideoSource.WebDav -> BrowseCover.WebDav(sourceId, remotePath)
     }
-    val root = MusicTrack(displayName, cover, 0, 0)
+    return MusicTrack(displayName, cover, 0, 0)
+}
+
+internal fun InternalVideoSource.readPlaylist(): DiscPlaylist {
+    val root = discTrack()
     fun relative(path: String) = root.copy(name = path.substringAfterLast('/'), source = requireNotNull(root.resolveSong(path)))
     if (displayName.endsWith(".iso", true)) {
         val titles = root.open().use { readDiscImage(it) }
@@ -212,7 +216,20 @@ private fun dvdSets(data: ByteArray): List<String> {
     return List(b.word(table).coerceAtMost(99)) { b.byte(table + 8 + 12 * it + 6) }.distinct().map { "VTS_${it.toString().padStart(2, '0')}" }
 }
 
+internal data class DiscProgram(val name: String, val titles: List<DiscTitle>) {
+    val featureLength = titles.distinctBy { it.name }.sumOf { it.durationMs }
+    val label get() = titles.first().copy(name = name, durationMs = titles.sumOf { it.durationMs }).label
+}
+
 internal fun readDiscImage(source: ArchiveByteSource): List<DiscTitle> {
+    val programs = imagePrograms(source)
+    if (programs.firstOrNull()?.name?.endsWith(".IFO", true) == true) return programs.flatMap { it.titles }
+    val main = programs.firstOrNull()?.titles.orEmpty()
+    val seen = main.mapTo(mutableSetOf()) { it.name }
+    return main + programs.drop(1).flatMap { it.titles }.filter { seen.add(it.name) }
+}
+
+internal fun imagePrograms(source: ArchiveByteSource, step: (Int) -> Unit = {}): List<DiscProgram> {
     val files = DiscImage(source).index()
     fun parts(path: String) = files[path.uppercase()].orEmpty().map { DiscPart(path, it) }
     fun bytes(path: String): ByteArray {
@@ -223,24 +240,37 @@ internal fun readDiscImage(source: ArchiveByteSource): List<DiscTitle> {
         for (e in extents) data.put(source.discBytes(e.offset, e.length.toInt()))
         return data.array()
     }
-    val playlists = files.keys.filter { it.startsWith("BDMV/PLAYLIST/") && it.endsWith(".MPLS") }
-    if (playlists.isNotEmpty()) {
-        val streams = mutableMapOf<String, List<DiscPart>>()
-        var remainingItems = 65536
-        return playlists.sorted().mapNotNull { path ->
-            val list = runCatching { bluRayTitles(bytes(path)) { streams.getOrPut(it) { parts("BDMV/STREAM/$it") } } }.getOrNull()
-            remainingItems -= list?.size ?: 0
-            require(remainingItems >= 0)
-            list
-        }.let { playlistsByClip ->
-            // Menu loops can have a longer runtime than the feature by repeating a short clip.
-            val lists = playlistsByClip.sortedByDescending { list -> list.distinctBy { it.name }.sumOf { it.durationMs } }
-            val main = lists.firstOrNull().orEmpty()
-            val seen = main.mapTo(mutableSetOf()) { it.name }
-            main + lists.drop(1).flatten().filter { seen.add(it.name) }
+    val bd = files.keys.filter { it.startsWith("BDMV/PLAYLIST/") && it.endsWith(".MPLS") }
+    val paths = bd.ifEmpty { files.keys.filter { it.startsWith("VIDEO_TS/VTS_") && it.endsWith("_0.IFO") } }
+    return discPrograms(paths, step, ::bytes) { parts(if (bd.isEmpty()) "VIDEO_TS/$it" else "BDMV/STREAM/$it") }
+}
+
+internal fun discPrograms(
+    paths: List<String>,
+    step: (Int) -> Unit,
+    bytes: (String) -> ByteArray,
+    file: (String) -> List<DiscPart>,
+): List<DiscProgram> {
+    val streams = mutableMapOf<String, List<DiscPart>>()
+    var remaining = 65536
+    val programs = paths.sorted().mapNotNull { path ->
+        step(paths.size)
+        val name = path.substringAfterLast('/')
+        val titles = try {
+            if (name.endsWith(".mpls", true)) {
+                bluRayTitles(bytes(path)) { streams.getOrPut(it) { file(it) } }
+            } else {
+                dvdTitles(name.substringBeforeLast('_'), bytes(path), file)
+            }
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@mapNotNull null
         }
+        remaining -= titles.size
+        require(remaining >= 0)
+        if (titles.isEmpty()) null else DiscProgram(name, titles)
     }
-    return files.keys.sorted().filter { it.startsWith("VIDEO_TS/VTS_") && it.endsWith("_0.IFO") }.flatMap { path ->
-        dvdTitles(path.substringAfterLast('/').substringBeforeLast('_'), bytes(path)) { parts("VIDEO_TS/$it") }
-    }
+    // Menu loops can repeat short clips hundreds of times.
+    return if (programs.firstOrNull()?.name?.endsWith(".mpls", true) == true) programs.sortedByDescending { it.featureLength } else programs
 }

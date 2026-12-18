@@ -1361,7 +1361,33 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     }
 
     val hideBackToFab by Settings.hideBackToFab.collectAsState()
+    var scanningDiscs by remember(folderId) { mutableStateOf(false) }
+    val scannedDiscs = rememberVideoDiscs(
+        remember(displayEntries, folderId, manualHiddenKeys, contentMode) {
+            if (contentMode == BrowseContentMode.Video) displayEntries.withManualHidden(folderId, manualHiddenKeys) else emptyList()
+        },
+        contentMode == BrowseContentMode.Video && virtual == BrowseVirtualKind.None && listedPath == currentPath && stack.lastOrNull()?.isZipBrowse == false,
+        showHiddenFiles,
+        onScanning = { scanningDiscs = it },
+    ) { entry ->
+        com.hippo.ehviewer.ui.player.InternalVideoSource.Local(
+            when (entry) {
+                is BrowseEntry.Directory -> entry.path
+                is BrowseEntry.RegularFile -> entry.path
+                is BrowseEntry.VideoFile -> entry.path
+                else -> error("Unexpected disc source")
+            }.toString(),
+        )
+    }
+    val discs = scannedDiscs.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
+    val discNames = discs.mapTo(mutableSetOf()) { it.name }
+    var openedDisc by remember(folderId, virtual, contentMode) { mutableStateOf<com.hippo.ehviewer.ui.player.VideoDisc?>(null) }
+    val disc = openedDisc
     fun onTopBarBack() {
+        if (disc != null) {
+            openedDisc = null
+            return
+        }
         if (musicAlbum != null) {
             musicAlbum = null
             return
@@ -3007,7 +3033,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         if (search.active) {
                             BrowseTopBarSearchField(state = search, hint = searchHint)
                         } else {
-                            BrowseTopBarFolderTitle(musicAlbum?.title ?: title, onClick = scrollToTop::scroll)
+                            BrowseTopBarFolderTitle(disc?.name ?: musicAlbum?.title ?: title, onClick = scrollToTop::scroll)
                         }
                     },
                     windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
@@ -3093,7 +3119,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
             var scanningMusic by remember(folderId) { mutableStateOf(false) }
             PullToRefreshBox(
-                isRefreshing = refreshing || loading || scanningMusic,
+                isRefreshing = refreshing || loading || scanningMusic || scanningDiscs,
                 onRefresh = {
                     launch {
                         refreshing = true
@@ -3144,7 +3170,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                     displayEntries.isEmpty() && searchHits.isEmpty() && !searching -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
-                    filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
+                    discs.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
                         search.submittedKeyword.isEmpty() -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
@@ -3162,8 +3188,13 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                         val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
                         val browseSortAscending by Settings.browseSortAscending.collectAsState()
                         val autoMode = effectiveContentMode == BrowseContentMode.Auto
-                        val sections = remember(filteredEntries, effectiveContentMode) {
-                            filteredEntries.toBrowseSections(effectiveContentMode)
+                        val sections = remember(filteredEntries, effectiveContentMode, discNames) {
+                            val rows = when {
+                                discNames.isEmpty() -> filteredEntries
+                                effectiveContentMode == BrowseContentMode.Folder -> emptyList()
+                                else -> filteredEntries.filterNot { it.inDisc(discNames) }
+                            }
+                            rows.toBrowseSections(effectiveContentMode)
                         }
                         // Folder listing follows the folder-view Name/Date/Size setting.
                         val dirsRaw = sections.directories
@@ -3302,6 +3333,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             }
                         }
                         val album = musicAlbum
+                        BackHandler(enabled = disc != null) { openedDisc = null }
                         BackHandler(enabled = album != null) { musicAlbum = null }
                         val visibleFiles = files.filterNot { it in music.tracks }
                         val musicFiles = music.musicFiles
@@ -3622,6 +3654,8 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             music = music,
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
+                            discs = discs,
+                            openDisc = { openedDisc = it },
                             albumPicks = ::picksFor,
                             directories = dirs,
                             galleries = galleries,
@@ -3746,6 +3780,8 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     )
                                 }
                             }
+                        } else if (disc != null) {
+                            DiscProgramList(disc, Modifier.nestedScroll(scrollBehavior.nestedScrollConnection).fillMaxSize())
                         } else if (album != null) {
                             val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
                             scrollToTop.Attach(gridState)

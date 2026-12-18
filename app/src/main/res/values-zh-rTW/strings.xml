@@ -35,6 +35,8 @@
     <string name="music_already_in_playlist">已在「%1$s」中</string>
     <string name="music_saved">已儲存至音樂</string>
     <string name="music_artists">演出者</string>
+    <string name="video_scanning_discs">正在掃描影片光碟 · %1$d%%</string>
+    <string name="video_disc_error">無法開啟光碟播放清單</string>
     <string name="music_reading_tags">正在讀取音樂標籤 · %1$d/%2$d</string>
     <string name="music_playlists">播放清單</string>
     <string name="music_add_to_playlist">加入播放清單</string>
