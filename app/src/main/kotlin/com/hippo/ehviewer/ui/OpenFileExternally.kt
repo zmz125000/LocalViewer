@@ -699,7 +699,7 @@ object OpenFileExternally {
             if (current !is InternalVideoSource.Local) {
                 SmbGateway.beginVideoPlay("prepare:${current.javaClass.simpleName}")
             }
-            val prepared = disc?.prepare(0) ?: prepareInternalVideo(current, displayName, mimeType)
+            val prepared = disc?.prepare(created.initialIndex) ?: prepareInternalVideo(current, displayName, mimeType)
             launchStreamdoc(
                 context = context,
                 token = prepared.token,

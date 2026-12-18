@@ -59,12 +59,16 @@ class DiscPlaylistTest {
     }
 
     @Test
-    fun folderScanKeepsSeparatePlaylistsAndIgnoresBrokenEntries() = runBlocking {
+    fun folderScanUsesEachRealStreamOnceLargestFirst() = runBlocking {
         val parent = kotlin.io.path.createTempDirectory().toFile()
         try {
             val root = parent.resolve("BDMV")
             val lists = root.resolve("PLAYLIST").apply { mkdirs() }
             root.resolve("STREAM").apply { mkdirs() }.resolve("00001.m2ts").writeBytes(ByteArray(192))
+            root.resolve("STREAM/00042.m2ts").writeBytes(ByteArray(768))
+            root.resolve("STREAM/00009.M2TS").writeBytes(ByteArray(768))
+            root.resolve("STREAM/empty.m2ts").createNewFile()
+            root.resolve("STREAM/cover.jpg").writeBytes(ByteArray(1024))
             lists.resolve("broken.mpls").writeText("bad")
             for ((number, times) in listOf(3, 1).withIndex()) {
                 val data = ByteBuffer.allocate(200)
@@ -77,7 +81,11 @@ class DiscPlaylistTest {
                 lists.resolve("0000$number.mpls").writeBytes(data.array())
             }
             val disc = requireNotNull(InternalVideoSource.Local(root.path).scanDisc {})
-            assertEquals(listOf("00001.mpls · 0:00:02", "00000.mpls · 0:00:03"), disc.programs.map { it.label })
+            assertEquals(listOf("00009.M2TS · 768 B", "00042.m2ts · 768 B", "00001.m2ts · 192 B"), disc.programs.map { it.label })
+            val playlist = disc.playlist(disc.programs.last())
+            assertEquals(2, playlist.initialIndex)
+            assertEquals(disc.programs.map { it.name }, playlist.streamSources?.map { it.displayName })
+            assertEquals(listOf(null, null, null), playlist.titles.map { it.inTicks })
             val disk = FolderIndexDisk(parent.resolve("index"))
             val saved = IndexedDisc(disc.root.identity, 0, root.lastModified(), false, disc)
             disk.writeDisc("Movie/BDMV", saved)
@@ -89,7 +97,7 @@ class DiscPlaylistTest {
             reopened.writeDisc("Movie/BDMV", saved)
             reopened.removeUnder("Movie/BDMV")
             assertEquals(null, reopened.readDisc("Movie/BDMV"))
-            assertEquals("00001.mpls", disc.source(disc.feature).displayName)
+            assertEquals("00009.M2TS", disc.source(disc.feature).displayName)
             assertEquals(3, disc.playlist(disc.programs.last()).titles.size)
         } finally {
             parent.deleteRecursively()
@@ -153,7 +161,7 @@ class DiscPlaylistTest {
     }
 
     @Test
-    fun iso9660ResolvesPlaylistAndStreamExtents() {
+    fun iso9660UsesUnclippedStreamExtents() {
         val image = ByteBuffer.allocate(24 * 2048).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         image.position(16 * 2048)
         image.put(1).put("CD001".toByteArray())
@@ -191,10 +199,10 @@ class DiscPlaylistTest {
                 assertEquals(listOf(16L, 17L), reads)
             }
             val program = FileArchiveByteSource(temp).use { imagePrograms(it) }.single()
-            assertEquals("00800.MPLS · 0:00:02", program.label)
+            assertEquals("00800.M2TS · 2.0 KB", program.label)
             val title = FileArchiveByteSource(temp).use { readDiscImage(it) }.single()
-            assertEquals("00800.m2ts", title.name)
-            assertEquals(2000L, title.durationMs)
+            assertEquals("00800.M2TS", title.name)
+            assertEquals(null, title.inTicks)
             assertEquals(DiscExtent(22L * 2048, 2048), title.parts.single().range)
         } finally {
             temp.delete()

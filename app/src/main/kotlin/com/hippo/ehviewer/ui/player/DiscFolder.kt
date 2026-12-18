@@ -19,10 +19,17 @@ internal data class VideoDisc(
     val name: String = root.displayName,
     @kotlinx.serialization.Transient val lookup: DiscLookup? = null,
 ) {
-    val feature get() = programs.maxBy { it.featureLength }
+    private val streamList get() = programs.first().name.let { it.endsWith(".m2ts", true) || it.endsWith(".mts", true) }
+    val feature get() = if (streamList) programs.first() else programs.maxBy { it.featureLength }
     fun source(program: DiscProgram) = sources[program.name] ?: root
-    fun playlist(program: DiscProgram) = DiscPlaylist(program.titles) { path ->
-        (sources[path] ?: root).discTrack().open(sticky = true, readahead = false)
+    fun playlist(program: DiscProgram): DiscPlaylist {
+        val streams = streamList
+        val titles = if (streams) programs.map { it.titles.single() } else program.titles
+        val index = if (streams) programs.indexOf(program) else 0
+        val files = if (streams && !root.displayName.endsWith(".iso", true)) programs.map(::source) else null
+        return DiscPlaylist(titles, index, files) { path ->
+            (sources[path] ?: root).discTrack().open(sticky = true, readahead = false)
+        }
     }
 }
 
@@ -48,27 +55,36 @@ internal suspend fun InternalVideoSource.scanDisc(onSacd: () -> Unit = {}, step:
             }
             imagePrograms(it, step)
         }
-    } else {
-        val bd = displayName.equals("BDMV", true)
-        suspend fun folder(name: String): Pair<InternalVideoSource, Map<String, Long>> {
-            if (!bd) return this to files()
-            val dir = child(name)
-            val children = runCatching { dir.files() }.getOrNull()
-            if (!children.isNullOrEmpty()) return dir to children
-            val lower = child(name.lowercase())
-            return lower to lower.files()
+    } else if (displayName.equals("BDMV", true)) {
+        var media = child("STREAM")
+        val upper = runCatching { media.files() }.getOrNull()
+        val streams = if (!upper.isNullOrEmpty()) {
+            upper
+        } else {
+            media = child("stream")
+            media.files()
         }
-        val (info, entries) = folder("PLAYLIST")
-        val (media, streams) = if (bd) folder("STREAM") else info to entries
+        val ranges = mutableMapOf<String, List<DiscExtent>>()
+        for ((name, listedSize) in streams) {
+            if (!name.endsWith(".m2ts", true) && !name.endsWith(".mts", true)) continue
+            step(streams.size)
+            val source = media.child(name)
+            val size = if (listedSize >= 0) listedSize else source.discTrack().open(readahead = false).use { it.size }
+            sources[name] = source
+            ranges[name] = listOf(DiscExtent(0, size))
+        }
+        bluRayStreams(ranges)
+    } else {
+        val streams = files()
         val names = streams.keys.associateBy { it.uppercase() }
-        val paths = entries.keys.filter { it.endsWith(if (bd) ".mpls" else "_0.ifo", true) }
-        discPrograms(paths, step, { name ->
-            val source = info.child(name)
+        val paths = streams.keys.filter { it.endsWith("_0.ifo", true) }
+        dvdPrograms(paths, step, { name ->
+            val source = child(name)
             sources[name] = source
             source.discTrack().open(readahead = false).use { it.discBytes(0, Math.toIntExact(it.size)) }
         }) { key ->
-            val name = names[key.uppercase()] ?: return@discPrograms emptyList()
-            val source = media.child(name)
+            val name = names[key.uppercase()] ?: return@dvdPrograms emptyList()
+            val source = child(name)
             sources[name] = source
             val size = streams.getValue(name).takeIf { it > 0 } ?: source.discTrack().open().use { it.size }
             listOf(DiscPart(name, DiscExtent(0, size)))

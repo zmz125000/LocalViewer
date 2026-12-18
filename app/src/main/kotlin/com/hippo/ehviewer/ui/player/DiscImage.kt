@@ -56,7 +56,7 @@ internal class DiscImage(private val source: ArchiveByteSource) {
     private var remainingEntries = 32768
     private var remainingExtensions = 4096
     private fun sector(n: Long) = source.discBytes(n * 2048, 2048).little()
-    private fun directory(path: String) = path in setOf("BDMV", "BDMV/PLAYLIST", "BDMV/STREAM", "VIDEO_TS")
+    private fun directory(path: String) = path in setOf("BDMV", "BDMV/STREAM", "VIDEO_TS")
     private fun child(parent: String, name: String) = if (parent.isEmpty()) name.uppercase() else "$parent/${name.uppercase()}"
 
     fun index(): Map<String, List<DiscExtent>> {
@@ -205,7 +205,7 @@ internal class DiscImage(private val source: ArchiveByteSource) {
                     videoRoot = true
                     return
                 }
-                if (!rootOnly && (directory(path) || path.endsWith(".IFO") || path.endsWith(".VOB") || path.endsWith(".MPLS") || path.endsWith(".M2TS"))) {
+                if (!rootOnly && (directory(path) || path.endsWith(".IFO") || path.endsWith(".VOB") || path.endsWith(".M2TS") || path.endsWith(".MTS"))) {
                     val partsForEntry = try {
                         entry(data.u32(i + 24), data.u16(i + 28))
                     } catch (_: IllegalArgumentException) {

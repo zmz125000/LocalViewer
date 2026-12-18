@@ -20,7 +20,13 @@ internal data class VideoSpan(val offset: Long, val length: Long, val durationMs
 
 @kotlinx.serialization.Serializable
 internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList()) {
-    val label get() = if (durationMs <= 0) name else String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
+    val byteSize get() = parts.sumOf { it.range.length }
+    val label get() = when {
+        durationMs > 0 -> String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
+        byteSize >= 1L shl 30 -> String.format(Locale.ROOT, "%s · %.2f GB", name, byteSize / 1073741824.0)
+        byteSize > 0 -> "$name · ${com.hippo.ehviewer.ui.main.browseListSizeLabel(byteSize)}"
+        else -> name
+    }
 }
 
 internal class DiscStream(private val parts: List<DiscPart>, private val open: (String) -> ArchiveByteSource) : ArchiveByteSource {
@@ -192,9 +198,15 @@ internal class DiscOpener(val title: DiscTitle, private val open: (String) -> Ar
     override fun invoke() = DiscStream(title.parts, open)
 }
 
-class DiscPlaylist internal constructor(internal val titles: List<DiscTitle>, private val opener: (String) -> ArchiveByteSource) {
+class DiscPlaylist internal constructor(
+    internal val titles: List<DiscTitle>,
+    internal val initialIndex: Int = 0,
+    internal val streamSources: List<InternalVideoSource>? = null,
+    private val opener: (String) -> ArchiveByteSource,
+) {
     init {
-        require(titles.isNotEmpty())
+        require(initialIndex in titles.indices)
+        require(streamSources == null || streamSources.size == titles.size)
     }
 
     suspend fun prepare(index: Int): PreparedInternalVideo = com.ehviewer.core.util.withIOContext {
@@ -288,13 +300,17 @@ internal data class DiscProgram(val name: String, val titles: List<DiscTitle>) {
     val label get() = titles.first().copy(name = name, durationMs = titles.sumOf { it.durationMs }).label
 }
 
-internal fun readDiscImage(source: ArchiveByteSource): List<DiscTitle> {
-    val programs = imagePrograms(source)
-    if (programs.firstOrNull()?.name?.endsWith(".IFO", true) == true) return programs.flatMap { it.titles }
-    val main = programs.firstOrNull()?.titles.orEmpty()
-    val seen = main.mapTo(mutableSetOf()) { it.name }
-    return main + programs.drop(1).flatMap { it.titles }.filter { seen.add(it.name) }
-}
+internal fun readDiscImage(source: ArchiveByteSource): List<DiscTitle> = imagePrograms(source).flatMap { it.titles }
+
+// A Blu-ray playlist may repeat a menu loop, trim a feature, or refer to missing clips.
+// For bundled discs use each actual STREAM file exactly once, without clipping.
+internal fun bluRayStreams(files: Map<String, List<DiscExtent>>): List<DiscProgram> = files.mapNotNull { (path, extents) ->
+    if (!path.endsWith(".m2ts", true) && !path.endsWith(".mts", true)) return@mapNotNull null
+    val parts = extents.filter { it.length > 0 }.map { DiscPart(path, it) }
+    if (parts.isEmpty()) return@mapNotNull null
+    val name = path.substringAfterLast('/')
+    DiscProgram(name, listOf(DiscTitle(name, 0, parts)))
+}.sortedWith(compareByDescending<DiscProgram> { it.titles.single().byteSize }.thenBy { it.name })
 
 internal fun imagePrograms(source: ArchiveByteSource, step: (Int) -> Unit = {}): List<DiscProgram> {
     val files = DiscImage(source).index()
@@ -307,37 +323,24 @@ internal fun imagePrograms(source: ArchiveByteSource, step: (Int) -> Unit = {}):
         for (e in extents) data.put(source.discBytes(e.offset, e.length.toInt()))
         return data.array()
     }
-    val bd = files.keys.filter { it.startsWith("BDMV/PLAYLIST/") && it.endsWith(".MPLS") }
-    val paths = bd.ifEmpty { files.keys.filter { it.startsWith("VIDEO_TS/VTS_") && it.endsWith("_0.IFO") } }
-    val programs = discPrograms(paths, step, ::bytes) { parts(if (bd.isEmpty()) "VIDEO_TS/$it" else "BDMV/STREAM/$it") }
-    if (programs.isNotEmpty()) return programs
-    // Incomplete BDMV exports can retain playable streams without usable MPLS files.
-    return files.keys.filter { it.startsWith("BDMV/STREAM/") && it.endsWith(".M2TS") }
-        .sortedByDescending { files.getValue(it).sumOf { extent -> extent.length } }
-        .mapNotNull { path ->
-            val name = path.substringAfterLast('/')
-            val ranges = parts(path).filter { it.range.length > 0 }
-            if (ranges.isEmpty()) null else DiscProgram(name, listOf(DiscTitle(name, 0, ranges)))
-        }
+    val streams = bluRayStreams(files.filterKeys { it.startsWith("BDMV/STREAM/") })
+    if (streams.isNotEmpty()) return streams
+    val paths = files.keys.filter { it.startsWith("VIDEO_TS/VTS_") && it.endsWith("_0.IFO") }
+    return dvdPrograms(paths, step, ::bytes) { parts("VIDEO_TS/$it") }
 }
 
-internal fun discPrograms(
+internal fun dvdPrograms(
     paths: List<String>,
     step: (Int) -> Unit,
     bytes: (String) -> ByteArray,
     file: (String) -> List<DiscPart>,
 ): List<DiscProgram> {
-    val streams = mutableMapOf<String, List<DiscPart>>()
     var remaining = 65536
-    val programs = paths.sorted().mapNotNull { path ->
+    return paths.sorted().mapNotNull { path ->
         step(paths.size)
         val name = path.substringAfterLast('/')
         val titles = try {
-            if (name.endsWith(".mpls", true)) {
-                bluRayTitles(bytes(path)) { streams.getOrPut(it) { file(it) } }
-            } else {
-                dvdTitles(name.substringBeforeLast('_'), bytes(path), file)
-            }
+            dvdTitles(name.substringBeforeLast('_'), bytes(path), file)
         } catch (e: java.util.concurrent.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -347,6 +350,4 @@ internal fun discPrograms(
         require(remaining >= 0)
         if (titles.isEmpty()) null else DiscProgram(name, titles)
     }
-    // Menu loops can repeat short clips hundreds of times.
-    return if (programs.firstOrNull()?.name?.endsWith(".mpls", true) == true) programs.sortedByDescending { it.featureLength } else programs
 }

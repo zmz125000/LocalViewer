@@ -85,9 +85,9 @@ object InternalVideoPlaylistRegistry {
     private val sessions = ConcurrentHashMap<String, Session>()
 
     internal fun createDisc(current: InternalVideoSource, disc: DiscPlaylist): Created {
-        val session = Session(UUID.randomUUID().toString(), List(disc.titles.size) { current }, disc = disc)
+        val session = Session(UUID.randomUUID().toString(), disc.streamSources ?: List(disc.titles.size) { current }, disc = disc)
         sessions[session.id] = session
-        return Created(session, 0)
+        return Created(session, disc.initialIndex)
     }
 
     fun create(
