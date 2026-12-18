@@ -496,11 +496,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             tooltipText = contentDescription
             setOnClickListener(::showPlaylist)
         }
-        findViewById<ImageButton>(R.id.video_loop).apply {
-            tooltipText = contentDescription
-            setOnClickListener(::showLoopMenu)
-        }
-        refreshLoopButton()
         findViewById<ImageButton>(R.id.video_rotate).setOnClickListener { toggleRotateWithVideo() }
         refreshRotateButton()
         findViewById<ImageButton>(R.id.video_fit).setOnClickListener { toggleVideoFit() }
@@ -561,6 +556,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
         actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
+        actions += "${getString(R.string.video_loop)} · ${loopModeLabel(loopMode)}" to { showLoopMenu(anchor) }
         actions += "${getString(I18nR.string.pref_keep_screen_on)} · ${screenMode.displayLabel(resources)}" to { showKeepScreenOnMenu(anchor) }
         choice(
             R.string.video_frame_grab_setting,
@@ -615,6 +611,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val restart = audio != playerAudioMode || deinterlace != DeinterlaceMode.OFF || fieldOrder != FieldOrder.AUTO
         deinterlace = DeinterlaceMode.OFF
         fieldOrder = FieldOrder.AUTO
+        applyLoopMode(Settings.media3VideoLoopMode.defaultValue)
         screenMode = KeepScreenOnMode.fromPreference(Settings.media3KeepScreenOnMode.defaultValue)
         screenTimerExpired = false
         resetScreenTimer()
@@ -623,6 +620,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         storePlayerSettings { prefs ->
             prefs.remove(Settings.media3AudioDownmixing)
             prefs.remove(Settings.media3AutoDeinterlace)
+            prefs.remove(Settings.media3VideoLoopMode)
             prefs.remove(Settings.media3KeepScreenOnMode)
             prefs.remove(Settings.media3FrameGrab)
             prefs.remove(Settings.media3PlaybackResume)
@@ -802,11 +800,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.id.video_audio_output,
             R.id.video_playback_speed,
             R.id.video_hdr,
-        ).map { findViewById<ImageButton>(it) }.filter { it.isEnabled && it.visibility == View.VISIBLE }.toMutableList()
-        for (id in listOf(R.id.video_history, R.id.video_playlist, R.id.video_loop, R.id.video_fit)) {
-            val button = findViewById<ImageButton>(id)
-            if (button.isEnabled && button.visibility == View.GONE) buttons += button
-        }
+            R.id.video_history,
+            R.id.video_playlist,
+            R.id.video_fit,
+        ).map { findViewById<ImageButton>(it) }.filter { it.isEnabled && it.visibility == View.GONE }
         val labels = buttons.map { it.contentDescription.toString() }
         view.showControlMenu(anchor, labels, -1) { index ->
             val button = buttons[index]
@@ -819,7 +816,6 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_hdr -> showHdrMenu(anchor)
                 R.id.video_history -> showVideoHistory(anchor)
                 R.id.video_playlist -> showPlaylist(anchor)
-                R.id.video_loop -> showLoopMenu(anchor)
                 R.id.video_fit -> toggleVideoFit()
             }
         }
@@ -1101,20 +1097,15 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showLoopMenu(anchor: View) {
         playerView?.showControlMenu(anchor, VideoLoopMode.entries.map(::loopModeLabel), loopMode.ordinal) { index ->
-            loopMode = VideoLoopMode.entries[index]
-            player?.repeatMode = videoRepeatMode()
+            applyLoopMode(index)
             storePlayerSettings { it[Settings.media3VideoLoopMode] = index }
-            refreshLoopButton()
-            updatePlaylistButtons()
         }
     }
 
-    private fun refreshLoopButton() {
-        findViewById<ImageButton>(R.id.video_loop).apply {
-            isSelected = loopMode == VideoLoopMode.VIDEO || loopMode == VideoLoopMode.PLAYLIST
-            alpha = if (isSelected) 1f else 0.6f
-            stateDescription = loopModeLabel(loopMode)
-        }
+    private fun applyLoopMode(index: Int) {
+        loopMode = VideoLoopMode.entries[index]
+        player?.repeatMode = videoRepeatMode()
+        updatePlaylistButtons()
     }
 
     private fun videoRepeatMode() = if (loopMode == VideoLoopMode.VIDEO) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
