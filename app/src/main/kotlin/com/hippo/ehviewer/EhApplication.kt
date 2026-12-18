@@ -267,9 +267,9 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
      */
     private fun registerNetworkPathCallbacks() {
         fun notifyPath(reason: String) {
+            runCatching { SmbGateway.onNetworkPathChanged(reason) }.onFailure { logcat(it) }
+            runCatching { WebDavClient.onNetworkPathChanged(reason) }.onFailure { logcat(it) }
             runCatching {
-                SmbGateway.onNetworkPathChanged(reason)
-                WebDavClient.onNetworkPathChanged(reason)
                 // Warm HTTP video bodies keep a KeepOpen worker across sticky drop; seek
                 // Ranges reuse that lane until an in-app open evicts it. Drop them here.
                 ExternalHttpStreamServer.evictAllSmbVideoBodies(reason)

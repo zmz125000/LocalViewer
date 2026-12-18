@@ -262,14 +262,14 @@ class SmbHostPoolPolicyTest {
     }
 
     @Test
-    fun pathChangeDebounceClearsCircuitsWithoutKillingReconnect() {
+    fun pathChangeDebounceStillDropsStalePlaybackSockets() {
         val plan = planSmbNetworkPathChange(
             debounced = true,
             hasBrowseWork = true,
             hasStickyWork = true,
         )
         assertTrue(plan.clearCircuits)
-        assertFalse(plan.dropSticky)
+        assertTrue(plan.dropSticky)
         assertFalse(plan.dropBrowse)
     }
 

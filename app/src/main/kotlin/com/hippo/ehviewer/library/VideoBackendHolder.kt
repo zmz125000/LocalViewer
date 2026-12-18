@@ -31,6 +31,15 @@ class VideoBackendHolder(
     @Volatile
     private var lastReadMs: Long = 0L
     private var idleJob: Job? = null
+    private var active = false
+
+    // Buffered playback can legitimately have no network reads for longer than IDLE_MS.
+    fun setActive(value: Boolean) = synchronized(lock) {
+        if (active == value) return@synchronized
+        active = value
+        lastReadMs = nowMs()
+        if (source != null) armIdleLocked()
+    }
 
     /** Test counters. */
     val openCount = AtomicInteger(0)
@@ -87,7 +96,7 @@ class VideoBackendHolder(
     fun checkIdle() {
         val old = synchronized(operationLock) {
             synchronized(lock) {
-                if (source == null || nowMs() - lastReadMs < idleMs) {
+                if (active || source == null || nowMs() - lastReadMs < idleMs) {
                     null
                 } else {
                     detachLocked()
@@ -115,6 +124,10 @@ class VideoBackendHolder(
 
     private fun armIdleLocked() {
         idleJob?.cancel()
+        if (active) {
+            idleJob = null
+            return
+        }
         idleJob = scope.launch {
             while (isActive) {
                 val wait = idleMs - (nowMs() - lastReadMs)
