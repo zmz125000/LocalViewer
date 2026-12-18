@@ -224,6 +224,7 @@ import com.hippo.ehviewer.ui.reader.readerPdfCacheKey
 import com.hippo.ehviewer.ui.reader.readerPhotoGridSheetMaxWidth
 import com.hippo.ehviewer.ui.reader.readerSettingsSheetBox
 import com.hippo.ehviewer.ui.reader.readerSheetBox
+import com.hippo.ehviewer.ui.reader.readerTapPolicy
 import com.hippo.ehviewer.ui.reader.readerTwoFingerDoubleTap
 import com.hippo.ehviewer.ui.reader.readerZoomable
 import com.hippo.ehviewer.ui.reader.rememberComicColorFilter
@@ -2251,6 +2252,7 @@ private fun PdfReaderScreen(
     var suppressPageClick by remember { mutableStateOf(false) }
     var viewportPx by remember { mutableStateOf(IntSize.Zero) }
     val hopSibling by rememberUpdatedState(onHopSibling)
+    val tapPolicy = readerTapPolicy()
     val doubleTapListener = remember(navigator, onClose, viewportPx, readingMode, webtoonHorizontal) {
         GalleryDoubleTap(
             isRtl = tapRtl,
@@ -2263,7 +2265,6 @@ private fun PdfReaderScreen(
             onBack = onClose,
         )
     }
-    val taps = rememberReaderTaps(doubleTapListener)
     LaunchedEffect(error) {
         if (error != null) appbarVisible = true
     }
@@ -2458,7 +2459,8 @@ private fun PdfReaderScreen(
                     CircularProgressIndicator()
                 }
             }
-            else -> key(progressGid, sourceArgs) {
+            else -> key(progressGid, sourceArgs, tapPolicy) {
+                val taps = rememberReaderTaps(doubleTapListener, tapPolicy)
                 var viewportBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
                 BoxWithConstraints(
                     modifier = Modifier
@@ -2544,7 +2546,7 @@ private fun PdfReaderScreen(
                     val webtoonPressHoldZoom = rememberPressHoldZoom(zoomableState)
                     val viewerModifier = Modifier
                         .fillMaxSize()
-                        .readerFastTaps(taps)
+                        .readerFastTaps(taps) { if (!suppressPageClick) appbarVisible = !appbarVisible }
                         .onSizeChanged { size ->
                             if (size != viewportPx) viewportPx = size
                         }
@@ -2580,7 +2582,7 @@ private fun PdfReaderScreen(
                                         if (w <= 0 || h <= 0) return@readerZoomable
                                         when (navigator.getAction(Offset(offset.x / w, offset.y / h))) {
                                             NavigationRegion.MENU -> {
-                                                if (!suppressPageClick) appbarVisible = !appbarVisible
+                                                if (taps.listener == null && !suppressPageClick) appbarVisible = !appbarVisible
                                             }
                                             NavigationRegion.NEXT -> {
                                                 scope.launch { stepPdfPage(forward = true) }
@@ -2619,7 +2621,7 @@ private fun PdfReaderScreen(
                         if (w > 0 && h > 0) {
                             when (navigator.getAction(Offset(offset.x / w, offset.y / h))) {
                                 NavigationRegion.MENU -> {
-                                    if (!suppressPageClick) appbarVisible = !appbarVisible
+                                    if (taps.listener == null && !suppressPageClick) appbarVisible = !appbarVisible
                                 }
                                 NavigationRegion.NEXT -> scope.launch { stepPdfPage(forward = true) }
                                 NavigationRegion.PREV -> scope.launch { stepPdfPage(forward = false) }
