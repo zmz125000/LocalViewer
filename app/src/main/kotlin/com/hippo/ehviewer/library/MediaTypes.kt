@@ -281,7 +281,7 @@ fun isArchiveFileName(name: String): Boolean {
  */
 val VIDEO_EXTENSIONS = setOf(
     "mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "asf", "flv", "rm", "rmvb",
-    "ts", "m2ts", "mts", "3gp", "mpg", "mpeg", "vob", "ogv",
+    "ts", "m2ts", "mts", "3gp", "mpg", "mpeg", "vob", "ogv", "mpls", "ifo",
 )
 
 /**

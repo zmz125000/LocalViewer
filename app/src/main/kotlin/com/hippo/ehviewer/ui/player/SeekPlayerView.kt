@@ -383,7 +383,12 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     private fun audioCodecLabel(format: Format): String? = when (format.sampleMimeType) {
-        MimeTypes.AUDIO_DTS_HD -> "DTS-HD"
+        MimeTypes.AUDIO_DTS_HD -> when (format.codecs) {
+            "dtsl" -> "DTS-HD MA"
+            "dtsh" -> "DTS-HD HRA"
+            else -> "DTS-HD"
+        }
+        "audio/x-lv-pcm_bluray" -> "LPCM"
         MimeTypes.AUDIO_DTS_UHD_P2 -> "DTS:X"
         MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
         MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Atmos"
@@ -1172,7 +1177,9 @@ class SeekPlayerView @JvmOverloads constructor(
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> if (canStartDrag && useController && AppSettings.media3HoldSpeedPercent.value > 0) {
-                postDelayed(startFastForward, 500L)
+                if (downX in width * 0.1f..width * 0.9f && downY in height * 0.1f..height * 0.9f) {
+                    postDelayed(startFastForward, 500L)
+                }
             }
             MotionEvent.ACTION_MOVE -> if (hypot(event.x - downX, event.y - downY) > touchSlop) removeCallbacks(startFastForward)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(startFastForward)

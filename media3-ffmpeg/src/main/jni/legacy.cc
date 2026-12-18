@@ -76,10 +76,17 @@ struct Legacy {
     return avformat_find_stream_info(format, nullptr) >= 0 && !env->ExceptionCheck();
   }
 
+  // DVD substreams can first appear well after the initial probe. Use the
+  // physical subpicture number from the IFO rather than discovery order.
+  static int trackId(const AVStream *st) {
+    return st->codecpar->codec_id == AV_CODEC_ID_DVD_SUBTITLE ?
+        0x100 + (st->id & 31) : st->index;
+  }
+
   bool open() {
     if (!openInput(false)) return false;
     auto cls = env->GetObjectClass(source);
-    track = env->GetMethodID(cls, "track", "(IZLjava/lang/String;II[BLjava/lang/String;F)V");
+    track = env->GetMethodID(cls, "track", "(IZLjava/lang/String;II[BLjava/lang/String;FI)V");
     sample = env->GetMethodID(cls, "sample", "(IJZ[B)V");
     if (!track || !sample) return false;
     start = format->start_time == AV_NOPTS_VALUE ? 0 : format->start_time;
@@ -89,10 +96,14 @@ struct Legacy {
       auto st = format->streams[i];
       auto p = st->codecpar;
       bool picture = p->codec_type == AVMEDIA_TYPE_VIDEO;
-      if ((!picture && p->codec_type != AVMEDIA_TYPE_AUDIO) ||
+      const char *bitmap = p->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE ? "pgs" :
+                           p->codec_id == AV_CODEC_ID_DVD_SUBTITLE ? "vobsub" : nullptr;
+      if ((!picture && !bitmap && p->codec_type != AVMEDIA_TYPE_AUDIO) ||
           (st->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
       auto decoder = avcodec_find_decoder(p->codec_id);
-      if (!decoder || p->extradata_size < 0 || p->extradata_size > 4194304) continue;
+      // HEVC transport packets are split by libavcodec's parser and decoded by MediaCodec.
+      bool hevc = picture && p->codec_id == AV_CODEC_ID_HEVC && !strcmp(format->iformat->name, "mpegts");
+      if ((!bitmap && !decoder && !hevc) || p->extradata_size < 0 || p->extradata_size > 4194304) continue;
       int prefix = p->codec_id == AV_CODEC_ID_COOK || p->codec_id == AV_CODEC_ID_WMAV1 || p->codec_id == AV_CODEC_ID_WMAV2 ||
                    p->codec_id == AV_CODEC_ID_WMAPRO || p->codec_id == AV_CODEC_ID_WMALOSSLESS ? 8 : 0;
       auto extra = env->NewByteArray(prefix + p->extradata_size);
@@ -105,14 +116,19 @@ struct Legacy {
       }
       if (p->extradata_size)
         env->SetByteArrayRegion(extra, prefix, p->extradata_size, reinterpret_cast<jbyte *>(p->extradata));
-      auto name = env->NewStringUTF(decoder->name);
+      const char *codec = bitmap ? bitmap : hevc ? "hevc" : decoder->name;
+      if (p->codec_id == AV_CODEC_ID_DTS) {
+        if (p->profile == FF_PROFILE_DTS_HD_MA || p->codec_tag == 0x86) codec = "dtsl";
+        else if (p->profile == FF_PROFILE_DTS_HD_HRA || p->codec_tag == 0x85) codec = "dtsh";
+      }
+      auto name = env->NewStringUTF(codec);
       auto lang = av_dict_get(st->metadata, "language", nullptr, 0);
       auto language = env->NewStringUTF(lang && strspn(lang->value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") == strlen(lang->value) ? lang->value : "");
       AVRational sar = picture ? av_guess_sample_aspect_ratio(format, st, nullptr) : AVRational{1,1};
-      env->CallVoidMethod(source, track, static_cast<jint>(i), picture, name,
+      env->CallVoidMethod(source, track, trackId(st), picture, name,
                           picture ? p->width : p->sample_rate,
                           picture ? p->height : p->ch_layout.nb_channels, extra, language,
-                          sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1.);
+                          sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1., st->id);
       env->DeleteLocalRef(name);
       env->DeleteLocalRef(language);
       env->DeleteLocalRef(extra);
@@ -154,6 +170,7 @@ LEGACY(jlong, readPacket)(JNIEnv *env, jobject source, jlong handle, jlong seekU
   int status = av_read_frame(l.format, p);
   if (status < 0) return status == AVERROR_EOF ? -1 : -2;
   int i = p->stream_index;
+  if (l.format->nb_streams > l.next.size()) l.next.resize(l.format->nb_streams);
   if (!env->ExceptionCheck() && i >= 0 && static_cast<size_t>(i) < l.next.size() && p->size > 0) {
     auto st = l.format->streams[i];
     int64_t pts = p->pts == AV_NOPTS_VALUE ? p->dts : p->pts;
@@ -174,7 +191,7 @@ LEGACY(jlong, readPacket)(JNIEnv *env, jobject source, jlong handle, jlong seekU
     auto data = env->NewByteArray(p->size);
     if (data) {
       env->SetByteArrayRegion(data, 0, p->size, reinterpret_cast<jbyte *>(p->data));
-      env->CallVoidMethod(source, l.sample, i, static_cast<jlong>(time),
+      env->CallVoidMethod(source, l.sample, Legacy::trackId(st), static_cast<jlong>(time),
                           st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO || (p->flags & AV_PKT_FLAG_KEY), data);
       env->DeleteLocalRef(data);
     }
@@ -271,4 +288,30 @@ THUMB(jintArray, decodePacket)(JNIEnv *env, jobject, jlong handle, jint edge) {
 
 THUMB(void, close)(JNIEnv *, jobject, jlong handle) {
   delete reinterpret_cast<Legacy *>(handle);
+}
+
+// Header-only probe. MOV handles both Nero chpl and QuickTime chapter tracks.
+extern "C" JNIEXPORT void JNICALL
+Java_com_hippo_ehviewer_ui_player_ContainerChapters_probe(JNIEnv *env, jobject source, jlong size) {
+  Legacy l;
+  l.env = env;
+  l.source = source;
+  l.size = size;
+  if (!l.openInput(true)) return;
+  auto add = env->GetMethodID(env->GetObjectClass(source), "add", "(J[B)V");
+  if (!add) return;
+  for (unsigned i = 0; i < l.format->nb_chapters && i < 4096; ++i) {
+    auto c = l.format->chapters[i];
+    if (c->start < 0 || c->time_base.den <= 0) continue;
+    auto ms = av_rescale_q(c->start, c->time_base, AVRational{1, 1000});
+    auto title = av_dict_get(c->metadata, "title", nullptr, 0);
+    const char *text = title ? title->value : "";
+    auto n = static_cast<jsize>(strnlen(text, 4096));
+    auto bytes = env->NewByteArray(n);
+    if (!bytes) return;
+    env->SetByteArrayRegion(bytes, 0, n, reinterpret_cast<const jbyte *>(text));
+    env->CallVoidMethod(source, add, static_cast<jlong>(ms), bytes);
+    env->DeleteLocalRef(bytes);
+    if (env->ExceptionCheck()) return;
+  }
 }
