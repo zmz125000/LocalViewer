@@ -18,7 +18,7 @@ class VideoScrubTimeBar(context: Context, attrs: AttributeSet?) : DefaultTimeBar
     private val barHeight = resources.getDimensionPixelSize(R.dimen.video_seekbar_height)
     private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.GRAY
-        strokeWidth = 3 * density
+        strokeWidth = 2 * density
     }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var durationMs = 0L
