@@ -8,6 +8,9 @@
     <string name="video_loop_video">動画</string>
     <string name="video_loop_next">次へ</string>
     <string name="video_loop_exit">終了</string>
+    <string name="video_rotate_mode">回転モード</string>
+    <string name="video_rotate_fit">動画に合わせて回転</string>
+    <string name="video_rotate_screen">画面を回転</string>
     <string name="video_rotate_with_video">動画に合わせて回転</string>
     <string name="video_picture_in_picture">ピクチャーインピクチャー</string>
     <string name="video_audio_boost">音声ブースト</string>

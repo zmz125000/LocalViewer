@@ -8,6 +8,9 @@
     <string name="video_loop_video">Video</string>
     <string name="video_loop_next">Next</string>
     <string name="video_loop_exit">Exit</string>
+    <string name="video_rotate_mode">Rotate mode</string>
+    <string name="video_rotate_fit">Rotate fit</string>
+    <string name="video_rotate_screen">Rotate screen</string>
     <string name="video_rotate_with_video">Rotate with video</string>
     <string name="video_picture_in_picture">Picture in picture</string>
     <string name="video_audio_boost">Audio boost</string>

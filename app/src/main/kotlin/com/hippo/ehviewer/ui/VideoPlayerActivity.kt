@@ -154,6 +154,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playlistDiscovery: Job? = null
     private var playerToastJob: Job? = null
     private var changingItem = false
+    private var rotateMode = 0
     private var rotateWithVideo = true
     private var manualScreenRotation = false
     private var lastVideoSize: VideoSize = VideoSize.UNKNOWN
@@ -465,13 +466,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.video_more).setOnClickListener(::showMoreControls)
         playerAudioMode = Settings.media3AudioDownmixing.value
         updatePlaybackOptionButtons()
+        rotateMode = Settings.media3RotateMode.value
         rotateWithVideo = Settings.videoRotateWithVideo.value
         playerView?.playlistSwipeMinutes = Settings.videoScrollToNext.value
         playerView?.swapLevelGestures = Settings.media3SwapLevelGestures.value
         playerView?.onPlaylistScroll = { delta -> moveInPlaylist(delta) }
         playerView?.onTwoFingerTap = ::togglePlayback
         playerView?.onVideoPinch = ::setVideoFit
-        playerView?.onTwoFingerSwipe = { up -> if (up) rotateScreen() else enterPip() }
+        playerView?.onTwoFingerSwipe = { up -> if (up) handleRotation(fromButton = false) else enterPip() }
         playerView?.onTrackSelectionChanged = { type, subtitleLanguage ->
             if (pendingTrackDefaults) manualTrackChoicesBeforeRestore += type
             if (type == C.TRACK_TYPE_TEXT) subtitleChoiceFromHistory = false
@@ -496,7 +498,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             tooltipText = contentDescription
             setOnClickListener(::showPlaylist)
         }
-        findViewById<ImageButton>(R.id.video_rotate).setOnClickListener { toggleRotateWithVideo() }
+        findViewById<ImageButton>(R.id.video_rotate).setOnClickListener { handleRotation(fromButton = true) }
         refreshRotateButton()
         findViewById<ImageButton>(R.id.video_fit).setOnClickListener { toggleVideoFit() }
         applyVideoFit(Settings.media3PlayerCrop.value)
@@ -557,6 +559,16 @@ class VideoPlayerActivity : AppCompatActivity() {
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
         actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
         actions += "${getString(R.string.video_loop)} · ${loopModeLabel(loopMode)}" to { showLoopMenu(anchor) }
+        menuChoice(
+            R.string.video_rotate_mode,
+            listOf(getString(R.string.video_rotate_fit), getString(R.string.video_rotate_screen)),
+            intArrayOf(0, 1),
+            rotateMode,
+        ) {
+            rotateMode = it
+            Settings.media3RotateMode.value = it
+            refreshRotateButton()
+        }
         actions += "${getString(I18nR.string.pref_keep_screen_on)} · ${screenMode.displayLabel(resources)}" to { showKeepScreenOnMenu(anchor) }
         choice(
             R.string.video_frame_grab_setting,
@@ -612,6 +624,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         deinterlace = DeinterlaceMode.OFF
         fieldOrder = FieldOrder.AUTO
         applyLoopMode(Settings.media3VideoLoopMode.defaultValue)
+        rotateMode = Settings.media3RotateMode.defaultValue
+        refreshRotateButton()
         screenMode = KeepScreenOnMode.fromPreference(Settings.media3KeepScreenOnMode.defaultValue)
         screenTimerExpired = false
         resetScreenTimer()
@@ -621,6 +635,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3AudioDownmixing)
             prefs.remove(Settings.media3AutoDeinterlace)
             prefs.remove(Settings.media3VideoLoopMode)
+            prefs.remove(Settings.media3RotateMode)
             prefs.remove(Settings.media3KeepScreenOnMode)
             prefs.remove(Settings.media3FrameGrab)
             prefs.remove(Settings.media3PlaybackResume)
@@ -954,6 +969,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleRotation(fromButton: Boolean) {
+        val rotateScreenOnTap = rotateMode == 1
+        if (fromButton == rotateScreenOnTap) rotateScreen() else toggleRotateWithVideo()
+    }
+
     private fun toggleRotateWithVideo() {
         manualScreenRotation = false
         rotateWithVideo = !rotateWithVideo
@@ -968,8 +988,11 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun refreshRotateButton() {
         findViewById<ImageButton>(R.id.video_rotate).apply {
-            isSelected = rotateWithVideo
-            alpha = if (rotateWithVideo) 1f else 0.4f
+            val screen = rotateMode == 1
+            contentDescription = getString(if (screen) R.string.video_rotate_screen else R.string.video_rotate_with_video)
+            tooltipText = contentDescription
+            isSelected = !screen && rotateWithVideo
+            alpha = if (screen || rotateWithVideo) 1f else 0.4f
         }
     }
 
