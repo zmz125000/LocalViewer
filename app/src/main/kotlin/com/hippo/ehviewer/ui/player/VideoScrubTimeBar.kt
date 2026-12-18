@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.player
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -9,11 +10,16 @@ import android.view.ViewConfiguration
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.TimeBar
+import com.hippo.ehviewer.R
 
 @UnstableApi
 class VideoScrubTimeBar(context: Context, attrs: AttributeSet?) : DefaultTimeBar(context, attrs) {
     private val density = resources.displayMetrics.density
-    private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val barHeight = resources.getDimensionPixelSize(R.dimen.video_seekbar_height)
+    private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.GRAY
+        strokeWidth = density
+    }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var durationMs = 0L
     private var pending: VideoChapter? = null
@@ -42,8 +48,11 @@ class VideoScrubTimeBar(context: Context, attrs: AttributeSet?) : DefaultTimeBar
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (durationMs <= 0) return
+        val top = (height / 2 - barHeight / 2).toFloat()
         for (chapter in chapters) {
-            if (chapter.startMs < durationMs) canvas.drawCircle(markerX(chapter), height / 2f, 1.5f * density, markerPaint)
+            if (chapter.startMs >= durationMs) break
+            val x = markerX(chapter)
+            canvas.drawLine(x, top, x, top + barHeight, markerPaint)
         }
     }
 
