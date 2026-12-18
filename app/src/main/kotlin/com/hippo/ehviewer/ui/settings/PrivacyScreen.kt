@@ -144,6 +144,12 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 state = Settings.historyListingMode.asMutableState(),
             )
             HistoryDefaultFilterPreference()
+            SimpleMenuPreferenceInt(
+                title = stringResource(com.hippo.ehviewer.R.string.history_pagination),
+                entry = com.hippo.ehviewer.R.array.history_page_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.history_page_values,
+                state = Settings.historyPageSize.asMutableState(),
+            )
             Media3FrameGrabPreference()
             SimpleMenuPreferenceInt(
                 title = stringResource(R.string.settings_media3_smart_history),

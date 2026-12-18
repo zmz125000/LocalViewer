@@ -31,15 +31,6 @@ enum class HistorySection(val prefValue: Int, val label: Int) {
     }
 }
 
-/** Swap Media ↔ Documents. No-op when [HistoryListingMode.Omni] shows all files together. */
-fun toggleHistorySection() {
-    if (HistoryListingMode.fromPref(Settings.historyListingMode.value) == HistoryListingMode.Omni) return
-    Settings.historySection.value = when (HistorySection.fromPref(Settings.historySection.value)) {
-        HistorySection.Documents -> HistorySection.Media.prefValue
-        else -> HistorySection.Documents.prefValue
-    }
-}
-
 /** Library Recent strip cap. The lazy list only needs the newest page of rows. */
 const val LIBRARY_RECENT_LIMIT = 50
 

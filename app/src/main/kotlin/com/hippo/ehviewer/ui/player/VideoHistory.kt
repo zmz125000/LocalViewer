@@ -21,14 +21,14 @@ internal class VideoHistoryRows(
     val next: (suspend () -> VideoHistoryRows)? = null,
 )
 
-private fun filePage(time: Long, gid: Long) = EhDB.videoHistoryPage(time, gid, VIDEO_HISTORY_LIMIT)
-
-internal fun videoHistoryRows() = filePage(Long.MAX_VALUE, Long.MAX_VALUE)
+private fun filePage(time: Long, gid: Long, includeHidden: Boolean) = EhDB.videoHistoryPage(time, gid, VIDEO_HISTORY_LIMIT, includeHidden)
     .distinctUntilChanged()
-    .map(::videoPage)
+    .map { videoPage(it, includeHidden) }
+
+internal fun videoHistoryRows() = filePage(Long.MAX_VALUE, Long.MAX_VALUE, includeHidden = false)
     .flowOn(Dispatchers.IO)
 
-private fun videoPage(rows: List<FileHistoryRow>): VideoHistoryRows {
+private fun videoPage(rows: List<FileHistoryRow>, includeHidden: Boolean): VideoHistoryRows {
     val videos = rows.mapNotNull { row ->
         val info = BaseGalleryInfo(gid = row.gid, token = row.token, uploader = row.uploader)
         val video = when (val target = LocalHistory.parse(info)) {
@@ -41,7 +41,7 @@ private fun videoPage(rows: List<FileHistoryRow>): VideoHistoryRows {
     }
     if (rows.size < VIDEO_HISTORY_LIMIT) return VideoHistoryRows(videos)
     val last = rows.last()
-    return VideoHistoryRows(videos) { videoPage(filePage(last.time, last.gid).first()) }
+    return VideoHistoryRows(videos) { filePage(last.time, last.gid, includeHidden).first() }
 }
 
 // Recheck live path marks and .nomedia when opening the menu, including after PiP.
@@ -52,7 +52,9 @@ internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?): 
         mode in 1..2 && (EhDB.isHistoryHidden(it.progressGid()) || privacy.hidden(it))
     }?.let { videoHistoryScope(it, mode) { folder -> privacy.hidden(folder, directory = true) } }
     val mounted = UsbVolumes.mounted.value.mapTo(hashSetOf()) { it.uuid.lowercase() }
-    return recentVideos(hiddenFolder, mounted) { privacy.hidden(it) }
+    // Only a hidden current video with a matching Smart History scope needs marked rows.
+    val rows = if (hiddenFolder == null) this else filePage(Long.MAX_VALUE, Long.MAX_VALUE, includeHidden = true).first()
+    return rows.recentVideos(hiddenFolder, mounted) { privacy.hidden(it) }
 }
 
 internal suspend fun VideoHistoryRows.recentVideos(
