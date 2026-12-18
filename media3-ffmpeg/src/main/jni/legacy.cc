@@ -101,7 +101,9 @@ struct Legacy {
       if ((!picture && !bitmap && p->codec_type != AVMEDIA_TYPE_AUDIO) ||
           (st->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
       auto decoder = avcodec_find_decoder(p->codec_id);
-      if ((!bitmap && !decoder) || p->extradata_size < 0 || p->extradata_size > 4194304) continue;
+      // HEVC transport packets are split by libavcodec's parser and decoded by MediaCodec.
+      bool hevc = picture && p->codec_id == AV_CODEC_ID_HEVC && !strcmp(format->iformat->name, "mpegts");
+      if ((!bitmap && !decoder && !hevc) || p->extradata_size < 0 || p->extradata_size > 4194304) continue;
       int prefix = p->codec_id == AV_CODEC_ID_COOK || p->codec_id == AV_CODEC_ID_WMAV1 || p->codec_id == AV_CODEC_ID_WMAV2 ||
                    p->codec_id == AV_CODEC_ID_WMAPRO || p->codec_id == AV_CODEC_ID_WMALOSSLESS ? 8 : 0;
       auto extra = env->NewByteArray(prefix + p->extradata_size);
@@ -114,7 +116,7 @@ struct Legacy {
       }
       if (p->extradata_size)
         env->SetByteArrayRegion(extra, prefix, p->extradata_size, reinterpret_cast<jbyte *>(p->extradata));
-      auto name = env->NewStringUTF(bitmap ? bitmap : decoder->name);
+      auto name = env->NewStringUTF(bitmap ? bitmap : hevc ? "hevc" : decoder->name);
       auto lang = av_dict_get(st->metadata, "language", nullptr, 0);
       auto language = env->NewStringUTF(lang && strspn(lang->value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") == strlen(lang->value) ? lang->value : "");
       AVRational sar = picture ? av_guess_sample_aspect_ratio(format, st, nullptr) : AVRational{1,1};

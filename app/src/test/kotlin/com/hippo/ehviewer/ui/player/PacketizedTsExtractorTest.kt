@@ -26,7 +26,13 @@ class PacketizedTsExtractorTest {
         assertEquals(false, TsIndex.isClockedAvchd(head))
         packet(2, 0x50, 0x11, 0x30, 7, 0x10)
         assertEquals(true, TsIndex.isClockedAvchd(head))
+        for (audio in 0x80..0x86) {
+            head[192 + 4 + 5 + 17] = audio.toByte()
+            assertEquals(true, TsIndex.isClockedAvchd(head))
+        }
         head[192 + 4 + 5 + 12] = 0x24 // HEVC
+        assertEquals(true, TsIndex.isClockedAvchd(head))
+        head[192 + 4 + 5 + 12] = 0x10 // unsupported video
         assertEquals(false, TsIndex.isClockedAvchd(head))
     }
 

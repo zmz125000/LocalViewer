@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.player
 import android.net.Uri
 import androidx.annotation.Keep
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ParsableByteArray
@@ -24,6 +25,7 @@ import androidx.media3.extractor.text.SubtitleTranscodingExtractorOutput
 import com.hippo.ehviewer.library.videothumb.AVI_HEADER_BYTES
 import com.hippo.ehviewer.library.videothumb.TsIndex
 import com.hippo.ehviewer.library.videothumb.deferAviIndex
+import com.hippo.ehviewer.library.videothumb.isHigh10Avc
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -137,6 +139,38 @@ internal fun avchdInitializationData(data: ByteArray): List<ByteArray>? {
     return null
 }
 
+// Android expects one Annex B buffer containing VPS, SPS and PPS, even when
+// the demuxer reports no dimensions until the first video access unit.
+@UnstableApi
+internal fun Format.Builder.configureHevc(data: ByteArray): Boolean {
+    val units = arrayOfNulls<ByteArray>(3)
+    val flags = BooleanArray(3)
+    var start = NalUnitUtil.findNalUnit(data, 0, data.size, flags)
+    while (start + 4 < data.size) {
+        val type = NalUnitUtil.getH265NalUnitType(data, start)
+        if (type < 32) break
+        val next = NalUnitUtil.findNalUnit(data, start + 3, data.size, flags)
+        if (type in 32..34) {
+            var end = next
+            while (end > start + 4 && data[end - 1] == 0.toByte()) end--
+            units[type - 32] = byteArrayOf(0) + data.copyOfRange(start, end)
+        }
+        start = next
+    }
+    val vps = units[0] ?: return false
+    val sps = units[1] ?: return false
+    val pps = units[2] ?: return false
+    val info = try {
+        NalUnitUtil.parseH265SpsNalUnit(sps, 4, sps.size, null)
+    } catch (_: RuntimeException) {
+        return false
+    }
+    setWidth(info.width).setHeight(info.height).setPixelWidthHeightRatio(info.pixelWidthHeightRatio)
+    setInitializationData(listOf(vps + sps + pps))
+    setColorInfo(ColorInfo.Builder().setColorSpace(info.colorSpace).setColorRange(info.colorRange).setColorTransfer(info.colorTransfer).build())
+    return true
+}
+
 /** Sequential packets come from Media3. Only synchronous libavformat index probes need a second range. */
 @Keep
 @UnstableApi
@@ -177,7 +211,8 @@ internal class LegacyVideoExtractor(
             input.resetPeekPosition()
             input.peekFully(head, 0, head.size)
             input.resetPeekPosition()
-            avchd = TsIndex.isClockedAvchd(head)
+            // Blu-ray PMTs can span multiple packets and use a separate PCR PID.
+            avchd = if (uri.discTitle() != null) TsIndex.detectStride(head) == 192 else TsIndex.isClockedAvchd(head)
             if (avchd) return true
         }
         // The URI can be opaque and the container brand does not identify its codec.
@@ -342,6 +377,8 @@ internal class LegacyVideoExtractor(
                 "ac3" -> MimeTypes.AUDIO_AC3
                 "eac3" -> MimeTypes.AUDIO_E_AC3
                 "dca" -> MimeTypes.AUDIO_DTS
+                "truehd" -> MimeTypes.AUDIO_TRUEHD
+                "pcm_bluray" -> "audio/x-lv-pcm_bluray"
                 "pcm_mulaw" -> MimeTypes.AUDIO_MLAW
                 "pcm_alaw" -> MimeTypes.AUDIO_ALAW
                 "pcm_s16le" -> {
@@ -360,13 +397,20 @@ internal class LegacyVideoExtractor(
         }
         val track = output.track(id, if (video) C.TRACK_TYPE_VIDEO else C.TRACK_TYPE_AUDIO)
         tracks[id] = track
+        if (video && avchd && codec == "hevc") {
+            format.setSampleMimeType(MimeTypes.VIDEO_H265)
+            if (!format.configureHevc(extra)) {
+                pendingAvchd[id] = format.build()
+                return
+            }
+        }
         if (video && avchd && codec == "h264" && !softwareAvchd) {
             val initialization = avchdInitializationData(extra)
             if (initialization == null) {
                 pendingAvchd[id] = format.build()
                 return
             }
-            if (!allowsAvcFields(initialization)) format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
+            if (!allowsAvcFields(initialization) && !isHigh10Avc(null, initialization)) format.setId("avchd-$id").setSampleMimeType(MimeTypes.VIDEO_H264).setInitializationData(initialization)
         }
         track.format(format.build())
     }
@@ -377,18 +421,24 @@ internal class LegacyVideoExtractor(
         pendingAvchd[id]?.let { fallback ->
             if (!key) return
             pendingAvchd.remove(id)
-            val initialization = avchdInitializationData(bytes)
-            track.format(
-                if (initialization == null || allowsAvcFields(initialization)) {
-                    fallback
-                } else {
-                    fallback.buildUpon()
-                        .setId("avchd-$id")
-                        .setSampleMimeType(MimeTypes.VIDEO_H264)
-                        .setInitializationData(initialization)
-                        .build()
-                },
-            )
+            if (fallback.sampleMimeType == MimeTypes.VIDEO_H265) {
+                val format = fallback.buildUpon()
+                if (!format.configureHevc(bytes)) throw IOException("Missing HEVC parameter sets")
+                track.format(format.build())
+            } else {
+                val initialization = avchdInitializationData(bytes)
+                track.format(
+                    if (initialization == null || allowsAvcFields(initialization) || isHigh10Avc(null, initialization)) {
+                        fallback
+                    } else {
+                        fallback.buildUpon()
+                            .setId("avchd-$id")
+                            .setSampleMimeType(MimeTypes.VIDEO_H264)
+                            .setInitializationData(initialization)
+                            .build()
+                    },
+                )
+            }
         }
         val offset = if (id in mp3Tracks) mp3FrameOffset(bytes) else 0
         if (offset < 0) return
