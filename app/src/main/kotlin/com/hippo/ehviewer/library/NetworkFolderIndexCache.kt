@@ -2,6 +2,7 @@ package com.hippo.ehviewer.library
 
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.ui.player.IndexedDisc
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -57,6 +58,17 @@ object NetworkFolderIndexCache {
         get() = File(appCtx.cacheDir, "network_folder_index")
 
     internal data class MusicFolderKey(val protocol: String, val sourceId: Long, val dir: String)
+
+    internal suspend fun disc(folder: MusicFolderKey, name: String, update: IndexedDisc? = null): IndexedDisc? {
+        if (!Settings.networkFolderIndexCache.value) return null
+        return lock.withLock {
+            val idx = existingMemory(folder.protocol, folder.sourceId, "") ?: return@withLock null
+            val path = FolderIndexDisk.normalizeDir("${folder.dir}/$name")
+            if (update == null) return@withLock idx.disk.readDisc(path)
+            idx.disk.writeDisc(path, update)
+            update
+        }
+    }
 
     private val musicWrites = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     private class MusicRows(val entries: MutableMap<String, IndexedMusic>) {
