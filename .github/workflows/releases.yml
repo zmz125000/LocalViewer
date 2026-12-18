@@ -102,6 +102,11 @@ jobs:
           TAG="${{ github.ref_name }}"
           mv app/build/outputs/apk/default/release/app-default-arm64-v8a-release.apk "LocalViewer-${TAG}-${{ matrix.suffix }}-arm64-v8a.apk"
 
+      # Stable filename shown by the main app's cloud-storage download prompt.
+      - name: Provide OpenList download alias
+        if: matrix.ref == 'openlist'
+        run: cp "LocalViewer-${GITHUB_REF_NAME}-openlist-arm64-v8a.apk" LocalViewer-openlist-arm64-v8a.apk
+
       - name: Releases (main)
         if: matrix.suffix == 'default'
         uses: softprops/action-gh-release@v3
@@ -121,3 +126,59 @@ jobs:
           tag_name: ${{ github.ref_name }}
           files: |
             LocalViewer-${{ github.ref_name }}-${{ matrix.suffix }}-arm64-v8a.apk
+
+      - name: Release OpenList download alias
+        if: matrix.ref == 'openlist'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: LocalViewer-openlist-arm64-v8a.apk
+
+  googleplay:
+    if: vars.GOOGLEPLAY_RELEASE_ENABLED == 'true' && vars.GOOGLEPLAY_APPLICATION_ID != '' && vars.GOOGLEPLAY_APPLICATION_ID != 'moe.tarsin.localviewer'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: googleplay
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+      - name: Install native tools
+        run: |
+          rustup target add aarch64-linux-android
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build nasm
+      - name: Sign arm64 APK and bundle with Android Gradle Plugin
+        env:
+          ORG_GRADLE_PROJECT_playApplicationId: ${{ vars.GOOGLEPLAY_APPLICATION_ID }}
+          PLAY_KEYSTORE_BASE64: ${{ secrets.GOOGLEPLAY_KEYSTORE_BASE64 }}
+          PLAY_STORE_PASSWORD: ${{ secrets.GOOGLEPLAY_STORE_PASSWORD }}
+          PLAY_KEY_ALIAS: ${{ secrets.GOOGLEPLAY_KEY_ALIAS }}
+          PLAY_KEY_PASSWORD: ${{ secrets.GOOGLEPLAY_KEY_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          export PLAY_KEYSTORE="$RUNNER_TEMP/play.jks"
+          trap 'rm -f "$PLAY_KEYSTORE"' EXIT
+          printf '%s' "${PLAY_KEYSTORE_BASE64:?}" | base64 --decode > "$PLAY_KEYSTORE"
+          unset PLAY_KEYSTORE_BASE64
+          ./gradlew :app:assembleDefaultRelease :app:bundleDefaultRelease -Prelease --no-configuration-cache --no-daemon
+          artifact="LocalViewer-${GITHUB_REF_NAME}-googleplay-arm64-v8a"
+          mv app/build/outputs/apk/default/release/app-default-release.apk "$artifact.apk"
+          mv app/build/outputs/bundle/defaultRelease/app-default-release.aab "$artifact.aab"
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify "$artifact.apk"
+          jarsigner -verify "$artifact.aab" | grep -F 'jar verified.'
+      - uses: softprops/action-gh-release@v3
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            LocalViewer-${{ github.ref_name }}-googleplay-arm64-v8a.apk
+            LocalViewer-${{ github.ref_name }}-googleplay-arm64-v8a.aab
