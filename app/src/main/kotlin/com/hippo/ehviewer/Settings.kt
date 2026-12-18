@@ -9,6 +9,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferencesFileSerializer
+import androidx.datastore.preferences.core.edit
 import com.ehviewer.core.preferences.DataStorePreferences
 import com.ehviewer.core.preferences.PrefDelegate
 import com.ehviewer.core.preferences.edit
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapMerge
 import kotlinx.coroutines.flow.map
 
@@ -67,6 +71,35 @@ fun <T> PrefDelegate<T>.asMutableState(): MutableState<T> {
 }
 
 object Settings : DataStorePreferences(null) {
+    // Device secrets and consent must never migrate or be reset by an imported file.
+    private val deviceOnly = setOf(
+        "external_video_token_salt",
+        "plugins_enabled",
+        "plugin_easytier",
+        "plugin_openlist",
+        "music_skip_host_warning",
+        "music_skip_native_warning",
+        "music_skip_direct_dop_warning",
+        "music_skip_dop_warning",
+    )
+
+    internal suspend fun exportPreferences(output: java.io.OutputStream) {
+        val values = dataStore.data.first().toMutablePreferences()
+        values.asMap().keys.toList().filter { it.name in deviceOnly }.forEach { values.remove(it) }
+        PreferencesFileSerializer.writeTo(values, output)
+    }
+
+    internal suspend fun restorePreferences(values: Preferences) {
+        dataStore.edit { prefs ->
+            values.asMap().forEach { (key, value) ->
+                if (key.name !in deviceOnly) {
+                    @Suppress("UNCHECKED_CAST")
+                    prefs[key as Preferences.Key<Any>] = value
+                }
+            }
+        }
+    }
+
     @Suppress("ktlint:standard:backing-property-naming")
     private val _favFlow = MutableSharedFlow<Unit>()
     val favChangesFlow = _favFlow.debounce(1000)

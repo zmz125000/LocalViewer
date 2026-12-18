@@ -65,6 +65,12 @@ internal class KeystoreSecretStore(
         key
     }
 
+    // The restored database cannot be opened without this key after a process restart.
+    fun restoreKey(sourceId: Long, key: String) = keystoreIo {
+        check(prefs.edit().putString(keyPrefix + sourceId, encrypt(key)).commit())
+        plainCache[sourceId] = key
+    }
+
     fun set(sourceId: Long, password: String) = keystoreIo {
         if (password.isEmpty()) {
             prefs.edit().remove(keyPrefix + sourceId).apply()

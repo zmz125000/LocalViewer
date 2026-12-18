@@ -94,18 +94,6 @@ private fun dumplog(uri: Uri): Unit = with(ctx) {
     }
 }
 
-context(ctx: Context)
-private suspend fun exportDatabase(uri: Uri) {
-    ctx.grantUriPermission(BuildConfig.APPLICATION_ID, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    EhDB.exportDB(uri.toOkioPath())
-}
-
-context(ctx: Context)
-private suspend fun importDatabase(uri: Uri) {
-    ctx.grantUriPermission(BuildConfig.APPLICATION_ID, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    EhDB.importDB(uri.toOkioPath())
-}
-
 @Destination<RootGraph>
 @Composable
 fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = Screen(navigator) {
@@ -406,41 +394,7 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                 summary = stringResource(id = R.string.animate_items_summary),
                 state = Settings.animateItems.asMutableState(),
             )
-            val exportFailed = stringResource(id = R.string.settings_advanced_export_data_failed)
-            LauncherPreference(
-                title = stringResource(id = R.string.settings_advanced_export_data),
-                summary = stringResource(id = R.string.settings_advanced_export_data_summary),
-                contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
-                key = ReadableTime.getFilenamableTime() + ".db",
-            ) { uri ->
-                uri?.let {
-                    runCatching {
-                        exportDatabase(uri)
-                        launchSnackbar(string(R.string.settings_advanced_export_data_to, uri.displayPath))
-                    }.onFailure {
-                        logcat(it)
-                        launchSnackbar(exportFailed)
-                    }
-                }
-            }
-            val importFailed = stringResource(id = R.string.cant_read_the_file)
-            val importSucceed = stringResource(id = R.string.settings_advanced_import_data_successfully)
-            LauncherPreference(
-                title = stringResource(id = R.string.settings_advanced_import_data),
-                summary = stringResource(id = R.string.settings_advanced_import_data_summary),
-                contract = ActivityResultContracts.GetContent(),
-                key = "application/octet-stream",
-            ) { uri ->
-                uri?.let {
-                    runCatching {
-                        importDatabase(uri)
-                        launchSnackbar(importSucceed)
-                    }.onFailure {
-                        logcat(it)
-                        launchSnackbar(importFailed)
-                    }
-                }
-            }
+            BackupPreferences()
             Preference(title = stringResource(id = R.string.open_by_default)) {
                 openByDefaultSettings()
             }
