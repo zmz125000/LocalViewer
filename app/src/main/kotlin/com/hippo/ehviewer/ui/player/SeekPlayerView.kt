@@ -1172,7 +1172,9 @@ class SeekPlayerView @JvmOverloads constructor(
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> if (canStartDrag && useController && AppSettings.media3HoldSpeedPercent.value > 0) {
-                postDelayed(startFastForward, 500L)
+                if (downX in width * 0.1f..width * 0.9f && downY in height * 0.1f..height * 0.9f) {
+                    postDelayed(startFastForward, 500L)
+                }
             }
             MotionEvent.ACTION_MOVE -> if (hypot(event.x - downX, event.y - downY) > touchSlop) removeCallbacks(startFastForward)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(startFastForward)
