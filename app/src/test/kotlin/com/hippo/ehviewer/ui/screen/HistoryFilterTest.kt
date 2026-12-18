@@ -2,6 +2,8 @@ package com.hippo.ehviewer.ui.screen
 
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.hippo.ehviewer.library.ExplorerWindows
+import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
+import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_VIDEO
 import com.hippo.ehviewer.library.HistoryListingMode
 import com.hippo.ehviewer.library.LOCAL_ARCHIVE_TOKEN
 import com.hippo.ehviewer.library.LOCAL_BROWSE_TOKEN
@@ -27,6 +29,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HistoryFilterTest {
+    @Test
+    fun taggedPlaybackUsesCategoryEvenWithAmbiguousNames() {
+        for (token in listOf(LOCAL_FILE_TOKEN, SMB_FILE_TOKEN, WEBDAV_FILE_TOKEN)) {
+            val video = item(token, "Clip", "123", HISTORY_FILE_CATEGORY_VIDEO)
+            val album = item(token, "Album.mp4", "song.flac", HISTORY_FILE_CATEGORY_MUSIC)
+            assertTrue(LocalHistory.isHistoryVideo(video))
+            assertFalse(LocalHistory.isHistoryVideo(album))
+            assertFalse(LocalHistory.isHistoryEbook(item(token, "Album.txt", "song.flac", HISTORY_FILE_CATEGORY_MUSIC)))
+            assertEquals(HistorySection.Video, historyFileType(video, HistoryListingMode.Pdf))
+            assertEquals(HistorySection.Music, historyFileType(album, HistoryListingMode.Pdf))
+        }
+    }
+
     @Test
     fun genericPlaylistAndTrackRowsBelongToMusic() {
         val music = listOf(
@@ -280,7 +295,7 @@ class HistoryFilterTest {
         val files = mapOf(
             HistorySection.Gallery to item(LOCAL_ARCHIVE_TOKEN, "pack.cbz", "/pack.cbz"),
             HistorySection.Video to item(LOCAL_FILE_TOKEN, "clip.mp4", "/clip.mp4"),
-            HistorySection.Music to item(LOCAL_FILE_TOKEN, "Album", "/song.flac", com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC),
+            HistorySection.Music to item(LOCAL_FILE_TOKEN, "Album", "/song.flac", HISTORY_FILE_CATEGORY_MUSIC),
             HistorySection.File to item(LOCAL_FILE_TOKEN, "app.apk", "/app.apk"),
             HistorySection.Documents to item(LOCAL_FILE_TOKEN, "book.pdf", "/book.pdf"),
         )

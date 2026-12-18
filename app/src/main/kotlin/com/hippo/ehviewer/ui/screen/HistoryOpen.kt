@@ -32,7 +32,6 @@ import com.hippo.ehviewer.library.buildLocalBrowseStack
 import com.hippo.ehviewer.library.isEbookFileName
 import com.hippo.ehviewer.library.isEpubFileName
 import com.hippo.ehviewer.library.isPdfFileName
-import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.library.libraryBrowseRelative
 import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.library.parentRelativeOfFile
@@ -577,7 +576,7 @@ fun openHistoryRecord(
                     return@launch
                 }
                 val mime = mimeTypeForFileName(name)
-                val isVideo = isVideoFileName(name) || isVideoFileName(path)
+                val isVideo = LocalHistory.isHistoryVideo(info)
                 val inApp = isVideo && localFolderVideoUsesMedia3(
                     media3 = Settings.useMedia3Player.value,
                     media3ForLocalFiles = Settings.useMedia3PlayerForLocalFiles.value,
@@ -585,7 +584,7 @@ fun openHistoryRecord(
                 )
                 if (!inApp) readableHistorySource(context, path) ?: return@launch
                 withIOContext {
-                    LocalHistory.recordLocalFile(path, title = name, thumbKey = info.thumbKey)
+                    LocalHistory.recordLocalFile(path, title = name, thumbKey = info.thumbKey, confirmedVideo = isVideo)
                     try {
                         if (inApp) {
                             OpenFileExternally.playLocal(context, path, displayName = name, mimeType = mime)
@@ -685,13 +684,14 @@ fun openHistoryRecord(
                     return@launch
                 }
                 val mime = mimeTypeForFileName(name)
-                val isVideo = isVideoFileName(name) || isVideoFileName(remote)
+                val isVideo = LocalHistory.isHistoryVideo(info)
                 withIOContext {
                     LocalHistory.recordSmbFile(
                         source.id,
                         remote,
                         title = name,
                         thumbKey = info.thumbKey,
+                        confirmedVideo = isVideo,
                     )
                     try {
                         if (isVideo && remoteFolderVideoUsesMedia3(
@@ -810,13 +810,14 @@ fun openHistoryRecord(
                     return@launch
                 }
                 val mime = mimeTypeForFileName(name)
-                val isVideo = isVideoFileName(name) || isVideoFileName(remote)
+                val isVideo = LocalHistory.isHistoryVideo(info)
                 withIOContext {
                     LocalHistory.recordWebDavFile(
                         source.id,
                         remote,
                         title = name,
                         thumbKey = info.thumbKey,
+                        confirmedVideo = isVideo,
                     )
                     try {
                         if (isVideo && remoteFolderVideoUsesMedia3(

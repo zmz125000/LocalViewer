@@ -108,18 +108,20 @@ object OpenFileExternally {
     suspend fun recordVideoPlaybackHistory(source: InternalVideoSource) {
         when (source) {
             is InternalVideoSource.Local ->
-                LocalHistory.recordLocalFile(source.path, title = source.displayName)
+                LocalHistory.recordLocalFile(source.path, title = source.displayName, confirmedVideo = true)
             is InternalVideoSource.Smb ->
                 LocalHistory.recordSmbFile(
                     sourceId = source.sourceId,
                     remotePath = source.remotePath,
                     title = source.displayName,
+                    confirmedVideo = true,
                 )
             is InternalVideoSource.WebDav ->
                 LocalHistory.recordWebDavFile(
                     sourceId = source.sourceId,
                     remotePath = source.remotePath,
                     title = source.displayName,
+                    confirmedVideo = true,
                 )
         }
     }
