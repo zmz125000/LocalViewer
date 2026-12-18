@@ -67,10 +67,20 @@ internal class ReaderTaps(
     val pair: FastTapPair?,
 )
 
+// Recreate installed gesture nodes when their tap policy changes. Pager and strip
+// positions belong to the caller and survive the change.
+internal data class ReaderTapPolicy(val action: Int, val fast: Boolean)
+
 @Composable
-internal fun rememberReaderTaps(gallery: GalleryDoubleTap): ReaderTaps {
+internal fun readerTapPolicy(): ReaderTapPolicy {
     val action by Settings.readerDoubleTapAction.collectAsState()
     val fast by Settings.readerFastTap.collectAsState()
+    return ReaderTapPolicy(action, fast)
+}
+
+@Composable
+internal fun rememberReaderTaps(gallery: GalleryDoubleTap, policy: ReaderTapPolicy): ReaderTaps {
+    val (action, fast) = policy
     val scope = rememberCoroutineScope()
     val pair = remember(action, fast) {
         when (action) {

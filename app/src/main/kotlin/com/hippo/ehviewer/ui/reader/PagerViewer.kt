@@ -63,7 +63,8 @@ import me.saket.telephoto.zoomable.rememberZoomableState
 import me.saket.telephoto.zoomable.spatial.CoordinateSpace
 
 @Composable
-fun PagerViewer(
+internal fun PagerViewer(
+    tapPolicy: ReaderTapPolicy,
     pagerState: PagerState,
     isRtl: Boolean,
     isVertical: Boolean,
@@ -115,7 +116,7 @@ fun PagerViewer(
             onBack = onBack,
         )
     }
-    val taps = rememberReaderTaps(doubleTapListener)
+    val taps = rememberReaderTaps(doubleTapListener, tapPolicy)
     // Vertical is never RTL; dual spreads still use LTR left/right order.
     val dualRtl = isRtl && !isVertical
     val canScroll = realPageCount > 0

@@ -47,7 +47,8 @@ import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.rememberZoomableState
 
 @Composable
-fun WebtoonViewer(
+internal fun WebtoonViewer(
+    tapPolicy: ReaderTapPolicy,
     stripState: WebtoonStripState,
     withGaps: Boolean,
     pageLoader: ReaderSession,
@@ -104,7 +105,7 @@ fun WebtoonViewer(
             onBack = onBack,
         )
     }
-    val taps = rememberReaderTaps(doubleTapListener)
+    val taps = rememberReaderTaps(doubleTapListener, tapPolicy)
 
     // At 1×: pinch only — one-finger drag belongs to WebtoonStrip.
     // When zoomed: pan + pinch so content can be moved; edge pass-through via Telephoto canPan.
