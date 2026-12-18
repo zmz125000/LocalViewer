@@ -5,6 +5,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -81,42 +82,47 @@ fun GalleryPager(
         }
         if (!isPagerType) onNavModeChange()
     }
-    if (isPagerType) {
-        PagerViewer(
-            pagerState = pagerState,
-            isRtl = type == RIGHT_TO_LEFT,
-            isVertical = type == VERTICAL,
-            pageLoader = pageLoader,
-            slideshowAutoScroll = slideshowAutoScroll,
-            navigator = { navigator },
-            onSelectPage = onSelectPage,
-            onMenuRegionClick = onMenuRegionClick,
-            onPrevFolder = onPrevFolder,
-            onNextFolder = onNextFolder,
-            onBack = onBack,
-            dualPage = pagerDual,
-            landscapeCover = landscapeCover,
-            modifier = modifier.readerMouseWheelPages { forward ->
-                if (forward) pagerState.moveToNext() else pagerState.moveToPrevious()
-            },
-        )
-    } else {
-        WebtoonViewer(
-            stripState = webtoonStripState,
-            withGaps = type == CONTINUOUS_VERTICAL,
-            pageLoader = pageLoader,
-            navigator = { navigator },
-            onSelectPage = onSelectPage,
-            onMenuRegionClick = onMenuRegionClick,
-            onPrevFolder = onPrevFolder,
-            onNextFolder = onNextFolder,
-            onBack = onBack,
-            horizontal = webtoonHorizontal,
-            horizontalRtl = webtoonRtl,
-            dualPage = webtoonDual,
-            landscapeCover = landscapeCover,
-            modifier = modifier.readerMouseWheelList(webtoonStripState),
-        )
+    val tapPolicy = readerTapPolicy()
+    key(tapPolicy) {
+        if (isPagerType) {
+            PagerViewer(
+                tapPolicy = tapPolicy,
+                pagerState = pagerState,
+                isRtl = type == RIGHT_TO_LEFT,
+                isVertical = type == VERTICAL,
+                pageLoader = pageLoader,
+                slideshowAutoScroll = slideshowAutoScroll,
+                navigator = { navigator },
+                onSelectPage = onSelectPage,
+                onMenuRegionClick = onMenuRegionClick,
+                onPrevFolder = onPrevFolder,
+                onNextFolder = onNextFolder,
+                onBack = onBack,
+                dualPage = pagerDual,
+                landscapeCover = landscapeCover,
+                modifier = modifier.readerMouseWheelPages { forward ->
+                    if (forward) pagerState.moveToNext() else pagerState.moveToPrevious()
+                },
+            )
+        } else {
+            WebtoonViewer(
+                tapPolicy = tapPolicy,
+                stripState = webtoonStripState,
+                withGaps = type == CONTINUOUS_VERTICAL,
+                pageLoader = pageLoader,
+                navigator = { navigator },
+                onSelectPage = onSelectPage,
+                onMenuRegionClick = onMenuRegionClick,
+                onPrevFolder = onPrevFolder,
+                onNextFolder = onNextFolder,
+                onBack = onBack,
+                horizontal = webtoonHorizontal,
+                horizontalRtl = webtoonRtl,
+                dualPage = webtoonDual,
+                landscapeCover = landscapeCover,
+                modifier = modifier.readerMouseWheelList(webtoonStripState),
+            )
+        }
     }
     NavigationOverlay(showNavigationOverlay, regions, modifier = Modifier.fillMaxSize())
     // Paged modes only (LTR / RTL / vertical page) — not webtoon / continuous.

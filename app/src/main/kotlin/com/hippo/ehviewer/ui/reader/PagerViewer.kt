@@ -63,7 +63,8 @@ import me.saket.telephoto.zoomable.rememberZoomableState
 import me.saket.telephoto.zoomable.spatial.CoordinateSpace
 
 @Composable
-fun PagerViewer(
+internal fun PagerViewer(
+    tapPolicy: ReaderTapPolicy,
     pagerState: PagerState,
     isRtl: Boolean,
     isVertical: Boolean,
@@ -115,7 +116,7 @@ fun PagerViewer(
             onBack = onBack,
         )
     }
-    val taps = rememberReaderTaps(doubleTapListener)
+    val taps = rememberReaderTaps(doubleTapListener, tapPolicy)
     // Vertical is never RTL; dual spreads still use LTR left/right order.
     val dualRtl = isRtl && !isVertical
     val canScroll = realPageCount > 0
@@ -182,7 +183,7 @@ fun PagerViewer(
         content()
     }
     Box(
-        modifier = modifier.readerFastTaps(taps).readerDiscretePageSwipes(
+        modifier = modifier.readerFastTaps(taps, onMenuRegionClick).readerDiscretePageSwipes(
             enabled = canScroll && (slideshow || transitionModifier.type != 0),
             vertical = isVertical,
             rtl = isRtl,
@@ -339,7 +340,7 @@ private fun DualPageContainer(
                 val distance = size.width
                 val bounds = size.toRect()
                 when (navigator().getAction(Offset(x / w, y / h))) {
-                    NavigationRegion.MENU -> onMenuRegionClick()
+                    NavigationRegion.MENU -> if (taps.listener == null) onMenuRegionClick()
                     NavigationRegion.NEXT -> {
                         val canPan = if (isRtl) panRight(distance, bounds) else panLeft(distance, bounds)
                         if (!canPan) moveToNext()
@@ -376,7 +377,8 @@ private fun DualPageContainer(
                     detectTapGestures(
                         onLongPress = if (hasLongClick) ({ currentFallbackLongClick?.invoke(it) }) else null,
                         onTap = {
-                            if (fastPair == null) currentOnTap(null, it) else fastPair.confirmClick { currentOnTap(null, it) }
+                            fastPair?.confirmClick()
+                            currentOnTap(null, it)
                         },
                     )
                 },
@@ -538,7 +540,7 @@ private fun PageContainer(
                 val distance = size.width
                 val bounds = size.toRect()
                 when (navigator().getAction(Offset(x / w, y / h))) {
-                    NavigationRegion.MENU -> onMenuRegionClick()
+                    NavigationRegion.MENU -> if (taps.listener == null) onMenuRegionClick()
                     NavigationRegion.NEXT -> {
                         val canPan = if (isRtl) panRight(distance, bounds) else panLeft(distance, bounds)
                         if (!canPan) {
@@ -581,7 +583,8 @@ private fun PageContainer(
                     detectTapGestures(
                         onLongPress = if (hasLongClick) ({ currentFallbackLongClick?.invoke(it) }) else null,
                         onTap = {
-                            if (fastPair == null) currentOnTap(null, it) else fastPair.confirmClick { currentOnTap(null, it) }
+                            fastPair?.confirmClick()
+                            currentOnTap(null, it)
                         },
                     )
                 },
