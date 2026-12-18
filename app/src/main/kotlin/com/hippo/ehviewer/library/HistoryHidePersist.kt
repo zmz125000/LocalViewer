@@ -201,7 +201,11 @@ object HistoryHidePersist {
 
 fun historyHideMode(folder: BrowseFolderId, stored: Set<String>): HistoryHideMode {
     if (stored.isEmpty()) return HistoryHideMode.Off
-    val map = parseHistoryHide(stored)
+    return historyHideMode(folder, parseHistoryHide(stored))
+}
+
+internal fun historyHideMode(folder: BrowseFolderId, map: Map<String, HistoryHideMode>): HistoryHideMode {
+    if (map.isEmpty()) return HistoryHideMode.Off
     var strictest = HistoryHideMode.Off
     for (key in coveringKeys(folder)) {
         val mode = map[key] ?: continue
@@ -290,7 +294,7 @@ private fun coveringKeys(folder: BrowseFolderId): List<String> {
     }
 }
 
-private fun parseHistoryHide(raw: Set<String>): Map<String, HistoryHideMode> {
+internal fun parseHistoryHide(raw: Set<String>): Map<String, HistoryHideMode> {
     if (raw.isEmpty()) return emptyMap()
     val out = LinkedHashMap<String, HistoryHideMode>(raw.size)
     for (line in raw) {

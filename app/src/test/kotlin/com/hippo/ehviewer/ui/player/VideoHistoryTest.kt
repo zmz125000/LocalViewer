@@ -13,11 +13,29 @@ class VideoHistoryTest {
     @Test
     fun fillsThreeHundredVisibleVideosAcrossPages() = runBlocking {
         fun video(id: Int) = current.copy(remotePath = "$id.mp4")
-        val first = VideoHistoryRows((1..300).map { video(it) to (it == 1) }) {
-            VideoHistoryRows((301..600).map { video(it) to false }) { error("Unnecessary page") }
+        fun page(start: Int): VideoHistoryRows = VideoHistoryRows((start until start + 50).map { video(it) to (it == 1) }) {
+            check(start < 301)
+            page(start + 50)
         }
-        val shown = first.recentVideos(null, emptySet()) { it == video(2) }
+        val shown = page(1).recentVideos(null, emptySet()) { it == video(2) }
         assertEquals((3..302).map(::video), shown)
+    }
+
+    @Test
+    fun previewOnlyWaitsForFirstVisibleRows() = runBlocking {
+        val videos = (0..110).map { current.copy(remotePath = "$it.mp4") }
+        val page = VideoHistoryRows(videos.mapIndexed { index, video -> video to (index == 0) })
+        var checked = 0
+        val previews = mutableListOf<List<InternalVideoSource>>()
+        val shown = page.recentVideos(null, emptySet(), preview = {
+            assertEquals(it.size + 1, checked)
+            previews.add(it)
+        }) {
+            checked++
+            it == videos[1]
+        }
+        assertEquals(videos.drop(2), shown)
+        assertEquals(listOf(shown.take(50), shown.take(100)), previews)
     }
 
     @Test

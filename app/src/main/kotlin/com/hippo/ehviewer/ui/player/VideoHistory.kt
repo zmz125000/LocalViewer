@@ -9,11 +9,14 @@ import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.UsbVolumes
 import com.hippo.ehviewer.library.removableStorageVolumeId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
+private const val VIDEO_HISTORY_PAGE_SIZE = 50
 private const val VIDEO_HISTORY_LIMIT = 300
 
 internal class VideoHistoryRows(
@@ -21,7 +24,7 @@ internal class VideoHistoryRows(
     val next: (suspend () -> VideoHistoryRows)? = null,
 )
 
-private fun filePage(time: Long, gid: Long, includeHidden: Boolean) = EhDB.videoHistoryPage(time, gid, VIDEO_HISTORY_LIMIT, includeHidden)
+private fun filePage(time: Long, gid: Long, includeHidden: Boolean) = EhDB.videoHistoryPage(time, gid, VIDEO_HISTORY_PAGE_SIZE, includeHidden)
     .distinctUntilChanged()
     .map { videoPage(it, includeHidden) }
 
@@ -39,13 +42,13 @@ private fun videoPage(rows: List<FileHistoryRow>, includeHidden: Boolean): Video
         }
         video to row.hidden
     }
-    if (rows.size < VIDEO_HISTORY_LIMIT) return VideoHistoryRows(videos)
+    if (rows.size < VIDEO_HISTORY_PAGE_SIZE) return VideoHistoryRows(videos)
     val last = rows.last()
     return VideoHistoryRows(videos) { filePage(last.time, last.gid, includeHidden).first() }
 }
 
 // Recheck live path marks and .nomedia when opening the menu, including after PiP.
-internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?): List<InternalVideoSource> {
+internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?, preview: suspend (List<InternalVideoSource>) -> Unit): List<InternalVideoSource> {
     val privacy = VideoPathPrivacy()
     val mode = Settings.media3SmartHistory.value
     val hiddenFolder = current?.takeIf {
@@ -54,17 +57,19 @@ internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?): 
     val mounted = UsbVolumes.mounted.value.mapTo(hashSetOf()) { it.uuid.lowercase() }
     // Only a hidden current video with a matching Smart History scope needs marked rows.
     val rows = if (hiddenFolder == null) this else filePage(Long.MAX_VALUE, Long.MAX_VALUE, includeHidden = true).first()
-    return rows.recentVideos(hiddenFolder, mounted) { privacy.hidden(it) }
+    return rows.recentVideos(hiddenFolder, mounted, preview) { privacy.hidden(it) }
 }
 
 internal suspend fun VideoHistoryRows.recentVideos(
     hiddenFolder: VideoHistoryScope?,
     mounted: Set<String>,
+    preview: suspend (List<InternalVideoSource>) -> Unit = {},
     hidden: suspend (InternalVideoSource) -> Boolean,
 ): List<InternalVideoSource> = buildList {
     var page: VideoHistoryRows = this@recentVideos
     while (true) {
         for ((video, marked) in page.videos) {
+            currentCoroutineContext().ensureActive()
             if (video is InternalVideoSource.Local) {
                 val volume = removableStorageVolumeId(video.path)
                 if (volume != null && volume.lowercase() !in mounted) continue
@@ -72,6 +77,7 @@ internal suspend fun VideoHistoryRows.recentVideos(
             if (hiddenFolder?.contains(video) != true && (marked || hidden(video))) continue
             add(video)
             if (size == VIDEO_HISTORY_LIMIT) return@buildList
+            if (size % VIDEO_HISTORY_PAGE_SIZE == 0) preview(toList())
         }
         page = page.next?.invoke() ?: break
     }
