@@ -271,8 +271,7 @@ object EhDB {
     internal val musicHistoryFlow
         get() = db.historyDao().taggedFiles(HISTORY_FILE_CATEGORY_MUSIC, fileTokens)
 
-    internal fun videoHistoryPage(beforeTime: Long, beforeGid: Long, pageSize: Int, includeHidden: Boolean) =
-        db.historyDao().filePage(HISTORY_FILE_CATEGORY_VIDEO, fileTokens, beforeTime, beforeGid, pageSize, includeHidden)
+    internal fun videoHistoryPage(beforeTime: Long, beforeGid: Long, pageSize: Int, includeHidden: Boolean) = db.historyDao().filePage(HISTORY_FILE_CATEGORY_VIDEO, fileTokens, beforeTime, beforeGid, pageSize, includeHidden)
 
     internal suspend fun isHistoryHidden(gid: Long) = db.historyDao().isHidden(gid)
 

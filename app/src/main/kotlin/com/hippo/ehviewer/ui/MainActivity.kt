@@ -182,7 +182,6 @@ import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import com.hippo.ehviewer.ui.screen.LocalFolderExitHistory
 import com.hippo.ehviewer.ui.screen.openMusicFolder
 import com.hippo.ehviewer.ui.screen.openSelectionPlace
-import com.hippo.ehviewer.ui.screen.toggleHistorySection
 import com.hippo.ehviewer.ui.screen.toggleLibraryGrouping
 import com.hippo.ehviewer.ui.settings.showNewVersion
 import com.hippo.ehviewer.ui.theme.ThemeSelectorDialog
@@ -793,15 +792,9 @@ class MainActivity : AppCompatActivity() {
                             explorerPanel.toggle()
                             return
                         }
-                        item.direction == LibraryScreenDestination &&
-                            currentDestination == LibraryScreenDestination -> {
+                        item.direction == currentDestination &&
+                            (item.direction == LibraryScreenDestination || item.direction == HistoryScreenDestination) -> {
                             tabReselectActions[item.destination]?.invoke()
-                            return
-                        }
-                        item.direction == HistoryScreenDestination &&
-                            currentDestination == HistoryScreenDestination -> {
-                            tabReselectActions[item.destination]?.invoke()
-                            toggleHistorySection()
                             return
                         }
                     }

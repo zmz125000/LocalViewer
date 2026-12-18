@@ -21,10 +21,9 @@ internal class VideoHistoryRows(
     val next: (suspend () -> VideoHistoryRows)? = null,
 )
 
-private fun filePage(time: Long, gid: Long, includeHidden: Boolean) =
-    EhDB.videoHistoryPage(time, gid, VIDEO_HISTORY_LIMIT, includeHidden)
-        .distinctUntilChanged()
-        .map { videoPage(it, includeHidden) }
+private fun filePage(time: Long, gid: Long, includeHidden: Boolean) = EhDB.videoHistoryPage(time, gid, VIDEO_HISTORY_LIMIT, includeHidden)
+    .distinctUntilChanged()
+    .map { videoPage(it, includeHidden) }
 
 internal fun videoHistoryRows() = filePage(Long.MAX_VALUE, Long.MAX_VALUE, includeHidden = false)
     .flowOn(Dispatchers.IO)
