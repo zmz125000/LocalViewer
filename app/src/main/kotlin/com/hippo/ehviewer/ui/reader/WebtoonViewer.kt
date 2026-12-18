@@ -93,7 +93,7 @@ fun WebtoonViewer(
         (edge * paddingPercent / 100f).toDp()
     }
     val doubleTapListener = remember(navigator, onPrevFolder, onNextFolder, onBack, isRtl, viewportSize) {
-        doubleTapAction(
+        GalleryDoubleTap(
             isRtl = isRtl,
             getViewportSize = {
                 viewportSize.takeIf { it != Size.Zero } ?: Size.Zero

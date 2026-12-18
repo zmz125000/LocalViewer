@@ -51,15 +51,19 @@ fun ReaderGeneralSetting(
     isDocument: Boolean = false,
     isPdfReader: Boolean = false,
 ) = Column(modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    SwitchChoice(
+        title = stringResource(com.hippo.ehviewer.R.string.music_player),
+        field = Settings.musicShowInReader.asMutableState(),
+    )
+    SwitchChoice(
+        title = stringResource(R.string.pref_fast_tap),
+        field = Settings.readerFastTap.asMutableState(),
+    )
     SpinnerChoice(
         title = stringResource(id = R.string.pref_reader_theme),
         entries = stringArrayResource(id = com.hippo.ehviewer.R.array.reader_themes),
         values = integerArrayResource(id = com.hippo.ehviewer.R.array.reader_themes_values).toList(),
         field = if (isDocument) Settings.ebookTheme.asMutableState() else Settings.readerTheme.asMutableState(),
-    )
-    SwitchChoice(
-        title = stringResource(com.hippo.ehviewer.R.string.music_player),
-        field = Settings.musicShowInReader.asMutableState(),
     )
     if (isPdfReader) {
         SwitchChoice(
@@ -239,18 +243,13 @@ fun ReaderGeneralSetting(
         title = stringResource(R.string.pref_double_tap_actions),
         entries = arrayOf(
             stringResource(R.string.pref_keep_screen_on_off),
+            stringResource(R.string.pref_double_tap_exit),
             stringResource(R.string.pref_double_tap_zoom),
             stringResource(R.string.pref_double_tap_gallery),
         ),
-        values = listOf(Settings.DOUBLE_TAP_OFF, Settings.DOUBLE_TAP_ZOOM, Settings.DOUBLE_TAP_GALLERY),
+        values = listOf(Settings.DOUBLE_TAP_OFF, Settings.DOUBLE_TAP_EXIT, Settings.DOUBLE_TAP_ZOOM, Settings.DOUBLE_TAP_GALLERY),
         field = doubleTapAction,
     )
-    AnimatedVisibility(visible = doubleTapAction.value == Settings.DOUBLE_TAP_GALLERY) {
-        SwitchChoice(
-            title = stringResource(R.string.pref_fast_tap),
-            field = Settings.readerFastTap.asMutableState(),
-        )
-    }
     val fullscreen = Settings.fullscreen.asMutableState()
     SwitchChoice(
         title = stringResource(id = R.string.pref_fullscreen),

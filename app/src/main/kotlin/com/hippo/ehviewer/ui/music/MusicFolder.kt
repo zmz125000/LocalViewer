@@ -507,7 +507,12 @@ internal fun <T> rememberMusicFolder(
         val needTags = scan && (collectAlbumTags || order != 0)
         val enteredWithTagSort = remember { needTags }
         val sorted by produceState<Pair<List<List<T>>, Map<T, MusicSortTags>>?>(
-            null, result, needTags, group, cuePreviews, readingCues,
+            null,
+            result,
+            needTags,
+            group,
+            cuePreviews,
+            readingCues,
         ) {
             if (!needTags || result == null || readingCues) return@produceState
             value = result to withContext(Dispatchers.IO) {
