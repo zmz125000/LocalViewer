@@ -182,6 +182,8 @@ internal class LegacyVideoExtractor(
     private val pendingAvchd = mutableMapOf<Int, Format>()
     private lateinit var output: SubtitleTranscodingExtractorOutput
     private val bitmapTracks = mutableMapOf<Int, BitmapPackets>()
+    private var clipLanguages = emptyMap<Int, String>()
+    private var pgsCount = 0
     private var dvd: DvdSubtitles? = null
     private var dvdDurationUs: Long? = null
     private var dvdHeight = 480
@@ -257,6 +259,7 @@ internal class LegacyVideoExtractor(
     override fun init(output: ExtractorOutput) {
         this.output = SubtitleTranscodingExtractorOutput(output, Media3SubtitleParserFactory())
         val title = uri.discTitle()
+        clipLanguages = title?.languages.orEmpty()
         dvd = title?.subtitles
         if (title != null && title.name.endsWith(".vob", true)) {
             val index = uri.getQueryParameter("span")?.toIntOrNull()
@@ -346,12 +349,15 @@ internal class LegacyVideoExtractor(
         return checkNotNull(probe).read(data, 0, data.size).also { if (it > 0) probePosition += it }
     }
 
-    private fun track(id: Int, video: Boolean, codec: String, first: Int, second: Int, extra: ByteArray, language: String, aspect: Float) {
+    private fun track(id: Int, video: Boolean, codec: String, first: Int, second: Int, extra: ByteArray, language: String, aspect: Float, pid: Int = -1) {
         if (id in tracks) return // Reopening with the AVI index keeps the same tracks.
-        val format = Format.Builder().setId(id).setLanguage(language.ifEmpty { null })
+        val langCode = language.takeUnless { it.isBlank() || it == "und" } ?: clipLanguages[pid]
+        val format = Format.Builder().setId(id).setLanguage(langCode)
         if (codec == "pgs" || codec == "vobsub") {
             val pgs = codec == "pgs"
             if (pgs) {
+                pgsCount++
+                if (langCode == null) format.setLabel("PGS #$pgsCount")
                 format.setSampleMimeType(MimeTypes.APPLICATION_PGS)
             } else {
                 val lang = dvd?.languages?.get(id - 0x100).orEmpty().ifEmpty { language }
@@ -377,6 +383,10 @@ internal class LegacyVideoExtractor(
                 "ac3" -> MimeTypes.AUDIO_AC3
                 "eac3" -> MimeTypes.AUDIO_E_AC3
                 "dca" -> MimeTypes.AUDIO_DTS
+                "dtsl", "dtsh" -> {
+                    format.setCodecs(codec)
+                    MimeTypes.AUDIO_DTS_HD
+                }
                 "truehd" -> MimeTypes.AUDIO_TRUEHD
                 "pcm_bluray" -> "audio/x-lv-pcm_bluray"
                 "pcm_mulaw" -> MimeTypes.AUDIO_MLAW

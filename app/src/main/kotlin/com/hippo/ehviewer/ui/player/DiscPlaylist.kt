@@ -19,7 +19,7 @@ internal data class DiscPart(val file: String, val range: DiscExtent)
 internal data class VideoSpan(val offset: Long, val length: Long, val durationMs: Long, val clipStartMs: Long? = null)
 
 @kotlinx.serialization.Serializable
-internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList(), val listName: String = name, val chapters: List<VideoChapter> = emptyList()) {
+internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList(), val listName: String = name, val chapters: List<VideoChapter> = emptyList(), val clipInfo: List<DiscPart> = emptyList(), @kotlinx.serialization.Transient val languages: Map<Int, String> = emptyMap()) {
     val byteSize get() = parts.sumOf { it.range.length }
     val label get() = when {
         durationMs > 0 -> String.format(Locale.ROOT, "%s · %d:%02d:%02d", listName, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
@@ -222,7 +222,8 @@ class DiscPlaylist internal constructor(
     }
 
     suspend fun prepare(index: Int): PreparedInternalVideo = com.ehviewer.core.util.withIOContext {
-        val title = titles[index]
+        val selected = titles[index]
+        val title = if (selected.clipInfo.isEmpty()) selected else selected.copy(languages = clipLanguages(selected.clipInfo, opener))
         val mime = mimeTypeForFileName(title.name)
         val clip = title.inTicks?.let { ticks ->
             val start = DiscStream(title.parts, opener).use { stream ->
@@ -312,14 +313,63 @@ internal data class DiscProgram(val name: String, val title: DiscTitle) {
 
 internal fun readDiscImage(source: ArchiveByteSource): List<DiscTitle> = imagePrograms(source).map { it.title }
 
+// CLPI ProgramInfo describes streams by transport PID, independent of FFmpeg discovery order.
+internal fun parseClipLanguages(data: ByteArray): Map<Int, String> = buildMap {
+    if (data.size < 16 || String(data, 0, 4) != "HDMV") return@buildMap
+    val b = ByteBuffer.wrap(data)
+    val table = b.getInt(12)
+    if (table !in 16..data.size - 6) return@buildMap
+    val size = b.getInt(table)
+    if (size !in 2..data.size - table - 4) return@buildMap
+    val end = table + 4 + size
+    var pos = table + 6
+    repeat(b.byte(table + 5)) {
+        if (pos + 8 > end) return@buildMap
+        val count = b.byte(pos + 6)
+        pos += 8
+        repeat(count) {
+            if (pos + 3 > end) return@buildMap
+            val pid = b.word(pos)
+            val length = b.byte(pos + 2)
+            pos += 3
+            if (length == 0 || pos + length > end) return@buildMap
+            val offset = when (b.byte(pos)) {
+                in 0x80..0x86, 0xa1, 0xa2 -> 2
+                0x90, 0x91 -> 1
+                else -> length
+            }
+            if (offset + 3 <= length) {
+                val code = String(data, pos + offset, 3, Charsets.US_ASCII).lowercase()
+                if (code != "und" && code.all { it in 'a'..'z' }) putIfAbsent(pid, code)
+            }
+            pos += length
+        }
+    }
+}
+
+private fun clipLanguages(parts: List<DiscPart>, opener: (String) -> ArchiveByteSource): Map<Int, String> = try {
+    DiscStream(parts, opener).use { stream ->
+        val head = stream.discBytes(0, minOf(stream.size, 4096).toInt())
+        val start = ByteBuffer.wrap(head).getInt(12)
+        require(start in 16..1048576)
+        val size = if (start + 4 <= head.size) ByteBuffer.wrap(head).getInt(start) else ByteBuffer.wrap(stream.discBytes(start.toLong(), 4)).int
+        require(size in 2..65536)
+        parseClipLanguages(if (start + 4 + size <= head.size) head else stream.discBytes(0, start + 4 + size))
+    }
+} catch (e: java.util.concurrent.CancellationException) {
+    throw e
+} catch (_: Exception) {
+    emptyMap()
+}
+
 // A Blu-ray playlist may repeat a menu loop, trim a feature, or refer to missing clips.
 // For bundled discs use each actual STREAM file exactly once, without clipping.
-internal fun bluRayStreams(files: Map<String, List<DiscExtent>>): List<DiscProgram> = files.mapNotNull { (path, extents) ->
+internal fun bluRayStreams(files: Map<String, List<DiscExtent>>, clipInfo: (String) -> List<DiscPart> = { emptyList() }): List<DiscProgram> = files.mapNotNull { (path, extents) ->
     if (!path.endsWith(".m2ts", true) && !path.endsWith(".mts", true)) return@mapNotNull null
     val parts = extents.filter { it.length > 0 }.map { DiscPart(path, it) }
     if (parts.isEmpty()) return@mapNotNull null
     val name = path.substringAfterLast('/')
-    DiscProgram(name, DiscTitle(name, 0, parts))
+    DiscProgram(name, DiscTitle(name, 0, parts, clipInfo = clipInfo(name.substringBeforeLast('.') + ".CLPI")))
 }.sortedWith(compareByDescending<DiscProgram> { it.title.byteSize }.thenBy { it.name })
 
 internal fun imagePrograms(source: ArchiveByteSource, step: (Int) -> Unit = {}): List<DiscProgram> {
@@ -333,7 +383,7 @@ internal fun imagePrograms(source: ArchiveByteSource, step: (Int) -> Unit = {}):
         for (e in extents) data.put(source.discBytes(e.offset, e.length.toInt()))
         return data.array()
     }
-    val streams = bluRayStreams(files.filterKeys { it.startsWith("BDMV/STREAM/") })
+    val streams = bluRayStreams(files.filterKeys { it.startsWith("BDMV/STREAM/") }) { parts("BDMV/CLIPINF/$it") }
     if (streams.isNotEmpty()) return streams
     val paths = files.keys.filter { it.startsWith("VIDEO_TS/") }
     return dvdPrograms(paths, step, ::bytes) { parts("VIDEO_TS/$it") }

@@ -43,7 +43,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         if (tags.isEmpty()) file.delete() else encodeFile(file, tags)
     }
 
-    private fun discFile(path: String) = File(listingFile(sourceDir, path).path + ".disc3")
+    private fun discFile(path: String) = File(listingFile(sourceDir, path).path + ".disc4")
 
     fun readDisc(path: String): IndexedDisc? = decodeFile<IndexedDisc>(discFile(path))
 

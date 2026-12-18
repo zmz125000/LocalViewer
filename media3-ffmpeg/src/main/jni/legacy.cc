@@ -86,7 +86,7 @@ struct Legacy {
   bool open() {
     if (!openInput(false)) return false;
     auto cls = env->GetObjectClass(source);
-    track = env->GetMethodID(cls, "track", "(IZLjava/lang/String;II[BLjava/lang/String;F)V");
+    track = env->GetMethodID(cls, "track", "(IZLjava/lang/String;II[BLjava/lang/String;FI)V");
     sample = env->GetMethodID(cls, "sample", "(IJZ[B)V");
     if (!track || !sample) return false;
     start = format->start_time == AV_NOPTS_VALUE ? 0 : format->start_time;
@@ -116,14 +116,19 @@ struct Legacy {
       }
       if (p->extradata_size)
         env->SetByteArrayRegion(extra, prefix, p->extradata_size, reinterpret_cast<jbyte *>(p->extradata));
-      auto name = env->NewStringUTF(bitmap ? bitmap : hevc ? "hevc" : decoder->name);
+      const char *codec = bitmap ? bitmap : hevc ? "hevc" : decoder->name;
+      if (p->codec_id == AV_CODEC_ID_DTS) {
+        if (p->profile == FF_PROFILE_DTS_HD_MA || p->codec_tag == 0x86) codec = "dtsl";
+        else if (p->profile == FF_PROFILE_DTS_HD_HRA || p->codec_tag == 0x85) codec = "dtsh";
+      }
+      auto name = env->NewStringUTF(codec);
       auto lang = av_dict_get(st->metadata, "language", nullptr, 0);
       auto language = env->NewStringUTF(lang && strspn(lang->value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") == strlen(lang->value) ? lang->value : "");
       AVRational sar = picture ? av_guess_sample_aspect_ratio(format, st, nullptr) : AVRational{1,1};
       env->CallVoidMethod(source, track, trackId(st), picture, name,
                           picture ? p->width : p->sample_rate,
                           picture ? p->height : p->ch_layout.nb_channels, extra, language,
-                          sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1.);
+                          sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1., st->id);
       env->DeleteLocalRef(name);
       env->DeleteLocalRef(language);
       env->DeleteLocalRef(extra);

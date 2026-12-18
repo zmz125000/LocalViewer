@@ -71,7 +71,14 @@ internal suspend fun InternalVideoSource.scanDisc(onSacd: () -> Unit = {}, step:
             sources[name] = source
             ranges[name] = listOf(DiscExtent(0, size))
         }
-        bluRayStreams(ranges)
+        val info = child(if (upper.isNullOrEmpty()) "clipinf" else "CLIPINF")
+        val clips = runCatching { info.files() }.getOrNull().orEmpty()
+        val names = clips.keys.associateBy { it.uppercase() }
+        bluRayStreams(ranges) { key ->
+            val name = names[key] ?: return@bluRayStreams emptyList()
+            sources[name] = info.child(name)
+            listOf(DiscPart(name, DiscExtent(0, clips.getValue(name))))
+        }
     } else {
         val streams = files()
         val names = streams.keys.associateBy { it.uppercase() }

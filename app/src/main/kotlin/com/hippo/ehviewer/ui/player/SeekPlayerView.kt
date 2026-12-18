@@ -383,7 +383,12 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     private fun audioCodecLabel(format: Format): String? = when (format.sampleMimeType) {
-        MimeTypes.AUDIO_DTS_HD -> "DTS-HD"
+        MimeTypes.AUDIO_DTS_HD -> when (format.codecs) {
+            "dtsl" -> "DTS-HD MA"
+            "dtsh" -> "DTS-HD HRA"
+            else -> "DTS-HD"
+        }
+        "audio/x-lv-pcm_bluray" -> "LPCM"
         MimeTypes.AUDIO_DTS_UHD_P2 -> "DTS:X"
         MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
         MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Atmos"

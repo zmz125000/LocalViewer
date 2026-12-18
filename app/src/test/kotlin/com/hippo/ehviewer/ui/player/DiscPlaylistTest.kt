@@ -11,6 +11,18 @@ import org.junit.Test
 
 class DiscPlaylistTest {
     @Test
+    fun readsAudioAndPgsLanguagesByTransportPid() {
+        val clip = ByteBuffer.allocate(64)
+        clip.put("HDMV0200".toByteArray()).putInt(12, 20)
+        clip.position(20)
+        clip.putInt(25).put(0).put(1).putInt(0).putShort(256).put(2).put(0)
+        clip.putShort(0x1203).put(4).put(0x90.toByte()).put("jpn".toByteArray())
+        clip.putShort(0x1101).put(5).put(0x86.toByte()).put(0x61).put("eng".toByteArray())
+        assertEquals(mapOf(0x1101 to "eng", 0x1203 to "jpn"), parseClipLanguages(clip.array()))
+        assertEquals(emptyMap<Int, String>(), parseClipLanguages(clip.array().copyOf(48)))
+    }
+
+    @Test
     fun readsChainedBluRayStreamWithoutPlaylist() {
         val image = ByteBuffer.allocate(600 * 2048).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         fun sector(n: Int) = image.slice(n * 2048, 2048).order(image.order())
@@ -189,7 +201,7 @@ class DiscPlaylistTest {
 
     @Test
     fun iso9660UsesUnclippedStreamExtents() {
-        val image = ByteBuffer.allocate(24 * 2048).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val image = ByteBuffer.allocate(25 * 2048).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         image.position(16 * 2048)
         image.put(1).put("CD001".toByteArray())
         fun record(offset: Int, name: String, block: Int, directory: Boolean): Int {
@@ -203,7 +215,9 @@ class DiscPlaylistTest {
         record(16 * 2048 + 156, "R", 17, true)
         record(17 * 2048, "BDMV", 18, true)
         val next = record(18 * 2048, "PLAYLIST", 19, true)
-        record(next, "STREAM", 20, true)
+        val info = record(next, "STREAM", 20, true)
+        record(info, "CLIPINF", 23, true)
+        record(23 * 2048, "00800.CLPI;1", 24, false)
         record(19 * 2048, "00800.MPLS;1", 21, false)
         record(20 * 2048, "00800.M2TS;1", 22, false)
         image.position(21 * 2048)
@@ -230,6 +244,7 @@ class DiscPlaylistTest {
             val title = FileArchiveByteSource(temp).use { readDiscImage(it) }.single()
             assertEquals("00800.M2TS", title.name)
             assertEquals(null, title.inTicks)
+            assertEquals(DiscExtent(24L * 2048, 2048), title.clipInfo.single().range)
             assertEquals(DiscExtent(22L * 2048, 2048), title.parts.single().range)
         } finally {
             temp.delete()
