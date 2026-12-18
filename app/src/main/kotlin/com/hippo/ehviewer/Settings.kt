@@ -1153,8 +1153,11 @@ object Settings : DataStorePreferences(null) {
      */
     val ebookTheme = intPref("pref_ebook_theme_key", 3)
 
-    /** Off = double-tap prev/next gallery (folder mode). Default: off. */
-    val doubleTapToZoom = boolPref("pref_double_tap_to_zoom", false)
+    const val DOUBLE_TAP_OFF = 0
+    const val DOUBLE_TAP_ZOOM = 1
+    const val DOUBLE_TAP_GALLERY = 2
+    val readerDoubleTapAction = intPref("reader_double_tap_action", DOUBLE_TAP_GALLERY)
+    val readerFastTap = boolPref("reader_fast_tap", false)
 
     /**
      * Fit-rotate mode: 0=off, 1=CW, 2=CCW ([eu.kanade.tachiyomi.ui.reader.setting.AutoRotateMode]).
@@ -1252,7 +1255,8 @@ object Settings : DataStorePreferences(null) {
         prefs.remove(readerHideTopBar)
         prefs.remove(showReaderSeekbar)
         prefs.remove(readerHideFab)
-        prefs.remove(doubleTapToZoom)
+        prefs.remove(readerDoubleTapAction)
+        prefs.remove(readerFastTap)
         prefs.remove(fullscreen)
         prefs.remove(cutoutShort)
         prefs.remove(readerLongTapAction)
@@ -1690,6 +1694,11 @@ object Settings : DataStorePreferences(null) {
         edit { pref ->
             if ("CN" == Locale.getDefault().country) {
                 if (showTagTranslations !in pref) pref[showTagTranslations] = true
+            }
+            val legacyZoom = boolPref("pref_double_tap_to_zoom", false)
+            if (legacyZoom in pref) {
+                if (readerDoubleTapAction !in pref && pref[legacyZoom]) pref[readerDoubleTapAction] = DOUBLE_TAP_ZOOM
+                pref.remove(legacyZoom)
             }
             val orientation = pref[orientationMode]
             if (OrientationType.entries.none { it.prefValue == orientation }) {

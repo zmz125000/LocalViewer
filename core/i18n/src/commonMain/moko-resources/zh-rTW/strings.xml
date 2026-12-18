@@ -1012,7 +1012,10 @@
     <string name="pref_reader_hide_fab">隱藏浮動操作按鈕</string>
     <string name="pref_reader_hide_top_bar">隱藏頂欄</string>
     <string name="pref_show_reader_seekbar">顯示跳頁拖動條</string>
-    <string name="pref_double_tap_to_zoom">雙擊縮放</string>
+    <string name="pref_double_tap_actions">點兩下的動作</string>
+    <string name="pref_double_tap_zoom">縮放</string>
+    <string name="pref_double_tap_gallery">下一個圖庫</string>
+    <string name="pref_fast_tap">快速點按</string>
     <string name="pref_auto_rotate_to_fit">自動旋轉以配合螢幕</string>
     <string name="pref_auto_rotate_to_fit_summary">將頁面長邊與螢幕長邊對齊</string>
     <string name="pref_auto_rotate_clockwise">自動旋轉順時針（關：逆時針）</string>

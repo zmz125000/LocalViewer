@@ -197,6 +197,7 @@ import com.hippo.ehviewer.ui.reader.PagerItem
 import com.hippo.ehviewer.ui.reader.PendingReaderOpen
 import com.hippo.ehviewer.ui.reader.ReaderFilterOverlay
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
+import com.hippo.ehviewer.ui.reader.ReaderTaps
 import com.hippo.ehviewer.ui.reader.SCROLL_FRACTION
 import com.hippo.ehviewer.ui.reader.SettingsPager
 import com.hippo.ehviewer.ui.reader.TwoFingerDoubleTapAction
@@ -223,8 +224,10 @@ import com.hippo.ehviewer.ui.reader.readerPhotoGridSheetMaxWidth
 import com.hippo.ehviewer.ui.reader.readerSettingsSheetBox
 import com.hippo.ehviewer.ui.reader.readerSheetBox
 import com.hippo.ehviewer.ui.reader.readerTwoFingerDoubleTap
+import com.hippo.ehviewer.ui.reader.readerZoomable
 import com.hippo.ehviewer.ui.reader.rememberComicColorFilter
 import com.hippo.ehviewer.ui.reader.rememberPressHoldZoom
+import com.hippo.ehviewer.ui.reader.rememberReaderTaps
 import com.hippo.ehviewer.ui.reader.scrollDown
 import com.hippo.ehviewer.ui.reader.scrollLeft
 import com.hippo.ehviewer.ui.reader.scrollRight
@@ -263,7 +266,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
-import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.EnabledZoomGestures
 import me.saket.telephoto.zoomable.OverzoomEffect
 import me.saket.telephoto.zoomable.ZoomLimit
@@ -271,7 +273,6 @@ import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.ZoomableContentLocation
 import me.saket.telephoto.zoomable.ZoomableState
 import me.saket.telephoto.zoomable.rememberZoomableState
-import me.saket.telephoto.zoomable.zoomable
 import okio.Path.Companion.toPath
 
 /**
@@ -2249,7 +2250,7 @@ private fun PdfReaderScreen(
     var suppressPageClick by remember { mutableStateOf(false) }
     var viewportPx by remember { mutableStateOf(IntSize.Zero) }
     val hopSibling by rememberUpdatedState(onHopSibling)
-    val doubleTap = remember(navigator, onClose, viewportPx, readingMode, webtoonHorizontal) {
+    val doubleTapListener = remember(navigator, onClose, viewportPx, readingMode, webtoonHorizontal) {
         doubleTapAction(
             isRtl = tapRtl,
             getViewportSize = {
@@ -2261,6 +2262,7 @@ private fun PdfReaderScreen(
             onBack = onClose,
         )
     }
+    val taps = rememberReaderTaps(doubleTapListener)
     LaunchedEffect(error) {
         if (error != null) appbarVisible = true
     }
@@ -2565,7 +2567,7 @@ private fun PdfReaderScreen(
                         }
                         .thenIf(isWebtoon) {
                             then(webtoonPressHoldZoom.releaseModifier)
-                                .zoomable(
+                                .readerZoomable(
                                     state = zoomableState,
                                     gestures = gestures,
                                     onClick = { offset ->
@@ -2573,7 +2575,7 @@ private fun PdfReaderScreen(
                                             ?: listState.layoutInfo.viewportSize.width
                                         val h = viewportPx.height.takeIf { it > 0 }
                                             ?: listState.layoutInfo.viewportSize.height
-                                        if (w <= 0 || h <= 0) return@zoomable
+                                        if (w <= 0 || h <= 0) return@readerZoomable
                                         when (navigator.getAction(Offset(offset.x / w, offset.y / h))) {
                                             NavigationRegion.MENU -> {
                                                 if (!suppressPageClick) appbarVisible = !appbarVisible
@@ -2593,7 +2595,7 @@ private fun PdfReaderScreen(
                                         }
                                     },
                                     onLongClick = webtoonPressHoldZoom.onLongClick,
-                                    onDoubleClick = doubleTap,
+                                    taps = taps,
                                 )
                         }
                         .then(
@@ -2640,7 +2642,7 @@ private fun PdfReaderScreen(
                                             isRtl = readingMode == ReadingModeType.RIGHT_TO_LEFT,
                                             isVertical = readingMode == ReadingModeType.VERTICAL,
                                             onClick = pageClick,
-                                            onDoubleClick = doubleTap,
+                                            taps = taps,
                                         )
                                     }
                                 }
@@ -2682,7 +2684,7 @@ private fun PdfReaderScreen(
                                         scaleType = vectorScaleType,
                                         isRtl = readingMode == ReadingModeType.RIGHT_TO_LEFT,
                                         isVertical = readingMode == ReadingModeType.VERTICAL,
-                                        onDoubleClick = doubleTap,
+                                        taps = taps,
                                         onClick = pageClick,
                                         styleGeneration = ebookStyleGen,
                                         containPage = isEbook,
@@ -2826,7 +2828,7 @@ private fun PdfReaderScreen(
                                 isVertical = readingMode == ReadingModeType.VERTICAL,
                                 styleGeneration = ebookStyleGen,
                                 onClick = pageClick,
-                                onDoubleClick = doubleTap,
+                                taps = taps,
                                 onRenderZoom = { dualZoom = it },
                                 aspectOf = { index ->
                                     val fromImage = imageLoader?.pages?.getOrNull(index)?.layoutAspect ?: 0f
@@ -3067,7 +3069,7 @@ private fun PdfSingleImagePage(
     isRtl: Boolean,
     isVertical: Boolean,
     onClick: (Offset) -> Unit,
-    onDoubleClick: DoubleClickToZoomListener,
+    taps: ReaderTaps,
 ) {
     val zoomableState = rememberZoomableState(zoomSpec = PdfZoomSpec)
     val aspect = page.layoutAspect.coerceAtLeast(0.01f)
@@ -3101,11 +3103,11 @@ private fun PdfSingleImagePage(
             modifier = Modifier
                 .fillMaxSize()
                 .then(pressHoldZoom.releaseModifier)
-                .zoomable(
+                .readerZoomable(
                     state = zoomableState,
                     onClick = onClick,
                     onLongClick = pressHoldZoom.onLongClick,
-                    onDoubleClick = onDoubleClick,
+                    taps = taps,
                 ),
         ) {
             PagerItem(
@@ -3134,7 +3136,7 @@ private fun PdfDualSpread(
     isVertical: Boolean,
     styleGeneration: Int = 0,
     onClick: (Offset) -> Unit,
-    onDoubleClick: DoubleClickToZoomListener,
+    taps: ReaderTaps,
     onRenderZoom: (Float) -> Unit,
     aspectOf: suspend (Int) -> Float,
     pageAt: @Composable (Int, PdfPageBox, Int, Int) -> Unit,
@@ -3219,11 +3221,11 @@ private fun PdfDualSpread(
             modifier = Modifier
                 .fillMaxSize()
                 .then(pressHoldZoom.releaseModifier)
-                .zoomable(
+                .readerZoomable(
                     state = zoomableState,
                     onClick = onClick,
                     onLongClick = pressHoldZoom.onLongClick,
-                    onDoubleClick = onDoubleClick,
+                    taps = taps,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -3260,7 +3262,7 @@ private fun PdfSingleVectorPage(
     isRtl: Boolean,
     isVertical: Boolean,
     onClick: (Offset) -> Unit,
-    onDoubleClick: DoubleClickToZoomListener,
+    taps: ReaderTaps,
     styleGeneration: Int = 0,
     containPage: Boolean = false,
     cropBorders: Boolean = false,
@@ -3347,7 +3349,7 @@ private fun PdfSingleVectorPage(
         modifier = Modifier
             .fillMaxSize()
             .then(pressHoldZoom.releaseModifier)
-            .zoomable(
+            .readerZoomable(
                 state = zoomableState,
                 // A fitted ebook page matches the viewer. Pan at rest steals the
                 // pager drag after rotation, while the old tall aspect is still
@@ -3359,7 +3361,7 @@ private fun PdfSingleVectorPage(
                 },
                 onClick = onClick,
                 onLongClick = pressHoldZoom.onLongClick,
-                onDoubleClick = onDoubleClick,
+                taps = taps,
             ),
         contentAlignment = Alignment.Center,
     ) {

@@ -179,6 +179,12 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 entryValueRes = com.hippo.ehviewer.R.array.hidden_file_history_values,
                 state = hiddenFileHistoryMode,
             )
+            SimpleMenuPreferenceInt(
+                title = stringResource(R.string.settings_privacy_hidden_indicator),
+                entry = com.hippo.ehviewer.R.array.hidden_indicator_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.hidden_indicator_values,
+                state = Settings.hiddenIndicator.asMutableState(),
+            )
             SwitchPreference(
                 title = stringResource(id = R.string.settings_privacy_clear_history_on_startup),
                 state = Settings.clearHistoryOnStartup.asMutableState(),
@@ -186,12 +192,6 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
             SwitchPreference(
                 title = stringResource(id = R.string.settings_privacy_clear_search_on_startup),
                 state = Settings.clearSearchOnStartup.asMutableState(),
-            )
-            SimpleMenuPreferenceInt(
-                title = stringResource(R.string.settings_privacy_hidden_indicator),
-                entry = com.hippo.ehviewer.R.array.hidden_indicator_entries,
-                entryValueRes = com.hippo.ehviewer.R.array.hidden_indicator_values,
-                state = Settings.hiddenIndicator.asMutableState(),
             )
             SwitchPreference(
                 title = stringResource(id = R.string.settings_privacy_scan_hidden_files),

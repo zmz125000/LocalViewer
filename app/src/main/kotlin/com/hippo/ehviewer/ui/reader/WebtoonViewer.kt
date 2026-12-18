@@ -45,7 +45,6 @@ import me.saket.telephoto.zoomable.OverzoomEffect
 import me.saket.telephoto.zoomable.ZoomLimit
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.rememberZoomableState
-import me.saket.telephoto.zoomable.zoomable
 
 @Composable
 fun WebtoonViewer(
@@ -93,7 +92,7 @@ fun WebtoonViewer(
         val edge = if (horizontal) viewportPx.height else viewportPx.width
         (edge * paddingPercent / 100f).toDp()
     }
-    val doubleTap = remember(navigator, onPrevFolder, onNextFolder, onBack, isRtl, viewportSize) {
+    val doubleTapListener = remember(navigator, onPrevFolder, onNextFolder, onBack, isRtl, viewportSize) {
         doubleTapAction(
             isRtl = isRtl,
             getViewportSize = {
@@ -105,6 +104,7 @@ fun WebtoonViewer(
             onBack = onBack,
         )
     }
+    val taps = rememberReaderTaps(doubleTapListener)
 
     // At 1×: pinch only — one-finger drag belongs to WebtoonStrip.
     // When zoomed: pan + pinch so content can be moved; edge pass-through via Telephoto canPan.
@@ -183,7 +183,7 @@ fun WebtoonViewer(
             }
         }
         .then(pressHoldZoom.releaseModifier)
-        .zoomable(
+        .readerZoomable(
             state = zoomableState,
             gestures = gestures,
             onClick = { offset ->
@@ -225,7 +225,7 @@ fun WebtoonViewer(
                 }
             },
             onLongClick = pressHoldZoom.onLongClick,
-            onDoubleClick = doubleTap,
+            taps = taps,
         )
 
     val gap = if (withGaps) 15.dp else 0.dp
