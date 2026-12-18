@@ -39,9 +39,14 @@ import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.sendTo
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
+import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_VIDEO
 import com.hippo.ehviewer.library.HistoryHidePersist
+import com.hippo.ehviewer.library.LOCAL_FILE_TOKEN
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.RemovableHistory
+import com.hippo.ehviewer.library.SMB_FILE_TOKEN
+import com.hippo.ehviewer.library.WEBDAV_FILE_TOKEN
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -250,6 +255,16 @@ object EhDB {
 
     val historyLazyList
         get() = db.historyDao().joinListLazy()
+
+    private val fileTokens = listOf(LOCAL_FILE_TOKEN, SMB_FILE_TOKEN, WEBDAV_FILE_TOKEN)
+
+    internal val musicHistoryFlow
+        get() = db.historyDao().taggedFiles(HISTORY_FILE_CATEGORY_MUSIC, fileTokens)
+
+    internal fun videoHistoryPage(beforeTime: Long, beforeGid: Long, pageSize: Int) =
+        db.historyDao().filePage(HISTORY_FILE_CATEGORY_VIDEO, fileTokens, beforeTime, beforeGid, pageSize)
+
+    internal suspend fun isHistoryHidden(gid: Long) = db.historyDao().isHidden(gid)
 
     val historyListFlow
         get() = db.historyDao().joinListFlow()

@@ -116,7 +116,7 @@ fun <T : GalleryInfo> filterHistoryFileItems(
     return items.filter { historyFileType(it, listingMode).bit and mask != 0 }
 }
 
-private fun historyFileType(info: GalleryInfo, mode: HistoryListingMode): HistorySection = when {
+internal fun historyFileType(info: GalleryInfo, mode: HistoryListingMode): HistorySection = when {
     info.isMusicHistoryItem() -> HistorySection.Music
     LocalHistory.isHistoryVideo(info) -> HistorySection.Video
     LocalHistory.matchesHistorySection(info, documents = true, listingMode = mode) -> HistorySection.Documents

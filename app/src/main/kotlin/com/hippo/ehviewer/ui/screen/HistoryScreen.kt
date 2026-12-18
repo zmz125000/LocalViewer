@@ -97,6 +97,7 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.tarsin.snackbar
@@ -151,7 +152,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val visibleHistory by rememberInVM {
         mutableStateOf(emptyList<GalleryEntity>()).also { state ->
             viewModelScope.launch {
-                visibleHistoryRows().collect { shown ->
+                visibleHistoryRows().flowOn(Dispatchers.Default).collect { shown ->
                     HistoryListMemory.store(shown)
                     state.value = shown
                     historyLoaded = true
@@ -182,12 +183,14 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     )
     // A filter-only first layout would animate the folder pins in and clamp the saved scroll.
     val sourceReady = historyLoaded || historySource.isNotEmpty()
-    var snapshot by remember {
+    var lastSnapshot by remember {
         mutableStateOf(if (sourceReady) HistoryListMemory.display(historySource, historyKey) else null)
     }
+    val cached = if (sourceReady) HistoryListMemory.peek(historySource, historyKey) else null
+    val snapshot = cached ?: lastSnapshot
     LaunchedEffect(historySource, historyKey, sourceReady) {
         if (!sourceReady) return@LaunchedEffect
-        snapshot = HistoryListMemory.peek(historySource, historyKey) ?: withContext(Dispatchers.Default) {
+        lastSnapshot = cached ?: withContext(Dispatchers.Default) {
             HistoryListMemory.prepare(historySource, historyKey)
         }
     }
@@ -565,11 +568,16 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
  */
 @Composable
 private fun rememberHistoryGridState(listMode: Int, section: HistorySection): LazyGridState {
-    val state = remember(listMode, section) {
+    // Keep the placement animator alive across section changes.
+    val state = remember(listMode) {
         val saved = HistoryListMemory.scroll(listMode, section)
         LazyGridState(saved?.index ?: 0, saved?.offset ?: 0)
     }
     DisposableEffect(listMode, section, state) {
+        val target = HistoryListMemory.scroll(listMode, section) ?: HistoryScrollPosition(0)
+        if (state.firstVisibleItemIndex != target.index || state.firstVisibleItemScrollOffset != target.offset) {
+            state.requestScrollToItem(target.index, target.offset)
+        }
         onDispose {
             HistoryListMemory.saveScroll(
                 listMode,

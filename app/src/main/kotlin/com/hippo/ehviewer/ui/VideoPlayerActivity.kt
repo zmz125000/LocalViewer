@@ -36,6 +36,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
@@ -83,6 +84,7 @@ import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.player.SiblingTrackChoice
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
+import com.hippo.ehviewer.ui.player.VideoHistoryRows
 import com.hippo.ehviewer.ui.player.VideoLevelAdjustment
 import com.hippo.ehviewer.ui.player.VideoLevelControl
 import com.hippo.ehviewer.ui.player.VideoLoopMode
@@ -100,9 +102,10 @@ import com.hippo.ehviewer.ui.player.supportsHdrToneMapping
 import com.hippo.ehviewer.ui.player.updateVideoSubtitleHistory
 import com.hippo.ehviewer.ui.player.videoDurationMinutes
 import com.hippo.ehviewer.ui.player.videoExtractorsFactory
-import com.hippo.ehviewer.ui.player.videoHistory
+import com.hippo.ehviewer.ui.player.videoHistoryRows
 import com.hippo.ehviewer.ui.player.videoResumeOptions
 import com.hippo.ehviewer.ui.player.videoTrackKey
+import com.hippo.ehviewer.ui.player.visibleTo
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.displayLabel
 import com.hippo.ehviewer.util.setReaderColorMode
@@ -112,6 +115,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -153,6 +157,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playlistSessionId: String? = null
     private var playlistIndex: Int = 0
     private var loopMode = VideoLoopMode.NEXT
+    private var historyRows: VideoHistoryRows? = null
     private var historyRequest: Job? = null
     private var playlistDiscovery: Job? = null
     private var playerToastJob: Job? = null
@@ -207,6 +212,19 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    videoHistoryRows().collect { historyRows = it }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("VideoPlayer", "Unable to preload video history", e)
+                } finally {
+                    historyRows = null
+                }
+            }
+        }
         (application as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this, true)
         subtitleHistory = Settings.media3SubtitleHistory.value
         requestedHdrMode = Settings.media3HdrToneMapping.value
@@ -1071,7 +1089,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         val current = currentSource()
         historyRequest = lifecycleScope.launch {
             val items = try {
-                withIOContext { videoHistory(current) }
+                val prepared = historyRows
+                withIOContext { (prepared ?: videoHistoryRows().first()).visibleTo(current) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
