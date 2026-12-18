@@ -32,7 +32,9 @@ internal fun matroskaSoftwareVideo(id: String?, data: ByteArray?): Pair<String, 
     "V_MS/VFW/FOURCC" -> {
         // BITMAPINFOHEADER stores biCompression at byte 16. Only its trailing
         // codec data belongs in FFmpeg's extradata.
-        if (data == null || data.size < 40) null else {
+        if (data == null || data.size < 40) {
+            null
+        } else {
             val tag = String(data, 16, 4, Charsets.US_ASCII)
             legacyVideoDecoder(tag)?.let { it to data.copyOfRange(40, data.size) }
         }

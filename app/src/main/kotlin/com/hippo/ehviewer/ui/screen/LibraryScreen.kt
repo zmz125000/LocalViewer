@@ -439,8 +439,10 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         BrowseManualHidePersist.isPathHidden(folder, manualHiddenItems) || BrowseHiddenRegistry.isPathHidden(folder)
 
     fun hiddenGallery(gallery: LocalGalleryEntity) = indicatorMode == Settings.HIDDEN_INDICATOR_ALL &&
-        (BrowseManualHidePersist.isLocalGalleryHidden(gallery, manualHiddenItems) ||
-            hiddenPath(BrowseFolderId.local(gallery.rootId, gallery.relativePath)))
+        (
+            BrowseManualHidePersist.isLocalGalleryHidden(gallery, manualHiddenItems) ||
+                hiddenPath(BrowseFolderId.local(gallery.rootId, gallery.relativePath))
+            )
 
     fun hiddenFavorite(fav: FavoriteBrowseSource) = indicatorMode == Settings.HIDDEN_INDICATOR_ALL && when (fav) {
         is FavoriteBrowseSource.Gallery -> hiddenGallery(fav.gallery)
@@ -1043,7 +1045,10 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val musicShowFavorites by Settings.libraryMusicShowFavorites.collectAsState()
     val musicFavoritesExpanded by Settings.libraryMusicFavoritesExpanded.collectAsState()
     val musicFavorites = rememberLibraryStrip(
-        "music-favorites", musicFavoritesExpanded, if (musicShowFavorites && keyword.isBlank()) favorites.size else 0, stripPreviewLimit,
+        "music-favorites",
+        musicFavoritesExpanded,
+        if (musicShowFavorites && keyword.isBlank()) favorites.size else 0,
+        stripPreviewLimit,
     )
     val musicStrip = rememberLibraryStrip("music", musicLocked, if (showMusicStrip) previewIndex?.entries?.size ?: 0 else 0, stripPreviewLimit)
     val artistsStrip = rememberLibraryStrip("artists", artistsLocked, if (showArtistStrip) previewIndex?.artists?.size ?: 0 else 0, stripPreviewLimit)
@@ -1107,7 +1112,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 strip.header(this) { tap, hold ->
                     val player = LocalMusicPlayer.current
                     LibraryHeader(
-                        stringResource(title), tap,
+                        stringResource(title),
+                        tap,
                         onGrouping = { Settings.libraryGroupByAlbum.value = !groupByAlbum },
                         onLongClick = hold,
                         grouped = groupByAlbum,
@@ -1171,7 +1177,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             items(shown, key = { "recent-${it.gid}" }) { info ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenRecents, grid)
                 LibraryRecentItem(
-                    info, grid, itemMod, showPages, showProgress,
+                    info,
+                    grid,
+                    itemMod,
+                    showPages,
+                    showProgress,
                     open = { openHistoryRecord(context, info, recentQuery) },
                     folder = { openFolderFromHistory(context, info, recentQuery, fromLibrary = true) },
                 )

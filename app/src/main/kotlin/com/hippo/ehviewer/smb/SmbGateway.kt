@@ -4967,12 +4967,16 @@ internal fun isPeerResetError(t: Throwable): Boolean {
 internal fun isSmbReadFailure(error: Throwable): Boolean {
     if (error is CancellationException || error is SmbConnectSuppressedException ||
         isSmbAuthenticationFailure(error) || isHostCapacityError(error)
-    ) return false
+    ) {
+        return false
+    }
     if (generateSequence(error) { it.cause }.any {
             it is java.util.concurrent.TimeoutException || it is java.nio.channels.InterruptedByTimeoutException ||
                 it is java.nio.channels.ClosedChannelException || it.message == "SMB session disconnected"
         }
-    ) return true
+    ) {
+        return true
+    }
     return !isFileHandleAbortError(error) && (isTransportError(error) || isSessionRejectError(error))
 }
 

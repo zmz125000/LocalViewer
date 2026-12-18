@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -578,30 +578,48 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
             // Tap shows or hides the strip and does not change the lock.
             // Long-press: lock = start expanded, tick = preview rows.
             LibraryPreviewOption(
-                stringResource(R.string.browse_recent), libraryShowRecent, libraryRecentExpanded,
-                { libraryShowRecent = it }, { libraryRecentExpanded = it },
+                stringResource(R.string.browse_recent),
+                libraryShowRecent,
+                libraryRecentExpanded,
+                { libraryShowRecent = it },
+                { libraryRecentExpanded = it },
             )
             LibraryPreviewOption(
-                stringResource(R.string.browse_favorites), libraryShowFavorites, libraryFavoritesExpanded,
-                { libraryShowFavorites = it }, { libraryFavoritesExpanded = it },
+                stringResource(R.string.browse_favorites),
+                libraryShowFavorites,
+                libraryFavoritesExpanded,
+                { libraryShowFavorites = it },
+                { libraryFavoritesExpanded = it },
             )
             if (showMusic) {
                 LibraryPreviewOption(
-                    stringResource(com.hippo.ehviewer.R.string.library_startup_photo), photoPreview, photoExpanded,
-                    { photoPreview = it }, { photoExpanded = it },
+                    stringResource(com.hippo.ehviewer.R.string.library_startup_photo),
+                    photoPreview,
+                    photoExpanded,
+                    { photoPreview = it },
+                    { photoExpanded = it },
                 )
                 LibraryPreviewOption(
-                    stringResource(R.string.browse_video), videoPreview, videoExpanded,
-                    { videoPreview = it }, { videoExpanded = it },
+                    stringResource(R.string.browse_video),
+                    videoPreview,
+                    videoExpanded,
+                    { videoPreview = it },
+                    { videoExpanded = it },
                 )
             } else {
                 LibraryPreviewOption(
-                    stringResource(com.hippo.ehviewer.R.string.music_title), musicPreview, musicExpanded,
-                    { musicPreview = it }, { musicExpanded = it },
+                    stringResource(com.hippo.ehviewer.R.string.music_title),
+                    musicPreview,
+                    musicExpanded,
+                    { musicPreview = it },
+                    { musicExpanded = it },
                 )
                 LibraryPreviewOption(
-                    stringResource(com.hippo.ehviewer.R.string.music_artists), artistsPreview, artistsExpanded,
-                    { artistsPreview = it }, { artistsExpanded = it },
+                    stringResource(com.hippo.ehviewer.R.string.music_artists),
+                    artistsPreview,
+                    artistsExpanded,
+                    { artistsPreview = it },
+                    { artistsExpanded = it },
                 )
             }
             if (showMusic) {

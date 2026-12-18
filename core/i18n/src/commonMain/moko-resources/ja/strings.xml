@@ -1032,6 +1032,7 @@
     <string name="pref_show_reader_seekbar">ページジャンプシークバーを表示</string>
     <string name="pref_double_tap_actions">ダブルタップの動作</string>
     <string name="pref_double_tap_zoom">ズーム</string>
+    <string name="pref_double_tap_exit">ビューアを終了</string>
     <string name="pref_double_tap_gallery">次のギャラリー</string>
     <string name="pref_fast_tap">シングルタップに即時反応</string>
     <string name="pref_auto_rotate_to_fit">画面に合わせて自動回転</string>

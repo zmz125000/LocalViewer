@@ -1078,6 +1078,7 @@
     <string name="pref_show_reader_seekbar">Show page jumping seekbar</string>
     <string name="pref_double_tap_actions">Double tap actions</string>
     <string name="pref_double_tap_zoom">Zoom</string>
+    <string name="pref_double_tap_exit">Exit reader</string>
     <string name="pref_double_tap_gallery">Next gallery</string>
     <string name="pref_fast_tap">Fast tap</string>
     <string name="pref_auto_rotate_to_fit">Auto-rotate to fit screen</string>
