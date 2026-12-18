@@ -1232,6 +1232,7 @@ object WebDavClient {
         off: Int,
         len: Int,
         sticky: Boolean = false,
+        readTimeoutMs: Long? = null,
     ): Int = withIOContext {
         downloadGate().withPermit {
             withTransportRetry(sticky) {
@@ -1240,9 +1241,9 @@ object WebDavClient {
                 val end = fileOffset + len - 1
                 http(sticky).prepareGet(url) {
                     timeout {
-                        connectTimeoutMillis = DL_CONNECT_MS
+                        connectTimeoutMillis = readTimeoutMs ?: DL_CONNECT_MS
                         requestTimeoutMillis = DL_REQUEST_MS
-                        socketTimeoutMillis = DL_SOCKET_MS
+                        socketTimeoutMillis = readTimeoutMs ?: DL_SOCKET_MS
                     }
                     attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                     auth?.let { header(HttpHeaders.Authorization, it) }

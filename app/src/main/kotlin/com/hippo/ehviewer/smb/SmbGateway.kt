@@ -3504,9 +3504,10 @@ object SmbGateway {
         password: String,
         relativeFilePath: String,
         videoPlayEpoch: Int? = null,
+        onShare: (DiskShare) -> Unit = {},
         block: (file: com.hierynomus.smbj.share.File, size: Long) -> T,
     ): T = withIOContext {
-        openStickyConnection(source, password, relativeFilePath, videoPlayEpoch, block)
+        openStickyConnection(source, password, relativeFilePath, videoPlayEpoch, block, onShare)
     }
 
     /**
@@ -3588,6 +3589,14 @@ object SmbGateway {
         var files = 0
         var lastRead = 0L
         var retirement: Job? = null
+    }
+
+    // Invalidate before waking a failed reader. Another open may already have installed a replacement.
+    internal fun invalidateSticky(share: DiskShare) {
+        val failed = synchronized(reusableStickyLock) {
+            reusableStickies.firstOrNull { it.share === share }?.also { reusableStickies.remove(it) }
+        } ?: return
+        retireReusable(failed, "read-failed")
     }
 
     internal fun noteStickyRead(share: DiskShare) {
@@ -3675,6 +3684,7 @@ object SmbGateway {
         relativeFilePath: String,
         videoPlayEpoch: Int? = null,
         block: (file: com.hierynomus.smbj.share.File, size: Long) -> T,
+        onShare: (DiskShare) -> Unit = {},
     ): T {
         val host = endpointHost(source)
         ensureHostNotCoolingDown(host, source.port)
@@ -3688,6 +3698,7 @@ object SmbGateway {
                 logcat {
                     "SmbGateway: sticky reuse ${reused.key} file=${PrivacyLog.file(path)}"
                 }
+                onShare(reused.share)
                 return withStickyFile(reused.share, path, block)
             } catch (e: Throwable) {
                 // Closing this file (player done, warm-cache trim) must not drop the
@@ -3695,9 +3706,10 @@ object SmbGateway {
                 if (e is CancellationException || isFileHandleAbortError(e) || e is SmbStickyMovedException) {
                     throw e
                 }
-                if (!isShareClosedError(e) && !isTransportError(e)) throw e
+                if (!isSmbReadFailure(e)) throw e
                 logcat { "SmbGateway: sticky reuse failed, reconnect: ${e.message}" }
-                retireReusable(reused, "reuse-fail")
+                invalidateSticky(reused.share)
+                coroutineContext.ensureActive()
                 if (!mayReplaceForeignSticky(source, host, loc.share, videoPlayEpoch)) {
                     throw SmbStickyMovedException()
                 }
@@ -3725,11 +3737,12 @@ object SmbGateway {
             }
         }
         try {
+            onShare(share)
             return withStickyFile(share, path, block)
         } catch (e: Throwable) {
             // A newly installed session can die on its first file too. Never evict
             // the replacement session or siblings on a normal seek/file close.
-            if (e !is CancellationException && !isFileHandleAbortError(e) && isTransportError(e)) {
+            if (isSmbReadFailure(e)) {
                 synchronized(reusableStickyLock) { reusableStickies.firstOrNull { it.share === share } }
                     ?.let { retireReusable(it, "first-file-fail") }
             }
