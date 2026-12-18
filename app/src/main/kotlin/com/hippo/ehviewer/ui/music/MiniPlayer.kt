@@ -68,6 +68,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,6 +105,8 @@ import com.hippo.ehviewer.ui.screen.HistorySection
 import com.hippo.ehviewer.ui.screen.phonePanelWidth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -167,10 +170,30 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     // Keep each history position when AnimatedContent disposes the inactive tab.
     val historyListState = rememberLazyListState()
     val historyGridState = rememberLazyGridState()
-    val albums by remember { MusicHistory.albums() }.collectAsState(initial = null)
+    val historyLimit = remember { MutableStateFlow(MusicHistory.PAGE_SIZE) }
+    val historyPage by remember { MusicHistory.albumPages(historyLimit) }.collectAsState(initial = null)
+    val albums = historyPage?.rows
+    val useHistoryGrid by Settings.musicHistoryGrid.collectAsState()
+    historyPage?.takeIf { it.hasMore }?.let { page ->
+        val count = page.rows.size
+        LaunchedEffect(page.limit, count, useHistoryGrid) {
+            if (count > 0) {
+                snapshotFlow {
+                    if (useHistoryGrid) {
+                        val layout = historyGridState.layoutInfo
+                        layout.totalItemsCount == count && (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= count - 20
+                    } else {
+                        val layout = historyListState.layoutInfo
+                        layout.totalItemsCount == count && (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= count - 20
+                    }
+                }.first { it }
+            }
+            historyLimit.value = page.limit + MusicHistory.PAGE_SIZE
+        }
+    }
     val hasHistory = !albums.isNullOrEmpty()
-    LaunchedEffect(albums?.isEmpty(), player.showAlbums) {
-        if (player.showAlbums && albums?.isEmpty() == true) {
+    LaunchedEffect(albums?.isEmpty(), historyPage?.hasMore, player.showAlbums) {
+        if (player.showAlbums && historyPage?.hasMore == false && albums?.isEmpty() == true) {
             player.showAlbums = false
             if (player.queue.isEmpty()) player.expanded = false
         }
