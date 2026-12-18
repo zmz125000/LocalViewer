@@ -2546,7 +2546,7 @@ private fun PdfReaderScreen(
                     val webtoonPressHoldZoom = rememberPressHoldZoom(zoomableState)
                     val viewerModifier = Modifier
                         .fillMaxSize()
-                        .readerFastTaps(taps)
+                        .readerFastTaps(taps) { if (!suppressPageClick) appbarVisible = !appbarVisible }
                         .onSizeChanged { size ->
                             if (size != viewportPx) viewportPx = size
                         }
@@ -2582,7 +2582,7 @@ private fun PdfReaderScreen(
                                         if (w <= 0 || h <= 0) return@readerZoomable
                                         when (navigator.getAction(Offset(offset.x / w, offset.y / h))) {
                                             NavigationRegion.MENU -> {
-                                                if (!suppressPageClick) appbarVisible = !appbarVisible
+                                                if (taps.listener == null && !suppressPageClick) appbarVisible = !appbarVisible
                                             }
                                             NavigationRegion.NEXT -> {
                                                 scope.launch { stepPdfPage(forward = true) }
@@ -2621,7 +2621,7 @@ private fun PdfReaderScreen(
                         if (w > 0 && h > 0) {
                             when (navigator.getAction(Offset(offset.x / w, offset.y / h))) {
                                 NavigationRegion.MENU -> {
-                                    if (!suppressPageClick) appbarVisible = !appbarVisible
+                                    if (taps.listener == null && !suppressPageClick) appbarVisible = !appbarVisible
                                 }
                                 NavigationRegion.NEXT -> scope.launch { stepPdfPage(forward = true) }
                                 NavigationRegion.PREV -> scope.launch { stepPdfPage(forward = false) }

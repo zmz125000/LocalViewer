@@ -171,7 +171,7 @@ internal fun WebtoonViewer(
     }
 
     val listModifier = modifier
-        .readerFastTaps(taps)
+        .readerFastTaps(taps, onMenuRegionClick)
         .onGloballyPositioned { viewportBoundsInRoot = it.boundsInRoot() }
         .onSizeChanged { size ->
             if (size != viewportPx) viewportPx = size
@@ -201,7 +201,7 @@ internal fun WebtoonViewer(
                         // Index++ = next page. With physical RTL horizontal, that is still scrollRight().
                         // LEFT/RIGHT zones flip in RTL so the left side advances (manga).
                         when (navigator().getAction(Offset(x / w, y / h))) {
-                            NavigationRegion.MENU -> onMenuRegionClick()
+                            NavigationRegion.MENU -> if (taps.listener == null) onMenuRegionClick()
                             NavigationRegion.NEXT -> {
                                 if (horizontal) scrollRight() else scrollDown()
                             }
