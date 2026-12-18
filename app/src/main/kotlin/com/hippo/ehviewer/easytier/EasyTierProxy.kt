@@ -18,7 +18,13 @@ import java.nio.channels.AsynchronousSocketChannel
 import java.util.concurrent.TimeUnit
 
 internal object EasyTierProxy {
-    private data class Session(val endpoint: InetSocketAddress, val routes: List<IpPrefix>)
+    private data class Session(
+        val endpoint: InetSocketAddress,
+        val virtualNetwork: IpPrefix,
+        val reportedIpv4: String? = null,
+        val advertised: Set<String> = emptySet(),
+        val routes: Set<IpPrefix> = setOf(virtualNetwork),
+    )
 
     @Volatile
     private var session: Session? = null
@@ -30,7 +36,7 @@ internal object EasyTierProxy {
 
     @Synchronized
     fun start(context: Context, endpoint: InetSocketAddress, ipv4: String) {
-        session = Session(endpoint, listOf(IpPrefix(InetAddresses.parseNumericAddress(ipv4.ifBlank { "10.0.0.1" }), 24)))
+        session = Session(endpoint, IpPrefix(InetAddresses.parseNumericAddress(ipv4.ifBlank { "10.0.0.1" }), 24))
         ContextCompat.startForegroundService(context, Intent(context, EasyTierProxyService::class.java))
     }
 
@@ -64,14 +70,17 @@ internal object EasyTierProxy {
     @Synchronized
     fun updateRoutes(ipv4: String?, advertised: List<String>) {
         val current = session ?: return
-        if (ipv4 == null) return
-        val routes = (advertised + ipv4).distinct().mapNotNull { cidr ->
-            runCatching {
-                IpPrefix(InetAddresses.parseNumericAddress(cidr.substringBefore('/')), cidr.substringAfter('/').toInt())
-            }.getOrNull()
-        }
-        session = current.copy(routes = routes)
+        val prefixes = advertised.toSet()
+        if (current.reportedIpv4 == ipv4 && current.advertised == prefixes) return
+        val routes = prefixes.mapNotNullTo(mutableSetOf(), ::parsePrefix)
+        routes.add(ipv4?.let(::parsePrefix) ?: current.virtualNetwork)
+        session = current.copy(reportedIpv4 = ipv4, advertised = prefixes, routes = routes)
     }
+
+    private fun parsePrefix(cidr: String): IpPrefix? = runCatching {
+        val address = InetAddresses.parseNumericAddress(cidr.substringBefore('/').trim())
+        IpPrefix(address, cidr.substringAfter('/', "24").toInt())
+    }.getOrNull()
 
     fun endpointFor(address: InetAddress?): InetSocketAddress? {
         val current = session ?: return null

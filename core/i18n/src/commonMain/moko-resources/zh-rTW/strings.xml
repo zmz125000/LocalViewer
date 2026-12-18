@@ -1424,5 +1424,5 @@
     <string name="video_frame_grab_off">影格擷取已關閉。</string>
     <string name="video_frame_grab_hidden_off">隱藏影片的影格擷取已關閉。</string>
     <string name="video_frame_grab_hidden_hint">長按影格擷取按鈕，即可儲存這部隱藏影片的目前影格。</string>
-    <string name="easytier_proxy_mode">代理模式（不使用系統 VPN）</string>
+    <string name="easytier_proxy_mode">代理模式</string>
 </resources>

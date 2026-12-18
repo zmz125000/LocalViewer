@@ -16,11 +16,17 @@ import java.util.concurrent.TimeUnit
 
 class EasyTierProxyTest {
     @Test
-    fun proxyIsOptInAndListenerIsNeverPersisted() {
-        assertFalse(EasyTierTomlCodec.parseConfig(EasyTierTomlCodec.defaultToml()).proxyMode)
+    fun proxyIsDefaultAndListenerIsNeverPersisted() {
+        assertTrue(EasyTierTomlCodec.parseConfig(EasyTierTomlCodec.defaultToml()).proxyMode)
         val saved = EasyTierTomlCodec.build(EasyTierConfigUiState(proxyMode = true))
         assertTrue(EasyTierTomlCodec.parseConfig(saved).proxyMode)
         assertFalse(saved.contains("socks5_proxy"))
+    }
+
+    @Test
+    fun savedVpnModeSurvivesReload() {
+        val saved = EasyTierTomlCodec.build(EasyTierConfigUiState(proxyMode = false))
+        assertFalse(EasyTierTomlCodec.parseConfig(saved).proxyMode)
     }
 
     @Test
