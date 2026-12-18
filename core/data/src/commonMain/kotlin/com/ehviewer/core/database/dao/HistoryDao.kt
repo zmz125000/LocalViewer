@@ -2,6 +2,7 @@ package com.ehviewer.core.database.dao
 
 import androidx.paging.PagingSource
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -9,6 +10,16 @@ import androidx.room.Upsert
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.HistoryInfo
 import kotlinx.coroutines.flow.Flow
+
+data class FileHistoryRow(
+    val gid: Long,
+    val time: Long,
+    val hidden: Boolean,
+    val token: String,
+    val uploader: String?,
+)
+
+data class TaggedHistoryRow(@Embedded val gallery: GalleryEntity, val hidden: Boolean)
 
 @Dao
 interface HistoryDao {
@@ -29,6 +40,25 @@ interface HistoryDao {
 
     @Query("SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID) ORDER BY TIME DESC")
     fun joinListLazy(): PagingSource<Int, GalleryEntity>
+
+    @Query(
+        """SELECT h.GID AS gid, h.TIME AS time, h.HIDDEN AS hidden, g.TOKEN AS token, g.UPLOADER AS uploader
+           FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
+           WHERE g.CATEGORY = :category AND g.TOKEN IN (:tokens)
+             AND (h.TIME < :beforeTime OR (h.TIME = :beforeTime AND h.GID < :beforeGid))
+           ORDER BY h.TIME DESC, h.GID DESC LIMIT :pageSize""",
+    )
+    fun filePage(category: Int, tokens: List<String>, beforeTime: Long, beforeGid: Long, pageSize: Int): Flow<List<FileHistoryRow>>
+
+    @Query(
+        """SELECT g.*, h.HIDDEN AS hidden FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
+           WHERE g.CATEGORY = :category AND g.TOKEN IN (:tokens)
+           ORDER BY h.TIME DESC, h.GID DESC""",
+    )
+    fun taggedFiles(category: Int, tokens: List<String>): Flow<List<TaggedHistoryRow>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM HISTORY WHERE GID = :gid AND HIDDEN = 1)")
+    suspend fun isHidden(gid: Long): Boolean
 
     /** Full history for live in-UI filtering (Library/History search box). */
     @Query("SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID) ORDER BY TIME DESC")

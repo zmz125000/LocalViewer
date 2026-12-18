@@ -1,29 +1,77 @@
 package com.hippo.ehviewer.ui.player
 
+import com.ehviewer.core.database.dao.FileHistoryRow
+import com.ehviewer.core.model.BaseGalleryInfo
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
-import com.hippo.ehviewer.library.RemovableHistory
+import com.hippo.ehviewer.library.UsbVolumes
+import com.hippo.ehviewer.library.removableStorageVolumeId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
-internal suspend fun videoHistory(current: InternalVideoSource?): List<InternalVideoSource> {
-    val rows = RemovableHistory.visibleRowsFlow().first()
-    val hiddenIds = EhDB.hiddenHistoryGidsFlow.first()
-    val privacy = VideoPathPrivacy()
-    val mode = Settings.media3SmartHistory.value
-    val hiddenFolder = current?.takeIf {
-        mode in 1..2 && (it.progressGid() in hiddenIds || privacy.hidden(it))
-    }?.let { videoHistoryScope(it, mode) { folder -> privacy.hidden(folder, directory = true) } }
-    return rows.mapNotNull { row ->
-        if (!LocalHistory.isHistoryVideo(row)) return@mapNotNull null
-        val video = when (val target = LocalHistory.parse(row)) {
+private const val VIDEO_HISTORY_LIMIT = 300
+
+internal class VideoHistoryRows(
+    val videos: List<Pair<InternalVideoSource, Boolean>>,
+    val next: (suspend () -> VideoHistoryRows)? = null,
+)
+
+private fun filePage(time: Long, gid: Long) = EhDB.videoHistoryPage(time, gid, VIDEO_HISTORY_LIMIT)
+
+internal fun videoHistoryRows() = filePage(Long.MAX_VALUE, Long.MAX_VALUE)
+    .distinctUntilChanged()
+    .map(::videoPage)
+    .flowOn(Dispatchers.IO)
+
+private fun videoPage(rows: List<FileHistoryRow>): VideoHistoryRows {
+    val videos = rows.mapNotNull { row ->
+        val info = BaseGalleryInfo(gid = row.gid, token = row.token, uploader = row.uploader)
+        val video = when (val target = LocalHistory.parse(info)) {
             is LocalHistoryTarget.LocalFile -> InternalVideoSource.Local(target.path)
             is LocalHistoryTarget.SmbFile -> InternalVideoSource.Smb(target.sourceId, target.remotePath)
             is LocalHistoryTarget.WebDavFile -> InternalVideoSource.WebDav(target.sourceId, target.remotePath)
             else -> return@mapNotNull null
         }
-        video.takeIf { hiddenFolder?.contains(it) == true || (row.gid !in hiddenIds && !privacy.hidden(it)) }
+        video to row.hidden
+    }
+    if (rows.size < VIDEO_HISTORY_LIMIT) return VideoHistoryRows(videos)
+    val last = rows.last()
+    return VideoHistoryRows(videos) { videoPage(filePage(last.time, last.gid).first()) }
+}
+
+// Recheck live path marks and .nomedia when opening the menu, including after PiP.
+internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?): List<InternalVideoSource> {
+    val privacy = VideoPathPrivacy()
+    val mode = Settings.media3SmartHistory.value
+    val hiddenFolder = current?.takeIf {
+        mode in 1..2 && (EhDB.isHistoryHidden(it.progressGid()) || privacy.hidden(it))
+    }?.let { videoHistoryScope(it, mode) { folder -> privacy.hidden(folder, directory = true) } }
+    val mounted = UsbVolumes.mounted.value.mapTo(hashSetOf()) { it.uuid.lowercase() }
+    return recentVideos(hiddenFolder, mounted) { privacy.hidden(it) }
+}
+
+internal suspend fun VideoHistoryRows.recentVideos(
+    hiddenFolder: VideoHistoryScope?,
+    mounted: Set<String>,
+    hidden: suspend (InternalVideoSource) -> Boolean,
+): List<InternalVideoSource> = buildList {
+    var page: VideoHistoryRows = this@recentVideos
+    while (true) {
+        for ((video, marked) in page.videos) {
+            if (video is InternalVideoSource.Local) {
+                val volume = removableStorageVolumeId(video.path)
+                if (volume != null && volume.lowercase() !in mounted) continue
+            }
+            if (hiddenFolder?.contains(video) != true && (marked || hidden(video))) continue
+            add(video)
+            if (size == VIDEO_HISTORY_LIMIT) return@buildList
+        }
+        page = page.next?.invoke() ?: break
     }
 }
 
