@@ -296,6 +296,16 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         }
         directoriesExpanded = false
     }
+    val folderToggle = Modifier.thenIf(canExpandDirectories) {
+        clickable(interactionSource = null, indication = null, role = Role.Button) {
+            if (directoriesExpanded) {
+                collapseDirectories()
+            } else {
+                folderOffset = 0
+                directoriesExpanded = true
+            }
+        }
+    }
     // Drop expanded state when there is nothing left to expand (filter / fewer pins).
     LaunchedEffect(canExpandDirectories, snapshot != null) {
         if (snapshot != null && !canExpandDirectories) collapseDirectories()
@@ -620,22 +630,16 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             }
                         }
                         item(key = "dir-gap", span = { GridItemSpan(maxLineSpan) }) {
-                            HistoryDirectorySectionGap(
-                                modifier = Modifier.thenIf(animateItems) { animateItem() },
-                                tappable = canExpandDirectories,
-                                onToggle = {
-                                    if (directoriesExpanded) {
-                                        collapseDirectories()
-                                    } else {
-                                        folderOffset = 0
-                                        directoriesExpanded = true
-                                    }
-                                },
+                            Box(
+                                Modifier.thenIf(animateItems) { animateItem() }
+                                    .fillMaxWidth()
+                                    .height(HISTORY_DIRECTORY_SECTION_GAP)
+                                    .then(folderToggle),
                             )
                         }
                     }
                 }
-                HistoryFilters(historySection, selectSection, filterScroll, Modifier.padding(horizontal = GalleryGridDefaults.margin()))
+                HistoryFilters(historySection, selectSection, filterScroll, folderToggle.padding(horizontal = GalleryGridDefaults.margin()))
             }
             if (filesReady) {
                 // Dispose outgoing item animations even when the new filter is empty.
@@ -732,35 +736,6 @@ private const val HISTORY_DIRECTORY_GRID_ROWS = 1
 
 /** Extra space under the dir pin strip before main history items (also expand hit target). */
 private val HISTORY_DIRECTORY_SECTION_GAP = 6.dp
-
-/**
- * Spacer between directory pins and main history.
- * When [tappable], tap toggles expand/collapse of the dir section (**no ripple**).
- */
-@Composable
-private fun HistoryDirectorySectionGap(
-    modifier: Modifier,
-    tappable: Boolean,
-    onToggle: () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(HISTORY_DIRECTORY_SECTION_GAP)
-            .then(
-                if (tappable) {
-                    Modifier.clickable(
-                        interactionSource = null,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onToggle,
-                    )
-                } else {
-                    Modifier
-                },
-            ),
-    )
-}
 
 @Composable
 private fun HistoryFilters(selected: HistorySection, select: (HistorySection) -> Unit, scroll: ScrollState, modifier: Modifier = Modifier) {
