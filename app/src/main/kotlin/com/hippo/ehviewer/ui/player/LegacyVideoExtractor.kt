@@ -20,9 +20,12 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.text.SubtitleTranscodingExtractorOutput
 import com.hippo.ehviewer.library.videothumb.AVI_HEADER_BYTES
 import com.hippo.ehviewer.library.videothumb.TsIndex
 import com.hippo.ehviewer.library.videothumb.deferAviIndex
+import com.hippo.ehviewer.provider.StreamDocumentProvider
+import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -145,7 +148,10 @@ internal class LegacyVideoExtractor(
     private val softwareAvchd: Boolean = false,
 ) : Extractor {
     private val pendingAvchd = mutableMapOf<Int, Format>()
-    private lateinit var output: ExtractorOutput
+    private lateinit var output: SubtitleTranscodingExtractorOutput
+    private val bitmapTracks = mutableMapOf<Int, BitmapPackets>()
+    private var dvd: DvdSubtitles? = null
+    private var dvdHeight = 480
     private val tracks = mutableMapOf<Int, TrackOutput>()
     private val h263Tracks = mutableSetOf<Int>()
     private val mp3Tracks = mutableSetOf<Int>()
@@ -215,7 +221,9 @@ internal class LegacyVideoExtractor(
     }
 
     override fun init(output: ExtractorOutput) {
-        this.output = output
+        this.output = SubtitleTranscodingExtractorOutput(output, Media3SubtitleParserFactory())
+        val entry = StreamDocumentProvider.tokenOf(uri)?.let { StreamDocumentRegistry.get(it) }
+        dvd = (entry?.openSource as? DiscOpener)?.title?.subtitles
     }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
@@ -235,6 +243,9 @@ internal class LegacyVideoExtractor(
                     // FFmpeg resolves the time against its own index on the loader thread.
                     override fun getSeekPoints(timeUs: Long) = SeekMap.SeekPoints(SeekPoint(timeUs, 0))
                 })
+                dvd?.languages?.forEach { (stream, language) ->
+                    track(0x100 + stream, false, "vobsub", 0, 0, byteArrayOf(), language, 1f)
+                }
                 output.endTracks()
                 info[1]
             } else {
@@ -263,6 +274,8 @@ internal class LegacyVideoExtractor(
     }
 
     override fun seek(position: Long, timeUs: Long) {
+        bitmapTracks.values.forEach { it.reset() }
+        output.resetSubtitleParsers()
         seekUs = when {
             handle == 0L && timeUs == 0L -> -1L
             avchd -> (timeUs - TS_PREROLL_US).coerceAtLeast(0)
@@ -298,9 +311,26 @@ internal class LegacyVideoExtractor(
     private fun track(id: Int, video: Boolean, codec: String, first: Int, second: Int, extra: ByteArray, language: String, aspect: Float) {
         if (id in tracks) return // Reopening with the AVI index keeps the same tracks.
         val format = Format.Builder().setId(id).setLanguage(language.ifEmpty { null })
+        if (codec == "pgs" || codec == "vobsub") {
+            val pgs = codec == "pgs"
+            if (pgs) {
+                format.setSampleMimeType(MimeTypes.APPLICATION_PGS)
+            } else {
+                val lang = dvd?.languages?.get(id - 0x100).orEmpty().ifEmpty { language }
+                // Standalone VOBs lack the IFO palette. Supply a high contrast fallback.
+                val idx = dvd?.idx ?: "size: 720x$dvdHeight\npalette: " + List(4) { "000000, ffffff, 000000, bbbbbb" }.joinToString(", ")
+                format.setSampleMimeType(MimeTypes.APPLICATION_VOBSUB).setLanguage(lang.ifEmpty { null }).setInitializationData(listOf(idx.toByteArray()))
+            }
+            val text = output.track(id, C.TRACK_TYPE_TEXT)
+            text.format(format.build())
+            bitmapTracks[id] = text.bitmapPackets(pgs)
+            tracks[id] = text
+            return
+        }
         // AVI stores MPEGLAYER3WAVEFORMAT fields here, not MP3 codec initialization data.
         if (extra.isNotEmpty() && codec != "mp3") format.setInitializationData(listOf(extra))
         if (video) {
+            if (second == 576) dvdHeight = 576
             if (avi) format.setContainerMimeType(MimeTypes.VIDEO_AVI)
             if (codec == "h263") h263Tracks.add(id)
             format.setSampleMimeType("video/x-lv-$codec").setWidth(first).setHeight(second).setPixelWidthHeightRatio(aspect)
@@ -339,6 +369,7 @@ internal class LegacyVideoExtractor(
     }
 
     private fun sample(id: Int, timeUs: Long, key: Boolean, bytes: ByteArray) {
+        bitmapTracks[id]?.let { return it.append(timeUs, bytes) }
         val track = tracks[id] ?: return
         pendingAvchd[id]?.let { fallback ->
             if (!key) return

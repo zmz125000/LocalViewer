@@ -12,7 +12,7 @@ import java.util.Locale
 import okio.Path.Companion.toPath
 
 internal data class DiscPart(val file: String, val range: DiscExtent)
-internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null) {
+internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null) {
     val label get() = String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
 }
 
@@ -70,6 +70,37 @@ internal fun bluRayTitles(bytes: ByteArray, file: (String) -> List<DiscPart>): L
     }
 }
 
+internal data class DvdSubtitles(val idx: String, val languages: Map<Int, String>)
+
+internal fun dvdSubtitles(b: ByteBuffer, pgc: Int): DvdSubtitles? {
+    if (b.limit() < 0x256) return null
+    val video = b.byte(0x200)
+    val wide = video and 12 == 12
+    val height = if (video and 0x30 == 0x10) 576 else 480
+    val languages = buildMap {
+        repeat(minOf(32, b.word(0x254), (b.limit() - 0x256) / 6)) { index ->
+            val control = pgc + 28 + index * 4
+            if (b.byte(control) and 128 == 0) return@repeat
+            val stream = b.byte(if (wide) control + 1 else control) and 31
+            val lang = 0x258 + index * 6
+            val code = "${b.byte(lang).toChar()}${b.byte(lang + 1).toChar()}"
+            put(stream, code.takeIf { it.all { c -> c in 'a'..'z' } }.orEmpty())
+        }
+    }
+    if (languages.isEmpty()) return null
+    // Each PGC has its own 16-entry studio-range Y, Cr, Cb palette.
+    val palette = (0..15).joinToString(", ") {
+        val pos = pgc + 164 + it * 4
+        val y = (b.byte(pos + 1) - 16) * 298
+        val cr = b.byte(pos + 2) - 128
+        val cb = b.byte(pos + 3) - 128
+        fun channel(delta: Int) = ((y + delta + 128) shr 8).coerceIn(0, 255)
+        val rgb = (channel(409 * cr) shl 16) or (channel(-100 * cb - 208 * cr) shl 8) or channel(516 * cb)
+        rgb.toString(16).padStart(6, '0')
+    }
+    return DvdSubtitles("size: 720x$height\npalette: $palette", languages)
+}
+
 internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<DiscPart>): List<DiscTitle> = buildList {
     require(String(bytes, 0, 12) == "DVDVIDEO-VTS")
     val b = ByteBuffer.wrap(bytes)
@@ -119,11 +150,15 @@ internal fun dvdTitles(prefix: String, bytes: ByteArray, file: (String) -> List<
         val seconds = b.bcd(pgc + 4) * 3600 + b.bcd(pgc + 5) * 60 + b.bcd(pgc + 6)
         val frames = b.byte(pgc + 7) and 63
         val ms = seconds * 1000L + (frames / 16 * 10 + frames % 16) * 1000 / if (b.byte(pgc + 7) >= 192) 30 else 25
-        add(DiscTitle(parts.first().file.substringAfterLast('/'), ms, parts))
+        add(DiscTitle(parts.first().file.substringAfterLast('/'), ms, parts, subtitles = dvdSubtitles(b, pgc)))
     }
 }
 
 private val discExtensions = setOf("mpls", "ifo", "iso")
+
+internal class DiscOpener(val title: DiscTitle, private val open: (String) -> ArchiveByteSource) : () -> ArchiveByteSource {
+    override fun invoke() = DiscStream(title.parts, open)
+}
 
 class DiscPlaylist internal constructor(internal val titles: List<DiscTitle>, private val opener: (String) -> ArchiveByteSource) {
     init {
@@ -141,9 +176,7 @@ class DiscPlaylist internal constructor(internal val titles: List<DiscTitle>, pr
             }
             start until start + title.durationMs
         }
-        val token = StreamDocumentRegistry.register(title.name, mime, title.parts.sumOf { it.range.length }) {
-            DiscStream(title.parts, opener)
-        }
+        val token = StreamDocumentRegistry.register(title.name, mime, title.parts.sumOf { it.range.length }, DiscOpener(title, opener))
         PreparedInternalVideo(token, StreamDocumentProvider.uriFor(token, title.name), title.name, mime, true, clip = clip)
     }
 }
