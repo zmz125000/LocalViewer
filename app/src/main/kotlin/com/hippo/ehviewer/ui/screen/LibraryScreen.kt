@@ -101,7 +101,6 @@ import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.coil.CoverThumb
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.ArchiveCoverCache
@@ -306,7 +305,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val libraryRecentOpen by Settings.libraryRecentOpen.collectAsState()
     val librarySortModePref by Settings.librarySortMode.collectAsState()
     val librarySortMode = LibrarySortMode.fromPref(librarySortModePref)
-    var librarySectionPref by Settings.librarySection.asMutableState()
+    val librarySectionPref by Settings.librarySection.collectAsState()
     val librarySection = LibrarySection.fromPref(librarySectionPref)
     val libraryVideoModePref by Settings.libraryVideoMode.collectAsState()
     val libraryVideoMode = LibraryVideoMode.fromPref(libraryVideoModePref)
@@ -1055,7 +1054,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val switchToMusic by Settings.librarySwitchToMusic.collectAsState()
     TabReselectHandler(LibraryScreenDestination) {
         if (showMusic) {
-            if (switchToMusic) librarySectionPref = LibrarySection.Galleries.prefValue
             showMusic = false
         } else {
             previewAlbum = null

@@ -28,6 +28,18 @@ import org.junit.Test
 
 class HistoryFilterTest {
     @Test
+    fun genericPlaylistAndTrackRowsBelongToMusic() {
+        val music = listOf(
+            item(LOCAL_FILE_TOKEN, "Album", "/music/album.CUE"),
+            item(SMB_FILE_TOKEN, "Mix", "7\u0000music/mix.m3u8"),
+            item(WEBDAV_FILE_TOKEN, "Song", "7\u0000music/song.flac"),
+        )
+        val file = item(LOCAL_FILE_TOKEN, "notes.bin", "/notes.bin")
+        assertEquals(music, filterHistoryFileItems(music + file, HistorySection.Music))
+        assertEquals(listOf(file), filterHistoryFileItems(music + file, HistorySection.File))
+    }
+
+    @Test
     fun uploadResolvesHistoryFilesAndRemoteFolders() = runBlocking {
         for ((kind, tokens) in listOf(
             ExplorerWindows.Kind.Smb to listOf(SMB_BROWSE_TOKEN, SMB_FOLDER_TOKEN, SMB_ARCHIVE_TOKEN, SMB_FILE_TOKEN),

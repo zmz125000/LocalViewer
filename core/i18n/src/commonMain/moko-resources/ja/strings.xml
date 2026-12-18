@@ -83,6 +83,7 @@
     <string name="usb_drive_connected">%1$s を接続しました</string>
     <string name="usb_drive_open">開く</string>
     <string name="browse_menu_hide_from_history">履歴に表示しない</string>
+    <string name="browse_history_locked">履歴をロックしました。新しい履歴は保存されません。</string>
     <string name="browse_galleries">ギャラリー</string>
     <string name="browse_photos">写真</string>
     <string name="browse_favorites">お気に入り</string>
@@ -1032,7 +1033,10 @@
     <string name="pref_reader_hide_fab">フローティングアクションボタンを非表示</string>
     <string name="pref_reader_hide_top_bar">トップバーを非表示</string>
     <string name="pref_show_reader_seekbar">ページジャンプシークバーを表示</string>
-    <string name="pref_double_tap_to_zoom">ダブルタップで拡大</string>
+    <string name="pref_double_tap_actions">ダブルタップの動作</string>
+    <string name="pref_double_tap_zoom">ズーム</string>
+    <string name="pref_double_tap_gallery">次のギャラリー</string>
+    <string name="pref_fast_tap">シングルタップに即時反応</string>
     <string name="pref_auto_rotate_to_fit">画面に合わせて自動回転</string>
     <string name="pref_auto_rotate_to_fit_summary">画像の長辺を画面の長辺に合わせる</string>
     <string name="pref_auto_rotate_clockwise">自動回転を時計回り（オフ：反時計回り）</string>
@@ -1385,6 +1389,9 @@
     <string name="http_share_access_always">常に許可</string>
     <string name="settings_privacy_clear_http_share_access">HTTP 共有のアクセス許可をクリア</string>
     <string name="http_share_access_cleared">HTTP 共有のアクセス許可をクリアしました</string>
+    <string name="settings_media3_smart_history">Media3 スマート履歴</string>
+    <string name="media3_history_folder">同じフォルダ</string>
+    <string name="media3_history_tree">同じフォルダツリー</string>
     <string name="settings_media3_frame_grab">Media3 フレーム保存</string>
     <string name="settings_media3_frame_grab_off">オフ</string>
     <string name="settings_media3_frame_grab_on">オン</string>

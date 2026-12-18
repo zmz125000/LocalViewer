@@ -4,10 +4,10 @@ import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
 import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.HistoryListingMode
 import com.hippo.ehviewer.library.LocalHistory
+import com.hippo.ehviewer.ui.music.isMusicHistoryItem
 
 /** History file/gallery filter ([Settings.historySection]). Directory pins are not filtered. */
 enum class HistorySection(val prefValue: Int, val label: Int) {
@@ -117,7 +117,7 @@ fun <T : GalleryInfo> filterHistoryFileItems(
 }
 
 private fun historyFileType(info: GalleryInfo, mode: HistoryListingMode): HistorySection = when {
-    info.category == HISTORY_FILE_CATEGORY_MUSIC -> HistorySection.Music
+    info.isMusicHistoryItem() -> HistorySection.Music
     LocalHistory.isHistoryVideo(info) -> HistorySection.Video
     LocalHistory.matchesHistorySection(info, documents = true, listingMode = mode) -> HistorySection.Documents
     LocalHistory.isGallery(info) || LocalHistory.isHistoryGalleryEbook(info) -> HistorySection.Gallery

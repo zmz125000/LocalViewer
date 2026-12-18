@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.ProgressInfo
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.EhDB
+import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
@@ -35,6 +36,14 @@ internal fun MusicTrack.folderTarget(): LocalHistoryTarget = when (val location 
 
 private const val EMBEDDED_ART = "music:prefer-embedded-art"
 private const val MULTI_FILE_CUE = "music:multi-file-cue"
+
+// Generic file opens can save a playlist without the player's album category.
+internal fun GalleryInfo.isMusicHistoryItem(): Boolean {
+    if (category == HISTORY_FILE_CATEGORY_MUSIC) return true
+    if (LocalHistory.kindLabelKey(this) != LocalHistory.KindLabel.File) return false
+    val name = LocalHistory.fileNameOfHistory(this)
+    return isMusic(name) || isPlaylist(name)
+}
 
 internal fun GalleryInfo.musicDiscBadge(): Boolean? {
     val name = LocalHistory.fileNameOfHistory(this)

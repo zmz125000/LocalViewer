@@ -26,10 +26,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,8 @@ import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.ui.main.SquareGridMode
+import com.hippo.ehviewer.ui.showBriefToast
+import kotlinx.coroutines.launch
 
 /** Folder-view UI sort field ([Settings.browseSortMode]). Separate from [LibrarySortMode]. */
 enum class BrowseSortMode(val prefValue: Int) {
@@ -298,6 +302,7 @@ internal fun BrowseViewModeMenu(
     onEphemeralLayout: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val toastScope = rememberCoroutineScope()
     val globalLayout by Settings.listMode.collectAsState()
     val layoutMatch = rememberBrowseLayoutMatch(folder, skipAncestorKeys)
     val listMode = layoutMatch?.effective ?: globalLayout
@@ -515,13 +520,10 @@ internal fun BrowseViewModeMenu(
             )
             // Tap shows or hides Recent and does not change the lock.
             // Long-press sets the default for a newly opened folder: lock = full list, tick = preview rows.
-            ContentModeItem(
+            LockableMenuItem(
                 label = stringResource(R.string.library_sort_last_open),
-                mark = when {
-                    !browseRecentOpen -> ModeMark.None
-                    browseRecentExpanded -> ModeMark.Lock
-                    else -> ModeMark.Tick
-                },
+                checked = browseRecentOpen,
+                locked = browseRecentExpanded,
                 onClick = { browseRecentOpen = !browseRecentOpen },
                 onToggleLock = {
                     if (!browseRecentOpen || !browseRecentExpanded) {
@@ -535,15 +537,19 @@ internal fun BrowseViewModeMenu(
             // Tap: hide this folder's tree from the History screen, still record it.
             // Long-press: lock, do not record. Long-press again returns to hide-but-record.
             if (historyFolder != null) {
-                ContentModeItem(
+                val context = LocalContext.current
+                LockableMenuItem(
                     label = stringResource(R.string.browse_menu_hide_from_history),
-                    mark = when (historyHideMode) {
-                        HistoryHideMode.Off -> ModeMark.None
-                        HistoryHideMode.Hide -> ModeMark.Tick
-                        HistoryHideMode.NoRecord -> ModeMark.Lock
-                    },
+                    checked = historyHideMode != HistoryHideMode.Off,
+                    locked = historyHideMode == HistoryHideMode.NoRecord,
                     onClick = { HistoryHidePersist.tap(historyFolder) },
-                    onToggleLock = { HistoryHidePersist.longPress(historyFolder) },
+                    onToggleLock = {
+                        val locking = HistoryHidePersist.effective(historyFolder) != HistoryHideMode.NoRecord
+                        HistoryHidePersist.longPress(historyFolder)
+                        if (locking) {
+                            toastScope.launch { context.showBriefToast(context.getString(R.string.browse_history_locked)) }
+                        }
+                    },
                 )
             }
             HorizontalDivider()
@@ -615,6 +621,40 @@ internal fun BrowseViewModeMenu(
             FolderToggle(R.string.browse_menu_hidden_files, BrowseHiddenFilesPersist, showHiddenFiles) { filterPreview.hiddenFiles = it }
         }
     }
+}
+
+@Composable
+internal fun LockableMenuItem(
+    label: String,
+    checked: Boolean,
+    locked: Boolean,
+    onClick: () -> Unit,
+    onToggleLock: () -> Unit,
+    onLongClick: () -> Unit = onToggleLock,
+) {
+    // Only offer the open lock while editing this row in the current menu.
+    var touched by remember(label) { mutableStateOf(false) }
+    ContentModeItem(
+        label = label,
+        mark = when {
+            !checked -> ModeMark.None
+            locked -> ModeMark.Lock
+            touched -> ModeMark.OpenLock
+            else -> ModeMark.Tick
+        },
+        onClick = {
+            touched = true
+            onClick()
+        },
+        onToggleLock = {
+            touched = true
+            onToggleLock()
+        },
+        onLongClick = {
+            touched = true
+            onLongClick()
+        },
+    )
 }
 
 private enum class ModeMark { None, Tick, OpenLock, Lock }
