@@ -58,6 +58,7 @@ import com.hippo.ehviewer.ui.main.FolderPick
 import com.hippo.ehviewer.ui.main.FolderSelectHost
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.GridCoverCaptionColor
+import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.main.toPick
 import com.hippo.ehviewer.ui.player.InternalVideoSource
@@ -808,18 +809,29 @@ internal fun MusicCell(
             },
         )
     } else {
+        val groupedAlbum = open != null
+        val sourceName = if (groupedAlbum) {
+            albumFallback?.takeIf { it.isNotBlank() } ?: when (val source = track.source) {
+                is BrowseCover.Local -> source.path.parent?.name.orEmpty()
+                is BrowseCover.Smb -> source.remoteRelativeFile.substringBeforeLast('/', "").substringAfterLast('/')
+                is BrowseCover.WebDav -> source.remoteRelativeFile.substringBeforeLast('/', "").substringAfterLast('/')
+                else -> ""
+            }
+        } else {
+            track.name
+        }
         BrowseFileRow(
             name = title,
             modifier = modifier,
             onClick = play,
             onLongClick = longClick,
             overflow = actions,
-            fileName = track.name,
-            showFileName = playlistTitle == null && (track.entry == null || (track.playlist != null && !track.playlist.name.endsWith(".cue", true))),
-            durationMs = tags.durationMs,
-            showFileMetadata = open == null,
-            sizeBytes = track.size,
-            lastModifiedMs = track.modified,
+            fileName = sourceName,
+            showFileName = sourceName.isNotBlank() && (track.entry == null || (track.playlist != null && !track.playlist.name.endsWith(".cue", true))),
+            typeLabel = if (groupedAlbum) stringResource(R.string.music_sort_album) else browseFileExtensionLabel(track.name),
+            durationMs = if (groupedAlbum) null else tags.durationMs,
+            sizeBytes = if (groupedAlbum) queue.sumOf { it.size.coerceAtLeast(0L) } else track.size,
+            lastModifiedMs = if (groupedAlbum) queue.maxOfOrNull { it.modified } ?: 0L else track.modified,
             musicDetails = if (open != null || embedded != null) {
                 stringResource(R.string.music_tracks, embedded?.tracks?.size ?: queue.size)
             } else {

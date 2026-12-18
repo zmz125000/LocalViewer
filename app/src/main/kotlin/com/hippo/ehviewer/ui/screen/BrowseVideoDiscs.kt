@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntry
@@ -158,7 +159,24 @@ internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit,
     if (grid) {
         BrowseVideoGridItem(disc.name, play, modifier, onLongClick = browse, overflow = actions)
     } else {
-        BrowseVideoRow(disc.name, play, modifier, onLongClick = browse, overflow = actions)
+        val iso = disc.name.endsWith(".iso", true)
+        val title = when {
+            iso -> disc.name.dropLast(4)
+            disc.name.equals("BDMV", true) -> "Blu-ray"
+            else -> "DVD"
+        }
+        BrowseVideoRow(
+            title,
+            play,
+            modifier,
+            onLongClick = browse,
+            overflow = actions,
+            fileName = disc.name,
+            showFileName = true,
+            typeLabel = if (iso) "ISO" else stringResource(com.ehviewer.core.i18n.R.string.folder),
+            sizeBytes = disc.lookup?.size ?: 0L,
+            lastModifiedMs = disc.lookup?.modified ?: 0L,
+        )
     }
 }
 
