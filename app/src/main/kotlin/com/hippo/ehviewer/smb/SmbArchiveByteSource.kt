@@ -458,16 +458,21 @@ private class KeepOpenSmbFileSource(
                                 }
                                 openAttempts++
                                 if (!isSmbExpectedCloseError(e) || openAttempts >= MAX_OPEN_ATTEMPTS) {
+                                    // Keep a known-size playback source usable after a failed handoff.
+                                    // Fail this batch, then let the next range reopen on the new route.
+                                    val reopen = stickySession && sizeReady.isCompleted &&
+                                        (isSmbReadFailure(e) || e is SmbConnectSuppressedException || isSmbExpectedCloseError(e))
                                     if (!sizeReady.isCompleted) sizeReady.completeExceptionally(e)
+                                    if (!reopen) urgent.close(e)
                                     while (true) {
                                         val op = ops.tryReceive().getOrNull() ?: break
                                         op.result.completeExceptionally(e)
                                     }
-                                    urgent.close(e)
                                     while (true) {
                                         val op = urgent.tryReceive().getOrNull() ?: break
                                         op.result.completeExceptionally(e)
                                     }
+                                    if (reopen) break
                                     ops.close(e)
                                     demand.close(e)
                                     return@launch

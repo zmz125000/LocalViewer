@@ -7,6 +7,7 @@ import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseSession
+import com.hippo.ehviewer.library.PlaybackHandoff
 import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.RemoteFileStat
 import com.hippo.ehviewer.library.RemoteRangeNotSupportedException
@@ -65,6 +66,7 @@ import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -507,6 +509,7 @@ object WebDavClient {
     }
 
     private val lastPathChangeMs = AtomicLong(0L)
+    private val playbackRoute = AtomicLong(0L)
 
     private val trustAllManager = object : X509TrustManager {
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
@@ -687,11 +690,17 @@ object WebDavClient {
     fun onNetworkPathChanged(reason: String) {
         val now = System.currentTimeMillis()
         val prev = lastPathChangeMs.getAndSet(now)
+        // close() alone lets active requests wait on the old socket until timeout.
+        val old = synchronized(this) {
+            playbackRoute.incrementAndGet()
+            stickyClient.also { stickyClient = null }
+        }
+        old?.cancel()
+        old?.close()
         if (prev != 0L && now - prev < PATH_CHANGE_DEBOUNCE_MS) return
         logcat { "WebDavClient: network path changed ($reason) — reset browse + sticky clients" }
         connections.invalidate()
         resetClient()
-        resetStickyClient()
         BrowseSession.invalidateAllWebDavListings()
     }
 
@@ -700,9 +709,16 @@ object WebDavClient {
      * Auth / 4xx-style failures are not retried (they rethrow immediately).
      */
     private suspend fun <T> withTransportRetry(sticky: Boolean = false, block: suspend () -> T): T {
+        if (sticky) PlaybackHandoff.awaitRoute()
+        val route = playbackRoute.get()
         try {
             return block()
         } catch (e: Throwable) {
+            coroutineContext.ensureActive()
+            if (sticky && playbackRoute.get() != route && e !is RemoteRangeNotSupportedException) {
+                PlaybackHandoff.awaitRoute()
+                return block()
+            }
             if (!isRetryableTransport(e)) throw e
             logcat {
                 "WebDavClient: transport error — reset ${if (sticky) "sticky" else "browse"} + one retry: ${e.message}"

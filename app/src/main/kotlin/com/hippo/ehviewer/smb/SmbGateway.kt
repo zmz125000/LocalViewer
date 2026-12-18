@@ -29,6 +29,7 @@ import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.FolderGalleryIndex
 import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.PlaybackHandoff
 import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.RemoteDirectorySlimPlan
 import com.hippo.ehviewer.library.RemoteFileStat
@@ -3686,6 +3687,7 @@ object SmbGateway {
         block: (file: com.hierynomus.smbj.share.File, size: Long) -> T,
         onShare: (DiskShare) -> Unit = {},
     ): T {
+        PlaybackHandoff.awaitRoute()
         val host = endpointHost(source)
         ensureHostNotCoolingDown(host, source.port)
         val loc = resolveLocation(source, relativeFilePath)
@@ -3710,6 +3712,7 @@ object SmbGateway {
                 logcat { "SmbGateway: sticky reuse failed, reconnect: ${e.message}" }
                 invalidateSticky(reused.share)
                 coroutineContext.ensureActive()
+                PlaybackHandoff.awaitRoute()
                 if (!mayReplaceForeignSticky(source, host, loc.share, videoPlayEpoch)) {
                     throw SmbStickyMovedException()
                 }
@@ -3825,6 +3828,7 @@ object SmbGateway {
             )
             val dead = ArrayList<ReusableSticky>()
             val previous = synchronized(reusableStickyLock) {
+                if (connection !in stickyConnections) throw java.net.SocketException("SMB route changed during open")
                 val gone = reusableStickies.filter { !stickyStillUp(it) }
                 if (gone.isNotEmpty()) reusableStickies.removeAll(gone.toSet())
                 dead.addAll(gone)
@@ -3924,22 +3928,23 @@ object SmbGateway {
      * on the next demand read.
      */
     fun dropStickySessions(reason: String) {
-        val reused = synchronized(reusableStickyLock) {
-            reusableStickies.toList().also { reusableStickies.clear() }
+        val (reused, connections) = synchronized(reusableStickyLock) {
+            val old = reusableStickies.toList()
+            reusableStickies.clear()
+            val sockets = stickyConnections.toSet()
+            stickyConnections.removeAll(sockets)
+            videoStickies.removeIf { it.connection in sockets }
+            old to sockets
         }
-        val list = stickyConnections.toList()
-        if (list.isEmpty() && reused.isEmpty()) return
-        list.forEach { stickyConnections.remove(it) }
-        videoStickies.clear()
-        logcat { "SmbGateway: drop sticky sessions ($reason) count=${list.size}" }
-        gatewayScope.launch {
-            reused.forEach { sticky ->
-                runCatching { sticky.share.close() }
-                runCatching { sticky.session.close() }
-                runCatching { sticky.client.close() }
-            }
-            list.forEach { conn ->
-                runCatching { conn.close() }
+        if (connections.isEmpty() && reused.isEmpty()) return
+        logcat { "SmbGateway: drop sticky sessions ($reason) count=${connections.size}" }
+        // LOGOFF and TREE_DISCONNECT can wait for the full SMB timeout on a lost route.
+        // Force-disconnect first, then wake outstanding SMB requests on each socket.
+        connections.forEach { connection ->
+            gatewayScope.launch {
+                runCatching { connection.close(true) }
+                runCatching { connection.handleError(java.net.SocketException("SMB route closed: $reason")) }
+                reused.firstOrNull { it.connection === connection }?.let { runCatching { it.client.close() } }
             }
         }
     }
@@ -4820,13 +4825,11 @@ internal fun planSmbNetworkPathChange(
     hasBrowseWork: Boolean,
     hasStickyWork: Boolean,
 ): SmbNetworkPathPlan {
-    if (debounced) {
-        return SmbNetworkPathPlan(clearCircuits = true, dropSticky = false, dropBrowse = false)
-    }
+    // A second callback may be the new Wi-Fi replacing a short-lived cellular route.
     return SmbNetworkPathPlan(
         clearCircuits = true,
         dropSticky = hasStickyWork,
-        dropBrowse = hasBrowseWork,
+        dropBrowse = hasBrowseWork && !debounced,
     )
 }
 
