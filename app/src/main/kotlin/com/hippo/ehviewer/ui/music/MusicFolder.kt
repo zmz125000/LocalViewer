@@ -710,7 +710,7 @@ internal fun MusicCell(
                         return@launch
                     }
                 }
-                Toast.makeText(context, R.string.music_invalid_playlist, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (track.isDisc) R.string.video_disc_error else R.string.music_invalid_playlist, Toast.LENGTH_SHORT).show()
             } else if (mode == null) {
                 openPlaylist?.invoke(album)
             } else if (mode == MusicOpenMode.PlayAlbum) {

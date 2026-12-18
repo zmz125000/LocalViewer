@@ -1245,15 +1245,16 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     var scanningDiscs by remember(folderId) { mutableStateOf(false) }
     val scannedDiscs = rememberVideoDiscs(
         remember(displayEntries, folderId, manualHiddenKeys, contentMode) {
-            if (contentMode == BrowseContentMode.Video) displayEntries.withManualHidden(folderId, manualHiddenKeys) else emptyList()
+            displayEntries.withManualHidden(folderId, manualHiddenKeys)
         },
-        contentMode == BrowseContentMode.Video && virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
+        contentMode,
+        virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
         showHiddenFiles,
         onScanning = { scanningDiscs = it },
     ) { entry ->
-        com.hippo.ehviewer.ui.player.InternalVideoSource.Smb(sourceId, joinRemoteArchivePath(relativeDir, "", entry.name))
+        com.hippo.ehviewer.ui.player.InternalVideoSource.Smb(sourceId, joinRemoteArchivePath(relativeDir, "", requireNotNull(entry.pathInFolder())))
     }
-    val discs = scannedDiscs.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
+    val discs = scannedDiscs.videos.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
     val discNames = discs.mapTo(mutableSetOf()) { it.name }
     var openedDisc by remember(folderId, virtual, contentMode) { mutableStateOf<com.hippo.ehviewer.ui.player.VideoDisc?>(null) }
     val disc = openedDisc
@@ -2783,10 +2784,10 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
                         val browseSortAscending by Settings.browseSortAscending.collectAsState()
                         val autoMode = effectiveContentMode == BrowseContentMode.Auto
-                        val sections = remember(filteredEntries, effectiveContentMode, discNames) {
+                        val sections = remember(filteredEntries, effectiveContentMode, contentMode, discNames) {
                             val rows = when {
                                 discNames.isEmpty() -> filteredEntries
-                                effectiveContentMode == BrowseContentMode.Folder -> emptyList()
+                                effectiveContentMode == BrowseContentMode.Folder && contentMode == BrowseContentMode.Video -> emptyList()
                                 else -> filteredEntries.filterNot { it.inDisc(discNames) }
                             }
                             rows.toRemoteBrowseSections(effectiveContentMode)
@@ -2885,7 +2886,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         val music = rememberMusicFolder(
                             onScanning = { scanningMusic = it },
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
-                            files = files,
+                            files = files.filter { scannedDiscs.allowMusic(it) },
                             fileListing = effectiveContentMode == BrowseContentMode.Folder,
                             musicMode = effectiveContentMode == BrowseContentMode.Music,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,

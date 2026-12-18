@@ -43,6 +43,7 @@ private fun ByteArray.little() = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_EN
 internal class DiscImage(private val source: ArchiveByteSource) {
     private val files = mutableMapOf<String, MutableList<DiscExtent>>()
     private var remainingEntries = 32768
+    private var remainingExtensions = 4096
     private fun sector(n: Long) = source.discBytes(n * 2048, 2048).little()
     private fun directory(path: String) = path in setOf("BDMV", "BDMV/PLAYLIST", "BDMV/STREAM", "VIDEO_TS")
     private fun child(parent: String, name: String) = if (parent.isEmpty()) name.uppercase() else "$parent/${name.uppercase()}"
@@ -134,10 +135,29 @@ internal class DiscImage(private val source: ArchiveByteSource) {
             else -> error("Unsupported UDF allocation")
         }
         return buildList {
-            for (i in start until end step stride) {
-                val length = fe.getInt(i)
-                require(length in 0..0x3fffffff)
-                addAll(address(fe.u32(i + 4), if (stride == 8) map else fe.u16(i + 8), length.toLong()))
+            // Interleaved Blu-ray streams can chain many allocation extent descriptors.
+            var descriptor = fe
+            var i = start
+            var limit = end
+            while (i < limit) {
+                require(i + stride <= limit)
+                val length = descriptor.getInt(i)
+                val target = address(descriptor.u32(i + 4), if (stride == 8) map else descriptor.u16(i + 8), (length and 0x3fffffff).toLong())
+                when (length ushr 30) {
+                    0 -> {
+                        addAll(target)
+                        i += stride
+                    }
+                    3 -> {
+                        require(--remainingExtensions >= 0)
+                        descriptor = sector(target.first().offset / 2048)
+                        require(descriptor.u16(0) == 258)
+                        i = 24
+                        limit = i + descriptor.getInt(20)
+                        require(limit in i..2048)
+                    }
+                    else -> throw IllegalArgumentException("Unrecorded UDF extent")
+                }
             }
         }.sliceDisc(0, size)
     }
@@ -148,7 +168,12 @@ internal class DiscImage(private val source: ArchiveByteSource) {
         val data = ByteBuffer.allocate(size.toInt()).order(ByteOrder.LITTLE_ENDIAN)
         for (part in parts) data.put(source.discBytes(part.offset, part.length.toInt()))
         var i = 0
-        while (i + 38 <= data.limit() && data.u16(i) == 257) {
+        while (i + 38 <= data.limit()) {
+            if (data.u16(i) == 0) {
+                i = (i / 2048 + 1) * 2048
+                continue
+            }
+            if (data.u16(i) != 257) break
             require(--remainingEntries >= 0)
             val length = data.get(i + 19).toInt() and 255
             val start = i + 38 + data.u16(i + 36)
@@ -157,7 +182,13 @@ internal class DiscImage(private val source: ArchiveByteSource) {
                 val encoding = if (data.get(start).toInt() == 16) Charsets.UTF_16BE else Charsets.ISO_8859_1
                 val path = child(parent, String(data.array(), start + 1, length - 1, encoding))
                 if (directory(path) || path.endsWith(".IFO") || path.endsWith(".VOB") || path.endsWith(".MPLS") || path.endsWith(".M2TS")) {
-                    val partsForEntry = entry(data.u32(i + 24), data.u16(i + 28))
+                    val partsForEntry = try {
+                        entry(data.u32(i + 24), data.u16(i + 28))
+                    } catch (_: IllegalArgumentException) {
+                        // A damaged clip must not invalidate the remaining playlists.
+                        i = (start + length + 3) and -4
+                        continue
+                    }
                     if (flags and 2 == 0) {
                         files[path] = partsForEntry.toMutableList()
                     } else if (directory(path)) {

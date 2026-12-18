@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseVisibility
@@ -31,7 +32,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun BrowseVisibility.pathInFolder(): String? = when (this) {
+internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
     is BrowseEntry.Directory -> relativeName
     is BrowseEntry.RegularFile -> relativeName
     is BrowseEntry.VideoFile -> relativeName
@@ -41,30 +42,38 @@ private fun BrowseVisibility.pathInFolder(): String? = when (this) {
     else -> null
 }
 
-internal fun BrowseVisibility.inDisc(names: Set<String>) = pathInFolder()?.substringBefore('/') in names
+internal fun BrowseVisibility.inDisc(names: Set<String>) = pathInFolder()?.let { it in names || it.substringBefore('/') in names } == true
+
+internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet()) {
+    fun allowMusic(entry: BrowseVisibility): Boolean {
+        val path = entry.pathInFolder() ?: return true
+        return !path.endsWith(".iso", true) || path in sacds
+    }
+}
 
 @Composable
 internal fun <T : BrowseVisibility> rememberVideoDiscs(
     entries: List<T>,
+    mode: BrowseContentMode,
     enabled: Boolean,
     showHidden: Boolean,
     onScanning: (Boolean) -> Unit,
     source: (T) -> InternalVideoSource,
-): List<VideoDisc> {
-    if (!enabled) return emptyList()
-    val candidates = remember(entries, showHidden) {
+): ScannedDiscs {
+    if (!enabled || mode == BrowseContentMode.Galleries || mode == BrowseContentMode.Document) return ScannedDiscs()
+    val candidates = remember(entries, showHidden, mode) {
         entries.filter {
             val name = it.pathInFolder() ?: return@filter false
-            if ('/' in name || (!showHidden && it.isHidden)) return@filter false
+            if (!showHidden && it.isHidden) return@filter false
             when (it) {
-                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> name.equals("BDMV", true) || name.equals("VIDEO_TS", true)
+                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> mode == BrowseContentMode.Video && (name.equals("BDMV", true) || name.equals("VIDEO_TS", true))
                 else -> name.endsWith(".iso", true)
             }
         }
     }
-    if (candidates.isEmpty()) return emptyList()
+    if (candidates.isEmpty()) return ScannedDiscs()
     val roots = candidates.map(source)
-    var discs by remember(roots, candidates) { mutableStateOf(emptyList<VideoDisc>()) }
+    var discs by remember(roots, candidates) { mutableStateOf(ScannedDiscs()) }
     LaunchedEffect(roots, candidates) {
         val progress = MusicScanProgress(100, R.string.video_scanning_discs)
         val scans = listOf(progress)
@@ -76,10 +85,11 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
         }
         try {
             for ((index, root) in roots.withIndex()) {
+                var sacd = false
                 val disc = withContext(Dispatchers.IO) {
                     var done = 0
                     try {
-                        root.scanDisc { count ->
+                        root.scanDisc(onSacd = { sacd = true }) { count ->
                             ensureActive()
                             progress.completed.value = (index * 100 + done++ * 100 / count) / roots.size
                         }
@@ -88,7 +98,9 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         null
                     }
                 }
-                if (disc != null) discs = discs + disc.copy(hidden = candidates[index].isHidden)
+                val path = requireNotNull(candidates[index].pathInFolder())
+                if (sacd) discs = discs.copy(sacds = discs.sacds + path)
+                if (disc != null) discs = discs.copy(videos = discs.videos + disc.copy(hidden = candidates[index].isHidden, name = path))
                 progress.completed.value = (index + 1) * 100 / roots.size
             }
         } finally {

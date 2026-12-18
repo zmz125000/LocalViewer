@@ -15,9 +15,9 @@ internal data class VideoDisc(
     val programs: List<DiscProgram>,
     private val sources: Map<String, InternalVideoSource>,
     val hidden: Boolean = false,
+    val name: String = root.displayName,
 ) {
     val feature = programs.maxBy { it.featureLength }
-    val name = root.displayName
     fun source(program: DiscProgram) = sources[program.name] ?: root
     fun playlist(program: DiscProgram) = DiscPlaylist(program.titles) { path ->
         (sources[path] ?: root).discTrack().open(sticky = true, readahead = false)
@@ -36,10 +36,17 @@ private suspend fun InternalVideoSource.files(): Map<String, Long> = when (this)
     is InternalVideoSource.WebDav -> WebDavGateway.listChildFiles(requireNotNull(WebDavRepository.load(sourceId)), WebDavPasswordStore.get(sourceId), remotePath).associate { it.name to it.size }
 }
 
-internal suspend fun InternalVideoSource.scanDisc(step: (Int) -> Unit): VideoDisc? {
+internal suspend fun InternalVideoSource.scanDisc(onSacd: () -> Unit = {}, step: (Int) -> Unit): VideoDisc? {
     val sources = mutableMapOf<String, InternalVideoSource>()
     val programs = if (displayName.endsWith(".iso", true)) {
-        discTrack().open(readahead = false).use { imagePrograms(it, step) }
+        discTrack().open(readahead = false).use {
+            val toc = 510L * 2048
+            if (it.size >= toc + 8 && String(it.discBytes(toc, 8)) == "SACDMTOC") {
+                onSacd()
+                return null
+            }
+            imagePrograms(it, step)
+        }
     } else {
         val bd = displayName.equals("BDMV", true)
         suspend fun folder(name: String): Pair<InternalVideoSource, Map<String, Long>> {

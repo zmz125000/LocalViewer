@@ -17,7 +17,7 @@ internal data class DiscPart(val file: String, val range: DiscExtent)
 internal data class VideoSpan(val offset: Long, val length: Long, val durationMs: Long, val clipStartMs: Long? = null)
 
 internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList()) {
-    val label get() = String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
+    val label get() = if (durationMs <= 0) name else String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
 }
 
 internal class DiscStream(private val parts: List<DiscPart>, private val open: (String) -> ArchiveByteSource) : ArchiveByteSource {
@@ -242,7 +242,7 @@ internal fun InternalVideoSource.readPlaylist(): DiscPlaylist {
     val root = discTrack()
     fun relative(path: String) = root.copy(name = path.substringAfterLast('/'), source = requireNotNull(root.resolveSong(path)))
     if (displayName.endsWith(".iso", true)) {
-        val titles = root.open().use { readDiscImage(it) }
+        val titles = root.open(readahead = false).use { readDiscImage(it) }
         return DiscPlaylist(titles) { root.open(sticky = true, readahead = false) }
     }
     fun bytes(track: MusicTrack) = track.open().use { it.discBytes(0, Math.toIntExact(it.size)) }
@@ -303,7 +303,16 @@ internal fun imagePrograms(source: ArchiveByteSource, step: (Int) -> Unit = {}):
     }
     val bd = files.keys.filter { it.startsWith("BDMV/PLAYLIST/") && it.endsWith(".MPLS") }
     val paths = bd.ifEmpty { files.keys.filter { it.startsWith("VIDEO_TS/VTS_") && it.endsWith("_0.IFO") } }
-    return discPrograms(paths, step, ::bytes) { parts(if (bd.isEmpty()) "VIDEO_TS/$it" else "BDMV/STREAM/$it") }
+    val programs = discPrograms(paths, step, ::bytes) { parts(if (bd.isEmpty()) "VIDEO_TS/$it" else "BDMV/STREAM/$it") }
+    if (programs.isNotEmpty()) return programs
+    // Incomplete BDMV exports can retain playable streams without usable MPLS files.
+    return files.keys.filter { it.startsWith("BDMV/STREAM/") && it.endsWith(".M2TS") }
+        .sortedByDescending { files.getValue(it).sumOf { extent -> extent.length } }
+        .mapNotNull { path ->
+            val name = path.substringAfterLast('/')
+            val ranges = parts(path).filter { it.range.length > 0 }
+            if (ranges.isEmpty()) null else DiscProgram(name, listOf(DiscTitle(name, 0, ranges)))
+        }
 }
 
 internal fun discPrograms(

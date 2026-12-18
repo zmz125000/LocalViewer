@@ -9,6 +9,53 @@ import org.junit.Test
 
 class DiscPlaylistTest {
     @Test
+    fun readsChainedBluRayStreamWithoutPlaylist() {
+        val image = ByteBuffer.allocate(600 * 2048).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        fun sector(n: Int) = image.slice(n * 2048, 2048).order(image.order())
+        sector(256).putShort(2).putInt(16, 6144).putInt(20, 257)
+        sector(257).putShort(5).putInt(188, 300)
+        sector(258).putShort(6).putInt(212, 2048).putInt(268, 2).putShort(256, 1)
+            .put(441, 6).put(451, "*UDF Metadata Partition".toByteArray()).putInt(486, 1)
+        sector(259).putShort(8)
+        sector(301).putShort(266).putLong(56, 20480).putInt(212, 8).putInt(216, 20480).putInt(220, 10)
+        sector(310).putShort(256).putInt(404, 1).putShort(408, 1)
+        fun directory(block: Int, name: String) {
+            sector(block).putShort(266).putLong(56, 2048).putInt(212, 8).putInt(216, 2048).putInt(220, block - 309)
+            sector(block + 1).putShort(257).put(18, if (name.endsWith("M2TS")) 0 else 2)
+                .put(19, (name.length + 1).toByte()).putInt(24, block - 308).putShort(28, 1).put(38, 8).put(39, name.toByteArray())
+        }
+        directory(311, "BDMV")
+        directory(313, "STREAM")
+        directory(315, "00001.M2TS")
+        sector(317).putShort(266).putShort(34, 1).putLong(56, 4096).putInt(212, 32)
+            .putInt(216, 2048).putInt(220, 40).putInt(232, 2048 or (3 shl 30)).putInt(236, 50)
+        sector(350).putShort(258).putInt(20, 16).putInt(24, 2048).putInt(28, 60)
+        val file = File.createTempFile("bdmv", ".iso")
+        try {
+            file.writeBytes(image.array())
+            val title = FileArchiveByteSource(file).use { readDiscImage(it).single() }
+            assertEquals("00001.M2TS", title.name)
+            assertEquals(listOf(340L, 360L), title.parts.map { it.range.offset / 2048 })
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun sacdDoesNotEnterVideoScanner() = runBlocking {
+        val file = File.createTempFile("sacd", ".iso")
+        try {
+            file.writeBytes(ByteArray(510 * 2048) + "SACDMTOC".toByteArray())
+            var recognized = false
+            val disc = InternalVideoSource.Local(file.path).scanDisc(onSacd = { recognized = true }) {}
+            assertEquals(null, disc)
+            assertEquals(true, recognized)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun folderScanKeepsSeparatePlaylistsAndIgnoresBrokenEntries() = runBlocking {
         val parent = kotlin.io.path.createTempDirectory().toFile()
         try {
