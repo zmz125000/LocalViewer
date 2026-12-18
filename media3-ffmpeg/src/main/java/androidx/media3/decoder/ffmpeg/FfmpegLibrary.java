@@ -129,6 +129,8 @@ public final class FfmpegLibrary {
         return "wmalossless";
       case "audio/x-lv-vorbis":
         return "vorbis";
+      case "audio/x-lv-pcm_bluray":
+        return "pcm_bluray";
       case "audio/x-lv-pcm_dvd":
         return "pcm_dvd";
       case "audio/x-lv-mp2":

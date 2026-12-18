@@ -1329,7 +1329,7 @@ fun classifyRemoteListingWithPeeks(
                 }
                 val sHasVideo = peek.any {
                     !it.isDirectory && !it.name.startsWith('.') &&
-                        !isProtectedSystemName(it.name) && isBrowseVideoEntry(it.name, it.mimeType)
+                        !isProtectedSystemName(it.name) && (it.name.endsWith(".iso", true) || isBrowseVideoEntry(it.name, it.mimeType))
                 }
                 // Exclude sample/ so 1 real leaf + sample still promotes; sample never grand-peeked.
                 val leaves = peek.filter { it.isDirectory && isPromotableLeafDirName(it.name) }
@@ -1876,7 +1876,7 @@ fun classifyRemoteListingWithPeeks(
                     lastModifiedMs = e.lastModifiedMs,
                     hidden = e.hidden || isDotHiddenName(e.name),
                 )
-            isBrowseVideoEntry(e.name, e.mimeType) ->
+            e.name.endsWith(".iso", true) || isBrowseVideoEntry(e.name, e.mimeType) ->
                 videos += BrowseEntryRemote.VideoFile(
                     name = e.name,
                     size = e.size,
@@ -2165,6 +2165,7 @@ private fun classifyRemoteChild(
 ): RemoteChildKind {
     val imageNames = ArrayList<String>()
     val videoFileNames = ArrayList<String>()
+    var hasDiscImage = false
     var sawSubdir = false
     var sawArchive = false
     var sawDocument = false
@@ -2186,15 +2187,18 @@ private fun classifyRemoteChild(
                 // Zip-as-dir: the archive is a folder that may hold documents.
                 if (zipAsDir && isZipArchiveFileName(e.name)) sawDocument = true
             }
+            // Keep the directory reachable until the disc scanner distinguishes SACD
+            // from video. Never promote an unverified ISO as a loose movie.
+            e.name.endsWith(".iso", true) -> hasDiscImage = true
             isBrowseVideoEntry(e.name, e.mimeType) -> videoFileNames += e.name
             isBrowseDocumentFileName(e.name) -> sawDocument = true
         }
     }
 
     // Sample leaf folders never contribute video tags (preview packs stay out of Video mode).
-    val sawVideo = videoFileNames.isNotEmpty() && !isSampleDirName(dirName)
+    val sawVideo = (hasDiscImage || videoFileNames.isNotEmpty()) && !isSampleDirName(dirName)
     if (sawVideo) videoFileNames.sortWith { a, b -> naturalCompare(a, b) }
-    val videos = if (sawVideo) videoFileNames.toList() else emptyList()
+    val videos = if (sawVideo && !hasDiscImage) videoFileNames.toList() else emptyList()
 
     val gallery = if (imageNames.isNotEmpty()) {
         // Reader page list is natural-sorted here — cover = page 0, not first-meet.

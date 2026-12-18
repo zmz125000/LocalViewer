@@ -284,7 +284,7 @@ internal fun MusicTrack.resolvePlaylist(siblings: List<MusicTrack>, entries: Lis
     return MusicAlbum(title, tracks.map { it.copy(playlist = playlist) })
 }
 
-private fun MusicTrack.resolveSong(path: String): BrowseCover? {
+internal fun MusicTrack.resolveSong(path: String): BrowseCover? {
     fun remote(current: String): String? {
         val parent = current.substringBeforeLast('/', "")
         val joined = if (path.startsWith('/') || parent.isEmpty()) path else "$parent/$path"

@@ -7,6 +7,28 @@ import org.junit.Test
 
 class DirectoryListingVideoTagTest {
     @Test
+    fun isoIsVideoCandidateAndKeepsParentNavigable() {
+        val entries = classifyRemoteListingWithPeeks(
+            "Movies",
+            listOf(RemoteChild("Film", true), RemoteChild("Second.ISO", false)),
+            mapOf("Film" to listOf(RemoteChild("First.iso", false))),
+        )
+        val video = entries.filterRemoteByContentMode(BrowseContentMode.Video, false)
+        assertTrue(video.filterIsInstance<BrowseEntryRemote.Directory>().single().hasVideo)
+        assertEquals("Second.ISO", video.filterIsInstance<BrowseEntryRemote.VideoFile>().single().fileName)
+    }
+
+    @Test
+    fun explicitFilterCanStayEmptyWhileInitialModeFallsBack() {
+        val entries = listOf(BrowseEntryRemote.RegularFile("readme.txt"))
+        val initial = entries.filterRemoteByContentModeWithFolderFallback(BrowseContentMode.Video, false)
+        assertEquals(BrowseContentMode.Folder, initial.effectiveMode)
+        val chosen = entries.filterRemoteByContentModeWithFolderFallback(BrowseContentMode.Video, false, allowFolderFallback = false)
+        assertEquals(BrowseContentMode.Video, chosen.effectiveMode)
+        assertTrue(chosen.entries.isEmpty())
+    }
+
+    @Test
     fun deepFolder_isVideoNavigableLikeGallery() {
         // Library/Shows/Season1/Episode1/… — grand peek only sees another directory.
         val entries = classifyRemoteListingWithPeeks(

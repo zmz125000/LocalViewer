@@ -9,11 +9,13 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** Lightweight playlist entry. Stream tokens are created when the item is selected. */
+@kotlinx.serialization.Serializable
 sealed interface InternalVideoSource {
     val displayName: String
     val mimeType: String get() = mimeTypeForFileName(displayName)
     val identity: String
 
+    @kotlinx.serialization.Serializable
     data class Local(val path: String) : InternalVideoSource {
         override val displayName: String
             get() = ZipPaths.memberLeafName(path)
@@ -21,12 +23,14 @@ sealed interface InternalVideoSource {
         override val identity: String get() = "local:$path"
     }
 
+    @kotlinx.serialization.Serializable
     data class Smb(val sourceId: Long, val remotePath: String) : InternalVideoSource {
         override val displayName: String
             get() = remotePath.substringAfterLast('/').substringAfterLast('\\')
         override val identity: String get() = "smb:$sourceId:$remotePath"
     }
 
+    @kotlinx.serialization.Serializable
     data class WebDav(val sourceId: Long, val remotePath: String) : InternalVideoSource {
         override val displayName: String
             get() = remotePath.substringAfterLast('/').substringAfterLast('\\')
@@ -62,6 +66,7 @@ data class PreparedInternalVideo(
     val mimeType: String,
     val network: Boolean,
     val subtitleTokens: List<String> = emptyList(),
+    val clip: LongRange? = null,
 )
 
 object InternalVideoPlaylistRegistry {
@@ -69,6 +74,7 @@ object InternalVideoPlaylistRegistry {
         val id: String,
         val items: List<InternalVideoSource>,
         val discoverSiblings: Boolean = false,
+        internal val disc: DiscPlaylist? = null,
     )
 
     data class Created(
@@ -77,6 +83,12 @@ object InternalVideoPlaylistRegistry {
     )
 
     private val sessions = ConcurrentHashMap<String, Session>()
+
+    internal fun createDisc(current: InternalVideoSource, disc: DiscPlaylist): Created {
+        val session = Session(UUID.randomUUID().toString(), disc.streamSources ?: List(disc.titles.size) { current }, disc = disc)
+        sessions[session.id] = session
+        return Created(session, disc.initialIndex)
+    }
 
     fun create(
         current: InternalVideoSource,

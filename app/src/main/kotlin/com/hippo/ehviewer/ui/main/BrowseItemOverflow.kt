@@ -41,16 +41,22 @@ import com.hippo.ehviewer.image.hdr.isHdrExportFileName
 import com.hippo.ehviewer.image.hdr.visibleForSources
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseManualHidePersist
+import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.FileRemovalAction
 import com.hippo.ehviewer.library.canOpenAsText
 import com.hippo.ehviewer.shortcuts.FolderHomeShortcut
 import com.hippo.ehviewer.shortcuts.FolderShortcutTarget
 import com.hippo.ehviewer.ui.LocalSnackBarHostState
 import com.hippo.ehviewer.ui.OpenFileExternally
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.PlaylistMenuItems
 import com.hippo.ehviewer.ui.music.PlaylistSource
+import com.hippo.ehviewer.ui.music.loadPlaylist
+import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.player.discTrack
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 enum class BrowseOverflowKind {
@@ -96,6 +102,7 @@ data class BrowseOverflowActions(
     val playlistSource: PlaylistSource? = null,
     val musicOnly: Boolean = false,
     val onPlay: (() -> Unit)? = null,
+    val onPlayDisc: (() -> Unit)? = null,
     val onExternalPlayer: (() -> Unit)? = null,
     val onCopyUrl: (() -> Unit)? = null,
     val onOpenInBrowser: (() -> Unit)? = null,
@@ -333,11 +340,45 @@ fun BrowseItemOverflowButton(
                     },
                 )
             }
+            val iso = actions.uploadSource?.takeIf { !actions.selectFolder && it.path.endsWith(".iso", true) }
+            if (iso != null) {
+                val player = LocalMusicPlayer.current
+                val source = when (iso.kind) {
+                    ExplorerWindows.Kind.Local -> InternalVideoSource.Local(iso.path)
+                    ExplorerWindows.Kind.Smb -> InternalVideoSource.Smb(iso.sourceId, iso.path)
+                    ExplorerWindows.Kind.WebDav -> InternalVideoSource.WebDav(iso.sourceId, iso.path)
+                }
+                fun playIso(dsd: Boolean) {
+                    expanded = false
+                    if (!dsd && actions.onPlayDisc != null) {
+                        actions.onPlayDisc.invoke()
+                        return
+                    }
+                    scope.launch {
+                        try {
+                            if (dsd) {
+                                val album = withIOContext { source.discTrack().loadPlaylist(emptyList()) }
+                                player.playFromBrowser(album.tracks, 0, resumeAlbum = true)
+                            } else {
+                                OpenFileExternally.launchInternalVideo(context, source, emptyList(), source.displayName, source.mimeType)
+                                OpenFileExternally.scheduleRecordVideoPlaybackHistory(source)
+                            }
+                        } catch (_: Exception) {
+                            ensureActive()
+                            Toast.makeText(context, AppR.string.video_disc_error, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                DropdownMenuItem(text = { Text(stringResource(AppR.string.iso_play_dsd)) }, onClick = { playIso(true) })
+                DropdownMenuItem(text = { Text(stringResource(AppR.string.iso_play_dvd)) }, onClick = { playIso(false) })
+            }
             if (actions.onAddAlbum != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.browse_play)) },
-                    onClick = { run(actions.onPlay) },
-                )
+                if (iso == null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.browse_play)) },
+                        onClick = { run(actions.onPlay) },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(AppR.string.music_add_album)) },
                     onClick = { run(actions.onAddAlbum) },
