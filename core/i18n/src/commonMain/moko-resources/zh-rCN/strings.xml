@@ -76,6 +76,7 @@
     <string name="usb_drive_connected">已连接 %1$s</string>
     <string name="usb_drive_open">打开</string>
     <string name="browse_menu_hide_from_history">从历史中隐藏</string>
+    <string name="browse_history_locked">历史记录已锁定，不再保存新记录。</string>
     <string name="browse_galleries">图库</string>
     <string name="browse_photos">照片</string>
     <string name="browse_favorites">收藏</string>

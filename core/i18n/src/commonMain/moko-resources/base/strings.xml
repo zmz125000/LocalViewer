@@ -80,6 +80,7 @@
     <string name="usb_drive_connected">%1$s connected</string>
     <string name="usb_drive_open">Open</string>
     <string name="browse_menu_hide_from_history">Hide from history</string>
+    <string name="browse_history_locked">History locked. New records won’t be saved.</string>
     <string name="browse_galleries">Galleries</string>
     <string name="browse_photos">Photos</string>
     <string name="browse_favorites">Favorites</string>

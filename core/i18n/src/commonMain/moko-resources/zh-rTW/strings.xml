@@ -80,6 +80,7 @@
     <string name="usb_drive_connected">已連接 %1$s</string>
     <string name="usb_drive_open">開啟</string>
     <string name="browse_menu_hide_from_history">從歷史中隱藏</string>
+    <string name="browse_history_locked">歷史紀錄已鎖定，不再儲存新紀錄。</string>
     <string name="browse_galleries">圖庫</string>
     <string name="browse_photos">相片</string>
     <string name="browse_favorites">收藏</string>

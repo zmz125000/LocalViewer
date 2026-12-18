@@ -83,6 +83,7 @@
     <string name="usb_drive_connected">%1$s を接続しました</string>
     <string name="usb_drive_open">開く</string>
     <string name="browse_menu_hide_from_history">履歴に表示しない</string>
+    <string name="browse_history_locked">履歴をロックしました。新しい履歴は保存されません。</string>
     <string name="browse_galleries">ギャラリー</string>
     <string name="browse_photos">写真</string>
     <string name="browse_favorites">お気に入り</string>
