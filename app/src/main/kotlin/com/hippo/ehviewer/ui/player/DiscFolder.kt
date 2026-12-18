@@ -10,14 +10,16 @@ import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import okio.Path.Companion.toPath
 
+@kotlinx.serialization.Serializable
 internal data class VideoDisc(
     val root: InternalVideoSource,
     val programs: List<DiscProgram>,
     private val sources: Map<String, InternalVideoSource>,
     val hidden: Boolean = false,
     val name: String = root.displayName,
+    @kotlinx.serialization.Transient val lookup: DiscLookup? = null,
 ) {
-    val feature = programs.maxBy { it.featureLength }
+    val feature get() = programs.maxBy { it.featureLength }
     fun source(program: DiscProgram) = sources[program.name] ?: root
     fun playlist(program: DiscProgram) = DiscPlaylist(program.titles) { path ->
         (sources[path] ?: root).discTrack().open(sticky = true, readahead = false)
@@ -40,8 +42,7 @@ internal suspend fun InternalVideoSource.scanDisc(onSacd: () -> Unit = {}, step:
     val sources = mutableMapOf<String, InternalVideoSource>()
     val programs = if (displayName.endsWith(".iso", true)) {
         discTrack().open(readahead = false).use {
-            val toc = 510L * 2048
-            if (it.size >= toc + 8 && String(it.discBytes(toc, 8)) == "SACDMTOC") {
+            if (it.isSacdImage()) {
                 onSacd()
                 return null
             }

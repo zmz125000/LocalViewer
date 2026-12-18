@@ -1366,6 +1366,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         remember(displayEntries, folderId, manualHiddenKeys, contentMode) {
             displayEntries.withManualHidden(folderId, manualHiddenKeys)
         },
+        stack.lastOrNull()?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("local", it.rootId, it.relativePath) },
         contentMode,
         virtual == BrowseVirtualKind.None && listedPath == currentPath && stack.lastOrNull()?.isZipBrowse == false,
         showHiddenFiles,
@@ -3656,6 +3657,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             discs = discs,
+                            discOverflow = { item ->
+                                fileOverflow((item.root as com.hippo.ehviewer.ui.player.InternalVideoSource.Local).path.toPath(), item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                            },
                             openDisc = { openedDisc = it },
                             albumPicks = ::picksFor,
                             directories = dirs,

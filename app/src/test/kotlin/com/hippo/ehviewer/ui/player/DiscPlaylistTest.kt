@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.ui.player
 
+import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.FileArchiveByteSource
+import com.hippo.ehviewer.library.FolderIndexDisk
 import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.runBlocking
@@ -33,6 +35,7 @@ class DiscPlaylistTest {
         val file = File.createTempFile("bdmv", ".iso")
         try {
             file.writeBytes(image.array())
+            assertEquals(true, FileArchiveByteSource(file).use { DiscImage(it).hasVideoRoot() })
             val title = FileArchiveByteSource(file).use { readDiscImage(it).single() }
             assertEquals("00001.M2TS", title.name)
             assertEquals(listOf(340L, 360L), title.parts.map { it.range.offset / 2048 })
@@ -75,6 +78,17 @@ class DiscPlaylistTest {
             }
             val disc = requireNotNull(InternalVideoSource.Local(root.path).scanDisc {})
             assertEquals(listOf("00001.mpls · 0:00:02", "00000.mpls · 0:00:03"), disc.programs.map { it.label })
+            val disk = FolderIndexDisk(parent.resolve("index"))
+            val saved = IndexedDisc(disc.root.identity, 0, root.lastModified(), false, disc)
+            disk.writeDisc("Movie/BDMV", saved)
+            root.deleteRecursively()
+            val reopened = FolderIndexDisk(disk.sourceDir)
+            assertEquals(saved, reopened.readDisc("Movie/BDMV"))
+            reopened.writeListing("Movie/BDMV/PLAYLIST", emptyList())
+            assertEquals(null, reopened.readDisc("Movie/BDMV"))
+            reopened.writeDisc("Movie/BDMV", saved)
+            reopened.removeUnder("Movie/BDMV")
+            assertEquals(null, reopened.readDisc("Movie/BDMV"))
             assertEquals("00001.mpls", disc.source(disc.feature).displayName)
             assertEquals(3, disc.playlist(disc.programs.last()).titles.size)
         } finally {
@@ -165,6 +179,17 @@ class DiscPlaylistTest {
         val temp = File.createTempFile("feature", ".iso")
         try {
             temp.writeBytes(image.array())
+            FileArchiveByteSource(temp).use { file ->
+                val reads = mutableListOf<Long>()
+                val counted = object : ArchiveByteSource by file {
+                    override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int {
+                        reads.add(offset / 2048)
+                        return file.readAt(offset, buf, off, len)
+                    }
+                }
+                assertEquals(true, DiscImage(counted).hasVideoRoot())
+                assertEquals(listOf(16L, 17L), reads)
+            }
             val program = FileArchiveByteSource(temp).use { imagePrograms(it) }.single()
             assertEquals("00800.MPLS · 0:00:02", program.label)
             val title = FileArchiveByteSource(temp).use { readDiscImage(it) }.single()

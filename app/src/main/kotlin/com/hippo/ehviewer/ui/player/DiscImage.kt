@@ -4,6 +4,7 @@ import com.hippo.ehviewer.library.ArchiveByteSource
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+@kotlinx.serialization.Serializable
 internal data class DiscExtent(val offset: Long, val length: Long)
 
 internal fun ArchiveByteSource.discBytes(offset: Long, length: Int): ByteArray {
@@ -41,6 +42,16 @@ private fun ByteArray.little() = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_EN
 
 // Optical discs use 2048-byte logical sectors. Only visit the title directories.
 internal class DiscImage(private val source: ArchiveByteSource) {
+    private var rootOnly = false
+    private var videoRoot = false
+
+    // Classification must never descend into STREAM or read a playlist.
+    fun hasVideoRoot(): Boolean {
+        rootOnly = true
+        index()
+        return videoRoot
+    }
+
     private val files = mutableMapOf<String, MutableList<DiscExtent>>()
     private var remainingEntries = 32768
     private var remainingExtensions = 4096
@@ -49,10 +60,11 @@ internal class DiscImage(private val source: ArchiveByteSource) {
     private fun child(parent: String, name: String) = if (parent.isEmpty()) name.uppercase() else "$parent/${name.uppercase()}"
 
     fun index(): Map<String, List<DiscExtent>> {
-        if (source.size > 257 * 2048 && sector(256).u16(0) == 2) {
-            runCatching { udf() }.onFailure { files.clear() }
+        if (source.size >= 257 * 2048) {
+            val anchor = sector(256)
+            if (anchor.u16(0) == 2) runCatching { udf(anchor) }.onFailure { files.clear() }
         }
-        if (files.isEmpty()) {
+        if (files.isEmpty() && !videoRoot) {
             val pvd = (16L..31L).asSequence().map(::sector).first { it.get(0).toInt() == 1 && String(it.array(), 1, 5) == "CD001" }
             iso("", pvd.u32(158), pvd.u32(166))
         }
@@ -75,7 +87,13 @@ internal class DiscImage(private val source: ArchiveByteSource) {
             val lba = data.u32(i + 2)
             val bytes = data.u32(i + 10)
             if (data.get(i + 25).toInt() and 2 != 0) {
-                if (directory(path)) iso(path, lba, bytes)
+                if (directory(path)) {
+                    if (rootOnly) {
+                        videoRoot = true
+                        return
+                    }
+                    iso(path, lba, bytes)
+                }
             } else {
                 files.getOrPut(path) { mutableListOf() }.add(DiscExtent(lba * 2048, bytes))
             }
@@ -91,11 +109,13 @@ internal class DiscImage(private val source: ArchiveByteSource) {
         else -> error("Unsupported UDF partition")
     }
 
-    private fun udf() {
-        val anchor = sector(256)
+    private fun udf(anchor: ByteBuffer) {
         var logical: ByteBuffer? = null
-        for (i in 0 until minOf(anchor.u32(16) / 2048, 128L)) {
-            val descriptor = sector(anchor.u32(20) + i)
+        // One range request for the adjacent volume descriptors on network sources.
+        val count = minOf(anchor.u32(16) / 2048, 128L).toInt()
+        val sequence = source.discBytes(anchor.u32(20) * 2048, count * 2048)
+        for (i in 0 until count) {
+            val descriptor = sequence.copyOfRange(i * 2048, (i + 1) * 2048).little()
             when (descriptor.u16(0)) {
                 5 -> partition = descriptor.u32(188)
                 6 -> logical = descriptor
@@ -181,7 +201,11 @@ internal class DiscImage(private val source: ArchiveByteSource) {
             if (length > 1 && flags and 12 == 0) {
                 val encoding = if (data.get(start).toInt() == 16) Charsets.UTF_16BE else Charsets.ISO_8859_1
                 val path = child(parent, String(data.array(), start + 1, length - 1, encoding))
-                if (directory(path) || path.endsWith(".IFO") || path.endsWith(".VOB") || path.endsWith(".MPLS") || path.endsWith(".M2TS")) {
+                if (rootOnly && flags and 2 != 0 && directory(path)) {
+                    videoRoot = true
+                    return
+                }
+                if (!rootOnly && (directory(path) || path.endsWith(".IFO") || path.endsWith(".VOB") || path.endsWith(".MPLS") || path.endsWith(".M2TS"))) {
                     val partsForEntry = try {
                         entry(data.u32(i + 24), data.u16(i + 28))
                     } catch (_: IllegalArgumentException) {

@@ -9,11 +9,13 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** Lightweight playlist entry. Stream tokens are created when the item is selected. */
+@kotlinx.serialization.Serializable
 sealed interface InternalVideoSource {
     val displayName: String
     val mimeType: String get() = mimeTypeForFileName(displayName)
     val identity: String
 
+    @kotlinx.serialization.Serializable
     data class Local(val path: String) : InternalVideoSource {
         override val displayName: String
             get() = ZipPaths.memberLeafName(path)
@@ -21,12 +23,14 @@ sealed interface InternalVideoSource {
         override val identity: String get() = "local:$path"
     }
 
+    @kotlinx.serialization.Serializable
     data class Smb(val sourceId: Long, val remotePath: String) : InternalVideoSource {
         override val displayName: String
             get() = remotePath.substringAfterLast('/').substringAfterLast('\\')
         override val identity: String get() = "smb:$sourceId:$remotePath"
     }
 
+    @kotlinx.serialization.Serializable
     data class WebDav(val sourceId: Long, val remotePath: String) : InternalVideoSource {
         override val displayName: String
             get() = remotePath.substringAfterLast('/').substringAfterLast('\\')

@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.library
 
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.ui.player.IndexedDisc
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -42,6 +43,12 @@ internal class FolderIndexDisk(val sourceDir: File) {
         if (tags.isEmpty()) file.delete() else encodeFile(file, tags)
     }
 
+    private fun discFile(path: String) = File(listingFile(sourceDir, path).path + ".disc")
+
+    fun readDisc(path: String): IndexedDisc? = decodeFile<IndexedDisc>(discFile(path))
+
+    fun writeDisc(path: String, disc: IndexedDisc) = encodeFile(discFile(path), disc)
+
     private fun groupsFile(dir: String) = File(musicFile(dir).path + ".groups")
 
     fun readGroups(dir: String): IndexedGroups? = decodeFile<IndexedGroups>(groupsFile(dir))
@@ -74,6 +81,17 @@ internal class FolderIndexDisk(val sourceDir: File) {
             entries = compactListingEntries(entries).map(FolderIndexEntryFile::fromRemote),
         )
         if (!encodeFile(file, dto)) return false
+        // A slim scan inside a disc can see a replacement even if its parent
+        // directory timestamp stayed unchanged.
+        val leaf = key.substringAfterLast('/')
+        val parent = key.substringBeforeLast('/', "")
+        if (leaf.equals("BDMV", true) || leaf.equals("VIDEO_TS", true)) {
+            discFile(key).delete()
+        } else if (parent.substringAfterLast('/').equals("BDMV", true) &&
+            (leaf.equals("STREAM", true) || leaf.equals("PLAYLIST", true))
+        ) {
+            discFile(parent).delete()
+        }
         if (musicFile(key).isFile) {
             val tags = readMusic(key)
             if (tags.retainCurrentMusic(entries)) writeMusic(key, tags)
@@ -91,6 +109,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         listingFile(sourceDir, prefix).delete()
         musicFile(prefix).delete()
         groupsFile(prefix).delete()
+        discFile(prefix).delete()
         val subtree = listingSubtree(sourceDir, prefix)
         if (subtree.isDirectory) subtree.deleteRecursively()
     }

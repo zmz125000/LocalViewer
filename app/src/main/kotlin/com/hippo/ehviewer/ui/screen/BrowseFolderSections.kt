@@ -37,6 +37,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     galleries: List<T>,
     videos: List<T>,
     discs: List<com.hippo.ehviewer.ui.player.VideoDisc>,
+    discOverflow: (com.hippo.ehviewer.ui.player.VideoDisc) -> com.hippo.ehviewer.ui.main.BrowseOverflowActions,
     openDisc: (com.hippo.ehviewer.ui.player.VideoDisc) -> Unit,
     documents: List<T>,
     collapsed: Set<BrowseFolderSection>,
@@ -84,7 +85,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     fun videosSection() {
         if (videos.isEmpty() && discs.isEmpty()) return
         if (!header(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos)) return
-        items(discs, key = { "disc-${it.root.identity}" }) { DiscCell(it, grid, openDisc) }
+        items(discs, key = { "disc-${it.root.identity}" }) { DiscCell(it, grid, openDisc, if (it.name.endsWith(".iso", true)) discOverflow(it) else null) }
         items(videos, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
     }
 

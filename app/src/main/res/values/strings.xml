@@ -37,6 +37,8 @@
     <string name="music_saved">Saved to Music</string>
     <string name="music_artists">Artists</string>
     <string name="video_scanning_discs">Scanning video discs · %1$d%%</string>
+    <string name="iso_play_dsd">Play (DSD)</string>
+    <string name="iso_play_dvd">Play (DVD)</string>
     <string name="video_disc_error">Could not open disc playlist</string>
     <string name="music_reading_tags">Reading music tags · %1$d/%2$d</string>
     <string name="music_playlists">Playlists</string>

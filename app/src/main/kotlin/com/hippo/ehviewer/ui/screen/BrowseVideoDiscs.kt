@@ -17,15 +17,18 @@ import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseVisibility
+import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.ui.OpenFileExternally
+import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.music.MusicScanProgress
+import com.hippo.ehviewer.ui.player.DiscLookup
 import com.hippo.ehviewer.ui.player.DiscProgram
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.VideoDisc
-import com.hippo.ehviewer.ui.player.scanDisc
+import com.hippo.ehviewer.ui.player.resolve
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -54,6 +57,7 @@ internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val 
 @Composable
 internal fun <T : BrowseVisibility> rememberVideoDiscs(
     entries: List<T>,
+    folder: MusicFolderKey?,
     mode: BrowseContentMode,
     enabled: Boolean,
     showHidden: Boolean,
@@ -66,15 +70,15 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             val name = it.pathInFolder() ?: return@filter false
             if (!showHidden && it.isHidden) return@filter false
             when (it) {
-                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> mode == BrowseContentMode.Video && (name.equals("BDMV", true) || name.equals("VIDEO_TS", true))
+                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> mode != BrowseContentMode.Music && (name.equals("BDMV", true) || name.equals("VIDEO_TS", true))
                 else -> name.endsWith(".iso", true)
             }
         }
     }
     if (candidates.isEmpty()) return ScannedDiscs()
     val roots = candidates.map(source)
-    var discs by remember(roots, candidates) { mutableStateOf(ScannedDiscs()) }
-    LaunchedEffect(roots, candidates) {
+    var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs()) }
+    LaunchedEffect(roots, candidates, folder, mode) {
         val progress = MusicScanProgress(100, R.string.video_scanning_discs)
         val scans = listOf(progress)
         val indicator = launch {
@@ -85,11 +89,17 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
         }
         try {
             for ((index, root) in roots.withIndex()) {
-                var sacd = false
-                val disc = withContext(Dispatchers.IO) {
+                val entry = candidates[index]
+                val path = requireNotNull(entry.pathInFolder())
+                val lookup = when (entry) {
+                    is BrowseEntry -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
+                    is BrowseEntryRemote -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
+                    else -> continue
+                }
+                val result = withContext(Dispatchers.IO) {
                     var done = 0
                     try {
-                        root.scanDisc(onSacd = { sacd = true }) { count ->
+                        lookup.read(root, false) { count ->
                             ensureActive()
                             progress.completed.value = (index * 100 + done++ * 100 / count) / roots.size
                         }
@@ -98,9 +108,12 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         null
                     }
                 }
-                val path = requireNotNull(candidates[index].pathInFolder())
-                if (sacd) discs = discs.copy(sacds = discs.sacds + path)
-                if (disc != null) discs = discs.copy(videos = discs.videos + disc.copy(hidden = candidates[index].isHidden, name = path))
+                if (result?.sacd == true) {
+                    discs = discs.copy(sacds = discs.sacds + path)
+                } else if (result != null && mode != BrowseContentMode.Music) {
+                    val disc = result.video ?: VideoDisc(root, emptyList(), emptyMap(), lookup = lookup)
+                    discs = discs.copy(videos = discs.videos + disc.copy(hidden = entry.isHidden, name = path, lookup = lookup))
+                }
                 progress.completed.value = (index + 1) * 100 / roots.size
             }
         } finally {
@@ -113,14 +126,20 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
 }
 
 @Composable
-private fun VideoDisc.play(program: DiscProgram): () -> Unit {
+private fun VideoDisc.play(program: DiscProgram? = null, open: ((VideoDisc) -> Unit)? = null): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     return {
         scope.launch {
-            val video = source(program)
             try {
-                OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, playlist(program))
+                val loaded = resolve()
+                if (open != null) {
+                    open(loaded)
+                    return@launch
+                }
+                val selected = program ?: loaded.feature
+                val video = loaded.source(selected)
+                OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, loaded.playlist(selected))
                 OpenFileExternally.scheduleRecordVideoPlaybackHistory(video)
             } catch (_: Exception) {
                 ensureActive()
@@ -131,13 +150,15 @@ private fun VideoDisc.play(program: DiscProgram): () -> Unit {
 }
 
 @Composable
-internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit) {
-    val play = disc.play(disc.feature)
+internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit, overflow: BrowseOverflowActions?) {
+    val play = disc.play()
+    val browse = disc.play(open = open)
+    val actions = overflow?.copy(onPlayDisc = play)
     val modifier = Modifier.hiddenBadge(disc.hidden, grid)
     if (grid) {
-        BrowseVideoGridItem(disc.name, play, modifier, onLongClick = { open(disc) })
+        BrowseVideoGridItem(disc.name, play, modifier, onLongClick = browse, overflow = actions)
     } else {
-        BrowseVideoRow(disc.name, play, modifier, onLongClick = { open(disc) })
+        BrowseVideoRow(disc.name, play, modifier, onLongClick = browse, overflow = actions)
     }
 }
 

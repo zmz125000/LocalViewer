@@ -1247,6 +1247,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         remember(displayEntries, folderId, manualHiddenKeys, contentMode) {
             displayEntries.withManualHidden(folderId, manualHiddenKeys)
         },
+        com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
         contentMode,
         virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
         showHiddenFiles,
@@ -3336,6 +3337,9 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             discs = discs,
+                            discOverflow = { item ->
+                                fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                            },
                             openDisc = { openedDisc = it },
                             albumPicks = ::picksFor,
                             directories = dirs,

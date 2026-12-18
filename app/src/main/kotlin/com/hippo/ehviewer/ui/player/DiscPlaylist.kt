@@ -11,11 +11,14 @@ import java.nio.ByteBuffer
 import java.util.Locale
 import okio.Path.Companion.toPath
 
+@kotlinx.serialization.Serializable
 internal data class DiscPart(val file: String, val range: DiscExtent)
 
 // Byte ranges are relative to DiscStream, even when a cell crosses VOBs or ISO extents.
+@kotlinx.serialization.Serializable
 internal data class VideoSpan(val offset: Long, val length: Long, val durationMs: Long, val clipStartMs: Long? = null)
 
+@kotlinx.serialization.Serializable
 internal data class DiscTitle(val name: String, val durationMs: Long, val parts: List<DiscPart>, val inTicks: Long? = null, val subtitles: DvdSubtitles? = null, val spans: List<VideoSpan> = emptyList()) {
     val label get() = if (durationMs <= 0) name else String.format(Locale.ROOT, "%s · %d:%02d:%02d", name, durationMs / 3600000, durationMs / 60000 % 60, durationMs / 1000 % 60)
 }
@@ -74,6 +77,7 @@ internal fun bluRayTitles(bytes: ByteArray, file: (String) -> List<DiscPart>): L
     }
 }
 
+@kotlinx.serialization.Serializable
 internal data class DvdSubtitles(val idx: String, val languages: Map<Int, String>)
 
 internal fun dvdSubtitles(b: ByteBuffer, pgc: Int): DvdSubtitles? {
@@ -277,7 +281,9 @@ private fun dvdSets(data: ByteArray): List<String> {
     return List(b.word(table).coerceAtMost(99)) { b.byte(table + 8 + 12 * it + 6) }.distinct().map { "VTS_${it.toString().padStart(2, '0')}" }
 }
 
+@kotlinx.serialization.Serializable
 internal data class DiscProgram(val name: String, val titles: List<DiscTitle>) {
+    @kotlinx.serialization.Transient
     val featureLength = titles.distinctBy { it.name }.sumOf { it.durationMs }
     val label get() = titles.first().copy(name = name, durationMs = titles.sumOf { it.durationMs }).label
 }
