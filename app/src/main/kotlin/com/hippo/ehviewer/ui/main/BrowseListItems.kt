@@ -1460,6 +1460,7 @@ fun BrowseVideoGridItem(
     /** Long-press → open in external app; defaults to [onClick]. */
     onLongClick: (() -> Unit)? = null,
     overflow: BrowseOverflowActions? = null,
+    badge: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     BrowseGridCell(
         name = name,
@@ -1474,6 +1475,7 @@ fun BrowseVideoGridItem(
                 BrowseGridPlaceholderIconSize,
                 allowRemoteFetch,
             )
+            if (badge != null) Box(Modifier.fillMaxSize(), content = badge)
         },
     )
 }

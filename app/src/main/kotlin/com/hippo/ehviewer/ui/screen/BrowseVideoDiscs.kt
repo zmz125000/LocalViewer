@@ -24,6 +24,7 @@ import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.main.hiddenBadge
+import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.MusicScanProgress
 import com.hippo.ehviewer.ui.player.DiscLookup
 import com.hippo.ehviewer.ui.player.DiscProgram
@@ -156,10 +157,12 @@ internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit,
     val browse = disc.play(open = open)
     val actions = overflow?.copy(onPlayDisc = play)
     val modifier = Modifier.hiddenBadge(disc.hidden, grid)
+    val iso = disc.name.endsWith(".iso", true)
     if (grid) {
-        BrowseVideoGridItem(disc.name, play, modifier, onLongClick = browse, overflow = actions)
+        BrowseVideoGridItem(disc.name, play, modifier, onLongClick = browse, overflow = actions) {
+            MusicCoverBadge(disc = iso)
+        }
     } else {
-        val iso = disc.name.endsWith(".iso", true)
         val title = when {
             iso -> disc.name.dropLast(4)
             disc.name.equals("BDMV", true) -> "Blu-ray"
