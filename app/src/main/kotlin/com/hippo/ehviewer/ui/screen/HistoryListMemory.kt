@@ -19,6 +19,17 @@ internal object HistoryListMemory {
 
     private val scroll = mutableMapOf<Pair<Int, HistorySection>, HistoryScrollPosition>()
 
+    // Shared across filters, independently of the per-section file positions.
+    private val headers = mutableMapOf<Pair<Int, HistoryListingMode>, HistoryHeaderPosition>()
+
+    fun saveHeader(listMode: Int, mode: HistoryListingMode, position: HistoryHeaderPosition) {
+        synchronized(gate) { headers[listMode to mode] = position }
+    }
+
+    fun header(listMode: Int, mode: HistoryListingMode) = synchronized(gate) {
+        headers[listMode to mode] ?: HistoryHeaderPosition()
+    }
+
     fun saveScroll(listMode: Int, section: HistorySection, position: HistoryScrollPosition?) {
         synchronized(gate) {
             val key = listMode to section
@@ -71,9 +82,20 @@ internal object HistoryListMemory {
             sourceRef = emptyList<GalleryInfo>()
             prepared = emptyMap()
             scroll.clear()
+            headers.clear()
         }
     }
 }
+
+internal data class HistoryHeaderPosition(
+    val searchOffset: Int = 0,
+    val folderOffset: Int = 0,
+    val expanded: Boolean = false,
+    val folderIndex: Int = 0,
+    val folderScroll: Int = 0,
+    val filterScroll: Int = 0,
+    val section: HistorySection = HistorySection.All,
+)
 
 // File grid coordinates exclude the independently scrolling header.
 internal data class HistoryScrollPosition(val index: Int, val offset: Int, val limit: Int)

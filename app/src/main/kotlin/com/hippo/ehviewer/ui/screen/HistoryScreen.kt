@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ClearAll
@@ -182,8 +182,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val animateItems by Settings.animateItems.collectAsState()
 
     var searchFocused by rememberSaveable { mutableStateOf(false) }
-    var searchBarOffsetY by remember { mutableIntStateOf(0) }
-    var folderOffset by remember { mutableIntStateOf(0) }
     var folderHeight by remember { mutableIntStateOf(0) }
     // Live filter text from the search field (updates as the user types).
     var keyword by rememberSaveable { mutableStateOf("") }
@@ -196,7 +194,37 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val listingMode = HistoryListingMode.fromPref(historyListingPref)
     val searching = keyword.isNotBlank()
     val omni = listingMode == HistoryListingMode.Omni
-    var temporarySection by rememberSaveable(searching, omni) { mutableStateOf(HistorySection.All) }
+    val listMode by Settings.listMode.collectAsState()
+    val header = remember(listMode, listingMode, searching) {
+        if (searching) HistoryHeaderPosition() else HistoryListMemory.header(listMode, listingMode)
+    }
+    var searchBarOffsetY by remember(listMode, listingMode, searching) { mutableIntStateOf(header.searchOffset) }
+    var folderOffset by remember(listMode, listingMode, searching) { mutableIntStateOf(header.folderOffset) }
+    var directoriesExpanded by remember(listMode, listingMode, searching) { mutableStateOf(header.expanded) }
+    val folderState = remember(listMode, listingMode, searching) {
+        LazyGridState(header.folderIndex, header.folderScroll)
+    }
+    val filterScroll = remember(listMode, listingMode, searching) { ScrollState(header.filterScroll) }
+    var temporarySection by rememberSaveable(searching, omni) { mutableStateOf(header.section) }
+    DisposableEffect(folderState) {
+        onDispose {
+            if (!searching) {
+                HistoryListMemory.saveHeader(
+                    listMode,
+                    listingMode,
+                    HistoryHeaderPosition(
+                        searchOffset = searchBarOffsetY,
+                        folderOffset = folderOffset,
+                        expanded = directoriesExpanded,
+                        folderIndex = folderState.firstVisibleItemIndex,
+                        folderScroll = folderState.firstVisibleItemScrollOffset,
+                        filterScroll = filterScroll.value,
+                        section = temporarySection,
+                    ),
+                )
+            }
+        }
+    }
     val historySection = if (searching || omni) temporarySection else HistorySection.fromPref(historySectionPref)
     val selectSection: (HistorySection) -> Unit = {
         if (searching || omni) temporarySection = it else Settings.historySection.value = it.prefValue
@@ -204,7 +232,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val filterQuery = keyword.trim()
     val pageSize by Settings.historyPageSize.collectAsState()
-    val listMode by Settings.listMode.collectAsState()
     val saved = remember(listMode, historySection, searching) {
         if (searching) null else HistoryListMemory.scroll(listMode, historySection)
     }
@@ -247,16 +274,11 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val allDirectoryItems = snapshot?.directories.orEmpty()
     val historyItems = snapshot?.shownFiles.orEmpty()
 
-    LaunchedEffect(listingMode, listMode) {
-        searchBarOffsetY = 0
-        folderOffset = 0
-    }
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
     val marginH = dimensionResource(id = com.hippo.ehviewer.R.dimen.gallery_list_margin_h)
     val marginV = dimensionResource(id = com.hippo.ehviewer.R.dimen.gallery_list_margin_v)
     val gridColumnCount = GalleryGridDefaults.columnCount()
-    var directoriesExpanded by rememberSaveable { mutableStateOf(false) }
     val listColumnCount = GalleryGridDefaults.listColumnCount()
     val directoryCollapsedLimit = remember(listMode, gridColumnCount, listColumnCount) {
         if (listMode == 0) {
@@ -266,15 +288,16 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         }
     }
     val canExpandDirectories = allDirectoryItems.size > directoryCollapsedLimit
+    fun collapseDirectories() {
+        if (directoriesExpanded) folderState.requestScrollToItem(0)
+        directoriesExpanded = false
+    }
     // Drop expanded state when there is nothing left to expand (filter / fewer pins).
     LaunchedEffect(canExpandDirectories, snapshot != null) {
-        if (snapshot != null && !canExpandDirectories) directoriesExpanded = false
+        if (snapshot != null && !canExpandDirectories) collapseDirectories()
     }
     val directoryItems = remember(allDirectoryItems, directoriesExpanded, directoryCollapsedLimit) {
         if (directoriesExpanded) allDirectoryItems else allDirectoryItems.take(directoryCollapsedLimit)
-    }
-    fun collapseDirectories() {
-        directoriesExpanded = false
     }
     BackHandler(enabled = directoriesExpanded, onBack = ::collapseDirectories)
     // Restore before the first measure, including when returning to the tab from RAM.
@@ -532,6 +555,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                     // Keep the filter row reachable even with thousands of expanded pins.
                     LazyVerticalGrid(
                         columns = columns,
+                        state = folderState,
                         modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
                             val child = measurable.measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight / 2))
                             val y = folderOffset.coerceIn(-child.height, 0)
@@ -580,12 +604,12 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             HistoryDirectorySectionGap(
                                 modifier = Modifier.thenIf(animateItems) { animateItem() },
                                 tappable = canExpandDirectories,
-                                onToggle = { directoriesExpanded = !directoriesExpanded },
+                                onToggle = { if (directoriesExpanded) collapseDirectories() else directoriesExpanded = true },
                             )
                         }
                     }
                 }
-                HistoryFilters(historySection, selectSection, Modifier.padding(horizontal = GalleryGridDefaults.margin()))
+                HistoryFilters(historySection, selectSection, filterScroll, Modifier.padding(horizontal = GalleryGridDefaults.margin()))
             }
             if (filesReady) {
                 // Dispose outgoing item animations even when the new filter is empty.
@@ -713,9 +737,9 @@ private fun HistoryDirectorySectionGap(
 }
 
 @Composable
-private fun HistoryFilters(selected: HistorySection, select: (HistorySection) -> Unit, modifier: Modifier = Modifier) {
+private fun HistoryFilters(selected: HistorySection, select: (HistorySection) -> Unit, scroll: ScrollState, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (section in HistorySection.entries) {
