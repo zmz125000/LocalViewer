@@ -56,8 +56,8 @@ fun ReaderGeneralSetting(
         field = Settings.musicShowInReader.asMutableState(),
     )
     SwitchChoice(
-            title = stringResource(R.string.pref_fast_tap),
-            field = Settings.readerFastTap.asMutableState(),
+        title = stringResource(R.string.pref_fast_tap),
+        field = Settings.readerFastTap.asMutableState(),
     )
     SpinnerChoice(
         title = stringResource(id = R.string.pref_reader_theme),

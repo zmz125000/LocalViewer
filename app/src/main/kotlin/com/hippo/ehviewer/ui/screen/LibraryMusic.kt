@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Loop
@@ -199,11 +199,14 @@ internal suspend fun librarySongs(roots: List<LibraryRootEntity>, hidden: Boolea
                 val files = MediaStoreFs.deviceMusic().groupBy { it.path.parent.toString().removePrefix(DEVICE_MUSIC_PATH).trim('/') }
                 for ((dir, entries) in files) {
                     currentCoroutineContext().ensureActive()
-                    add(dir, entries.mapNotNull {
-                        val relative = "$dir/${it.name}".trimStart('/')
-                        if (!visible(relative) || (!hidden && BrowseManualHidePersist.hasDotHiddenSegment(relative))) return@mapNotNull null
-                        BrowseChild(it.name, false, it.path, it.size, it.lastModifiedMs)
-                    })
+                    add(
+                        dir,
+                        entries.mapNotNull {
+                            val relative = "$dir/${it.name}".trimStart('/')
+                            if (!visible(relative) || (!hidden && BrowseManualHidePersist.hasDotHiddenSegment(relative))) return@mapNotNull null
+                            BrowseChild(it.name, false, it.path, it.size, it.lastModifiedMs)
+                        },
+                    )
                 }
             } else if (!isMediaStoreRootUri(root.treeUri)) {
                 // Read the granted tree even when its image/video listing uses MediaStore.
@@ -227,12 +230,15 @@ internal suspend fun librarySongs(roots: List<LibraryRootEntity>, hidden: Boolea
                         continue
                     }
                     if (!hidden && children.any { it.name.equals(".nomedia", true) }) continue
-                    add(dir, children.filter {
-                        val relative = "$dir/${it.name}".trimStart('/')
-                        if ((!hidden && it.hidden) || !visible(relative)) return@filter false
-                        if (it.isDirectory) pending.add(it.path to relative)
-                        !it.isDirectory
-                    })
+                    add(
+                        dir,
+                        children.filter {
+                            val relative = "$dir/${it.name}".trimStart('/')
+                            if ((!hidden && it.hidden) || !visible(relative)) return@filter false
+                            if (it.isDirectory) pending.add(it.path to relative)
+                            !it.isDirectory
+                        },
+                    )
                 }
             }
         } catch (e: CancellationException) {
@@ -410,11 +416,15 @@ internal fun LibraryMusic(
         if (showRecent && artistId == null) libraryRecentHistory(history, query) else emptyList()
     }
     val opened = remember(lastOpened, history, historyTimeByGid) {
-        if (!lastOpened || historyTimeByGid == null) emptyMap() else buildMap {
-            for (info in history) {
-                val path = (LocalHistory.parse(info) as? LocalHistoryTarget.LocalFile)?.path ?: continue
-                val time = historyTimeByGid[info.gid] ?: continue
-                put(path, maxOf(get(path) ?: 0L, time))
+        if (!lastOpened || historyTimeByGid == null) {
+            emptyMap()
+        } else {
+            buildMap {
+                for (info in history) {
+                    val path = (LocalHistory.parse(info) as? LocalHistoryTarget.LocalFile)?.path ?: continue
+                    val time = historyTimeByGid[info.gid] ?: continue
+                    put(path, maxOf(get(path) ?: 0L, time))
+                }
             }
         }
     }
@@ -570,7 +580,9 @@ private fun LibraryMusicContent(
     val byDate = LibraryMusicSort.resolve(sortPref, groupByAlbum) == LibraryMusicSort.Date
     val entries = remember(index, opened, byDate) { index.entries.pinOpened(opened, byDate) }
     val artists = remember(index, entries, opened, byDate) {
-        if (opened.isEmpty()) index.artists else {
+        if (opened.isEmpty()) {
+            index.artists
+        } else {
             val latest = mutableMapOf<String, Long>()
             for (row in entries) {
                 val artist = row.key.artistId
@@ -592,7 +604,9 @@ private fun LibraryMusicContent(
     }
     val recentExpanded by Settings.libraryMusicRecentExpanded.collectAsState()
     val recentStrip = rememberLibraryStrip(
-        "music-recent", recentExpanded, recent.size,
+        "music-recent",
+        recentExpanded,
+        recent.size,
         browseRecentPreviewLimit(grid, GalleryGridDefaults.columnCount(), GalleryGridDefaults.listColumnCount()),
     )
     BackHandler(enabled = recentStrip.canCollapse) { recentStrip.collapse() }
@@ -643,7 +657,11 @@ private fun LibraryMusicContent(
             items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
                 val info = recent[position]
                 LibraryRecentItem(
-                    info, grid, (if (animateItems) Modifier.animateItem() else Modifier).hiddenBadge(info.gid in hidden, grid), showPages, showProgress,
+                    info,
+                    grid,
+                    (if (animateItems) Modifier.animateItem() else Modifier).hiddenBadge(info.gid in hidden, grid),
+                    showPages,
+                    showProgress,
                     open = { player.loadAlbum(info) },
                     folder = { openRecentFolder(info) },
                 )
@@ -653,7 +671,10 @@ private fun LibraryMusicContent(
             item(key = "music-hdr", span = { GridItemSpan(maxLineSpan) }) {
                 val headerModifier = if (animateItems) Modifier.animateItem() else Modifier
                 LibraryHeader(
-                    header, onHeaderClick, onToggleGrouping, headerModifier.padding(horizontal = inset),
+                    header,
+                    onHeaderClick,
+                    onToggleGrouping,
+                    headerModifier.padding(horizontal = inset),
                     grouped = groupByAlbum,
                     play = { index.play(player, it, visible) },
                     playable = visible.isNotEmpty() && !scanning,
@@ -727,7 +748,12 @@ internal fun LibraryArtistCell(
         BrowseDirectoryGridItem(name, onClick = tap, onLongClick = hold, cover = cover, showFolderThumb = true)
     } else {
         BrowseFolderGalleryRow(
-            name, pageCount = 0, onClick = tap, onLongClick = hold, cover = cover, showPages = false,
+            name,
+            pageCount = 0,
+            onClick = tap,
+            onLongClick = hold,
+            cover = cover,
+            showPages = false,
             typeLabel = stringResource(R.string.music_sort_artist),
         )
     }
@@ -796,7 +822,9 @@ internal fun LibraryHeader(
                         else -> com.ehviewer.core.i18n.R.string.library_photo_all
                     }
                     Icon(
-                        Icons.Default.Loop, stringResource(label), icon,
+                        Icons.Default.Loop,
+                        stringResource(label),
+                        icon,
                         tint = if (grouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

@@ -24,12 +24,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
@@ -79,9 +79,9 @@ import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseSession
+import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.ExternalStorageKind
-import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NavTabWindows
 import com.hippo.ehviewer.library.UsbVolume

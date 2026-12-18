@@ -40,7 +40,9 @@ internal class MatroskaFallbackSeekMap(private val duration: Long) : SeekMap {
                     it.clusterPosition !in 0 until length - segment || it.time !in 0..Long.MAX_VALUE / scaleNs ||
                         it.time * scaleNs / 1000 >= duration
                 }
-            ) continue
+            ) {
+                continue
+            }
             for (cue in cues) record(cue.time * scaleNs / 1000, segment + cue.clusterPosition)
             return
         }

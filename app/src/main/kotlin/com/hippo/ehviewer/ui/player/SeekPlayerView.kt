@@ -868,7 +868,9 @@ class SeekPlayerView @JvmOverloads constructor(
         val current = player ?: return@Runnable
         if (!canStartDrag || !useController || !current.isPlaying ||
             !current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
-        ) return@Runnable
+        ) {
+            return@Runnable
+        }
         val percent = AppSettings.media3HoldSpeedPercent.value
         if (percent <= 0) return@Runnable
         heldSpeed = current.playbackParameters

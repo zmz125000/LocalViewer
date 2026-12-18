@@ -61,7 +61,10 @@ internal fun LibraryTrackEntity.matches(song: LibrarySong): Boolean = rootId == 
 
 private suspend fun LibrarySong.probe(charset: Int): MusicTags {
     val track = MusicTrack(
-        file.name, BrowseCover.Local(file.path), file.size, file.lastModifiedMs,
+        file.name,
+        BrowseCover.Local(file.path),
+        file.size,
+        file.lastModifiedMs,
         cover?.let { name -> file.path.parent?.let { BrowseCover.Local(it / name) } },
         folderKey = folder,
     )
