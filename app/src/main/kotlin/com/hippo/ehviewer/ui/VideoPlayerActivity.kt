@@ -93,12 +93,15 @@ import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
 import com.hippo.ehviewer.ui.player.saveVideoFrame
+import com.hippo.ehviewer.ui.player.shouldResumeVideo
 import com.hippo.ehviewer.ui.player.shouldShowFilenameToast
 import com.hippo.ehviewer.ui.player.siblingTrackChoice
 import com.hippo.ehviewer.ui.player.supportsHdrToneMapping
 import com.hippo.ehviewer.ui.player.updateVideoSubtitleHistory
+import com.hippo.ehviewer.ui.player.videoDurationMinutes
 import com.hippo.ehviewer.ui.player.videoExtractorsFactory
 import com.hippo.ehviewer.ui.player.videoHistory
+import com.hippo.ehviewer.ui.player.videoResumeOptions
 import com.hippo.ehviewer.ui.player.videoTrackKey
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.displayLabel
@@ -576,10 +579,11 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.array.media3_frame_grab_values,
             Settings.media3FrameGrab.value,
         ) { Settings.media3FrameGrab.value = it }
-        choice(
+        val resumeOptions = videoResumeOptions()
+        menuChoice(
             I18nR.string.settings_media3_playback_resume,
-            R.array.media3_playback_resume_entries,
-            R.array.media3_playback_resume_values,
+            resumeOptions.values.toList(),
+            resumeOptions.keys.toIntArray(),
             Settings.media3PlaybackResume.value,
         ) { Settings.media3PlaybackResume.value = it }
         choice(
@@ -591,7 +595,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             Settings.videoScrollToNext.value = it
             playerView?.playlistSwipeMinutes = it
         }
-        val toastModes = intArrayOf(0, -1, 1, 2, 5, 10, 20, 30)
+        val toastModes = intArrayOf(0, -1) + videoDurationMinutes
         val toastLabels = toastModes.map { minutes ->
             when (minutes) {
                 0 -> getString(I18nR.string.pref_keep_screen_on_off)
@@ -1694,8 +1698,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val duration = exo.duration
         val mode = Settings.media3PlaybackResume.value
-        if (duration != C.TIME_UNSET && mode != Settings.MEDIA3_RESUME_OFF &&
-            (mode != Settings.MEDIA3_RESUME_AUTO || duration > RESUME_AUTO_MIN_MS) &&
+        if (shouldResumeVideo(mode, duration) &&
             saved.page.toLong() in 1_000L until (duration - RESUME_END_MARGIN_MS)
         ) {
             exo.seekTo(saved.page.toLong())
@@ -1916,7 +1919,6 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         private const val CONTROLLER_TIMEOUT_MS = 2_800
         private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
-        private const val RESUME_AUTO_MIN_MS = 3 * 60 * 1000L
         private const val RESUME_END_MARGIN_MS = 3_000L
         private const val ACTION_PIP_PLAY_PAUSE = "com.hippo.ehviewer.action.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_PREVIOUS = "com.hippo.ehviewer.action.PIP_PREVIOUS"
