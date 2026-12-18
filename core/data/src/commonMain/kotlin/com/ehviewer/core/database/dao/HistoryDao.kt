@@ -61,16 +61,16 @@ interface HistoryDao {
     @Query(
         """SELECT g.*, h.HIDDEN AS hidden FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
            WHERE g.CATEGORY = :category AND g.TOKEN IN (:tokens)
-           ORDER BY h.TIME DESC, h.GID DESC""",
+           ORDER BY h.TIME DESC, h.GID DESC LIMIT :limit OFFSET :offset""",
     )
-    fun taggedFiles(category: Int, tokens: List<String>): Flow<List<TaggedHistoryRow>>
+    suspend fun taggedFiles(category: Int, tokens: List<String>, limit: Int, offset: Int): List<TaggedHistoryRow>
 
     @Query("SELECT EXISTS(SELECT 1 FROM HISTORY WHERE GID = :gid AND HIDDEN = 1)")
     suspend fun isHidden(gid: Long): Boolean
 
     @Query(
         """SELECT g.* FROM HISTORY h JOIN GALLERIES g USING(GID)
-           WHERE g.TOKEN IN (:folders) ORDER BY h.TIME DESC, h.GID DESC""",
+           WHERE g.TOKEN IN (:folders) ORDER BY h.TIME DESC, h.GID DESC LIMIT 500""",
     )
     fun folderPins(folders: List<String>): Flow<List<GalleryEntity>>
 
