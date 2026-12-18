@@ -1421,4 +1421,7 @@
     <string name="alist_reload">ストレージを再読み込み</string>
     <string name="alist_retry">再試行</string>
     <string name="alist_error">AList の操作に失敗しました</string>
+    <string name="easytier_proxy_mode">プロキシモード</string>
+    <string name="easytier_proxy_starting">EasyTier をプロキシモードで起動中…</string>
+    <string name="easytier_proxy_stopped">EasyTier のプロキシモードを停止しました</string>
 </resources>

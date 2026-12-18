@@ -9,6 +9,7 @@ import com.easytier.jni.EasyTierManager
 import com.easytier.jni.EasyTierVpnService
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.smb.SmbGateway
+import com.hippo.ehviewer.webdav.WebDavClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,7 +99,7 @@ object EasyTierRuntime {
         rebuildManager()
         if (wasRunning) {
             // Config change while running stops the instance; user must start again.
-            notifySmbPathChanged("easytier-config-reinit")
+            notifyPathChanged("easytier-config-reinit")
             _state.update {
                 it.copy(
                     running = false,
@@ -111,7 +112,7 @@ object EasyTierRuntime {
     }
 
     /**
-     * Start EasyTier after VPN permission has been granted.
+     * Start EasyTier after VPN permission has been granted if required.
      * Must not run [System.loadLibrary] on the main thread (StrictMode disk read).
      * @return true if native start succeeded
      */
@@ -122,7 +123,10 @@ object EasyTierRuntime {
         return startOnWorker()
     }
 
-    private fun startOnWorker(): Boolean {
+    private val startLock = Any()
+
+    private fun startOnWorker(): Boolean = synchronized(startLock) {
+        if (manager?.running == true) return true
         val ctx = appContext
         if (ctx == null) {
             _state.update { it.copy(lastError = "not initialized") }
@@ -141,9 +145,10 @@ object EasyTierRuntime {
         rebuildManager()
         val m = manager ?: return false
         val ok = m.start()
+        if (manager !== m) return false
         if (ok) {
             // Virtual routes / TUN just came up — drop half-open SMB sockets on the old path.
-            notifySmbPathChanged("easytier-start")
+            notifyPathChanged("easytier-start")
             publishStatus(m, clearError = true)
         } else {
             val err = EasyTierJNI.getLastError() ?: "start failed"
@@ -161,7 +166,7 @@ object EasyTierRuntime {
     fun stop() {
         manager?.stop(closeVpnService = true)
         manager = null
-        notifySmbPathChanged("easytier-stop")
+        notifyPathChanged("easytier-stop")
         _state.update {
             it.copy(
                 running = false,
@@ -178,12 +183,13 @@ object EasyTierRuntime {
      */
     private fun onSystemVpnLost() {
         val apply = Runnable {
+            if (manager?.config?.proxyMode == true) return@Runnable
             val wasActive = _state.value.connectingOrRunning || _state.value.running
             if (!wasActive && manager == null) return@Runnable
             logcat(TAG, LogPriority.WARN) { "VPN service lost — stopping EasyTier" }
             manager?.stop(closeVpnService = false)
             manager = null
-            notifySmbPathChanged("easytier-vpn-lost")
+            notifyPathChanged("easytier-vpn-lost")
             _state.update {
                 it.copy(
                     running = false,
@@ -221,15 +227,17 @@ object EasyTierRuntime {
         val ctx = appContext ?: return
         val s = store ?: EasyTierConfigStore(ctx).also { store = it }
         manager?.stop(closeVpnService = true)
-        manager = EasyTierManager(ctx, INSTANCE_NAME, s.loadToml(), ::isInteractive) { publishStatus(it) }
+        manager = EasyTierManager(ctx, INSTANCE_NAME, s.loadToml(), s.loadUiState(), ::isInteractive) { publishStatus(it) }
     }
 
     /**
-     * Drop pooled SMB sessions when the EasyTier path appears/disappears.
+     * Drop pooled WebDAV and SMB sessions when the EasyTier path appears/disappears.
      * Complements [com.hippo.ehviewer.EhApplication] VPN ConnectivityManager callbacks
      * (covers app-only TUN timing and explicit start/stop/revoke).
      */
-    private fun notifySmbPathChanged(reason: String) {
+    private fun notifyPathChanged(reason: String) {
+        WebDavClient.resetClient()
+        WebDavClient.resetStickyClient()
         runCatching { SmbGateway.onNetworkPathChanged(reason) }
             .onFailure { logcat(TAG, LogPriority.WARN) { "SMB path notify failed: ${it.message}" } }
     }

@@ -21,6 +21,7 @@ object EasyTierTomlCodec {
             ipv4 = ipv4,
             listeners = extractListAsString(toml, "listeners"),
             peers = extractListAsString(toml, "uri"),
+            proxyMode = extractValue(toml, "no_tun", "false").toBoolean(),
             useSmoltcp = extractValue(toml, "use_smoltcp", "false").toBoolean(),
             latencyFirst = extractValue(toml, "latency_first", "false").toBoolean(),
             disableP2p = extractValue(toml, "disable_p2p", "false").toBoolean(),
@@ -52,6 +53,7 @@ object EasyTierTomlCodec {
             appendTomlPeer(sb, peer)
         }
         sb.append("\n[flags]\n")
+        appendFlagIfNotDefault(sb, "no_tun", config.proxyMode, false)
         appendFlagIfNotDefault(sb, "use_smoltcp", config.useSmoltcp, false)
         appendFlagIfNotDefault(sb, "latency_first", config.latencyFirst, false)
         appendFlagIfNotDefault(sb, "disable_p2p", config.disableP2p, false)

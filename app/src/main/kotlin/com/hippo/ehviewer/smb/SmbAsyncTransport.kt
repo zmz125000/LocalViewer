@@ -12,10 +12,10 @@ import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.transport.TransportLayerFactory
 import com.hierynomus.smbj.transport.tcp.async.AsyncDirectTcpTransport
 import com.hierynomus.smbj.transport.tcp.async.AsyncPacketReader
+import com.hippo.ehviewer.easytier.EasyTierProxy
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import java.io.IOException
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.StandardSocketOptions
 import java.nio.channels.AsynchronousChannelGroup
 import java.nio.channels.AsynchronousSocketChannel
@@ -179,7 +179,7 @@ internal object SmbAsyncTransport {
                 InetAddresses.parseNumericAddress(host)
             } else {
                 val probed = SmbDualStack.open(host, remoteAddress.port, CONNECT_TIMEOUT_MS.toInt()) {
-                    Socket()
+                    EasyTierProxy.socket()
                 }
                 val winner = probed.remoteSocketAddress as InetSocketAddress
                 runCatching { probed.close() }
@@ -187,9 +187,15 @@ internal object SmbAsyncTransport {
             }
             val channel = socketChannel(inner)
                 ?: throw TransportException("async transport has no socketChannel")
-            val future = channel.connect(InetSocketAddress(targetAddress, remoteAddress.port))
+            val target = InetSocketAddress(targetAddress, remoteAddress.port)
+            val proxy = EasyTierProxy.endpointFor(targetAddress)
+            val future = channel.connect(proxy ?: target)
             try {
                 future.get(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                if (proxy != null) EasyTierProxy.handshake(channel, target, CONNECT_TIMEOUT_MS)
+            } catch (e: IOException) {
+                runCatching { channel.close() }
+                throw TransportException.Wrapper.wrap(e)
             } catch (e: TimeoutException) {
                 future.cancel(true)
                 runCatching { channel.close() }

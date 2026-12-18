@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.easytier.EasyTierConfigUiState
+import com.hippo.ehviewer.easytier.EasyTierProxy
 import logcat.LogPriority
 import org.json.JSONException
 import org.json.JSONObject
@@ -16,6 +18,7 @@ class EasyTierManager(
     context: Context,
     private val instanceName: String,
     private val networkConfig: String,
+    val config: EasyTierConfigUiState,
     private val isInteractive: () -> Boolean,
     private val onStatusChanged: (EasyTierManager) -> Unit,
 ) {
@@ -68,8 +71,14 @@ class EasyTierManager(
             return false
         }
         return try {
-            val rc = EasyTierJNI.runNetworkInstance(networkConfig)
+            val endpoint = if (config.proxyMode) EasyTierProxy.allocate() else null
+            val toml = if (endpoint == null) networkConfig else "socks5_proxy = \"socks5://127.0.0.1:${endpoint.port}\"\n$networkConfig"
+            val rc = EasyTierJNI.runNetworkInstance(toml)
             if (rc == 0) {
+                if (endpoint != null) {
+                    EasyTierProxy.start(appContext, endpoint, config.ipv4)
+                    EasyTierProxy.awaitReady(endpoint)
+                }
                 isRunning = true
                 logcat(TAG) { "EasyTier instance started: $instanceName" }
                 scheduleMonitor(immediate = true)
@@ -81,6 +90,7 @@ class EasyTierManager(
                 false
             }
         } catch (e: Exception) {
+            stop()
             logcat(TAG, LogPriority.ERROR) { "start exception: ${e.message}" }
             false
         }
@@ -91,10 +101,13 @@ class EasyTierManager(
      * already revoked the VPN via [android.net.VpnService.onRevoke]).
      */
     fun stop(closeVpnService: Boolean = true) {
+        val wasRunning = isRunning
         isRunning = false
         handler.removeCallbacks(monitorRunnable)
         try {
-            if (closeVpnService) {
+            if (config.proxyMode) {
+                EasyTierProxy.stop(appContext)
+            } else if (closeVpnService && wasRunning) {
                 EasyTierVpnService.stop(appContext)
             }
             if (EasyTierJNI.isLibraryLoaded()) {
@@ -106,7 +119,9 @@ class EasyTierManager(
             logcat(TAG) { "EasyTier instance stopped: $instanceName (vpn=$closeVpnService)" }
         } catch (e: Exception) {
             logcat(TAG, LogPriority.ERROR) { "stop exception: ${e.message}" }
-            if (closeVpnService) {
+            if (config.proxyMode) {
+                EasyTierProxy.stop(appContext)
+            } else if (closeVpnService && wasRunning) {
                 runCatching { EasyTierVpnService.stop(appContext) }
             }
         }
@@ -178,6 +193,10 @@ class EasyTierManager(
             val ipv4Changed = currentIpv4 != newIpv4
             val proxyCidrsChanged = newProxyCidrs != currentProxyCidrs
 
+            if (config.proxyMode) {
+                EasyTierProxy.updateRoutes(newIpv4, newProxyCidrs)
+                return
+            }
             if (ipv4Changed || proxyCidrsChanged) {
                 logcat(TAG) { "Topology change; VPN $newIpv4 cidrs=${newProxyCidrs.size}" }
                 currentIpv4 = newIpv4
