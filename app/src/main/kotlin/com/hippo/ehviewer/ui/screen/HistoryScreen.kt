@@ -182,12 +182,14 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     )
     // A filter-only first layout would animate the folder pins in and clamp the saved scroll.
     val sourceReady = historyLoaded || historySource.isNotEmpty()
-    var snapshot by remember {
+    var lastSnapshot by remember {
         mutableStateOf(if (sourceReady) HistoryListMemory.display(historySource, historyKey) else null)
     }
+    val cached = if (sourceReady) HistoryListMemory.peek(historySource, historyKey) else null
+    val snapshot = cached ?: lastSnapshot
     LaunchedEffect(historySource, historyKey, sourceReady) {
         if (!sourceReady) return@LaunchedEffect
-        snapshot = HistoryListMemory.peek(historySource, historyKey) ?: withContext(Dispatchers.Default) {
+        lastSnapshot = cached ?: withContext(Dispatchers.Default) {
             HistoryListMemory.prepare(historySource, historyKey)
         }
     }

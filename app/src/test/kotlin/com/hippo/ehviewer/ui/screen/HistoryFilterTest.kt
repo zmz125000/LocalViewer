@@ -246,7 +246,7 @@ class HistoryFilterTest {
     }
 
     @Test
-    fun historyTabReusesTheRamListUntilTheViewChanges() {
+    fun historyTabPreparesAllFiltersTogether() {
         HistoryListMemory.resetForTest()
         val dir = item(LOCAL_BROWSE_TOKEN, "Notes", "/root/Notes")
         val zip = item(LOCAL_ARCHIVE_TOKEN, "pack.cbz", "/comics/pack.cbz")
@@ -262,7 +262,15 @@ class HistoryFilterTest {
         val newer = listOf(dir, zip, txt, item(LOCAL_ARCHIVE_TOKEN, "more.cbz", "/comics/more.cbz"))
         assertSame(first, HistoryListMemory.display(newer, key))
         assertNull(HistoryListMemory.peek(newer, key))
-        assertNull(HistoryListMemory.display(rows, key.copy(section = HistorySection.Documents)))
+        for (section in HistorySection.entries) {
+            val cached = requireNotNull(HistoryListMemory.peek(rows, key.copy(section = section)))
+            assertSame(first.directories, cached.directories)
+            assertSame(first.files, cached.files)
+            assertEquals(filterHistoryFileItems(first.files, section, listingMode = key.listingMode), cached.shownFiles)
+        }
+        assertNull(HistoryListMemory.peek(rows, key.copy(keyword = "notes")))
+        assertNull(HistoryListMemory.peek(rows, key.copy(defaultMask = HistorySection.allMask)))
+        assertNull(HistoryListMemory.peek(rows, key.copy(listingMode = HistoryListingMode.Pdf)))
         assertNull(HistoryListMemory.display(emptyList(), key))
     }
 
