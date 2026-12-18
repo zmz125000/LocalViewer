@@ -7,6 +7,7 @@ import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
 import com.hippo.ehviewer.library.HistoryHidePersist
+import com.hippo.ehviewer.library.HistoryPage
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
@@ -15,6 +16,7 @@ import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.UsbVolumes
 import com.hippo.ehviewer.library.connectedHistoryRows
+import com.hippo.ehviewer.library.historyPages
 import com.hippo.ehviewer.library.listBrowseChildrenRaw
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.smb.SmbGateway
@@ -25,9 +27,13 @@ import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -121,21 +127,37 @@ internal fun <T : GalleryInfo> historyCandidates(rows: List<T>, queue: List<Musi
 internal object MusicHistory {
     private val lock = Mutex()
 
-    fun albums() = combine(
-        EhDB.musicHistoryFlow.map { rows ->
-            rows.onEach { (album, _) ->
-                album.title = musicHistoryTitle(LocalHistory.fileNameOfHistory(album), album.title)
+    const val PAGE_SIZE = 200
+
+    suspend fun latestAlbum(): com.ehviewer.core.database.model.GalleryEntity? {
+        val limits = MutableStateFlow(PAGE_SIZE)
+        return albumPages(limits).first { page ->
+            if (page.rows.isNotEmpty() || !page.hasMore) return@first true
+            limits.value = page.limit + PAGE_SIZE
+            false
+        }.rows.firstOrNull()
+    }
+
+    fun albums() = albumPages(flowOf(Int.MAX_VALUE - 1)).map { it.rows }
+
+    fun albumPages(limits: Flow<Int>) = combine(
+        EhDB.historyChanges.flatMapLatest {
+            historyPages(limits) { count, offset ->
+                EhDB.musicHistory(count, offset).onEach { (album, _) ->
+                    album.title = musicHistoryTitle(LocalHistory.fileNameOfHistory(album), album.title)
+                }
             }
         }.distinctUntilChanged(),
         UsbVolumes.mounted.map { volumes -> volumes.map { it.uuid.lowercase() }.toSet() }.distinctUntilChanged(),
         Settings.historyHideFolders.valueFlow(),
         Settings.hiddenFileHistoryMode.valueFlow(),
         Settings.browseManualHiddenItems.valueFlow(),
-    ) { rows, mounted, stored, mode, manualHidden ->
+    ) { page, mounted, stored, mode, manualHidden ->
         val filterHidden = mode != Settings.HIDDEN_FILE_HISTORY_SHOW
-        val albums = rows.mapNotNull { (album, hidden) -> album.takeUnless { filterHidden && hidden } }
+        val albums = page.rows.mapNotNull { (album, hidden) -> album.takeUnless { filterHidden && hidden } }
         val connected = connectedHistoryRows(albums, mounted, emptyMap(), emptyMap())
-        HistoryHidePersist.withoutHiddenFolders(connected, stored, if (filterHidden) manualHidden else emptySet())
+        val visible = HistoryHidePersist.withoutHiddenFolders(connected, stored, if (filterHidden) manualHidden else emptySet())
+        HistoryPage(visible, page.limit, page.hasMore)
     }.flowOn(Dispatchers.Default)
 
     suspend fun remove(album: com.ehviewer.core.database.model.GalleryEntity) = lock.withLock {
@@ -143,7 +165,7 @@ internal object MusicHistory {
     }
 
     suspend fun clear() = lock.withLock {
-        EhDB.musicHistoryFlow.first().forEach { EhDB.deleteHistoryInfo(it.gallery) }
+        EhDB.musicHistory(-1, 0).forEach { EhDB.deleteHistoryInfo(it.gallery) }
     }
 
     suspend fun load(gid: Long) = lock.withLock { EhDB.getVideoProgress(gid) }

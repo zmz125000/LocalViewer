@@ -85,10 +85,12 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.HistoryListingMode
+import com.hippo.ehviewer.library.HistoryPage
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.RemovableHistory
+import com.hippo.ehviewer.library.historyPages
 import com.hippo.ehviewer.library.libraryBrowseRelative
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.ExplorerGestureEnabled
@@ -118,7 +120,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -152,25 +153,14 @@ private fun visibleHistoryRows(rows: List<GalleryEntity>) = combine(
     HistoryHidePersist.withoutHiddenFolders(afterHiddenFlag, stored, if (filterHidden) manualHidden else emptySet())
 }
 
-internal data class HistoryWindow<T>(val rows: List<T>, val limit: Int, val hasMore: Boolean)
-
 // Room re-emits pins for changes to either joined table, even when only files changed.
 // Restart the offsets on those invalidations so inserts and deletions cannot shift pages.
 internal fun <T> historyWindows(
     pins: Flow<List<T>>,
     limits: Flow<Int>,
     load: suspend (limit: Int, offset: Int) -> List<T>,
-): Flow<HistoryWindow<T>> = pins.flatMapLatest { folders ->
-    flow {
-        val files = ArrayList<T>()
-        limits.collect { limit ->
-            if (limit <= files.size) return@collect
-            val count = limit - files.size
-            val page = load(count + 1, files.size)
-            files.addAll(page.take(count))
-            emit(HistoryWindow(folders + files, limit, page.size > count))
-        }
-    }
+): Flow<HistoryPage<T>> = pins.flatMapLatest { folders ->
+    historyPages(limits, load).map { page -> page.copy(rows = folders + page.rows) }
 }
 
 @Destination<RootGraph>
