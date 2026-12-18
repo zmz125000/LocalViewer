@@ -49,6 +49,7 @@ internal data class MusicTrack(
             pipeline = false,
             readahead = readahead,
             stickySession = sticky,
+            readTimeoutMs = if (sticky && readahead) MUSIC_READ_TIMEOUT_MS else null,
             knownSize = size.takeIf { it > 0 } ?: -1L,
             preferSequential = sticky,
             sequentialWindow = if (sticky) 128 * 1024 else com.hippo.ehviewer.library.ReadAheadArchiveByteSource.SEQUENTIAL_WINDOW,
@@ -60,6 +61,7 @@ internal data class MusicTrack(
             pipeline = false,
             readahead = readahead,
             stickySession = sticky,
+            readTimeoutMs = if (sticky && readahead) MUSIC_READ_TIMEOUT_MS else null,
             knownSize = size.takeIf { it > 0 } ?: -1L,
             preferSequential = sticky,
             sequentialWindow = if (sticky) 128 * 1024 else com.hippo.ehviewer.library.ReadAheadArchiveByteSource.SEQUENTIAL_WINDOW,
@@ -256,3 +258,5 @@ internal suspend fun List<MusicTrack>.adjacentAlbumStart(start: Int, forward: Bo
     }
     return null
 }
+
+private const val MUSIC_READ_TIMEOUT_MS = 20_000L

@@ -1,7 +1,10 @@
 package com.hippo.ehviewer.ui.music
 
 import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.library.RemoteRangeNotSupportedException
 import com.hippo.ehviewer.library.VideoBackendHolder
+import com.hippo.ehviewer.smb.SmbReadCancelledException
+import java.io.FileNotFoundException
 import java.io.IOException
 
 /** One remote handle across binary seek probes. A paused loader may retain
@@ -24,8 +27,27 @@ internal class MusicPlaybackSource(
         return file
     }
 
+    // Reopen once at the same logical offset, including for converted DSD/PCM streams.
+    private inline fun <T> checked(block: (ArchiveByteSource) -> T): T {
+        var retried = false
+        while (true) {
+            try {
+                return block(file())
+            } catch (e: Exception) {
+                holder.evict()
+                if (retried || released || Thread.currentThread().isInterrupted ||
+                    e !is IOException || e is SmbReadCancelledException ||
+                    e is RemoteRangeNotSupportedException || e is FileNotFoundException
+                ) {
+                    throw e
+                }
+                retried = true
+            }
+        }
+    }
+
     fun acquire(): ArchiveByteSource {
-        val initial = file()
+        val initial = checked { it }
         return object : ArchiveByteSource by initial {
             override val size: Long
                 get() = checked {
@@ -38,13 +60,6 @@ internal class MusicPlaybackSource(
                 val count = source.readAt(offset, buf, off, len)
                 if (count <= 0 && len > 0 && offset < source.size) throw IOException("Remote audio read failed at $offset")
                 count
-            }
-
-            private inline fun <T> checked(block: (ArchiveByteSource) -> T): T = try {
-                block(file())
-            } catch (e: Exception) {
-                holder.evict()
-                throw e
             }
         }
     }

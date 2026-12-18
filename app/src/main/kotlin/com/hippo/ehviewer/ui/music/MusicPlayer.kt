@@ -928,7 +928,8 @@ internal class MusicPlayer(
         interruption.reset()
         val player = engine
         if (player == null || failure != null) {
-            select(index)
+            val retryPosition = if (player != null && index in remoteSources && (player.playerError?.errorCode ?: 0) in 2000..2999) player.currentPosition else 0L
+            select(index, retryPosition)
         } else {
             ensureService()
             if (player.playbackState == Player.STATE_ENDED) {
@@ -1121,7 +1122,7 @@ internal class MusicPlayer(
         val player = ExoPlayer.Builder(context, factory)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 45_000, 350, 1_500)
+                    .setBufferDurationsMs(if (local) 15_000 else 30_000, 45_000, 350, 1_500)
                     .setBackBuffer(15_000, true)
                     .build(),
             )
@@ -1204,7 +1205,6 @@ internal class MusicPlayer(
                 if (host != null && playWhenReady && usbReceiver == null) {
                     prepareHost(player, host)
                 }
-                remoteSources.values.forEach { it.holder.touch() }
                 if (!pausing) {
                     PlaybackFocus.changed(context, player, playWhenReady, reason) {
                         if (engine === player && !pausing) resume()
@@ -1237,7 +1237,11 @@ internal class MusicPlayer(
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
-                if (engine !== player || !usbDirectRequested || audioStarted) return
+                if (engine !== player) return
+                val active = player.playWhenReady && player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                    (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
+                remoteSources.values.forEach { it.holder.setActive(active) }
+                if (!usbDirectRequested || audioStarted) return
                 if (events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) {
                     android.util.Log.i("UsbDirect", "Startup state=${player.playbackState} play=${player.playWhenReady} suppression=${player.playbackSuppressionReason} buffered=${player.totalBufferedDuration} ms")
                 }

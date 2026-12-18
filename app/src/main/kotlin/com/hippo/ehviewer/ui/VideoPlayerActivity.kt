@@ -1425,7 +1425,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setPlaybackLooper(playbackThread.value.looper)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    // Resume promptly after a seek while keeping the normal rebuffer thresholds.
+                    // Resume network playback promptly after a handoff without shrinking the forward buffer.
                     .setBufferDurationsMsForLocalPlayback(
                         DefaultLoadControl.DEFAULT_MIN_BUFFER_FOR_LOCAL_PLAYBACK_MS,
                         DefaultLoadControl.DEFAULT_MAX_BUFFER_FOR_LOCAL_PLAYBACK_MS,
@@ -1436,7 +1436,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                         DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
                         DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
                         200,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                        1_500,
                     )
                     .build(),
             )

@@ -48,6 +48,7 @@ class WebDavArchiveByteSource(
      * (e.g. [com.hippo.ehviewer.library.BlockCacheArchiveByteSource]) owns caching.
      */
     readahead: Boolean = true,
+    readTimeoutMs: Long? = null,
 ) : ArchiveByteSource {
     private val inner: ArchiveByteSource = run {
         val zipMember = ZipAsDirListing.zipMemberPath(remoteRelativeFile)
@@ -63,6 +64,7 @@ class WebDavArchiveByteSource(
                     sequentialWindow = sequentialWindow,
                     stickySession = stickySession,
                     readahead = readahead,
+                    readTimeoutMs = readTimeoutMs,
                 )
             }
         } else {
@@ -72,6 +74,7 @@ class WebDavArchiveByteSource(
                 remoteRelativeFile,
                 stickySession,
                 knownSize,
+                readTimeoutMs,
             )
             if (readahead) {
                 ReadAheadArchiveByteSource(
@@ -107,6 +110,7 @@ private class RawWebDavArchiveByteSource(
     remoteRelativeFile: String,
     private val stickySession: Boolean = false,
     knownSize: Long = -1L,
+    private val readTimeoutMs: Long? = null,
 ) : ArchiveByteSource {
     private val remote = RemoteArchiveOpen.normalizeRemoteRelative(remoteRelativeFile)
 
@@ -201,6 +205,7 @@ private class RawWebDavArchiveByteSource(
                     off,
                     toRead,
                     sticky = stickySession,
+                    readTimeoutMs = readTimeoutMs,
                 )
             }
         } catch (e: RemoteRangeNotSupportedException) {
