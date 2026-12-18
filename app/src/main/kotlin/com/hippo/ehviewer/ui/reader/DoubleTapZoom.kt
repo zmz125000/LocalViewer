@@ -8,29 +8,32 @@ import eu.kanade.tachiyomi.ui.reader.viewer.getAction
 import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.ZoomableState
 
-fun doubleTapAction(
-    isRtl: Boolean,
-    getViewportSize: () -> Size,
-    getNavigator: () -> NavigationRegions,
-    onPrevFolder: () -> Unit,
-    onNextFolder: () -> Unit,
-    onBack: () -> Unit = {},
-): GalleryDoubleTap = GalleryDoubleTap { centroid ->
-    val size = getViewportSize()
-    if (size.width <= 0f || size.height <= 0f) return@GalleryDoubleTap
-    val region = getNavigator().getAction(Offset(centroid.x / size.width, centroid.y / size.height))
-    when (region) {
-        NavigationRegion.NEXT -> onNextFolder()
-        NavigationRegion.PREV -> onPrevFolder()
-        NavigationRegion.RIGHT -> if (isRtl) onPrevFolder() else onNextFolder()
-        NavigationRegion.LEFT -> if (isRtl) onNextFolder() else onPrevFolder()
-        // Same center zone as single-tap menu / seekbar chrome.
-        NavigationRegion.MENU -> onBack()
+internal class GalleryDoubleTap(
+    private val isRtl: Boolean,
+    private val getViewportSize: () -> Size,
+    private val getNavigator: () -> NavigationRegions,
+    private val onPrevFolder: () -> Unit,
+    private val onNextFolder: () -> Unit,
+    private val onBack: () -> Unit,
+) : DoubleClickToZoomListener {
+    private fun region(centroid: Offset): NavigationRegion? {
+        val size = getViewportSize()
+        if (size.width <= 0f || size.height <= 0f) return null
+        return getNavigator().getAction(Offset(centroid.x / size.width, centroid.y / size.height))
     }
-}
 
-fun interface GalleryDoubleTap : DoubleClickToZoomListener {
-    fun navigate(centroid: Offset)
+    fun isCenter(position: Offset) = region(position) == NavigationRegion.MENU
+
+    fun navigate(centroid: Offset) {
+        when (region(centroid)) {
+            NavigationRegion.NEXT -> onNextFolder()
+            NavigationRegion.PREV -> onPrevFolder()
+            NavigationRegion.RIGHT -> if (isRtl) onPrevFolder() else onNextFolder()
+            NavigationRegion.LEFT -> if (isRtl) onNextFolder() else onPrevFolder()
+            NavigationRegion.MENU -> onBack()
+            null -> Unit
+        }
+    }
 
     override suspend fun onDoubleClick(state: ZoomableState, centroid: Offset) = navigate(centroid)
 }

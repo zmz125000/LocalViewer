@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -13,21 +14,33 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.EnabledZoomGestures
 import me.saket.telephoto.zoomable.ZoomableState
 import me.saket.telephoto.zoomable.zoomable
 
 // The first tap can change the page. Keep the pair in the viewer, above individual page slots.
-internal class FastTapPair {
+internal class FastTapPair(
+    val centerOnly: Boolean = false,
+    private val deferClick: CoroutineScope? = null,
+) {
+    private var deferred: Job? = null
+    private var timeoutMillis = 0L
     private var firstUp: Long? = null
     private var pendingUp: Long? = null
 
-    fun down(time: Long, minimum: Long, timeout: Long): Boolean {
+    fun down(time: Long, minimum: Long, timeout: Long, eligible: Boolean = true): Boolean {
+        timeoutMillis = timeout
         val previous = firstUp
         firstUp = null
         pendingUp = null
-        return previous != null && time - previous in minimum until timeout
+        val second = eligible && previous != null && time - previous in minimum until timeout
+        if (second) deferred?.cancel()
+        return second
     }
 
     fun released(time: Long) {
@@ -35,8 +48,16 @@ internal class FastTapPair {
     }
 
     // Arm only after the page actually accepted the first tap.
-    fun confirmClick() {
+    fun confirmClick(click: () -> Unit = {}) {
         firstUp = pendingUp
+        if (firstUp == null || deferClick == null) {
+            click()
+        } else {
+            deferred = deferClick.launch {
+                delay(timeoutMillis)
+                click()
+            }
+        }
     }
 }
 
@@ -50,10 +71,17 @@ internal class ReaderTaps(
 internal fun rememberReaderTaps(gallery: GalleryDoubleTap): ReaderTaps {
     val action by Settings.readerDoubleTapAction.collectAsState()
     val fast by Settings.readerFastTap.collectAsState()
-    val pair = remember(action, fast) { if (action == Settings.DOUBLE_TAP_GALLERY && fast) FastTapPair() else null }
+    val scope = rememberCoroutineScope()
+    val pair = remember(action, fast) {
+        when (action) {
+            Settings.DOUBLE_TAP_EXIT -> FastTapPair(centerOnly = true, deferClick = if (fast) null else scope)
+            Settings.DOUBLE_TAP_GALLERY -> if (fast) FastTapPair() else null
+            else -> null
+        }
+    }
     val listener = when (action) {
         Settings.DOUBLE_TAP_ZOOM -> DoubleTapZoom
-        Settings.DOUBLE_TAP_GALLERY -> gallery
+        Settings.DOUBLE_TAP_GALLERY -> if (fast) null else gallery
         else -> null
     }
     return ReaderTaps(listener, rememberUpdatedState(gallery), pair)
@@ -66,7 +94,9 @@ internal fun Modifier.readerFastTaps(taps: ReaderTaps): Modifier {
     return pointerInput(pair) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val second = pair.down(down.uptimeMillis, viewConfiguration.doubleTapMinTimeMillis, viewConfiguration.doubleTapTimeoutMillis)
+            val eligible = !pair.centerOnly || taps.gallery.value.isCenter(down.position)
+            val second = pair.down(down.uptimeMillis, viewConfiguration.doubleTapMinTimeMillis, viewConfiguration.doubleTapTimeoutMillis, eligible)
+            if (!eligible) return@awaitEachGesture
             val hold = viewConfiguration.longPressTimeoutMillis
             val limit = if (pressHoldZoomFactor(Settings.pressHoldZoom.value) > 0f) pressHoldZoomTimeoutMillis(hold) else hold
             while (true) {
@@ -102,8 +132,7 @@ internal fun Modifier.readerZoomable(
         state = state,
         gestures = gestures,
         onClick = {
-            pair.confirmClick()
-            onClick(it)
+            pair.confirmClick { onClick(it) }
         },
         onLongClick = onLongClick,
         onDoubleClick = null,

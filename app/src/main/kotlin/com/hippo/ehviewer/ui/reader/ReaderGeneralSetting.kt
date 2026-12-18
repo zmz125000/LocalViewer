@@ -238,10 +238,11 @@ fun ReaderGeneralSetting(
         title = stringResource(R.string.pref_double_tap_actions),
         entries = arrayOf(
             stringResource(R.string.pref_keep_screen_on_off),
+            stringResource(R.string.pref_double_tap_exit),
             stringResource(R.string.pref_double_tap_zoom),
             stringResource(R.string.pref_double_tap_gallery),
         ),
-        values = listOf(Settings.DOUBLE_TAP_OFF, Settings.DOUBLE_TAP_ZOOM, Settings.DOUBLE_TAP_GALLERY),
+        values = listOf(Settings.DOUBLE_TAP_OFF, Settings.DOUBLE_TAP_EXIT, Settings.DOUBLE_TAP_ZOOM, Settings.DOUBLE_TAP_GALLERY),
         field = doubleTapAction,
     )
     val fullscreen = Settings.fullscreen.asMutableState()

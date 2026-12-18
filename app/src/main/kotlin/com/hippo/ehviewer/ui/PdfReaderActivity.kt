@@ -191,6 +191,7 @@ import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.reader.EInkRefreshOverlay
+import com.hippo.ehviewer.ui.reader.GalleryDoubleTap
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.NavigationOverlay
 import com.hippo.ehviewer.ui.reader.PagerItem
@@ -203,7 +204,6 @@ import com.hippo.ehviewer.ui.reader.SettingsPager
 import com.hippo.ehviewer.ui.reader.TwoFingerDoubleTapAction
 import com.hippo.ehviewer.ui.reader.WEBTOON_HORIZONTAL_CACHE_FRACTION
 import com.hippo.ehviewer.ui.reader.applyPagerContentAlignment
-import com.hippo.ehviewer.ui.reader.doubleTapAction
 import com.hippo.ehviewer.ui.reader.dualFirstPageIndex
 import com.hippo.ehviewer.ui.reader.dualLeftRight
 import com.hippo.ehviewer.ui.reader.dualPageActive
@@ -2252,7 +2252,7 @@ private fun PdfReaderScreen(
     var viewportPx by remember { mutableStateOf(IntSize.Zero) }
     val hopSibling by rememberUpdatedState(onHopSibling)
     val doubleTapListener = remember(navigator, onClose, viewportPx, readingMode, webtoonHorizontal) {
-        doubleTapAction(
+        GalleryDoubleTap(
             isRtl = tapRtl,
             getViewportSize = {
                 Size(viewportPx.width.toFloat(), viewportPx.height.toFloat())

@@ -1014,6 +1014,7 @@
     <string name="pref_show_reader_seekbar">顯示跳頁拖動條</string>
     <string name="pref_double_tap_actions">點兩下的動作</string>
     <string name="pref_double_tap_zoom">縮放</string>
+    <string name="pref_double_tap_exit">退出閱讀器</string>
     <string name="pref_double_tap_gallery">下一個圖庫</string>
     <string name="pref_fast_tap">快速點按</string>
     <string name="pref_auto_rotate_to_fit">自動旋轉以配合螢幕</string>
