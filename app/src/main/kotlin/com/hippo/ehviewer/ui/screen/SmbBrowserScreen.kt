@@ -461,8 +461,33 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         smbModeSkipAncestors,
     )
     val maxVirtualGallerySubfolders by Settings.browseVirtualGalleryMaxSubfolders.collectAsState()
+
+    /**
+     * True after a successful full/slim list of the **currently shown** directory in this
+     * process. Disk-hydrated (old) listings stay false so UI withholds network thumbs.
+     */
+    var listingSessionCurrent by remember { mutableStateOf(false) }
+    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys) {
+        displayEntries.withManualHidden(folderId, manualHiddenKeys)
+    }
+    var scanningDiscs by remember(folderId) { mutableStateOf(false) }
+    val scannedDiscs = rememberVideoDiscs(
+        visibleEntries,
+        com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
+        contentMode,
+        virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
+        showHiddenFiles,
+        onScanning = { scanningDiscs = it },
+    ) { entry ->
+        com.hippo.ehviewer.ui.player.InternalVideoSource.Smb(sourceId, joinRemoteArchivePath(relativeDir, "", requireNotNull(entry.pathInFolder())))
+    }
+    val discs = scannedDiscs.videos.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
+    val discNames = discs.mapTo(mutableSetOf()) { it.name }
+    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty()
     val filteredResult = remember(
-        displayEntries,
+        visibleEntries,
+        discNames,
+        allowFolderFallback,
         search.keyword,
         contentMode,
         showSmallGalleries,
@@ -475,7 +500,13 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         virtual,
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
-        val taggedEntries = displayEntries.withManualHidden(folderId, manualHiddenKeys)
+        val taggedEntries = visibleEntries.map { entry ->
+            if (entry is BrowseEntryRemote.VideoFile && entry.name.endsWith(".iso", true) && entry.name !in discNames) {
+                BrowseEntryRemote.RegularFile(entry.name, entry.fileName, entry.size, entry.lastModifiedMs, entry.hidden, entry.manualHidden, entry.virtual)
+            } else {
+                entry
+            }
+        }
         val result = when (virtual) {
             // Image-only virtual folder.
             BrowseVirtualKind.PhotoGrid ->
@@ -520,6 +551,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                 )
             BrowseVirtualKind.None ->
                 taggedEntries.filterRemoteByContentModeWithFolderFallback(
+                    allowFolderFallback = allowFolderFallback,
                     mode = contentMode,
                     showHidden = showHiddenFiles,
                     showVirtualGalleries = showVirtualGalleries,
@@ -680,12 +712,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
      */
     var refreshToken by remember { mutableStateOf(0) }
     var forceNextLoad by remember { mutableStateOf(false) }
-
-    /**
-     * True after a successful full/slim list of the **currently shown** directory in this
-     * process. Disk-hydrated (old) listings stay false so UI withholds network thumbs.
-     */
-    var listingSessionCurrent by remember { mutableStateOf(false) }
 
     /**
      * Paint session-cache listing immediately when changing path (go up / enter).
@@ -1242,21 +1268,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     }
 
     val hideBackToFab by Settings.hideBackToFab.collectAsState()
-    var scanningDiscs by remember(folderId) { mutableStateOf(false) }
-    val scannedDiscs = rememberVideoDiscs(
-        remember(displayEntries, folderId, manualHiddenKeys, contentMode) {
-            displayEntries.withManualHidden(folderId, manualHiddenKeys)
-        },
-        com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
-        contentMode,
-        virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
-        showHiddenFiles,
-        onScanning = { scanningDiscs = it },
-    ) { entry ->
-        com.hippo.ehviewer.ui.player.InternalVideoSource.Smb(sourceId, joinRemoteArchivePath(relativeDir, "", requireNotNull(entry.pathInFolder())))
-    }
-    val discs = scannedDiscs.videos.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
-    val discNames = discs.mapTo(mutableSetOf()) { it.name }
     var openedDisc by remember(folderId, virtual, contentMode) { mutableStateOf<com.hippo.ehviewer.ui.player.VideoDisc?>(null) }
     val disc = openedDisc
     fun onTopBarBack() {
@@ -2785,12 +2796,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
                         val browseSortAscending by Settings.browseSortAscending.collectAsState()
                         val autoMode = effectiveContentMode == BrowseContentMode.Auto
-                        val sections = remember(filteredEntries, effectiveContentMode, contentMode, discNames) {
-                            val rows = when {
-                                discNames.isEmpty() -> filteredEntries
-                                effectiveContentMode == BrowseContentMode.Folder && contentMode == BrowseContentMode.Video -> emptyList()
-                                else -> filteredEntries.filterNot { it.inDisc(discNames) }
-                            }
+                        val sections = remember(filteredEntries, effectiveContentMode, discNames) {
+                            val rows = if (discNames.isEmpty()) filteredEntries else filteredEntries.filterNot { it.inDisc(discNames) }
                             rows.toRemoteBrowseSections(effectiveContentMode)
                         }
                         // Folder listing follows the folder-view Name/Date/Size setting.
