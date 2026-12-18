@@ -811,7 +811,7 @@ object Settings : DataStorePreferences(null) {
      * Browse-directory pins are not filtered. Re-tapping History on the bottom
      * nav swaps the two lists when [historyListingMode] is not Omni.
      */
-    val historyPageSize = intPref("history_page_size", 1000)
+    val historyPageSize = intPref("history_page_size", 500)
     val historyDefaultFilter = intPref("history_default_filter", HistorySection.defaultMask)
     val historySection = intPref("history_section", 0)
 

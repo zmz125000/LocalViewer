@@ -261,6 +261,9 @@ object EhDB {
 
     private val folderTokens = listOf(LOCAL_BROWSE_TOKEN, SMB_BROWSE_TOKEN, WEBDAV_BROWSE_TOKEN)
 
+    internal val historyChanges
+        get() = db.invalidationTracker.createFlow("HISTORY", "GALLERIES")
+
     internal val historyFolderPins
         get() = db.historyDao().folderPins(folderTokens)
 
@@ -268,8 +271,7 @@ object EhDB {
 
     private val fileTokens = listOf(LOCAL_FILE_TOKEN, SMB_FILE_TOKEN, WEBDAV_FILE_TOKEN)
 
-    internal val musicHistoryFlow
-        get() = db.historyDao().taggedFiles(HISTORY_FILE_CATEGORY_MUSIC, fileTokens)
+    internal suspend fun musicHistory(limit: Int, offset: Int) = db.historyDao().taggedFiles(HISTORY_FILE_CATEGORY_MUSIC, fileTokens, limit, offset)
 
     internal fun videoHistoryPage(beforeTime: Long, beforeGid: Long, pageSize: Int, includeHidden: Boolean) = db.historyDao().filePage(HISTORY_FILE_CATEGORY_VIDEO, fileTokens, beforeTime, beforeGid, pageSize, includeHidden)
 

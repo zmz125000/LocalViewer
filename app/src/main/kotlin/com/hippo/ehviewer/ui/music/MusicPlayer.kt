@@ -188,7 +188,7 @@ internal class MusicPlayer(
     // A menu open restores the latest visible album without starting playback.
     fun loadAlbum(album: com.ehviewer.core.model.GalleryInfo?, append: Boolean = false) {
         loadTracks(append, restore = album == null, history = true) {
-            val row = album ?: MusicHistory.albums().first().firstOrNull() ?: return@loadTracks emptyList()
+            val row = album ?: MusicHistory.latestAlbum() ?: return@loadTracks emptyList()
             if (album != null || LocalHistory.parse(row) is LocalHistoryTarget.LocalFile) {
                 return@loadTracks MusicHistory.reopen(row)
             }
