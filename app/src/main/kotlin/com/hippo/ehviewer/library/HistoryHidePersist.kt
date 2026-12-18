@@ -200,6 +200,7 @@ object HistoryHidePersist {
 }
 
 fun historyHideMode(folder: BrowseFolderId, stored: Set<String>): HistoryHideMode {
+    if (stored.isEmpty()) return HistoryHideMode.Off
     val map = parseHistoryHide(stored)
     var strictest = HistoryHideMode.Off
     for (key in coveringKeys(folder)) {
