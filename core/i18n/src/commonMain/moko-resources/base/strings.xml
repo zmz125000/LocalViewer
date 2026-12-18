@@ -1583,4 +1583,6 @@
     <string name="settings_privacy_clear_http_share_access">Clear Share via HTTP access</string>
     <string name="http_share_access_cleared">Share via HTTP access cleared</string>
     <string name="easytier_proxy_mode">Proxy mode</string>
+    <string name="easytier_proxy_starting">EasyTier is starting in proxy mode…</string>
+    <string name="easytier_proxy_stopped">EasyTier proxy mode stopped</string>
 </resources>

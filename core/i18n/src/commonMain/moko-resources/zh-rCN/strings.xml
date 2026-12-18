@@ -1547,4 +1547,6 @@
     <string name="video_frame_grab_hidden_off">隐藏视频的帧截取已关闭。</string>
     <string name="video_frame_grab_hidden_hint">长按帧截取按钮，保存此隐藏视频的当前帧。</string>
     <string name="easytier_proxy_mode">代理模式</string>
+    <string name="easytier_proxy_starting">EasyTier 代理模式正在启动…</string>
+    <string name="easytier_proxy_stopped">EasyTier 代理模式已停止</string>
 </resources>

@@ -66,7 +66,8 @@ fun rememberEasyTierStartButtonAction(beforeStart: () -> Unit = {}): () -> Unit 
                 toastEasyTier(context, context.getString(R.string.easytier_unsupported_abi))
             } else if (state.connectingOrRunning) {
                 EasyTierRuntime.stop()
-                toastEasyTier(context, context.getString(R.string.easytier_stopped))
+                val message = if (state.config.proxyMode) R.string.easytier_proxy_stopped else R.string.easytier_stopped
+                toastEasyTier(context, context.getString(message))
             } else {
                 latestBeforeStart()
                 val prepare = if (EasyTierRuntime.state.value.config.proxyMode) null else VpnService.prepare(context)
@@ -87,7 +88,8 @@ private fun toastEasyTier(context: Context, msg: String) {
 private suspend fun startEasyTierAndToast(context: Context) {
     val ok = withContext(Dispatchers.IO) { EasyTierRuntime.start() }
     if (ok) {
-        toastEasyTier(context, context.getString(R.string.easytier_starting))
+        val message = if (EasyTierRuntime.state.value.config.proxyMode) R.string.easytier_proxy_starting else R.string.easytier_starting
+        toastEasyTier(context, context.getString(message))
     } else {
         val err = EasyTierRuntime.state.value.lastError ?: "?"
         toastEasyTier(context, context.getString(R.string.easytier_start_failed, err))
