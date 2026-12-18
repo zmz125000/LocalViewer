@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_FOLDER
 import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
@@ -180,6 +181,7 @@ fun AddMediaSourceDialog(
     onChooseDeviceMusic: () -> Unit,
     onChooseSmb: () -> Unit,
     onChooseWebDav: () -> Unit,
+    onChooseAlist: () -> Unit,
     onChooseFolderMedia: () -> Unit,
     onChooseFolderFiles: () -> Unit,
 ) {
@@ -219,6 +221,14 @@ fun AddMediaSourceDialog(
                         onClick = {
                             onDismiss()
                             onChooseWebDav()
+                        },
+                    )
+                    SourceAccessOption(
+                        icon = ImageVector.vectorResource(com.hippo.ehviewer.R.drawable.ic_openlist),
+                        title = stringResource(R.string.alist_add_storage),
+                        onClick = {
+                            onDismiss()
+                            onChooseAlist()
                         },
                     )
                     SourceAccessOption(

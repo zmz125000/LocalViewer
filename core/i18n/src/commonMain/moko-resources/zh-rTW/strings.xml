@@ -1435,4 +1435,6 @@
     <string name="easytier_proxy_mode">代理模式</string>
     <string name="easytier_proxy_starting">EasyTier 代理模式正在啟動…</string>
     <string name="easytier_proxy_stopped">EasyTier 代理模式已停止</string>
+    <string name="alist_add_storage">新增 OpenList 雲端硬碟</string>
+    <string name="openlist_download_hint">請從最新版本下載 LocalViewer-openlist-arm64-v8a.apk 以新增雲端儲存空間。</string>
 </resources>

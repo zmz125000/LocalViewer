@@ -88,24 +88,28 @@ internal object EasyTierProxy {
         return current.endpoint.takeIf { current.routes.any { it.contains(address) } }
     }
 
-    fun socket(): Socket = if (!active) Socket() else object : Socket() {
-        private var destination: InetSocketAddress? = null
+    fun socket(): Socket = if (!active) {
+        Socket()
+    } else {
+        object : Socket() {
+            private var destination: InetSocketAddress? = null
 
-        override fun getRemoteSocketAddress(): SocketAddress? = destination ?: super.getRemoteSocketAddress()
+            override fun getRemoteSocketAddress(): SocketAddress? = destination ?: super.getRemoteSocketAddress()
 
-        override fun connect(endpoint: SocketAddress, timeout: Int) {
-            val target = endpoint as? InetSocketAddress
-            val proxy = endpointFor(target?.address)
-            if (proxy == null || target == null) return super.connect(endpoint, timeout)
-            super.connect(proxy, timeout)
-            val original = soTimeout
-            try {
-                soTimeout = timeout.takeIf { it > 0 } ?: 15000
-                val input = DataInputStream(getInputStream())
-                handshake(target, { getOutputStream().write(it) }, { ByteArray(it).also(input::readFully) })
-                destination = target
-            } finally {
-                soTimeout = original
+            override fun connect(endpoint: SocketAddress, timeout: Int) {
+                val target = endpoint as? InetSocketAddress
+                val proxy = endpointFor(target?.address)
+                if (proxy == null || target == null) return super.connect(endpoint, timeout)
+                super.connect(proxy, timeout)
+                val original = soTimeout
+                try {
+                    soTimeout = timeout.takeIf { it > 0 } ?: 15000
+                    val input = DataInputStream(getInputStream())
+                    handshake(target, { getOutputStream().write(it) }, { ByteArray(it).also(input::readFully) })
+                    destination = target
+                } finally {
+                    soTimeout = original
+                }
             }
         }
     }

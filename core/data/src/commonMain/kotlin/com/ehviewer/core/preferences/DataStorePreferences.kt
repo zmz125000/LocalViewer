@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.map
 
 internal expect fun getDateStore(name: String?): DataStore<Preferences>
 
-abstract class DataStorePreferences(private val dataStore: DataStore<Preferences>) {
+abstract class DataStorePreferences(protected val dataStore: DataStore<Preferences>) {
     constructor(name: String?) : this(getDateStore(name))
 
     val data: Flow<Snapshot>
