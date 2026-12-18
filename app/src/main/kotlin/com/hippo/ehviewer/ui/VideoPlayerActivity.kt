@@ -1192,7 +1192,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             markers.mapIndexed { index, chapter ->
                 val name = chapter.name.ifBlank { getString(R.string.video_chapter_number, index + 1) }
                 val time = android.text.format.DateUtils.formatElapsedTime(chapter.startMs / 1000)
-                "$name - $time"
+                "$time - $name"
             },
         )
         showVideoList(anchor, session.items, current, labels = labels, chapterRows = (current + 1)..(current + markers.size)) { row ->
