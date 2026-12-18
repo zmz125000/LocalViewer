@@ -26,7 +26,9 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.ArrayAdapter
 import android.widget.ImageButton
+import android.widget.ListView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -113,12 +115,14 @@ import com.hippo.ehviewer.util.supportsWideColorGamut
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Full-screen in-app Media3 player.
@@ -1088,26 +1092,47 @@ class VideoPlayerActivity : AppCompatActivity() {
         historyRequest?.cancel()
         val current = currentSource()
         historyRequest = lifecycleScope.launch {
-            val items = try {
+            val items = mutableListOf<InternalVideoSource>()
+            var append: ((List<String>, Int) -> Unit)? = null
+            fun publish(rows: List<InternalVideoSource>) {
+                if (changingItem || current != currentSource() || !anchor.isAttachedToWindow) return
+                if (rows.isEmpty()) {
+                    showPlayerToast(getString(I18nR.string.library_empty_videos))
+                    return
+                }
+                if (rows.size <= items.size) return
+                val extra = rows.drop(items.size)
+                items.addAll(extra)
+                val selected = items.indexOf(current)
+                append?.let {
+                    it(extra.map { source -> source.displayName }, selected)
+                    return
+                }
+                showVideoList(anchor, items, selected, onListReady = { list, adapter ->
+                    append = { labels, checked ->
+                        adapter.addAll(labels)
+                        if (checked >= 0) list.setItemChecked(checked, true)
+                    }
+                }) { index ->
+                    if (current != currentSource() || changingItem) return@showVideoList
+                    val source = items[index]
+                    if (source == current) return@showVideoList
+                    val sibling = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.indexOf(source) ?: -1
+                    if (sibling >= 0) openPlaylistItem(sibling, showFilename = false) else openVideo(source, null, false)
+                }
+            }
+            try {
                 val prepared = historyRows
-                withIOContext { (prepared ?: videoHistoryRows().first()).visibleTo(current) }
+                val rows = withIOContext {
+                    (prepared ?: videoHistoryRows().first()).visibleTo(current) { batch ->
+                        withContext(Dispatchers.Main.immediate) { publish(batch) }
+                    }
+                }
+                publish(rows)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w("VideoPlayer", "Unable to load video history", e)
-                return@launch
-            }
-            if (changingItem || current != currentSource() || !anchor.isAttachedToWindow) return@launch
-            if (items.isEmpty()) {
-                showPlayerToast(getString(I18nR.string.library_empty_videos))
-                return@launch
-            }
-            showVideoList(anchor, items, items.indexOf(current)) { index ->
-                if (current != currentSource() || changingItem) return@showVideoList
-                val source = items[index]
-                if (source == current) return@showVideoList
-                val sibling = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.indexOf(source) ?: -1
-                if (sibling >= 0) openPlaylistItem(sibling, showFilename = false) else openVideo(source, null, false)
             }
         }
     }
@@ -1119,7 +1144,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun showVideoList(anchor: View, items: List<InternalVideoSource>, selected: Int, open: (Int) -> Unit) {
+    private fun showVideoList(anchor: View, items: List<InternalVideoSource>, selected: Int, onListReady: ((ListView, ArrayAdapter<String>) -> Unit)? = null, open: (Int) -> Unit) {
         playerView?.showControlMenu(
             anchor,
             items.map { it.displayName },
@@ -1127,6 +1152,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             widthDp = 360,
             spacedRows = true,
             wrapText = true,
+            onListReady = onListReady,
             onSelection = open,
         )
     }
