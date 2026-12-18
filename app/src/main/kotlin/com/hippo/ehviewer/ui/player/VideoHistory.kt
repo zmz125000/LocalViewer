@@ -5,17 +5,18 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.RemovableHistory
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
-internal suspend fun videoHistory(current: InternalVideoSource?): List<InternalVideoSource> {
-    val rows = RemovableHistory.visibleRowsFlow().first()
-    val hiddenIds = EhDB.hiddenHistoryGidsFlow.first()
-    val privacy = VideoPathPrivacy()
-    val mode = Settings.media3SmartHistory.value
-    val hiddenFolder = current?.takeIf {
-        mode in 1..2 && (it.progressGid() in hiddenIds || privacy.hidden(it))
-    }?.let { videoHistoryScope(it, mode) { folder -> privacy.hidden(folder, directory = true) } }
-    return rows.mapNotNull { row ->
+internal data class VideoHistoryRows(
+    val videos: List<Pair<Long, InternalVideoSource>>,
+    val hiddenIds: Set<Long>,
+)
+
+internal fun videoHistoryRows() = RemovableHistory.visibleRowsFlow().map { rows ->
+    rows.mapNotNull { row ->
         if (!LocalHistory.isHistoryVideo(row)) return@mapNotNull null
         val video = when (val target = LocalHistory.parse(row)) {
             is LocalHistoryTarget.LocalFile -> InternalVideoSource.Local(target.path)
@@ -23,7 +24,19 @@ internal suspend fun videoHistory(current: InternalVideoSource?): List<InternalV
             is LocalHistoryTarget.WebDavFile -> InternalVideoSource.WebDav(target.sourceId, target.remotePath)
             else -> return@mapNotNull null
         }
-        video.takeIf { hiddenFolder?.contains(it) == true || (row.gid !in hiddenIds && !privacy.hidden(it)) }
+        row.gid to video
+    }
+}.combine(EhDB.hiddenHistoryGidsFlow, ::VideoHistoryRows).flowOn(Dispatchers.IO)
+
+// Recheck live path marks and .nomedia when opening the menu, including after PiP.
+internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?): List<InternalVideoSource> {
+    val privacy = VideoPathPrivacy()
+    val mode = Settings.media3SmartHistory.value
+    val hiddenFolder = current?.takeIf {
+        mode in 1..2 && (it.progressGid() in hiddenIds || privacy.hidden(it))
+    }?.let { videoHistoryScope(it, mode) { folder -> privacy.hidden(folder, directory = true) } }
+    return videos.mapNotNull { (gid, video) ->
+        video.takeIf { hiddenFolder?.contains(it) == true || (gid !in hiddenIds && !privacy.hidden(it)) }
     }
 }
 
