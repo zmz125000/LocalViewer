@@ -45,10 +45,18 @@ interface HistoryDao {
         """SELECT h.GID AS gid, h.TIME AS time, h.HIDDEN AS hidden, g.TOKEN AS token, g.UPLOADER AS uploader
            FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
            WHERE g.CATEGORY = :category AND g.TOKEN IN (:tokens)
+             AND (:includeHidden OR h.HIDDEN = 0)
              AND (h.TIME < :beforeTime OR (h.TIME = :beforeTime AND h.GID < :beforeGid))
            ORDER BY h.TIME DESC, h.GID DESC LIMIT :pageSize""",
     )
-    fun filePage(category: Int, tokens: List<String>, beforeTime: Long, beforeGid: Long, pageSize: Int): Flow<List<FileHistoryRow>>
+    fun filePage(
+        category: Int,
+        tokens: List<String>,
+        beforeTime: Long,
+        beforeGid: Long,
+        pageSize: Int,
+        includeHidden: Boolean,
+    ): Flow<List<FileHistoryRow>>
 
     @Query(
         """SELECT g.*, h.HIDDEN AS hidden FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
