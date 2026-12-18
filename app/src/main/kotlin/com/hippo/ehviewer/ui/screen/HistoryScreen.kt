@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -289,7 +290,10 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     }
     val canExpandDirectories = allDirectoryItems.size > directoryCollapsedLimit
     fun collapseDirectories() {
-        if (directoriesExpanded) folderState.requestScrollToItem(0)
+        if (directoriesExpanded) {
+            folderState.requestScrollToItem(0)
+            folderOffset = 0
+        }
         directoriesExpanded = false
     }
     // Drop expanded state when there is nothing left to expand (filter / fewer pins).
@@ -508,12 +512,24 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         if (snapshot == null) return@SearchBarScreen
         val statusBar = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
         val topPaddingPx = with(density) { paddingValues.calculateTopPadding().roundToPx() }
-        val headerConnection = remember(gridState, topPaddingPx, statusBar, directoriesExpanded, directoryItems.isEmpty()) {
+        val headerConnection = remember(gridState, folderState, topPaddingPx, statusBar, directoriesExpanded, directoryItems.isEmpty()) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (available.y < 0 && !gridState.canScrollForward && !directoriesExpanded) return Offset.Zero
+                    // Scroll through expanded pins before moving their last viewport offscreen.
+                    if (available.y < 0 && directoriesExpanded && folderState.canScrollForward && folderOffset == 0) {
+                        return scrollHeader(available, 0)
+                    }
+                    return scrollHeader(available, if (directoryItems.isEmpty()) 0 else folderHeight)
+                }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (!directoriesExpanded || available.y >= 0 || folderState.canScrollForward) return Offset.Zero
+                    return scrollHeader(available, folderHeight)
+                }
+
+                private fun scrollHeader(available: Offset, folderTravel: Int): Offset {
                     val searchTravel = (topPaddingPx - statusBar).coerceAtLeast(0)
-                    val folderTravel = if (directoryItems.isEmpty() || directoriesExpanded) 0 else folderHeight
                     val old = searchBarOffsetY + folderOffset
                     val next = (old + available.y).roundToInt().coerceIn(-searchTravel - folderTravel, 0)
                     searchBarOffsetY = next.coerceAtLeast(-searchTravel)
@@ -545,22 +561,25 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         val spacing = if (list) Arrangement.spacedBy(0.dp) else GalleryGridDefaults.spacedBy()
         val horizontal = if (list) 0.dp else GalleryGridDefaults.margin()
         val vertical = if (list) marginV else horizontal
-        val headerDrag = rememberScrollableState { delta -> -gridState.dispatchRawDelta(-delta) }
-        LaunchedEffect(directoryItems.isEmpty(), directoriesExpanded) {
-            if (directoryItems.isEmpty() || directoriesExpanded) folderOffset = 0
+        val headerDrag = rememberScrollableState { delta ->
+            // Let the header consume any upward drag left over at the final folder row.
+            if (directoriesExpanded && delta < 0 && folderOffset > -folderHeight) 0f else -gridState.dispatchRawDelta(-delta)
+        }
+        LaunchedEffect(directoryItems.isEmpty()) {
+            if (directoryItems.isEmpty()) folderOffset = 0
         }
         Column(Modifier.fillMaxSize().padding(top = topInset).nestedScroll(headerConnection)) {
             Column(Modifier.scrollable(headerDrag, Orientation.Vertical)) {
                 if (directoryItems.isNotEmpty()) {
-                    // Keep the filter row reachable even with thousands of expanded pins.
+                    // Measure at most one viewport while keeping filters below the last folder.
                     LazyVerticalGrid(
                         columns = columns,
                         state = folderState,
                         modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
-                            val child = measurable.measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight / 2))
+                            val child = measurable.measure(constraints.copy(minHeight = 0))
                             val y = folderOffset.coerceIn(-child.height, 0)
                             layout(child.width, child.height + y) { child.place(0, y) }
-                        }.onSizeChanged { folderHeight = it.height },
+                        }.onSizeChanged { folderHeight = it.height }.thenIf(animateItems) { animateContentSize(tween(180)) },
                         userScrollEnabled = directoriesExpanded,
                         contentPadding = PaddingValues(start = horizontal, end = horizontal, top = vertical),
                         verticalArrangement = spacing,
@@ -604,7 +623,14 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             HistoryDirectorySectionGap(
                                 modifier = Modifier.thenIf(animateItems) { animateItem() },
                                 tappable = canExpandDirectories,
-                                onToggle = { if (directoriesExpanded) collapseDirectories() else directoriesExpanded = true },
+                                onToggle = {
+                                    if (directoriesExpanded) {
+                                        collapseDirectories()
+                                    } else {
+                                        folderOffset = 0
+                                        directoriesExpanded = true
+                                    }
+                                },
                             )
                         }
                     }
