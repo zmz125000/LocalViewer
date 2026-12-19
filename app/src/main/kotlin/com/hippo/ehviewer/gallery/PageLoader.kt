@@ -275,7 +275,7 @@ abstract class PageLoader(
                     decoded?.sourcePrimaries in listOf(1, 9, 11, 12),
                 )
             }.getOrDefault(ImageMetadata()).let { sourceMetadata ->
-                sourceMetadata.copy(fileSize = runCatching { getOriginalImageSize(index) }.getOrNull() ?: sourceMetadata.fileSize)
+                if (sourceMetadata.fileSize != null) sourceMetadata else sourceMetadata.copy(fileSize = runCatching { getOriginalImageSize(index) }.getOrNull())
             }
         }
         val checkAds = hasAds && detectAds(index, size)
@@ -398,25 +398,35 @@ abstract class PageLoader(
         // Native JXL/AVIF have already collected EXIF while decoding.
         readSourceMetadata(direct)
         if (jxlGainMap && direct.sourceHasGainmap) hasHdrDependentImage = true
-        thumbSoftwareBitmapBeforeHardware(index, raw, direct.bitmap)
-        // Native decoding can be selected for precision/codec support even when
-        // the preference is off. Its SDR base still needs the OEM/Apple map.
-        return Image.fromLibDirect(direct, raw, attachHeifGainMap = hevcHdr || (deepHeif && precision.avif == false)).also {
+        val thumb = if (raw is PathSource || exportFiles[index] != null || direct.bitmap.config == Bitmap.Config.HARDWARE) {
+            null
+        } else {
+            generatedThumbIdentity(index)
+        }
+        return Image.fromLibDirect(
+            direct,
+            raw,
+            attachHeifGainMap = hevcHdr || (deepHeif && precision.avif == false),
+            onUploaded = thumb?.let { identity -> { bitmap -> scheduleUploadedThumb(identity, bitmap) } },
+        ).also {
             it.noteHiResPreview(Image.hiResPreviewCapEdge(forceOriginal) > 0)
         }
     }
 
-    /**
-     * Photo-grid thumbs for a lib still that has no file. Must run before
-     * [Image.fromLibDirect] moves the pixels into a hardware bitmap.
-     */
-    private suspend fun thumbSoftwareBitmapBeforeHardware(index: Int, raw: ImageSource, bitmap: Bitmap) {
-        if (bitmap.config == Bitmap.Config.HARDWARE) return
-        if (raw is PathSource || exportFiles[index] != null) return
-        if (!Settings.readerGeneratePageThumb.value) return
-        val identity = pageThumbIdentity?.invoke(index) ?: return
-        if (identity.startsWith("local:") && !needsGeneratedPageThumb(getImageExtension(index))) return
-        runCatching { ReaderPageThumb.ensureFromBitmap(identity, bitmap) }
+    // Only detached software copies enter this queue. Never wait for a slot during page decode.
+    private val uploadedThumbSlots = Semaphore(2)
+
+    private fun scheduleUploadedThumb(identity: String, bitmap: Bitmap) {
+        if (!uploadedThumbSlots.tryAcquire()) {
+            bitmap.recycle()
+            return
+        }
+        scope.launch(HdrConvertCache.thumbDispatcher) {
+            runCatching { ReaderPageThumb.ensureFromBitmap(identity, bitmap) }
+        }.invokeOnCompletion {
+            bitmap.recycle()
+            uploadedThumbSlots.release()
+        }
     }
 
     /**
@@ -426,27 +436,35 @@ abstract class PageLoader(
     @Volatile
     var pageThumbIdentity: ((Int) -> String?)? = null
 
+    private fun generatedThumbIdentity(index: Int): String? {
+        if (!Settings.readerGeneratePageThumb.value) return null
+        val identity = pageThumbIdentity?.invoke(index) ?: return null
+        if (identity.startsWith("local:") && !needsGeneratedPageThumb(getImageExtension(index))) return null
+        return identity
+    }
+
     private fun schedulePhotoGridThumb(index: Int, source: ImageSource, image: Image) {
-        if (!Settings.readerGeneratePageThumb.value) return
-        val identity = pageThumbIdentity?.invoke(index) ?: return
-        // Local JPEG/PNG/WebP/HEIC already paint from the file in the photo grid.
-        // Lib stills and AVIF (ISO gain map / PQ) need a generated thumb.
-        if (identity.startsWith("local:") && !needsGeneratedPageThumb(getImageExtension(index))) return
+        val identity = generatedThumbIdentity(index) ?: return
         val path = (source as? PathSource)?.source ?: exportFiles[index]
         if (path != null) {
             scope.launch(Dispatchers.IO) {
                 waitForDecodeIdle()
-                runCatching { ReaderPageThumb.ensureFromFile(identity, path) }
+                runCatching {
+                    // Compression may have replaced the downloaded page while decode was busy.
+                    val primary = convertDestPath(index)
+                    val resolved = if (path == primary) HdrConvertCache.resolvePagePath(path) else path
+                    ReaderPageThumb.ensureFromFile(identity, resolved)
+                }
             }
             return
         }
         val bitmap = (image.innerImage as? BitmapImage)?.bitmap ?: return
         // HARDWARE copy is a GPU readback and can hitch the viewport. Skip.
         if (bitmap.config == Bitmap.Config.HARDWARE) return
-        if (!image.pin()) return
         scope.launch(Dispatchers.IO) {
+            waitForDecodeIdle()
+            if (!image.pin()) return@launch
             try {
-                waitForDecodeIdle()
                 if (!bitmap.isRecycled) {
                     runCatching { ReaderPageThumb.ensureFromBitmap(identity, bitmap) }
                 }

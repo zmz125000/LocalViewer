@@ -163,6 +163,13 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var renderedVideo = false
     private var playerUsesNetworkSource: Boolean? = null
     private var softwareAvchdUri: Uri? = null
+
+    private enum class DisplayColor { AUTO, WCG, HDR, SDR }
+
+    private var displayColor = DisplayColor.entries.getOrNull(Settings.media3DisplayColor.value) ?: DisplayColor.AUTO
+    private val forceSdr get() = displayColor == DisplayColor.SDR
+
+    private var fileColor: DisplayColor? = null
     private var playerHdrMode = Settings.MEDIA3_HDR
     private var requestedHdrMode = Settings.MEDIA3_HDR
     private var trackSupportsHdrToneMapping: Boolean? = null
@@ -271,7 +278,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
         )
-        applyVideoColorMode(Settings.MEDIA3_HDR)
+        applyDisplayColor(displayColor)
         setContentView(R.layout.activity_video_player)
 
         val view = findViewById<SeekPlayerView>(R.id.player_view)
@@ -775,6 +782,22 @@ class VideoPlayerActivity : AppCompatActivity() {
             playbackMode.ordinal,
         ) { selectPlaybackMode(PlaybackMode.entries[it]) }
         menuChoice(
+            R.string.video_display_color,
+            listOf(getString(R.string.video_field_order_auto), "WCG", "HDR", getString(R.string.video_forced_sdr)),
+            IntArray(DisplayColor.entries.size) { it },
+            displayColor.ordinal,
+        ) {
+            val wasForced = forceSdr
+            displayColor = DisplayColor.entries[it]
+            Settings.media3DisplayColor.value = it
+            if (wasForced != forceSdr) {
+                refreshHdrButton()
+                val target = effectiveVideoColorMode(requestedHdrMode)
+                if (target != playerHdrMode) restartCurrentMediaItem(target)
+            }
+            applyVideoColorMode(playerHdrMode)
+        }
+        menuChoice(
             R.string.video_media_control,
             VideoMediaControl.entries.map { getString(it.label) },
             IntArray(VideoMediaControl.entries.size) { it },
@@ -804,8 +827,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         ) { Settings.media3FrameGrab.value = it }
         menuChoice(
             R.string.video_frame_capture_mode,
-            listOf(getString(R.string.video_field_order_auto), getString(R.string.video_frame_grab_setting), getString(R.string.video_screen_capture)),
-            intArrayOf(Settings.FRAME_CAPTURE_AUTO, Settings.FRAME_CAPTURE_GRAB, Settings.FRAME_CAPTURE_SCREEN),
+            listOf(
+                getString(R.string.video_field_order_auto),
+                getString(R.string.video_frame_extract),
+                getString(R.string.video_surface_buffer),
+                getString(R.string.video_screen_capture),
+            ),
+            intArrayOf(Settings.FRAME_CAPTURE_AUTO, Settings.FRAME_CAPTURE_GRAB, Settings.FRAME_CAPTURE_SURFACE, Settings.FRAME_CAPTURE_SCREEN),
             Settings.media3FrameCaptureMode.value,
         ) { Settings.media3FrameCaptureMode.value = it }
         val resumeOptions = videoResumeOptions()
@@ -853,7 +881,10 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun resetPlayerSettings() {
         val audio = Settings.media3AudioDownmixing.defaultValue
-        val restart = audio != playerAudioMode || deinterlace != DeinterlaceMode.OFF || fieldOrder != FieldOrder.AUTO
+        displayColor = DisplayColor.AUTO
+        refreshHdrButton()
+        val target = effectiveVideoColorMode(requestedHdrMode)
+        val restart = target != playerHdrMode || audio != playerAudioMode || deinterlace != DeinterlaceMode.OFF || fieldOrder != FieldOrder.AUTO
         deinterlace = DeinterlaceMode.OFF
         fieldOrder = FieldOrder.AUTO
         applyLoopMode(Settings.media3VideoLoopMode.defaultValue)
@@ -873,6 +904,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3AudioDownmixing)
             prefs.remove(Settings.media3AutoDeinterlace)
             prefs.remove(Settings.media3VideoLoopMode)
+            prefs.remove(Settings.media3DisplayColor)
             prefs.remove(Settings.media3MediaControl)
             prefs.remove(Settings.media3PlaybackMode)
             prefs.remove(Settings.media3RotateMode)
@@ -886,7 +918,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3FastSeeking)
             prefs.remove(Settings.media3SwapLevelGestures)
         }
-        if (restart) restartCurrentMediaItem(playerHdrMode, audio)
+        if (restart) restartCurrentMediaItem(target, audio)
+        applyVideoColorMode(playerHdrMode)
     }
 
     private fun showKeepScreenOnMenu(anchor: View) {
@@ -1128,12 +1161,19 @@ class VideoPlayerActivity : AppCompatActivity() {
         val format = exo.videoFormat ?: return
         if (grabbingFrame || changingItem) return
         val hdr = ColorInfo.isTransferHdr(format.colorInfo) || format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
-        val screenCapture = when (Settings.media3FrameCaptureMode.value) {
-            Settings.FRAME_CAPTURE_SCREEN -> true
-            Settings.FRAME_CAPTURE_AUTO -> minOf(format.width, format.height) in 1 until 600
-            else -> false
+        val mode = Settings.media3FrameCaptureMode.value
+        val capture = when {
+            mode != Settings.FRAME_CAPTURE_AUTO -> mode
+            hdr -> Settings.FRAME_CAPTURE_GRAB
+            minOf(format.width, format.height) in 1 until 600 -> Settings.FRAME_CAPTURE_SCREEN
+            else -> Settings.FRAME_CAPTURE_SURFACE
         }
-        val surface = if (renderedVideo && (screenCapture || (ffmpegVideo && !hdr))) playerView?.videoSurfaceView as? SurfaceView else null
+        val screenCapture = capture == Settings.FRAME_CAPTURE_SCREEN
+        val surface = if (renderedVideo && (screenCapture || capture == Settings.FRAME_CAPTURE_SURFACE)) {
+            playerView?.videoSurfaceView as? SurfaceView
+        } else {
+            null
+        }
         if (hdr && surface == null && !StillExportTarget.JxlHlg.available) {
             showPlayerToast(getString(R.string.video_frame_grab_hdr_unavailable))
             return
@@ -1209,6 +1249,13 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun refreshHdrButton() {
         // The selected mode stays stable while the renderer probes the track or falls back.
         findViewById<ImageButton>(R.id.video_hdr).apply {
+            isEnabled = !forceSdr
+            if (forceSdr) {
+                isSelected = false
+                alpha = 0.35f
+                stateDescription = getString(R.string.video_forced_sdr)
+                return@apply
+            }
             isSelected = requestedHdrMode == Settings.MEDIA3_HDR
             alpha = if (isSelected) 1f else 0.6f
             val modes = resources.getIntArray(R.array.media3_hdr_tone_mapping_values)
@@ -1583,6 +1630,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         subtitleChoiceFromHistory = false
         savedSubtitleTrack = null
         trackSupportsHdrToneMapping = null
+        fileColor = null
         hdrToneMappingFailed = false
         val mediaItem = MediaItem.Builder()
             .setUri(uri)
@@ -1645,18 +1693,47 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun effectiveVideoColorMode(mode: Int): Int {
-        if (hdrToneMappingFailed || trackSupportsHdrToneMapping != true) return Settings.MEDIA3_HDR
+        // MEDIA3_HDR selects the unmodified renderer, without a tone-mapping shader.
+        if (forceSdr || hdrToneMappingFailed || trackSupportsHdrToneMapping != true) return Settings.MEDIA3_HDR
         if (mode !in Settings.MEDIA3_HDR..Settings.MEDIA3_SKIV_AUTO_WCG) return Settings.MEDIA3_HDR
         val sdrMode = Settings.media3SdrFallback(mode)
         return if (mode != sdrMode && (wideColorOutputFailed || !supportsWideColorGamut())) sdrMode else mode
     }
 
+    private fun applyDisplayColor(color: DisplayColor, force: Boolean = false) {
+        if (color == DisplayColor.AUTO) return
+        setReaderColorMode(hdr = color == DisplayColor.HDR, wideColor = color == DisplayColor.WCG, force = force)
+    }
+
     private fun applyVideoColorMode(mode: Int, force: Boolean = false) {
-        setReaderColorMode(
-            hdr = mode == Settings.MEDIA3_HDR,
-            wideColor = mode != Settings.media3SdrFallback(mode),
-            force = force,
-        )
+        // Recompute from the preference on every track change so an HDR upgrade
+        // lasts only as long as the current video needs it.
+        val output = when {
+            forceSdr -> DisplayColor.SDR
+            displayColor == DisplayColor.HDR -> DisplayColor.HDR
+            fileColor == null -> displayColor
+            fileColor == DisplayColor.HDR && mode == Settings.MEDIA3_HDR -> DisplayColor.HDR
+            displayColor == DisplayColor.WCG || fileColor == DisplayColor.WCG -> DisplayColor.WCG
+            mode != Settings.media3SdrFallback(mode) -> DisplayColor.WCG
+            else -> DisplayColor.SDR
+        }
+        applyDisplayColor(output, force)
+    }
+
+    private fun Tracks.displayColor(): DisplayColor {
+        for (group in groups) {
+            if (group.type != C.TRACK_TYPE_VIDEO || !group.isSelected) continue
+            for (index in 0 until group.length) {
+                if (!group.isTrackSelected(index)) continue
+                val format = group.getTrackFormat(index)
+                return when {
+                    ColorInfo.isTransferHdr(format.colorInfo) || format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION -> DisplayColor.HDR
+                    format.colorInfo?.colorSpace == C.COLOR_SPACE_BT2020 -> DisplayColor.WCG
+                    else -> DisplayColor.SDR
+                }
+            }
+        }
+        return DisplayColor.SDR
     }
 
     private fun startMediaItem(
@@ -1760,12 +1837,17 @@ class VideoPlayerActivity : AppCompatActivity() {
 
                 override fun onTracksChanged(tracks: Tracks) {
                     if (player !== exo) return
-                    val supportsToneMapping = tracks.supportsHdrToneMapping() ?: return
-                    if (trackSupportsHdrToneMapping == supportsToneMapping) return
+                    if (tracks.groups.isEmpty()) return
+                    val color = tracks.displayColor()
+                    val supportsToneMapping = tracks.supportsHdrToneMapping()
+                    if (fileColor == color && trackSupportsHdrToneMapping == supportsToneMapping) return
+                    fileColor = color
                     trackSupportsHdrToneMapping = supportsToneMapping
-                    if (effectiveVideoColorMode(requestedHdrMode) != playerHdrMode) {
+                    if (supportsToneMapping == null || effectiveVideoColorMode(requestedHdrMode) == playerHdrMode) {
+                        applyVideoColorMode(playerHdrMode)
+                    } else {
                         playerView?.post {
-                            if (player !== exo || trackSupportsHdrToneMapping != supportsToneMapping) return@post
+                            if (player !== exo || fileColor != color || trackSupportsHdrToneMapping != supportsToneMapping) return@post
                             val target = effectiveVideoColorMode(requestedHdrMode)
                             if (target != playerHdrMode) restartCurrentMediaItem(target)
                         }
@@ -2224,7 +2306,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val leavingWideColor = playerHdrMode != Settings.media3SdrFallback(playerHdrMode) &&
             (nextMode == null || nextMode == Settings.media3SdrFallback(nextMode))
         if (ffmpegVideo || leavingWideColor) resetVideoSurface = true
-        if (nextMode == null || leavingWideColor) {
+        if (nextMode == null) {
             setReaderColorMode(hdr = false, wideColor = false)
         }
         ffmpegVideo = false

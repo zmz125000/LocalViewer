@@ -158,6 +158,8 @@
     <string name="video_night_stereo">ステレオ · 夜間</string>
     <string name="video_mono">モノラル</string>
     <string name="video_player_settings">プレーヤー設定</string>
+    <string name="video_display_color">ディスプレイの色モード</string>
+    <string name="video_forced_sdr">SDR に固定</string>
     <string name="video_media_control">メディア操作</string>
     <string name="video_playback_controls">再生コントロール</string>
     <string name="video_cover_auto">動画のサムネイル（自動）</string>
@@ -167,6 +169,8 @@
     <string name="video_audio_only">音声のみ</string>
     <string name="video_screen_off">画面オフ時も音声を再生</string>
     <string name="video_frame_capture_mode">フレーム保存モード</string>
+    <string name="video_frame_extract">フレーム抽出（低速）</string>
+    <string name="video_surface_buffer">サーフェスバッファ（8ビット）</string>
     <string name="video_screen_capture">画面キャプチャ</string>
     <string name="video_frame_grab_setting">フレーム保存</string>
     <string name="video_fast_seek">高速シーク</string>

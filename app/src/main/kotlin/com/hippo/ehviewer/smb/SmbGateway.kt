@@ -3018,6 +3018,7 @@ object SmbGateway {
         source: SmbSourceEntity,
         password: String,
         relativeDir: String,
+        includeDirectories: Boolean = false,
     ): List<RemoteChild> = withIOContext {
         if (isServerRootSource(source) && relativeDir.isBlank()) return@withIOContext emptyList()
         // Virtual zip-as-dir paths are never real SMB directories.
@@ -3026,7 +3027,7 @@ object SmbGateway {
         withShare(source, password, ShareOp.List, loc.share) { share ->
             listChildren(share, loc.pathInShare)
                 .asSequence()
-                .filterNot { it.isDirectory || isProtectedSystemName(it.name) || it.name.startsWith('.') }
+                .filterNot { (!includeDirectories && it.isDirectory) || isProtectedSystemName(it.name) || it.name.startsWith('.') }
                 .toList()
         }
     }
@@ -3039,24 +3040,9 @@ object SmbGateway {
         source: SmbSourceEntity,
         password: String,
         relativeDir: String,
-    ): Pair<List<String>, List<String>> = withIOContext {
-        if (isServerRootSource(source) && relativeDir.isBlank()) {
-            return@withIOContext emptyList<String>() to emptyList()
-        }
-        if (ZipAsDirListing.splitZipBrowsePath(relativeDir) != null) {
-            return@withIOContext emptyList<String>() to emptyList()
-        }
-        val loc = resolveLocation(source, relativeDir)
-        withShare(source, password, ShareOp.List, loc.share) { share ->
-            val children = listChildren(share, loc.pathInShare)
-            val files = ArrayList<String>()
-            val dirs = ArrayList<String>()
-            for (child in children) {
-                if (isProtectedSystemName(child.name) || child.name.startsWith('.')) continue
-                if (child.isDirectory) dirs += child.name else files += child.name
-            }
-            files.sorted() to dirs.sorted()
-        }
+    ): Pair<List<String>, List<String>> {
+        val (dirs, files) = listChildFiles(source, password, relativeDir, includeDirectories = true).partition { it.isDirectory }
+        return files.map { it.name }.sorted() to dirs.map { it.name }.sorted()
     }
 
     /**
@@ -4575,7 +4561,7 @@ object SmbGateway {
                 if (error is CancellationException || !canReplay()) throw error
                 val closed = isPoolClosedFailure(error)
                 val capacity = isHostCapacityError(error)
-                if (!closed && !capacity && !isSmbReadFailure(error)) throw error
+                if (!closed && !capacity && !canRetrySmbRead(error)) throw error
                 if (isNetworkUnreachable(error) && !pool.hasLiveSession()) {
                     setHostConnected(hostKey(host, source.port), false)
                     noteConnectFailure(host, error)
@@ -4998,7 +4984,7 @@ internal suspend fun <T> retrySmbPage(download: suspend () -> T): T = try {
     download()
 } catch (error: Throwable) {
     coroutineContext.ensureActive()
-    if (!isSmbReadFailure(error)) throw error
+    if (!canRetrySmbRead(error)) throw error
     download()
 }
 
@@ -5136,9 +5122,28 @@ private fun isIgnorableListError(e: SMBApiException): Boolean {
         status == NtStatus.STATUS_OBJECT_NAME_INVALID
 }
 
+// A fresh dial already spent the connect budget. Keep reporting a transport
+// failure to streaming callers, but don't replay the pool or page request.
+private class SmbConnectTimeout(cause: Throwable) : IOException("SMB connection timed out", cause)
+
+internal fun canRetrySmbRead(error: Throwable): Boolean = isSmbReadFailure(error) && generateSequence(error) { it.cause }.none { it is SmbConnectTimeout }
+
+internal fun classifySmbConnectError(error: Exception): Exception {
+    if (error is CancellationException) return error
+    val timedOut = generateSequence<Throwable>(error) { it.cause }.any {
+        it is java.util.concurrent.TimeoutException || it is java.net.SocketTimeoutException ||
+            it is java.nio.channels.InterruptedByTimeoutException
+    }
+    return if (timedOut) SmbConnectTimeout(error) else error
+}
+
 private fun SMBClient.connectSmb(host: String, port: Int): Connection {
     SmbDualStack.prefetch(host)
-    return connect(host, port)
+    return try {
+        connect(host, port)
+    } catch (error: Exception) {
+        throw classifySmbConnectError(error)
+    }
 }
 
 /**

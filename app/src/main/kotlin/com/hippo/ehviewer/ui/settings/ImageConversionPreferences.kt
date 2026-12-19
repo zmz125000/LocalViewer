@@ -98,7 +98,6 @@ internal fun ColumnScope.ImageConversionPreferences() {
     AnimatedVisibility(visible = conversionQuality.value in 1..3 || (conversionQuality.value == 4 && distance.value > 0)) {
         SwitchPreference(
             title = stringResource(R.string.image_conversion_jxl_xyb),
-            summary = stringResource(R.string.image_conversion_jxl_xyb_summary),
             state = Settings.imageConversionJxlXyb.asMutableState(),
         )
     }
