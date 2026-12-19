@@ -158,6 +158,8 @@
     <string name="video_night_stereo">立体声 · 夜间</string>
     <string name="video_mono">单声道</string>
     <string name="video_player_settings">播放器设置</string>
+    <string name="video_display_color">屏幕色彩模式</string>
+    <string name="video_forced_sdr">强制 SDR</string>
     <string name="video_media_control">媒体控制</string>
     <string name="video_playback_controls">播放控制</string>
     <string name="video_cover_auto">视频封面（自动）</string>
