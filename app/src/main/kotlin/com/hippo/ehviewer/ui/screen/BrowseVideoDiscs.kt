@@ -48,7 +48,16 @@ import com.hippo.ehviewer.ui.player.VideoDisc
 import com.hippo.ehviewer.ui.player.discTrack
 import com.hippo.ehviewer.ui.player.isSacdImage
 import com.hippo.ehviewer.ui.player.resolve
+import com.hippo.ehviewer.library.LocalFolderListing
+import com.hippo.ehviewer.smb.SmbGateway
+import com.hippo.ehviewer.smb.smbZipProbeParallelism
+import com.hippo.ehviewer.webdav.WebDavGateway
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -57,6 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
 
 internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
     is BrowseEntry.Directory -> relativeName
@@ -123,6 +133,11 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
     }
     var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs(requests = requests, ready = mode != BrowseContentMode.Video)) }
     LaunchedEffect(roots, candidates, folder, mode, cacheOnly) {
+        val parallelism = when (roots.first()) {
+            is InternalVideoSource.Local -> LocalFolderListing.PEEK_PARALLELISM
+            is InternalVideoSource.Smb -> smbZipProbeParallelism(SmbGateway.maxConcurrentOpsPerHost())
+            is InternalVideoSource.WebDav -> WebDavGateway.peekConcurrency()
+        }
         val progress = MusicScanProgress(100, R.string.video_scanning_discs)
         val scans = listOf(progress)
         val indicator = if (requests == null) {
@@ -174,11 +189,19 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             }
             // Publish Video as one listing so fallback mode and scroll restoration
             // never run against a partially classified set of discs.
-            val videoBatch = mutableListOf<VideoDisc>()
+            val videoBatch = arrayOfNulls<VideoDisc>(roots.size)
+            val completed = AtomicInteger()
             suspend fun classify(path: String) {
                 val index = pending[path] ?: return
                 val root = roots[index]
                 val lookup = lookupFor(path, index)
+                var reported = 0
+                fun report(percent: Int) {
+                    if (requests != null || percent <= reported) return
+                    val total = completed.addAndGet(percent - reported) / roots.size
+                    reported = percent
+                    progress.completed.update { maxOf(it, total) }
+                }
                 val result = withContext(Dispatchers.IO) {
                     var done = 0
                     try {
@@ -187,7 +210,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         } else {
                             lookup.read(root, false) { count ->
                                 ensureActive()
-                                progress.completed.value = (index * 100 + done++ * 100 / count) / roots.size
+                                report((++done * 100 / count).coerceAtMost(99))
                             }
                         }
                     } catch (_: Exception) {
@@ -197,7 +220,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                 }
                 currentCoroutineContext().ensureActive()
                 if (mode == BrowseContentMode.Video) {
-                    if (result != null && !result.sacd && !result.other) videoBatch.add(video(index, lookup, result))
+                    if (result != null && !result.sacd && !result.other) videoBatch[index] = video(index, lookup, result)
                 } else if (result?.sacd == true) {
                     if (mode == BrowseContentMode.Music || mode == BrowseContentMode.Auto) {
                         val parent = path.substringBeforeLast('/', "")
@@ -210,15 +233,31 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     discs = discs.copy(videos = discs.videos + video(index, lookup, result))
                 }
                 pending.remove(path)
-                progress.completed.value = (index + 1) * 100 / roots.size
+                report(100)
             }
             if (requests == null) {
-                while (pending.isNotEmpty()) classify(pending.keys.first())
-                if (mode == BrowseContentMode.Video) discs = ScannedDiscs(videos = videoBatch)
+                // Workers claim paths on Main. Only the blocking reads switch to IO.
+                val paths = pending.keys.toList().iterator()
+                coroutineScope {
+                    repeat(minOf(parallelism, pending.size)) {
+                        launch {
+                            while (paths.hasNext()) classify(paths.next())
+                        }
+                    }
+                }
+                if (mode == BrowseContentMode.Video) discs = ScannedDiscs(videos = videoBatch.filterNotNull())
             } else {
-                // The lazy item owns the scan, including any wait for the single IO slot.
-                val slot = Mutex()
-                requests.complete { path -> slot.withLock { classify(path) } }
+                // Each lazy item owns its wait and scan. Recents can show the same ISO twice.
+                val slots = Semaphore(parallelism)
+                val locks = mutableMapOf<String, Mutex>()
+                requests.complete { path ->
+                    if (path in pending) {
+                        locks.getOrPut(path) { Mutex() }.withLock {
+                            if (path in pending) slots.withPermit { classify(path) }
+                            locks.remove(path)
+                        }
+                    }
+                }
             }
         } finally {
             indicator?.cancel()
