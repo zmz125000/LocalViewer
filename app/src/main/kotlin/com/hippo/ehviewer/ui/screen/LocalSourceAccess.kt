@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
@@ -184,6 +185,7 @@ fun AddMediaSourceDialog(
     onChooseAlist: () -> Unit,
     onChooseFolderMedia: () -> Unit,
     onChooseFolderFiles: () -> Unit,
+    onImportBackup: () -> Unit,
 ) {
     val maxHeight = (LocalConfiguration.current.screenHeightDp - 48).coerceAtLeast(240).dp
     BasicAlertDialog(onDismissRequest = onDismiss) {
@@ -265,6 +267,14 @@ fun AddMediaSourceDialog(
                         onClick = {
                             onDismiss()
                             onChooseFolderFiles()
+                        },
+                    )
+                    SourceAccessOption(
+                        icon = Icons.Default.FileDownload,
+                        title = stringResource(R.string.import_backup),
+                        onClick = {
+                            onDismiss()
+                            onImportBackup()
                         },
                     )
                 }
