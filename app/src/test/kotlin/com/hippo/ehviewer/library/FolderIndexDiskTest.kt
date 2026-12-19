@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.library
 
+import com.hippo.ehviewer.ui.player.IndexedDisc
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlinx.serialization.json.JsonArray
@@ -15,6 +16,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FolderIndexDiskTest {
+    @Test
+    fun sacdTagsFollowTheRawVideoCandidateStamp() = withDisk { disk ->
+        val iso = BrowseEntryRemote.VideoFile("album.ISO", size = 1234, lastModifiedMs = 42)
+        val saved = IndexedMusic(iso.size, iso.lastModifiedMs, com.hippo.ehviewer.ui.music.MusicTags(album = "Album"))
+        disk.writeMusic("audio", mapOf(iso.name to saved))
+        disk.writeListing("audio", listOf(iso))
+        val reopened = FolderIndexDisk(disk.sourceDir)
+        assertEquals(saved, reopened.readMusic("audio")[iso.name])
+        reopened.writeListing("audio", listOf(iso.copy(lastModifiedMs = 43)))
+        assertTrue(reopened.readMusic("audio").isEmpty())
+    }
+
+    @Test
+    fun discCacheSurvivesReloadAndTracksBluRayInputs() = withDisk { disk ->
+        val disc = IndexedDisc("disc", 0, 42, false, null)
+        val other = IndexedDisc("data", 1200, 11, false, null, other = true)
+        disk.writeDisc("Film/BDMV", disc)
+        disk.writeDisc("Film/data.iso", other)
+        val reopened = FolderIndexDisk(disk.sourceDir)
+        reopened.writeListing("Film/BDMV/PLAYLIST", emptyList())
+        assertNull(reopened.readDisc("Film/BDMV"))
+        reopened.writeDisc("Film/BDMV", disc)
+        reopened.writeListing("Film/BDMV/CLIPINF", emptyList())
+        assertNull(reopened.readDisc("Film/BDMV"))
+        assertEquals(other, reopened.readDisc("Film/data.iso"))
+        reopened.writeDisc("Film/BDMV", disc)
+        reopened.writeListing("Film/BDMV/STREAM", emptyList())
+        assertNull(reopened.readDisc("Film/BDMV"))
+    }
+
     @Test
     fun albumOrderAndParsedPlaylistsSurviveReloadUntilTheListingChanges() = withDisk { disk ->
         val stamps = listOf(MusicStamp("a.flac", 123, 7), MusicStamp("b.flac", 456, 8))

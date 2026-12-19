@@ -1588,4 +1588,5 @@
     <string name="easytier_proxy_mode">代理模式</string>
     <string name="easytier_proxy_starting">EasyTier 代理模式正在启动…</string>
     <string name="easytier_proxy_stopped">EasyTier 代理模式已停止</string>
+    <string name="import_backup">导入备份</string>
 </resources>

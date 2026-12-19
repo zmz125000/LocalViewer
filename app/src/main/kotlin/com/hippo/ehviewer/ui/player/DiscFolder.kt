@@ -8,6 +8,7 @@ import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
+import kotlinx.coroutines.ensureActive
 import okio.Path.Companion.toPath
 
 @kotlinx.serialization.Serializable
@@ -17,11 +18,34 @@ internal data class VideoDisc(
     private val sources: Map<String, InternalVideoSource>,
     val hidden: Boolean = false,
     val name: String = root.displayName,
+    val playlistsRead: Boolean = false,
     @kotlinx.serialization.Transient val lookup: DiscLookup? = null,
 ) {
-    val feature get() = programs.maxBy { it.title.durationMs }
+    val feature get() = programs.filterNot { it.menuLoop }.maxBy { it.title.durationMs }
+    suspend fun withPlaylists(): VideoDisc {
+        if (playlistsRead || !root.displayName.equals("BDMV", true)) return this
+        val byName = programs.associateBy { it.name.uppercase() }
+        val paths = sources.toMutableMap()
+        val lists = root.child(if (sources.values.firstOrNull()?.identity?.contains("/stream/") == true) "playlist" else "PLAYLIST")
+        val names = runCatching { lists.files() }.getOrNull() ?: return this
+        val titles = names.keys.filter { it.endsWith(".mpls", true) }.mapNotNull { name ->
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            try {
+                val file = lists.child(name)
+                val data = file.discTrack().open(readahead = false).use { it.discBytes(0, Math.toIntExact(it.size)) }
+                bluRayProgram(name, data) { byName[it.uppercase()]?.title }.also { paths[name] = file }
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return copy(programs = titles.sortedByDescending { it.title.durationMs } + programs, sources = paths, playlistsRead = true)
+    }
+
     fun source(program: DiscProgram) = sources[program.name] ?: root
     fun playlist(program: DiscProgram): DiscPlaylist {
+        val programs = programs.playerPrograms(program)
         val titles = programs.map { it.title }
         val index = programs.indexOf(program)
         val files = if (root.displayName.endsWith(".iso", true)) null else programs.map(::source)
@@ -31,7 +55,7 @@ internal data class VideoDisc(
     }
 }
 
-private fun InternalVideoSource.child(name: String) = when (this) {
+internal fun InternalVideoSource.child(name: String) = when (this) {
     is InternalVideoSource.Local -> copy(path = path.toPath().resolveRelative(name).toString())
     is InternalVideoSource.Smb -> copy(remotePath = SmbGateway.joinRelativePath(remotePath, name))
     is InternalVideoSource.WebDav -> copy(remotePath = WebDavGateway.joinRelative(remotePath, name))
@@ -46,7 +70,7 @@ private suspend fun InternalVideoSource.files(): Map<String, Long> = when (this)
 internal suspend fun InternalVideoSource.scanDisc(onSacd: () -> Unit = {}, step: (Int) -> Unit): VideoDisc? {
     val sources = mutableMapOf<String, InternalVideoSource>()
     val programs = if (displayName.endsWith(".iso", true)) {
-        discTrack().open(readahead = false).use {
+        discTrack().openDiscIndex().use {
             if (it.isSacdImage()) {
                 onSacd()
                 return null

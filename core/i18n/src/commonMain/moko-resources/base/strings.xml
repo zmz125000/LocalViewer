@@ -1624,4 +1624,5 @@
     <string name="easytier_proxy_mode">Proxy mode</string>
     <string name="easytier_proxy_starting">EasyTier is starting in proxy mode…</string>
     <string name="easytier_proxy_stopped">EasyTier proxy mode stopped</string>
+    <string name="import_backup">Import backup</string>
 </resources>
