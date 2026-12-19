@@ -271,20 +271,9 @@ class SeekPlayerView @JvmOverloads constructor(
         post { updateAudioTrackButton() }
     }
 
-    /** No audio track, or only one, has nothing to pick. Leave the button visible and grey. */
     private fun updateAudioTrackButton() {
         val button = findViewById<View>(androidx.media3.ui.R.id.exo_audio_track) ?: return
-        val tracks = player?.currentTracks
-        var count = 0
-        if (tracks != null) {
-            for (group in tracks.groups) {
-                if (group.type != C.TRACK_TYPE_AUDIO) continue
-                for (index in 0 until group.length) {
-                    if (group.isTrackSupported(index)) count++
-                }
-            }
-        }
-        val enabled = count > 1
+        val enabled = player?.currentTracks?.isTypeSupported(C.TRACK_TYPE_AUDIO) == true
         button.isEnabled = enabled
         button.alpha = if (enabled) 1f else 0.35f
     }
@@ -358,6 +347,11 @@ class SeekPlayerView @JvmOverloads constructor(
                 }
             }
         }
+        val audioOff = if (isSubtitle) -1 else labels.size
+        if (!isSubtitle) {
+            labels += context.getString(I18nR.string.pref_keep_screen_on_off)
+            if (trackTypeDisabled) selected = audioOff
+        }
         showControlMenu(anchor, labels, selected, captionPreferences, spacedRows = true, wrapText = true) { choice ->
             if (choice == labels.size) {
                 openCaptionPreferences()
@@ -369,6 +363,8 @@ class SeekPlayerView @JvmOverloads constructor(
                     parameters.selectVideoTrack(override)
                 } else if (isSubtitle) {
                     parameters.hideVideoSubtitles()
+                } else {
+                    parameters.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, choice == audioOff)
                 }
                 current.trackSelectionParameters = parameters.build()
                 if (isSubtitle) updateSubtitleButton()

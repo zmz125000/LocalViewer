@@ -3,6 +3,7 @@
 #include "hdr_parallel.h"
 #include "thumbnail_mapped_input.h"
 #include "jpeg_source.h"
+#include "jxl_xyb_profile.h"
 
 #include <algorithm>
 #include <array>
@@ -392,10 +393,22 @@ Java_com_hippo_ehviewer_jni_HdrConvertKt_transcodeJpegBufferToJxl(
 
 int encode_jxl_source(unsigned w, unsigned h, const void* rgba, bool sixteen,
                       const StillSourceColor& color, const char* path, StillEncodeQuality quality) {
+    auto encoding = color;
+    if (quality.jxl_xyb && quality.jxl_distance() > 0 && color.icc_size &&
+        !color.cmyk && !color.gray && color.channels >= 3 && !color.exponent_bits &&
+        (color.transfer == 2 || color.transfer == 13)) {
+        const int primaries = jxl_xyb_primaries(color.icc, color.icc_size);
+        if (primaries) {
+            encoding.primaries = primaries;
+            encoding.transfer = 13;
+            encoding.icc = nullptr;
+            encoding.icc_size = 0;
+        }
+    }
     return encode_jxl_pixels(w, h, rgba, UHDR_CG_BT_709, path, quality,
         color.exponent_bits ? (color.bits <= 16 ? JXL_TYPE_FLOAT16 : JXL_TYPE_FLOAT) : sixteen ? JXL_TYPE_UINT16 : JXL_TYPE_UINT8,
-        static_cast<JxlTransferFunction>(color.transfer),
-        color.intensity_target > 0.f ? color.intensity_target : color.transfer == 16 ? 10000.f : color.transfer == 18 ? 1000.f : kSdrWhiteNits, &color);
+        static_cast<JxlTransferFunction>(encoding.transfer),
+        color.intensity_target > 0.f ? color.intensity_target : color.transfer == 16 ? 10000.f : color.transfer == 18 ? 1000.f : kSdrWhiteNits, &encoding);
 }
 
 int encode_jxl_f32(unsigned w,unsigned h,float* rgba,uhdr_color_gamut_t cg,
