@@ -11,6 +11,7 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
 import com.ehviewer.core.util.launch
+import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
@@ -583,8 +584,10 @@ fun openHistoryRecord(
                     skipUnsupported = shouldSkipMedia3UnsupportedVideo(name) || shouldSkipMedia3UnsupportedVideo(path),
                 )
                 if (!inApp) readableHistorySource(context, path) ?: return@launch
-                withIOContext {
+                launchIO {
                     LocalHistory.recordLocalFile(path, title = name, thumbKey = info.thumbKey, confirmedVideo = isVideo)
+                }
+                withIOContext {
                     try {
                         if (inApp) {
                             OpenFileExternally.playLocal(context, path, displayName = name, mimeType = mime)
@@ -685,7 +688,7 @@ fun openHistoryRecord(
                 }
                 val mime = mimeTypeForFileName(name)
                 val isVideo = LocalHistory.isHistoryVideo(info)
-                withIOContext {
+                launchIO {
                     LocalHistory.recordSmbFile(
                         source.id,
                         remote,
@@ -693,6 +696,8 @@ fun openHistoryRecord(
                         thumbKey = info.thumbKey,
                         confirmedVideo = isVideo,
                     )
+                }
+                withIOContext {
                     try {
                         if (isVideo && remoteFolderVideoUsesMedia3(
                                 media3 = Settings.useMedia3Player.value,
@@ -811,7 +816,7 @@ fun openHistoryRecord(
                 }
                 val mime = mimeTypeForFileName(name)
                 val isVideo = LocalHistory.isHistoryVideo(info)
-                withIOContext {
+                launchIO {
                     LocalHistory.recordWebDavFile(
                         source.id,
                         remote,
@@ -819,6 +824,8 @@ fun openHistoryRecord(
                         thumbKey = info.thumbKey,
                         confirmedVideo = isVideo,
                     )
+                }
+                withIOContext {
                     try {
                         if (isVideo && remoteFolderVideoUsesMedia3(
                                 media3 = Settings.useMedia3Player.value,

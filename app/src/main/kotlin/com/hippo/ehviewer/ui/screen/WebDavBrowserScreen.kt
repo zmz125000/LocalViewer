@@ -1683,6 +1683,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         launchIO {
             recordCurrentBrowseFolderHistory(src.id, actualName)
             LocalHistory.recordWebDavFile(src.id, remote, title = actualName)
+        }
+        launchIO {
             try {
                 OpenFileExternally.playWebDav(
                     context = context,

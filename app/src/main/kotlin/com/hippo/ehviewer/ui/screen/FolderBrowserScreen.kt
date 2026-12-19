@@ -2316,6 +2316,8 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         launchIO {
             recordCurrentBrowseFolderHistory(actualName)
             LocalHistory.recordLocalFile(pathStr, title = actualName)
+        }
+        launchIO {
             try {
                 OpenFileExternally.playLocal(
                     context,
@@ -3992,7 +3994,10 @@ internal fun rememberBrowseListState(pathKey: String, listMode: Int): LazyListSt
 
 @Composable
 internal fun rememberBrowseGridState(pathKey: String, listMode: Int): LazyGridState {
-    val state = remember(pathKey, listMode) {
+    // Key LazyGridState on pathKey only (not filter-specific listMode) so switching
+    // content filters within the same folder/layout preserves LazyLayoutItemAnimator
+    // and keeps Modifier.animateItem() working.
+    val state = remember(pathKey) {
         val saved = BrowseSession.localScroll(pathKey, listMode)
         LazyGridState(saved?.index ?: 0, saved?.offset ?: 0)
     }
@@ -4007,10 +4012,14 @@ internal fun rememberBrowseGridState(pathKey: String, listMode: Int): LazyGridSt
         }
     }
     LaunchedEffect(pathKey, listMode, state) {
-        val saved = BrowseSession.localScroll(pathKey, listMode) ?: return@LaunchedEffect
-        snapshotFlow { state.layoutInfo.totalItemsCount }.first { it > 0 }
-        val max = (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-        state.scrollToItem(saved.index.coerceIn(0, max), saved.offset)
+        val saved = BrowseSession.localScroll(pathKey, listMode)
+        if (saved != null) {
+            snapshotFlow { state.layoutInfo.totalItemsCount }.first { it > 0 }
+            val max = (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            state.scrollToItem(saved.index.coerceIn(0, max), saved.offset)
+        } else if (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0) {
+            state.scrollToItem(0, 0)
+        }
     }
     return state
 }
@@ -4130,7 +4139,7 @@ internal fun rememberSmbBrowseGridState(
     listMode: Int,
 ): LazyGridState {
     val pathKey = "$sourceId|$relativeDir"
-    val state = remember(pathKey, listMode) {
+    val state = remember(pathKey) {
         val saved = BrowseSession.smbScroll(sourceId, relativeDir, listMode)
         LazyGridState(saved?.index ?: 0, saved?.offset ?: 0)
     }
@@ -4146,10 +4155,14 @@ internal fun rememberSmbBrowseGridState(
         }
     }
     LaunchedEffect(pathKey, listMode, state) {
-        val saved = BrowseSession.smbScroll(sourceId, relativeDir, listMode) ?: return@LaunchedEffect
-        snapshotFlow { state.layoutInfo.totalItemsCount }.first { it > 0 }
-        val max = (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-        state.scrollToItem(saved.index.coerceIn(0, max), saved.offset)
+        val saved = BrowseSession.smbScroll(sourceId, relativeDir, listMode)
+        if (saved != null) {
+            snapshotFlow { state.layoutInfo.totalItemsCount }.first { it > 0 }
+            val max = (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            state.scrollToItem(saved.index.coerceIn(0, max), saved.offset)
+        } else if (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0) {
+            state.scrollToItem(0, 0)
+        }
     }
     return state
 }

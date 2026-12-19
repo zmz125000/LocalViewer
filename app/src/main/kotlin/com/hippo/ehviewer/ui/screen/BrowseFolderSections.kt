@@ -85,7 +85,9 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     fun videosSection() {
         if (videos.isEmpty() && discs.isEmpty()) return
         if (!header(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos)) return
-        items(discs, key = { "disc-${it.root.identity}" }) { DiscCell(it, grid, openDisc, discOverflow(it)) }
+        items(discs, key = { "disc-${it.root.identity}" }) {
+            DiscCell(it, grid, openDisc, discOverflow(it), Modifier.thenIf(animateItems) { animateItem() })
+        }
         items(videos, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
     }
 

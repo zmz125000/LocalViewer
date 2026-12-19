@@ -1791,6 +1791,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         launchIO {
             recordCurrentBrowseFolderHistory(src.id, actualName)
             LocalHistory.recordSmbFile(src.id, remote, title = actualName)
+        }
+        launchIO {
             try {
                 OpenFileExternally.playSmb(
                     context = context,

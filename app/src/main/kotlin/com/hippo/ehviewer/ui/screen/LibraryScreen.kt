@@ -715,8 +715,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             .map { it.contentPath }
             .ifEmpty { listOf(path) }
         if (keyword.isNotBlank()) launchIO { recordDeviceSearchHistory(keyword) }
+        launchIO { LocalHistory.recordLocalFile(path, title = name) }
         launchIO {
-            LocalHistory.recordLocalFile(path, title = name)
             try {
                 if (inApp) {
                     OpenFileExternally.playLocal(
