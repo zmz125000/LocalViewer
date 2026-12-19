@@ -39,6 +39,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withStarted
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
@@ -99,9 +100,12 @@ import com.hippo.ehviewer.ui.player.adjacentChapter
 import com.hippo.ehviewer.ui.player.applyVideoSubtitleDefault
 import com.hippo.ehviewer.ui.player.audioBoostFolder
 import com.hippo.ehviewer.ui.player.discPlaylist
+import com.hippo.ehviewer.ui.player.forTitle
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.joinedSource
+import com.hippo.ehviewer.ui.player.mergeTitle
 import com.hippo.ehviewer.ui.player.progressGid
+import com.hippo.ehviewer.ui.player.progressKey
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
 import com.hippo.ehviewer.ui.player.saveVideoFrame
@@ -184,6 +188,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     /** Gallery id of the file currently loaded. Same row as reader progress. */
     private var progressGid = 0L
+    private var discProgressKey: String? = null
 
     /** Non-zero until stored progress and track choices have been applied. */
     private var pendingResumeGid = 0L
@@ -223,9 +228,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        lifecycleScope.launch {
+    private var historyJob: Job? = null
+
+    private fun preloadHistory() {
+        if (historyJob != null) return
+        historyJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
                     videoHistoryRows().collect { historyRows = it }
@@ -238,6 +245,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         (application as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this, true)
         subtitleHistory = Settings.media3SubtitleHistory.value
         requestedHdrMode = Settings.media3HdrToneMapping.value
@@ -280,8 +291,51 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.hideController()
     }
 
-    /** @return false when the intent has no playable URI. */
+    private var opening: Job? = null
+
     private fun applyPlayIntent(intent: Intent, replacePlaylist: Boolean): Boolean {
+        opening?.cancel()
+        if (intent.data != null || intent.hasExtra(EXTRA_STREAM_TOKEN)) return playIntent(intent, replacePlaylist)
+        val id = intent.getStringExtra(EXTRA_PLAYLIST_SESSION) ?: return false
+        val index = intent.getIntExtra(EXTRA_PLAYLIST_INDEX, 0)
+        val source = InternalVideoPlaylistRegistry.get(id)?.items?.getOrNull(index) ?: return false
+        changingItem = true
+        updatePlaylistButtons()
+        opening = lifecycleScope.launch {
+            var prepared: PreparedInternalVideo? = null
+            try {
+                val item = OpenFileExternally.prepareInternalVideo(source, intent.getStringExtra(EXTRA_TITLE) ?: source.displayName, intent.type ?: source.mimeType)
+                prepared = item
+                lifecycle.withStarted {
+                    intent.setDataAndType(item.uri, item.mimeType)
+                    intent.putExtra(EXTRA_STREAM_TOKEN, item.token)
+                    intent.putExtra(EXTRA_SUBTITLE_TOKENS, item.subtitleTokens.toTypedArray())
+                    item.clip?.let { intent.putExtra(EXTRA_DISC_CLIP, longArrayOf(it.first, it.last + 1)) }
+                    if (!playIntent(intent, replacePlaylist)) finish()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("VideoPlayer", "Unable to prepare video", e)
+                showPlayerToast(getString(I18nR.string.history_unavailable))
+                if (player == null) finish()
+            } finally {
+                if (playlistSessionId != id) {
+                    InternalVideoPlaylistRegistry.remove(id)
+                    prepared?.let {
+                        StreamDocumentRegistry.remove(it.token)
+                        it.subtitleTokens.forEach(StreamDocumentRegistry::remove)
+                    }
+                }
+                changingItem = false
+                updatePlaylistButtons()
+            }
+        }
+        return true
+    }
+
+    /** @return false when the intent has no playable URI. */
+    private fun playIntent(intent: Intent, replacePlaylist: Boolean): Boolean {
         val token = intent.getStringExtra(EXTRA_STREAM_TOKEN)
         val title = intent.getStringExtra(EXTRA_TITLE)
         val mimeType = intent.type
@@ -1155,9 +1209,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var chapters = emptyList<VideoChapter>()
 
     private fun loadChapters(source: InternalVideoSource?) {
-        chapterJob?.cancel()
         val entry = streamToken?.let { StreamDocumentRegistry.get(it) }
-        val known = (entry?.openSource as? DiscOpener)?.title?.chapters ?: entry?.videoChapters
+        val known = (entry?.openSource as? DiscOpener)?.title?.chapters
         fun applyMarkers(markers: List<VideoChapter>) {
             chapters = markers
             findViewById<VideoScrubTimeBar>(androidx.media3.ui.R.id.exo_progress).chapters = markers
@@ -1167,7 +1220,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (known != null || source == null) return
         chapterJob = lifecycleScope.launch {
             val markers = try {
-                withContext(Dispatchers.IO) { source.videoChapters() }
+                withContext(Dispatchers.IO) { entry?.videoChapters?.markers() ?: source.videoChapters() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1284,7 +1337,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         PlaybackFocus.cancel(player)
         updatePlaylistButtons()
         savePlaybackProgress()
-        lifecycleScope.launch {
+        opening = lifecycleScope.launch {
             try {
                 val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
                 val existing = if (target != null) session?.disc else null
@@ -1565,7 +1618,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onRenderedFirstFrame() {
-                    if (player === exo) renderedVideo = true
+                    if (player === exo) {
+                        renderedVideo = true
+                        if (chapterJob == null && chapters.isEmpty()) loadChapters(currentSource())
+                    }
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1592,6 +1648,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (player !== exo) return
                     updatePipParams()
                     if (isPlaying) {
+                        preloadHistory()
                         scheduleProgressSave()
                     } else {
                         playerView?.removeCallbacks(progressSaveRunnable)
@@ -1762,29 +1819,19 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun currentSource(): InternalVideoSource? = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.getOrNull(playlistIndex)
 
     private fun armResume(source: InternalVideoSource?) {
-        loadChapters(source)
-        val base = source?.progressGid() ?: return
+        chapterJob?.cancel()
+        chapterJob = null
+        loadChapters(null)
+        val gid = source?.progressGid() ?: return
         val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
-        val titleIndex = if (disc?.streamSources != null) {
-            disc.streamSources.take(playlistIndex).count { it == source }
-        } else {
-            playlistIndex
-        }
-        // An explicitly opened short title can change the filtered Blu-ray list.
-        val imageTitle = disc?.titles?.getOrNull(playlistIndex)?.takeIf {
-            source.displayName.endsWith(".iso", true) && (it.listName.endsWith(".mpls", true) || it.name.endsWith(".m2ts", true) || it.name.endsWith(".mts", true))
-        }
-        val gid = when {
-            imageTitle != null -> com.hippo.ehviewer.library.stableGalleryId(base, "disc:${imageTitle.listName.uppercase()}")
-            titleIndex > 0 && disc != null -> com.hippo.ehviewer.library.stableGalleryId(base, "disc:$titleIndex")
-            else -> base
-        }
+        val key = disc?.progressKey(source, playlistIndex)
+        discProgressKey = key
         progressGid = gid
         pendingResumeGid = gid
         readProgressJob = lifecycleScope.launch {
             val saved = progressIo.withLock {
                 try {
-                    EhDB.getVideoProgress(gid)
+                    EhDB.getVideoProgress(gid)?.forTitle(key)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1850,6 +1897,8 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun savePlaybackProgress() {
         val gid = progressGid
+        val key = discProgressKey
+        val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc != null
         if (gid == 0L || pendingResumeGid == gid) return
         val exo = player ?: return
         if (exo.isScrubbingModeEnabled || exo.currentTracks.isEmpty) return
@@ -1867,7 +1916,8 @@ class VideoPlayerActivity : AppCompatActivity() {
                         if (source != null && EhDB.loadGalleryInfo(gid) == null) {
                             OpenFileExternally.recordVideoPlaybackHistory(source)
                         }
-                        EhDB.putVideoProgress(progress)
+                        val row = if (disc) progress.mergeTitle(key, EhDB.getVideoProgress(gid)) else progress
+                        EhDB.putVideoProgress(row)
                     }.onFailure { Log.w("VideoPlayer", "Unable to save video progress", it) }
                 }
             }

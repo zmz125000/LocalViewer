@@ -19,12 +19,14 @@ import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseVisibility
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.main.BrowseDirectoryRow
 import com.hippo.ehviewer.ui.main.BrowseFileRow
 import com.hippo.ehviewer.ui.main.BrowseOverflowActions
+import com.hippo.ehviewer.ui.main.BrowseOverflowKind
 import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.main.hiddenBadge
@@ -37,16 +39,20 @@ import com.hippo.ehviewer.ui.music.readTags
 import com.hippo.ehviewer.ui.player.DiscBrowser
 import com.hippo.ehviewer.ui.player.DiscEntry
 import com.hippo.ehviewer.ui.player.DiscLookup
+import com.hippo.ehviewer.ui.player.IndexedDisc
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.VideoDisc
 import com.hippo.ehviewer.ui.player.discTrack
 import com.hippo.ehviewer.ui.player.isSacdImage
 import com.hippo.ehviewer.ui.player.resolve
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
@@ -61,12 +67,12 @@ internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
 
 internal fun BrowseVisibility.inDisc(names: Set<String>) = pathInFolder()?.let { it in names || it.substringBefore('/') in names } == true
 
-internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet(), val requests: Channel<String>? = null) {
+internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet(), val requests: CompletableDeferred<suspend (String) -> Unit>? = null) {
     @Composable
     fun classifyVisible(entry: BrowseVisibility) {
         val queue = requests ?: return
         val path = entry.pathInFolder() ?: return
-        if (path.endsWith(".iso", true)) LaunchedEffect(queue, path) { queue.send(path) }
+        if (path.endsWith(".iso", true) && path !in sacds) LaunchedEffect(queue, path) { queue.await().invoke(path) }
     }
 
     fun allowMusic(entry: BrowseVisibility): Boolean {
@@ -91,7 +97,12 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             val name = it.pathInFolder() ?: return@filter false
             if (!showHidden && it.isHidden) return@filter false
             when (it) {
-                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> mode == BrowseContentMode.Video && (name.equals("BDMV", true) || name.equals("VIDEO_TS", true))
+                is BrowseEntry.Directory ->
+                    mode == BrowseContentMode.Video &&
+                        (name.equals("BDMV", true) || name.equals("VIDEO_TS", true) || it.isDvdFolder)
+                is BrowseEntryRemote.Directory ->
+                    mode == BrowseContentMode.Video &&
+                        (name.equals("BDMV", true) || name.equals("VIDEO_TS", true) || it.isDvdFolder)
                 else -> name.endsWith(".iso", true)
             }
         }
@@ -99,7 +110,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
     if (candidates.isEmpty()) return ScannedDiscs()
     val roots = remember(candidates, folder) { candidates.map(source) }
     val requests = remember(roots, candidates, folder, mode) {
-        if (mode == BrowseContentMode.Auto) Channel<String>() else null
+        if (mode == BrowseContentMode.Auto) CompletableDeferred<suspend (String) -> Unit>() else null
     }
     var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs(requests = requests)) }
     LaunchedEffect(roots, candidates, folder, mode) {
@@ -116,18 +127,46 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             null
         }
         try {
-            // Auto starts with regular files. Only rows reached by the lazy list request a probe.
             val pending = candidates.indices.associateBy { requireNotNull(candidates[it].pathInFolder()) }.toMutableMap()
-            while (true) {
-                val path = requests?.receive() ?: pending.keys.firstOrNull() ?: break
-                val index = pending.remove(path) ?: continue
-                val root = roots[index]
-                val entry = candidates[index]
-                val lookup = when (entry) {
-                    is BrowseEntry -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
-                    is BrowseEntryRemote -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
-                    else -> continue
+            fun lookupFor(path: String, index: Int) = when (val entry = candidates[index]) {
+                is BrowseEntry -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
+                is BrowseEntryRemote -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
+                else -> error("Unexpected disc entry")
+            }
+            fun video(index: Int, lookup: DiscLookup, result: IndexedDisc): VideoDisc {
+                val disc = result.video ?: VideoDisc(roots[index], emptyList(), emptyMap())
+                return disc.copy(hidden = candidates[index].isHidden, name = lookup.path, lookup = lookup)
+            }
+            // Restore known sections together, even when Files is collapsed. Only cache
+            // misses need a visible row before opening the image.
+            if (requests != null && folder != null) {
+                discs = withContext(Dispatchers.IO) {
+                    val videos = mutableListOf<VideoDisc>()
+                    val sacds = mutableSetOf<String>()
+                    val iterator = pending.iterator()
+                    while (iterator.hasNext()) {
+                        ensureActive()
+                        val (path, index) = iterator.next()
+                        val lookup = lookupFor(path, index)
+                        val cached = lookup.cached(roots[index])
+                        when {
+                            cached == null -> {
+                                val music = NetworkFolderIndexCache.musicTags(folder, path) ?: continue
+                                if (music.size != lookup.size || music.modified != lookup.modified || music.tags.cue.isNullOrEmpty()) continue
+                                sacds.add(path)
+                            }
+                            cached.sacd -> sacds.add(path)
+                            !cached.other -> videos.add(video(index, lookup, cached))
+                        }
+                        iterator.remove()
+                    }
+                    ScannedDiscs(videos, sacds, requests)
                 }
+            }
+            suspend fun classify(path: String) {
+                val index = pending[path] ?: return
+                val root = roots[index]
+                val lookup = lookupFor(path, index)
                 val result = withContext(Dispatchers.IO) {
                     var done = 0
                     try {
@@ -140,18 +179,27 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         null
                     }
                 }
+                currentCoroutineContext().ensureActive()
                 if (result?.sacd == true) {
                     if (mode == BrowseContentMode.Music || mode == BrowseContentMode.Auto) {
                         val parent = path.substringBeforeLast('/', "")
                         val key = if (parent.isEmpty()) folder else folder?.copy(dir = listOf(folder.dir, parent).filter(String::isNotEmpty).joinToString("/"))
                         root.discTrack().copy(size = lookup.size, modified = lookup.modified, folderKey = key).readTags(ProbePriority.Grouping)
                     }
+                    currentCoroutineContext().ensureActive()
                     discs = discs.copy(sacds = discs.sacds + path)
                 } else if (result != null && !result.other && mode != BrowseContentMode.Music) {
-                    val disc = result.video ?: VideoDisc(root, emptyList(), emptyMap(), lookup = lookup)
-                    discs = discs.copy(videos = discs.videos + disc.copy(hidden = entry.isHidden, name = path, lookup = lookup))
+                    discs = discs.copy(videos = discs.videos + video(index, lookup, result))
                 }
+                pending.remove(path)
                 progress.completed.value = (index + 1) * 100 / roots.size
+            }
+            if (requests == null) {
+                while (pending.isNotEmpty()) classify(pending.keys.first())
+            } else {
+                // The lazy item owns the scan, including any wait for the single IO slot.
+                val slot = Mutex()
+                requests.complete { path -> slot.withLock { classify(path) } }
             }
         } finally {
             indicator?.cancel()
@@ -163,7 +211,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
 }
 
 @Composable
-private fun VideoDisc.play(): () -> Unit {
+private fun VideoDisc.play(external: Boolean = false, copyUrl: Boolean = false): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     return {
@@ -172,6 +220,10 @@ private fun VideoDisc.play(): () -> Unit {
                 val loaded = resolve()
                 val selected = loaded.feature
                 val video = loaded.source(selected)
+                if (external) {
+                    OpenFileExternally.externalDisc(context, video, loaded.playlist(selected), copyUrl)
+                    return@launch
+                }
                 OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, loaded.playlist(selected))
                 OpenFileExternally.scheduleRecordVideoPlaybackHistory(video)
             } catch (_: Exception) {
@@ -183,26 +235,39 @@ private fun VideoDisc.play(): () -> Unit {
 }
 
 @Composable
-internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit, overflow: BrowseOverflowActions?) {
+internal fun DiscCell(
+    disc: VideoDisc,
+    grid: Boolean,
+    open: (VideoDisc) -> Unit,
+    overflow: BrowseOverflowActions?,
+    modifier: Modifier = Modifier,
+) {
     val play = disc.play()
     val browse = { open(disc) }
-    val actions = overflow?.copy(onPlayDisc = play)
-    val modifier = Modifier.hiddenBadge(disc.hidden, grid)
+    val actions = overflow?.copy(
+        kind = BrowseOverflowKind.Video,
+        onPlay = play,
+        onPlayDisc = play,
+        onExternalPlayer = disc.play(external = true),
+        onCopyUrl = disc.play(external = true, copyUrl = true),
+    )
+    val cellModifier = modifier.hiddenBadge(disc.hidden, grid)
     val iso = disc.name.endsWith(".iso", true)
     if (grid) {
-        BrowseVideoGridItem(disc.name, play, modifier, onLongClick = browse, overflow = actions) {
+        BrowseVideoGridItem(disc.name, play, cellModifier, onLongClick = browse, overflow = actions) {
             MusicCoverBadge(disc = iso)
         }
     } else {
         val title = when {
             iso -> disc.name.dropLast(4)
             disc.name.equals("BDMV", true) -> "Blu-ray"
-            else -> "DVD"
+            disc.name.equals("VIDEO_TS", true) -> "DVD"
+            else -> disc.name.substringAfterLast('/')
         }
         BrowseVideoRow(
             title,
             play,
-            modifier,
+            cellModifier,
             onLongClick = browse,
             overflow = actions,
             fileName = disc.name,

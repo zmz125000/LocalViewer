@@ -1104,6 +1104,7 @@ object ZipAsDirListing {
                         hasDocument = entry.hasDocument,
                         presence = entry.presence,
                         autoPromotionCount = entry.autoPromotionCount,
+                        isDvdFolder = entry.isDvdFolder,
                         coverPath = entry.coverFileName?.let { cover ->
                             ZipPaths.encodePath(zipAbsolutePath, joinPrefix(childInner, cover))
                         },

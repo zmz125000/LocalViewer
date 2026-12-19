@@ -85,7 +85,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         // directory timestamp stayed unchanged.
         val leaf = key.substringAfterLast('/')
         val parent = key.substringBeforeLast('/', "")
-        if (leaf.equals("BDMV", true) || leaf.equals("VIDEO_TS", true)) {
+        if (leaf.equals("BDMV", true) || leaf.equals("VIDEO_TS", true) || discFile(key).isFile) {
             discFile(key).delete()
         } else if (parent.substringAfterLast('/').equals("BDMV", true) &&
             (leaf.equals("STREAM", true) || leaf.equals("CLIPINF", true) || leaf.equals("PLAYLIST", true))
@@ -136,7 +136,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
     )
 
     companion object {
-        const val LAYOUT_VERSION = 11
+        const val LAYOUT_VERSION = 12
         const val LEGACY_BLOB_VERSION = 5
 
         private const val MAX_SEGMENT_LEN = 200
@@ -403,6 +403,7 @@ private data class FolderIndexEntryFile(
     val unreachable: Boolean = false,
     val zipStale: Boolean = false,
     val autoPromotionCount: Int = 0,
+    val isDvdFolder: Boolean = false,
     val music: IndexedAlbums? = null,
     val pageCount: Int = 0,
     val pageCountCapped: Boolean = false,
@@ -427,6 +428,7 @@ private data class FolderIndexEntryFile(
             unreachable = unreachable,
             zipStale = zipStale,
             autoPromotionCount = autoPromotionCount,
+            isDvdFolder = isDvdFolder,
             music = music,
         )
         KIND_FOLDER_GALLERY -> BrowseEntryRemote.FolderGallery(
@@ -494,6 +496,7 @@ private data class FolderIndexEntryFile(
                 unreachable = entry.unreachable,
                 zipStale = entry.zipStale,
                 autoPromotionCount = entry.autoPromotionCount,
+                isDvdFolder = entry.isDvdFolder,
                 music = entry.music,
             )
             is BrowseEntryRemote.FolderGallery -> FolderIndexEntryFile(
