@@ -7,7 +7,7 @@ import org.junit.Test
 
 class DirectoryListingVideoTagTest {
     @Test
-    fun isoIsVideoCandidateAndKeepsParentNavigable() {
+    fun isoIsVideoAndMusicCandidateAndKeepsParentNavigable() {
         val entries = classifyRemoteListingWithPeeks(
             "Movies",
             listOf(RemoteChild("Film", true), RemoteChild("Second.ISO", false)),
@@ -16,6 +16,8 @@ class DirectoryListingVideoTagTest {
         val video = entries.filterRemoteByContentMode(BrowseContentMode.Video, false)
         assertTrue(video.filterIsInstance<BrowseEntryRemote.Directory>().single().hasVideo)
         assertEquals("Second.ISO", video.filterIsInstance<BrowseEntryRemote.VideoFile>().single().fileName)
+        val music = entries.filterRemoteByContentMode(BrowseContentMode.Music, false)
+        assertEquals(setOf("Second.ISO", "Film/First.iso"), music.filterIsInstance<BrowseEntryRemote.RegularFile>().map { it.fileName }.toSet())
     }
 
     @Test

@@ -71,6 +71,7 @@ import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
+import com.ehviewer.core.util.launchUI
 import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
@@ -205,6 +206,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.hippo.ehviewer.ui.reader.convertLocalStill
 import com.hippo.ehviewer.ui.reader.exportStillToDirectory
+import com.hippo.ehviewer.ui.showBriefToast
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -368,6 +370,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         visibleEntries,
         discNames,
         scannedDiscs.sacds,
+        scannedDiscs.pendingIsos,
         allowFolderFallback,
         search.keyword,
         contentMode,
@@ -382,7 +385,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = visibleEntries.map { entry ->
-            if (entry is BrowseEntry.VideoFile && entry.name.endsWith(".iso", true) && entry.name !in discNames) {
+            if (entry is BrowseEntry.VideoFile && scannedDiscs.asFile(entry.name, contentMode, discNames)) {
                 BrowseEntry.RegularFile(entry.name, entry.path, entry.size, entry.lastModifiedMs, entry.hidden, entry.manualHidden, entry.virtual)
             } else {
                 entry
@@ -1216,17 +1219,12 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         updateStack(next)
     }
 
-    fun openLocalFolderInNewTab(name: String, path: okio.Path, relativeName: String, switchTo: Boolean = false) {
+    fun openLocalFolderInNewTab(name: String, path: okio.Path, relativeName: String) {
         val next = childStack(name, path, relativeName) ?: return
         ExplorerWindows.openLocalInBackground(
             next,
             next.first().title,
         )
-        if (switchTo) {
-            val frame = next.last()
-            ExplorerWindows.windowOnPath(ExplorerWindows.Kind.Local, frame.rootId, displayRelative(frame))
-                ?.let { ExplorerWindows.activateFolderTab(it) }
-        }
     }
 
     fun saveLocalFolderToPaths(name: String, path: okio.Path, relativeName: String) {
@@ -1236,6 +1234,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             frame.rootId,
             displayRelative(frame),
         )
+        launchUI { context.showBriefToast(context.getString(R.string.browse_added_to_saved_path, name.substringAfterLast('/'))) }
     }
 
     /** Path of [path] relative to the current listing, for overflow Open folder. */
@@ -3404,7 +3403,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },
-                                        onLongClick = { openLocalFolderInNewTab(entry.name, entry.path, entry.relativeName, switchTo = true) },
+                                        onLongClick = { saveLocalFolderToPaths(entry.name, entry.path, entry.relativeName) },
                                         showFavoriteStar = isDirFavorite(entry),
                                         cover = entry.coverPath?.let { directoryBrowseCover(it) },
                                         showFolderThumb = browseFolderThumbs,
@@ -3415,7 +3414,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },
-                                        onLongClick = { openLocalFolderInNewTab(entry.name, entry.path, entry.relativeName, switchTo = true) },
+                                        onLongClick = { saveLocalFolderToPaths(entry.name, entry.path, entry.relativeName) },
                                         cover = entry.coverPath?.let { directoryBrowseCover(it) },
                                         showFolderThumb = browseFolderThumbs,
                                         lastModifiedMs = entry.lastModifiedMs,

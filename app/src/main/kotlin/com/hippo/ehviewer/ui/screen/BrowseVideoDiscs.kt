@@ -78,10 +78,17 @@ internal data class ScannedDiscs(
     val videos: List<VideoDisc> = emptyList(),
     val sacds: Set<String> = emptySet(),
     val ready: Boolean = true,
+    val pendingIsos: Set<String> = emptySet(),
 ) {
+    fun asFile(name: String, mode: BrowseContentMode, videoNames: Set<String>): Boolean {
+        if (!name.endsWith(".iso", true)) return false
+        if (mode == BrowseContentMode.Music || mode == BrowseContentMode.Folder) return true
+        return name !in pendingIsos && name !in videoNames
+    }
+
     fun allowMusic(entry: BrowseVisibility): Boolean {
         val path = entry.pathInFolder() ?: return true
-        return !path.endsWith(".iso", true) || path in sacds
+        return !path.endsWith(".iso", true) || path in sacds || path in pendingIsos
     }
 }
 
@@ -114,7 +121,10 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
     }
     if (candidates.isEmpty()) return ScannedDiscs()
     val roots = remember(candidates, folder) { candidates.map(source) }
-    var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs(ready = mode != BrowseContentMode.Video)) }
+    var discs by remember(roots, candidates, folder, mode) {
+        val isos = candidates.mapNotNullTo(mutableSetOf()) { it.pathInFolder()?.takeIf { path -> path.endsWith(".iso", true) } }
+        mutableStateOf(ScannedDiscs(ready = mode != BrowseContentMode.Video, pendingIsos = isos))
+    }
     LaunchedEffect(roots, candidates, folder, mode, cacheOnly) {
         val parallelism = when (roots.first()) {
             is InternalVideoSource.Local -> LocalFolderListing.PEEK_PARALLELISM
@@ -162,12 +172,13 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         }
                         iterator.remove()
                     }
-                    ScannedDiscs(videos, sacds)
+                    ScannedDiscs(videos, sacds, pendingIsos = pending.keys.toSet())
                 }
             }
             // Publish Video as one listing so fallback mode and scroll restoration
             // never run against a partially classified set of discs.
             val videoBatch = arrayOfNulls<VideoDisc>(roots.size)
+            val unresolved = mutableSetOf<String>()
             val completed = AtomicInteger((roots.size - pending.size) * 100)
             suspend fun classify(path: String) {
                 val index = pending[path] ?: return
@@ -198,6 +209,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                 }
                 currentCoroutineContext().ensureActive()
                 if (mode == BrowseContentMode.Video) {
+                    if (result == null && path.endsWith(".iso", true)) unresolved.add(path)
                     if (result != null && !result.sacd && !result.other) videoBatch[index] = video(index, lookup, result)
                 } else if (result?.sacd == true) {
                     if (mode == BrowseContentMode.Music || mode == BrowseContentMode.Auto) {
@@ -206,9 +218,10 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         root.discTrack().copy(size = lookup.size, modified = lookup.modified, folderKey = key).readTags(ProbePriority.Grouping)
                     }
                     currentCoroutineContext().ensureActive()
-                    discs = discs.copy(sacds = discs.sacds + path)
-                } else if (result != null && !result.other && mode != BrowseContentMode.Music) {
-                    discs = discs.copy(videos = discs.videos + video(index, lookup, result))
+                    discs = discs.copy(sacds = discs.sacds + path, pendingIsos = discs.pendingIsos - path)
+                } else if (result != null) {
+                    val videos = if (!result.other && mode != BrowseContentMode.Music) discs.videos + video(index, lookup, result) else discs.videos
+                    discs = discs.copy(videos = videos, pendingIsos = discs.pendingIsos - path)
                 }
                 report(100)
             }
@@ -221,7 +234,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     }
                 }
             }
-            if (mode == BrowseContentMode.Video) discs = ScannedDiscs(videos = videoBatch.filterNotNull())
+            if (mode == BrowseContentMode.Video) discs = ScannedDiscs(videos = videoBatch.filterNotNull(), pendingIsos = unresolved)
         } finally {
             indicator.cancel()
             onScanning(false)
