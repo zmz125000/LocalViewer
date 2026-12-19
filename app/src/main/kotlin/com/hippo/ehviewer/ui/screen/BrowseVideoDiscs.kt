@@ -382,9 +382,9 @@ internal fun DiscFileList(browser: DiscBrowser, modifier: Modifier, navigate: (D
                     }
                 }
                 when {
-                    entry.directory -> BrowseDirectoryRow(entry.name, click)
-                    isVideoFileName(entry.name) -> BrowseVideoRow(entry.name, click, fileName = entry.name, sizeBytes = entry.size)
-                    else -> BrowseFileRow(entry.name, {}, fileName = entry.name, sizeBytes = entry.size)
+                    entry.directory -> BrowseDirectoryRow(entry.name, click, sizeBytes = entry.size, lastModifiedMs = entry.lastModifiedMs)
+                    isVideoFileName(entry.name) -> BrowseVideoRow(entry.name, click, sizeBytes = entry.size, lastModifiedMs = entry.lastModifiedMs)
+                    else -> BrowseFileRow(entry.name, {}, sizeBytes = entry.size, lastModifiedMs = entry.lastModifiedMs)
                 }
             }
         }
