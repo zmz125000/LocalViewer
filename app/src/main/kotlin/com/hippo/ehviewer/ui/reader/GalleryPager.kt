@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.reader
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -11,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.gallery.Page
@@ -83,7 +86,7 @@ fun GalleryPager(
         if (!isPagerType) onNavModeChange()
     }
     val tapPolicy = readerTapPolicy()
-    key(tapPolicy) {
+    ReaderTapScope(tapPolicy) {
         if (isPagerType) {
             PagerViewer(
                 tapPolicy = tapPolicy,
@@ -129,5 +132,19 @@ fun GalleryPager(
     // Drawn above content + nav hint so the flash fully covers the reader surface.
     if (isPagerType) {
         EInkRefreshOverlay(pagerState = pagerState)
+    }
+}
+
+@Composable
+private fun ReaderTapScope(policy: ReaderTapPolicy, content: @Composable () -> Unit) {
+    // Keep viewport fast taps and Telephoto's page double taps on the same clock.
+    val system = LocalViewConfiguration.current
+    val reader = remember(system) {
+        object : ViewConfiguration by system {
+            override val doubleTapTimeoutMillis = 150L
+        }
+    }
+    key(policy) {
+        CompositionLocalProvider(LocalViewConfiguration provides reader, content = content)
     }
 }
