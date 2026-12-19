@@ -134,12 +134,12 @@ internal suspend fun InternalVideoSource.orderedVideo(onMarkers: (MatroskaChapte
     val current = this@orderedVideo
     val track = current.discTrack()
     val (chapters, own, size) = probeChapter {
-        track.open(readahead = false).use {
+        track.withChapterInput {
             val index = ChapterIndex(it)
             val chapters = index.ordered()
             if (chapters.isEmpty()) {
                 onMarkers(index.chapterData)
-                return@use null
+                return@withChapterInput null
             }
             Triple(chapters, index.uid(), it.size)
         }
@@ -157,7 +157,7 @@ internal suspend fun InternalVideoSource.orderedVideo(onMarkers: (MatroskaChapte
             if (other == current || !other.displayName.endsWith(".mkv", true)) continue
             val candidate = other.discTrack()
             probeChapter {
-                candidate.open(readahead = false).use {
+                candidate.withChapterInput {
                     val uid = ChapterIndex(it).uid()
                     if (uid != null && uid in needed) {
                         tracks[other.identity] = candidate

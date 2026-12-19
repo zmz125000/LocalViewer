@@ -4,10 +4,44 @@ import com.hippo.ehviewer.library.FileArchiveByteSource
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class JoinedVideoTest {
+    @Test
+    fun cancellingChapterProbeInterruptsWaitAndRejectsFurtherReads() = runBlocking {
+        val file = File.createTempFile("chapter", ".mkv")
+        try {
+            file.writeBytes(byteArrayOf(1))
+            val started = CompletableDeferred<Unit>()
+            var retry: Int? = null
+            val job = launch(Dispatchers.IO) {
+                InternalVideoSource.Local(file.path).discTrack().withChapterInput { source ->
+                    started.complete(Unit)
+                    try {
+                        CountDownLatch(1).await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    } catch (_: InterruptedException) {
+                        retry = source.readAt(0, ByteArray(1), 0, 1)
+                    }
+                }
+            }
+            withTimeout(3000) {
+                started.await()
+                job.cancelAndJoin()
+            }
+            assertEquals(-1, retry)
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test
     fun adjacentChaptersStopAtFileBoundaries() {
         val markers = listOf(VideoChapter(0), VideoChapter(2000), VideoChapter(4000))

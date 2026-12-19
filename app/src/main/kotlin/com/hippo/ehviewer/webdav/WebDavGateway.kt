@@ -71,7 +71,7 @@ object WebDavGateway {
     private const val PEEK_CONCURRENCY_MAX = 7
 
     /** Subfolder PROPFIND / zip-root fan-out. Advanced → WebDAV concurrent listing. */
-    private fun peekConcurrency(): Int = Settings.webDavConcurrentListing.value.coerceIn(3, PEEK_CONCURRENCY_MAX)
+    internal fun peekConcurrency(): Int = Settings.webDavConcurrentListing.value.coerceIn(3, PEEK_CONCURRENCY_MAX)
 
     fun sourceConfigKey(source: WebDavSourceEntity): String = "${source.id}|${source.baseUrl}|${source.pathPrefix}|${source.username}"
 
