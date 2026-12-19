@@ -385,7 +385,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = visibleEntries.map { entry ->
-            if (entry is BrowseEntry.VideoFile && scannedDiscs.asFile(entry.name, contentMode, discNames)) {
+            if (entry is BrowseEntry.VideoFile && scannedDiscs.asFile(entry.relativeName, contentMode, discNames)) {
                 BrowseEntry.RegularFile(entry.name, entry.path, entry.size, entry.lastModifiedMs, entry.hidden, entry.manualHidden, entry.virtual)
             } else {
                 entry

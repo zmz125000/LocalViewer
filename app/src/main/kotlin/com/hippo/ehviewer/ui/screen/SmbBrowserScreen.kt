@@ -513,7 +513,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = visibleEntries.map { entry ->
-            if (entry is BrowseEntryRemote.VideoFile && scannedDiscs.asFile(entry.name, contentMode, discNames)) {
+            if (entry is BrowseEntryRemote.VideoFile && scannedDiscs.asFile(entry.fileName, contentMode, discNames)) {
                 BrowseEntryRemote.RegularFile(entry.name, entry.fileName, entry.size, entry.lastModifiedMs, entry.hidden, entry.manualHidden, entry.virtual)
             } else {
                 entry

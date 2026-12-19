@@ -2210,7 +2210,6 @@ private fun classifyRemoteChild(
 ): RemoteChildKind {
     val imageNames = ArrayList<String>()
     val videoFileNames = ArrayList<String>()
-    var hasDiscImage = false
     var sawSubdir = false
     var sawArchive = false
     var sawDocument = false
@@ -2232,18 +2231,16 @@ private fun classifyRemoteChild(
                 // Zip-as-dir: the archive is a folder that may hold documents.
                 if (zipAsDir && isZipArchiveFileName(e.name)) sawDocument = true
             }
-            // Keep the directory reachable until the disc scanner distinguishes SACD
-            // from video. Never promote an unverified ISO as a loose movie.
-            e.name.endsWith(".iso", true) -> hasDiscImage = true
-            isBrowseVideoEntry(e.name, e.mimeType) -> videoFileNames += e.name
+            // Promote ISO candidates like videos until the disc scanner classifies them.
+            e.name.endsWith(".iso", true) || isBrowseVideoEntry(e.name, e.mimeType) -> videoFileNames += e.name
             isBrowseDocumentFileName(e.name) -> sawDocument = true
         }
     }
 
     // Sample leaf folders never contribute video tags (preview packs stay out of Video mode).
-    val sawVideo = (hasDiscImage || videoFileNames.isNotEmpty()) && !isSampleDirName(dirName)
+    val sawVideo = videoFileNames.isNotEmpty() && !isSampleDirName(dirName)
     if (sawVideo) videoFileNames.sortWith { a, b -> naturalCompare(a, b) }
-    val videos = if (sawVideo && !hasDiscImage) videoFileNames.toList() else emptyList()
+    val videos = if (sawVideo) videoFileNames.toList() else emptyList()
 
     val gallery = if (imageNames.isNotEmpty()) {
         // Reader page list is natural-sorted here — cover = page 0, not first-meet.
