@@ -160,6 +160,8 @@
     <string name="video_night_stereo">Stereo · Night</string>
     <string name="video_mono">Mono</string>
     <string name="video_player_settings">Player settings</string>
+    <string name="video_frame_capture_mode">Frame capture mode</string>
+    <string name="video_screen_capture">Screen capture</string>
     <string name="video_frame_grab_setting">Frame grab</string>
     <string name="video_fast_seek">Fast seek</string>
     <string name="video_filename_toast">Filename toast</string>

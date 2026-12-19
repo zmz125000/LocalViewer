@@ -158,6 +158,8 @@
     <string name="video_night_stereo">ステレオ · 夜間</string>
     <string name="video_mono">モノラル</string>
     <string name="video_player_settings">プレーヤー設定</string>
+    <string name="video_frame_capture_mode">フレーム保存モード</string>
+    <string name="video_screen_capture">画面キャプチャ</string>
     <string name="video_frame_grab_setting">フレーム保存</string>
     <string name="video_fast_seek">高速シーク</string>
     <string name="video_filename_toast">ファイル名のトースト表示</string>

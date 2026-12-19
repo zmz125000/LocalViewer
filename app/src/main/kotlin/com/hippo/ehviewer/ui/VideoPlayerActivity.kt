@@ -685,6 +685,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.array.media3_frame_grab_values,
             Settings.media3FrameGrab.value,
         ) { Settings.media3FrameGrab.value = it }
+        menuChoice(
+            R.string.video_frame_capture_mode,
+            listOf(getString(R.string.video_field_order_auto), getString(R.string.video_frame_grab_setting), getString(R.string.video_screen_capture)),
+            intArrayOf(Settings.FRAME_CAPTURE_AUTO, Settings.FRAME_CAPTURE_GRAB, Settings.FRAME_CAPTURE_SCREEN),
+            Settings.media3FrameCaptureMode.value,
+        ) { Settings.media3FrameCaptureMode.value = it }
         val resumeOptions = videoResumeOptions()
         menuChoice(
             I18nR.string.settings_media3_playback_resume,
@@ -748,6 +754,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3RotateMode)
             prefs.remove(Settings.media3KeepScreenOnMode)
             prefs.remove(Settings.media3FrameGrab)
+            prefs.remove(Settings.media3FrameCaptureMode)
             prefs.remove(Settings.media3PlaybackResume)
             prefs.remove(Settings.videoScrollToNext)
             prefs.remove(Settings.media3FilenameToastMinutes)
@@ -997,7 +1004,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         val format = exo.videoFormat ?: return
         if (grabbingFrame || changingItem) return
         val hdr = ColorInfo.isTransferHdr(format.colorInfo) || format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
-        if (hdr && !StillExportTarget.JxlHlg.available) {
+        val screenCapture = when (Settings.media3FrameCaptureMode.value) {
+            Settings.FRAME_CAPTURE_SCREEN -> true
+            Settings.FRAME_CAPTURE_AUTO -> minOf(format.width, format.height) in 1 until 720
+            else -> false
+        }
+        val surface = if (renderedVideo && (screenCapture || (ffmpegVideo && !hdr))) playerView?.videoSurfaceView as? SurfaceView else null
+        if (hdr && surface == null && !StillExportTarget.JxlHlg.available) {
             showPlayerToast(getString(R.string.video_frame_grab_hdr_unavailable))
             return
         }
@@ -1012,7 +1025,6 @@ class VideoPlayerActivity : AppCompatActivity() {
         updatePipParams()
         lifecycleScope.launch {
             try {
-                val surface = if (ffmpegVideo && renderedVideo && !hdr) playerView?.videoSurfaceView as? SurfaceView else null
                 val path = saveVideoFrame(
                     this@VideoPlayerActivity,
                     item,
@@ -1020,7 +1032,8 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (surface != null) exo.currentPosition else positionMs,
                     hdr,
                     videoFormat = format,
-                    softwareSurface = surface,
+                    videoSurface = surface,
+                    screenCapture = screenCapture,
                 ) { message ->
                     showPlayerToast(getString(message))
                 }
