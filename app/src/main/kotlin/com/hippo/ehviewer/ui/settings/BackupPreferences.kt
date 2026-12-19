@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -13,6 +12,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,17 +23,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
-import com.ehviewer.core.files.toOkioPath
 import com.ehviewer.core.i18n.R as Strings
 import com.ehviewer.core.ui.util.rememberInVM
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.backup.PortableBackup
+import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
+import com.hippo.ehviewer.library.MediaPermissions
+import com.hippo.ehviewer.library.MediaStoreWatch
+import com.hippo.ehviewer.library.isMediaStoreRootUri
 import com.hippo.ehviewer.util.ReadableTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +80,10 @@ private fun rememberBackupTask(): (suspend () -> Int?) -> Unit {
 @Composable
 internal fun rememberBackupImport(): () -> Unit {
     val runTask = rememberBackupTask()
+    val context = LocalContext.current
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (MediaPermissions.hasMediaAccess(context) || MediaPermissions.hasAudioAccess(context)) MediaStoreWatch.start(context)
+    }
     var incoming by remember { mutableStateOf<Uri?>(null) }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> incoming = uri }
     val importTitle = stringResource(Strings.string.settings_advanced_import_data)
@@ -90,20 +99,21 @@ internal fun rememberBackupImport(): () -> Unit {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.backup_restore_notice))
                     OutlinedTextField(input, { input = it.trim() }, label = { Text(stringResource(R.string.backup_key)) }, singleLine = true)
-                    TextButton(onClick = {
-                        incoming = null
-                        runTask {
-                            withContext(Dispatchers.IO) { EhDB.importDB(uri.toOkioPath()) }
-                            Strings.string.settings_advanced_import_data_successfully
-                        }
-                    }) { Text(stringResource(R.string.backup_legacy)) }
                 }
             },
             confirmButton = {
                 TextButton(enabled = input.isNotEmpty(), onClick = {
                     incoming = null
                     runTask {
-                        PortableBackup.restore(uri, input)
+                        val roots = PortableBackup.restore(uri, input)
+                        val mediaFolder = roots.any { it.prefersMediaStore && !isMediaStoreRootUri(it.treeUri) }
+                        val visual = mediaFolder || roots.any { isMediaStoreRootUri(it.treeUri) && it.treeUri != DEVICE_MUSIC_URI }
+                        val audio = mediaFolder || roots.any { it.treeUri == DEVICE_MUSIC_URI }
+                        val missing = buildSet {
+                            if (visual && !MediaPermissions.hasCompleteMediaAccess(context)) addAll(MediaPermissions.required)
+                            if (audio && !MediaPermissions.hasAudioAccess(context)) add(MediaPermissions.audioPermission)
+                        }
+                        if (missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
                         R.string.backup_done
                     }
                 }) { Text(importTitle) }
@@ -152,19 +162,22 @@ internal fun BackupPreferences() {
                     Text(stringResource(R.string.backup_warning))
                     available.forEach { item ->
                         val checked = item in selected
-                        Row(Modifier.fillMaxWidth().toggleable(checked) { selected = if (it) selected + item else selected - item }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked, null)
-                            Text(
-                                when (item) {
-                                    "sources" -> stringResource(R.string.backup_sources)
-                                    "settings" -> stringResource(Strings.string.settings)
-                                    "history" -> stringResource(R.string.backup_records)
-                                    "easytier" -> "EasyTier"
-                                    "alist" -> "AList"
-                                    else -> "OpenList"
-                                },
-                            )
+                        val label = when (item) {
+                            "sources" -> stringResource(R.string.backup_sources)
+                            "settings" -> stringResource(Strings.string.settings)
+                            "history" -> stringResource(R.string.backup_records)
+                            "easytier" -> "EasyTier"
+                            "alist" -> "AList"
+                            else -> "OpenList"
                         }
+                        ListItem(
+                            modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                                selected = if (it) selected + item else selected - item
+                            },
+                            headlineContent = { Text(label) },
+                            leadingContent = { Checkbox(checked, onCheckedChange = null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
                     }
                 }
             },
