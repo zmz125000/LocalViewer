@@ -33,6 +33,10 @@ internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, va
                 val other = !sacd && !DiscImage(source).hasVideoRoot()
                 IndexedDisc(root.identity, size, modified, sacd, null, other)
             }
+        } else if (!full && root.displayName.equals("VIDEO_TS", true)) {
+            // A named VIDEO_TS folder may lack a cached child peek. Verify by listing only.
+            if (!root.hasDvdVideo()) return null
+            IndexedDisc(root.identity, size, modified, false, null)
         } else {
             val video = root.scanDisc(step = step) ?: return null
             IndexedDisc(root.identity, size, modified, false, video)

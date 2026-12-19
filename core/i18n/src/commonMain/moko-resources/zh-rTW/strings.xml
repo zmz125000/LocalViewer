@@ -1354,6 +1354,8 @@
     <string name="explorer_save_path">儲存路徑</string>
     <string name="browse_open_in_new_tab">在新分頁中開啟</string>
     <string name="browse_added_to_saved_path">已將 %s 加入已儲存的路徑</string>
+    <string name="browse_removed_from_saved_path">已將 %s 從已儲存的路徑中移除</string>
+    <string name="browse_hidden_path_blocked">無法透過長按儲存隱藏路徑。</string>
     <string name="browse_save_to_paths">儲存至路徑</string>
     <string name="explorer_close_all_windows">關閉所有視窗</string>
     <string name="action_trash">移到垃圾桶</string>

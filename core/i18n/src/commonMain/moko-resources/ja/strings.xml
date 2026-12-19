@@ -1320,6 +1320,8 @@
     <string name="explorer_save_path">パスを保存</string>
     <string name="browse_open_in_new_tab">新しいタブで開く</string>
     <string name="browse_added_to_saved_path">%s を保存済みのパスに追加しました</string>
+    <string name="browse_removed_from_saved_path">%s を保存済みのパスから削除しました</string>
+    <string name="browse_hidden_path_blocked">非表示のパスは長押しで保存できません。</string>
     <string name="browse_save_to_paths">保存済みパスに追加</string>
     <string name="explorer_close_all_windows">すべてのウィンドウを閉じる</string>
     <string name="action_trash">ゴミ箱に移動</string>

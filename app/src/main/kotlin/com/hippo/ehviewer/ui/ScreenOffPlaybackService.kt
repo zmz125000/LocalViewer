@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -37,6 +39,11 @@ internal enum class VideoMediaControl(val label: Int) {
 
 /** The activity owns playback. Binding keeps the process foreground while the display sleeps. */
 class ScreenOffPlaybackService : Service() {
+    companion object {
+        private val active = MutableStateFlow(false)
+        internal val controlsActive = active.asStateFlow()
+    }
+
     internal inner class Connection : Binder() {
         val service get() = this@ScreenOffPlaybackService
     }
@@ -104,9 +111,15 @@ class ScreenOffPlaybackService : Service() {
         skip = null
         title = null
         cover = null
-        session?.release()
-        session = null
         stopForeground(STOP_FOREGROUND_REMOVE)
+        releaseSession()
+    }
+
+    private fun releaseSession() {
+        val current = session ?: return
+        session = null
+        current.release()
+        active.value = false
     }
 
     override fun onDestroy() {
@@ -126,13 +139,13 @@ class ScreenOffPlaybackService : Service() {
             title = null
             cover = null
             if (mode == VideoMediaControl.OFF) {
-                session?.release()
-                session = null
+                releaseSession()
             } else if (session == null) {
                 session = MediaSession(this, "Video").apply {
                     setCallback(controls)
                     isActive = true
                 }
+                active.value = true
             }
             if (control == VideoMediaControl.AUTO || control == VideoMediaControl.ALWAYS) {
                 val item = exo.currentMediaItem
