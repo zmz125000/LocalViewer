@@ -387,6 +387,10 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service
+            android:name="com.hippo.ehviewer.ui.ScreenOffPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
             android:name="com.hippo.ehviewer.ui.music.MusicPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />

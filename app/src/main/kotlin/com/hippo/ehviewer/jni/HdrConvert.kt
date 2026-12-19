@@ -461,7 +461,8 @@ internal external fun convertSourceEncodedStill(
     downsize: Boolean,
     keepExif: Boolean,
     outInfo: IntArray,
-    toneMapping: Boolean = false,
+    toneMapping: Boolean,
+    jxlXyb: Boolean,
 ): Int
 internal external fun encodeSourceRgb(
     pixels: ByteBuffer,
@@ -486,6 +487,7 @@ internal external fun encodeSourceRgb(
     gainJpeg: Boolean,
     gainMetadata: FloatArray?,
     outInfo: IntArray,
+    jxlXyb: Boolean,
 ): Int
 
 /** Straight PNG RGBA16 codes → the reader's color-managed SDR/HDR pack. */

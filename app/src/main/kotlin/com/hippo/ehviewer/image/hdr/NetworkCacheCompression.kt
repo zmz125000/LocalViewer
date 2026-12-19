@@ -58,6 +58,7 @@ enum class NetworkCacheCompression(val value: Int) {
             jxlDistance = 1.0f,
             codecQuality = CACHE_JPEG_QUALITY,
             jpegTranscoding = false,
+            jxlXyb = true,
             extendedSrgbBt2020 = false,
             keepExif = false,
             srgbClamp = false,
@@ -99,13 +100,17 @@ enum class NetworkCacheCompression(val value: Int) {
         fun hasCompressedSiblings(ext: String?): Boolean = isIneffectiveExtension(ext) ||
             ext?.lowercase()?.removePrefix(".") in RECOMPRESSION_EXTENSIONS
 
-        fun isActiveForExtension(ext: String?): Boolean = current() != Original &&
+        private fun acceptsSource(mode: NetworkCacheCompression, ext: String?): Boolean =
+            mode != Original && !(mode == Auto && ext?.removePrefix(".").equals("jxl", ignoreCase = true))
+
+        fun isActiveForExtension(ext: String?): Boolean = acceptsSource(current(), ext) &&
             (isIneffectiveExtension(ext) || Settings.readerNetworkCacheCompressLossy.value && hasCompressedSiblings(ext))
 
         fun isActiveForName(fileName: String?): Boolean = isActiveForExtension(FileUtils.getExtensionFromFilename(fileName?.substringAfterLast('/')?.substringAfterLast('\\')))
 
-        internal fun shouldCompress(ext: String, size: Long, compressLossy: Boolean): Boolean = size > 0 &&
-            (isIneffectiveExtension(ext) || compressLossy && size > LOSSY_RECOMPRESSION_MIN_BYTES && hasCompressedSiblings(ext))
+        internal fun shouldCompress(ext: String, size: Long, compressLossy: Boolean, mode: NetworkCacheCompression): Boolean =
+            size > 0 && acceptsSource(mode, ext) &&
+                (isIneffectiveExtension(ext) || compressLossy && size > LOSSY_RECOMPRESSION_MIN_BYTES && hasCompressedSiblings(ext))
 
         internal enum class ResolvedFormat(val ext: String) {
             Webp("webp"),
@@ -121,10 +126,10 @@ enum class NetworkCacheCompression(val value: Int) {
             jxlAvailable: Boolean = BuildConfig.JXL_ENCODER_ENABLED,
         ): ResolvedFormat? = when (mode) {
             Original -> null
-            Auto -> if (isHdr || isDeepColor) {
-                if (jxlAvailable) ResolvedFormat.Jxl else null
-            } else {
-                ResolvedFormat.Webp
+            Auto -> when {
+                jxlAvailable -> ResolvedFormat.Jxl
+                isHdr || isDeepColor -> null
+                else -> ResolvedFormat.Webp
             }
             Webp -> ResolvedFormat.Webp
             Jpg -> ResolvedFormat.Jpg
@@ -142,12 +147,13 @@ enum class NetworkCacheCompression(val value: Int) {
             originalFileName: String,
             onPublished: ((Path) -> Unit)? = null,
         ) {
-            if (current() == Original) return
+            val mode = current()
+            if (mode == Original) return
             val ext = FileUtils.getExtensionFromFilename(
                 originalFileName.substringAfterLast('/').substringAfterLast('\\'),
             )?.lowercase()?.removePrefix(".") ?: return
             val sourceFile = File(primaryPath.toString())
-            if (!sourceFile.isFile || !shouldCompress(ext, sourceFile.length(), Settings.readerNetworkCacheCompressLossy.value)) {
+            if (!sourceFile.isFile || !shouldCompress(ext, sourceFile.length(), Settings.readerNetworkCacheCompressLossy.value, mode)) {
                 return
             }
             val key = sourceFile.absolutePath
@@ -187,7 +193,7 @@ enum class NetworkCacheCompression(val value: Int) {
             val ext = FileUtils.getExtensionFromFilename(
                 originalFileName.substringAfterLast('/').substringAfterLast('\\'),
             )?.lowercase()?.removePrefix(".") ?: return null
-            if (!sourceFile.isFile || !shouldCompress(ext, sourceFile.length(), Settings.readerNetworkCacheCompressLossy.value)) return null
+            if (!sourceFile.isFile || !shouldCompress(ext, sourceFile.length(), Settings.readerNetworkCacheCompressLossy.value, mode)) return null
 
             return withContext(Dispatchers.IO) {
                 HdrConvertCache.withFullConvertSlot {
@@ -235,7 +241,7 @@ enum class NetworkCacheCompression(val value: Int) {
             originalFileName: String,
         ): Path? {
             val ext = FileUtils.getExtensionFromFilename(originalFileName.substringAfterLast('/').substringAfterLast('\\')) ?: return null
-            if (current() == Original || !shouldCompress(ext, bytes.size.toLong(), Settings.readerNetworkCacheCompressLossy.value)) return null
+            if (!shouldCompress(ext, bytes.size.toLong(), Settings.readerNetworkCacheCompressLossy.value, current())) return null
             return withContext(Dispatchers.IO) {
                 val parent = File(primaryPath.parent!!.toString()).apply { mkdirs() }
                 val tmp = File(parent, "${primaryPath.name}.ncsrc.${System.nanoTime()}")
@@ -349,7 +355,7 @@ enum class NetworkCacheCompression(val value: Int) {
                             )
                         }
                         if (!ok || tmpOut.length() <= 0L) return@withExportPixels null
-                        if (codec == LibCodec.Jxl && tmpOut.length() >= sourceFile.length()) return@withExportPixels null
+                        if (tmpOut.length() >= sourceFile.length()) return@withExportPixels null
                         publishCompressed(tmpOut, primaryPath, outPath)
                     } finally {
                         if (tmpOut.exists()) tmpOut.delete()
@@ -393,7 +399,6 @@ enum class NetworkCacheCompression(val value: Int) {
                 }
             }
             if (mode == Jxl && !BuildConfig.JXL_ENCODER_ENABLED) return null
-            // Auto and JXL: inspect decoded source bit depth (>8-bit SDR routes to JXL in Auto).
             val src = sourceFile.toOkioPath().asPathSource()
             return withContext(CACHE_EXPORT_QUALITY) {
                 LibDirectDecode.withExportPixels(src, originalFileName, maxEdge = 0, target = StillExportTarget.Jxl) { pixels ->
@@ -408,7 +413,7 @@ enum class NetworkCacheCompression(val value: Int) {
                             ResolvedFormat.Webp -> encodeDirectPixelsToWebp(pixels, tmpOut)
                             ResolvedFormat.Jpg -> pixels.writeResolved(StillExportTarget.Jpeg, tmpOut, CACHE_EXPORT_QUALITY)
                         }
-                        if (!ok || tmpOut.length() <= 0L) return@withExportPixels null
+                        if (!ok || tmpOut.length() <= 0L || tmpOut.length() >= sourceFile.length()) return@withExportPixels null
                         publishCompressed(tmpOut, primaryPath, outPath)
                     } finally {
                         if (tmpOut.exists()) tmpOut.delete()
