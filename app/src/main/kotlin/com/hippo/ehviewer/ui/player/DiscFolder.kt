@@ -67,6 +67,8 @@ private suspend fun InternalVideoSource.files(): Map<String, Long> = when (this)
     is InternalVideoSource.WebDav -> WebDavGateway.listChildFiles(requireNotNull(WebDavRepository.load(sourceId)), WebDavPasswordStore.get(sourceId), remotePath).associate { it.name to it.size }
 }
 
+internal suspend fun InternalVideoSource.hasDvdVideo() = files().keys.any { it.endsWith(".vob", true) }
+
 internal suspend fun InternalVideoSource.scanDisc(onSacd: () -> Unit = {}, step: (Int) -> Unit): VideoDisc? {
     val sources = mutableMapOf<String, InternalVideoSource>()
     val programs = if (displayName.endsWith(".iso", true)) {

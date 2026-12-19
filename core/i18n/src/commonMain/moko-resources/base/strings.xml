@@ -92,6 +92,8 @@
     <string name="explorer_save_path">Save path</string>
     <string name="browse_open_in_new_tab">Open in new tab</string>
     <string name="browse_added_to_saved_path">Added %s to saved paths</string>
+    <string name="browse_removed_from_saved_path">Removed %s from saved paths</string>
+    <string name="browse_hidden_path_blocked">Hidden paths can’t be saved by long-pressing.</string>
     <string name="browse_save_to_paths">Save to paths</string>
     <string name="browse_save_to_upload">Save to quick upload</string>
     <string name="explorer_close_all_windows">Close all windows</string>

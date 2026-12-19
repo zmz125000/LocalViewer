@@ -917,7 +917,11 @@ internal class MusicPlayer(
         manager.registerAudioDeviceCallback(callback, android.os.Handler(player.applicationLooper))
     }
 
-    private var serviceStarted = false
+    private var serviceStarted by mutableStateOf(false)
+
+    // Keep the music session in control through pauses, buffering and track changes.
+    val keepMusicControlsDuringVideo get() = serviceStarted && !pauseForVideo
+
     private fun ensureService() {
         if (serviceStarted) return
         MusicPlaybackService.start(context)

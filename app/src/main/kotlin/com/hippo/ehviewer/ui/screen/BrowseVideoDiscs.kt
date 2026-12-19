@@ -191,6 +191,17 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     reported = percent
                     progress.completed.update { maxOf(it, total) }
                 }
+                // The directory peek already confirmed VOB files. Resolve titles only on open.
+                val dvd = when (val entry = candidates[index]) {
+                    is BrowseEntry.Directory -> entry.isDvdFolder
+                    is BrowseEntryRemote.Directory -> entry.isDvdFolder
+                    else -> false
+                }
+                if (dvd && !path.equals("BDMV", true)) {
+                    videoBatch[index] = VideoDisc(root, emptyList(), emptyMap(), candidates[index].isHidden, path, lookup = lookup)
+                    report(100)
+                    return
+                }
                 val result = withContext(Dispatchers.IO) {
                     var done = 0
                     try {
