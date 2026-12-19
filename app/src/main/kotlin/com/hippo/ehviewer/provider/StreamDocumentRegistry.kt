@@ -44,7 +44,7 @@ object StreamDocumentRegistry {
         val openCount: AtomicInteger = AtomicInteger(0),
     ) {
         @Volatile
-        internal var videoChapters: List<com.hippo.ehviewer.ui.player.VideoChapter>? = null
+        internal var videoChapters: com.hippo.ehviewer.ui.player.MatroskaChapters? = null
     }
 
     private val entries = ConcurrentHashMap<String, Entry>()

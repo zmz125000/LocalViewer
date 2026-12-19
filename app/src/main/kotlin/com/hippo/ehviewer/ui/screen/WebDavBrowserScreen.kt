@@ -1683,6 +1683,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         launchIO {
             recordCurrentBrowseFolderHistory(src.id, actualName)
             LocalHistory.recordWebDavFile(src.id, remote, title = actualName)
+        }
+        launchIO {
             try {
                 OpenFileExternally.playWebDav(
                     context = context,
@@ -3252,7 +3254,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             openAlbum = { musicAlbum = it },
                             discs = discs,
                             discOverflow = { item ->
-                                fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                                if (item.name.endsWith(".iso", true)) {
+                                    fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                                } else {
+                                    dirOverflow(item.name, lastModifiedMs = item.lookup?.modified ?: 0L)
+                                }
                             },
                             openDisc = { openedDisc = DiscBrowser(it) },
                             albumPicks = ::picksFor,
@@ -3400,6 +3406,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
                                         items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
+                                            scannedDiscs.classifyVisible(file)
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3451,6 +3458,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
                                             items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
+                                                scannedDiscs.classifyVisible(file)
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
