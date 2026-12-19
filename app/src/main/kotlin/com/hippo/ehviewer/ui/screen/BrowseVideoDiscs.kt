@@ -23,12 +23,15 @@ import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.ui.OpenFileExternally
+import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.main.BrowseDirectoryRow
 import com.hippo.ehviewer.ui.main.BrowseFileRow
 import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseOverflowKind
 import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
+import com.hippo.ehviewer.ui.main.folderThumbDisplayCover
+import com.hippo.ehviewer.ui.main.folderVideoThumbSource
 import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
@@ -250,12 +253,15 @@ private fun VideoDisc.play(external: Boolean = false, copyUrl: Boolean = false):
     }
 }
 
+internal data class DiscCover(val cover: BrowseCover?, val allowRemoteFetch: Boolean = true, val retryKey: Any? = null)
+
 @Composable
 internal fun DiscCell(
     disc: VideoDisc,
     grid: Boolean,
     open: (VideoDisc) -> Unit,
     overflow: BrowseOverflowActions?,
+    artwork: DiscCover?,
     modifier: Modifier = Modifier,
 ) {
     val play = disc.play()
@@ -269,8 +275,21 @@ internal fun DiscCell(
     )
     val cellModifier = modifier.hiddenBadge(disc.hidden, grid)
     val iso = disc.name.endsWith(".iso", true)
+    val cover = artwork?.cover.folderThumbDisplayCover()
+    val video = cover?.folderVideoThumbSource()
+    val image = cover.takeIf { video == null }
     if (grid) {
-        BrowseVideoGridItem(disc.name, play, cellModifier, onLongClick = browse, overflow = actions) {
+        BrowseVideoGridItem(
+            disc.name,
+            play,
+            cellModifier,
+            onLongClick = browse,
+            overflow = actions,
+            thumbnailSource = video,
+            folderCover = image,
+            allowRemoteFetch = artwork?.allowRemoteFetch ?: true,
+            thumbRetryKey = artwork?.retryKey,
+        ) {
             MusicCoverBadge(disc = iso)
         }
     } else {
@@ -286,6 +305,10 @@ internal fun DiscCell(
             cellModifier,
             onLongClick = browse,
             overflow = actions,
+            thumbnailSource = video,
+            folderCover = image,
+            allowRemoteFetch = artwork?.allowRemoteFetch ?: true,
+            thumbRetryKey = artwork?.retryKey,
             fileName = disc.name,
             showFileName = true,
             typeLabel = if (iso) "ISO" else stringResource(com.ehviewer.core.i18n.R.string.folder),

@@ -3359,12 +3359,18 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             }
                         }
 
+                        val discDirs = remember(visibleEntries, discs.isEmpty()) {
+                            if (discs.isEmpty()) emptyMap() else visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>().associateBy { it.relativeName }
+                        }
                         fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
                             grid = grid,
                             music = music,
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             discs = discs,
+                            discCover = { name ->
+                                if (browseFolderThumbs) discDirs[name]?.let { dir -> DiscCover(dirCoverFor(dir), allowRemoteThumbs, refreshToken) } else null
+                            },
                             discOverflow = { item ->
                                 if (item.name.endsWith(".iso", true)) {
                                     fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)

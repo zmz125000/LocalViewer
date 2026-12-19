@@ -3679,17 +3679,23 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             }
                         }
 
+                        val discDirs = remember(visibleEntries, discs.isEmpty()) {
+                            if (discs.isEmpty()) emptyMap() else visibleEntries.filterIsInstance<BrowseEntry.Directory>().associateBy { it.relativeName }
+                        }
                         fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
                             grid = grid,
                             music = music,
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             discs = discs,
+                            discCover = { name ->
+                                if (browseFolderThumbs) discDirs[name]?.let { dir -> DiscCover(dir.coverPath?.let { directoryBrowseCover(it) }) } else null
+                            },
                             discOverflow = { item ->
                                 if (item.name.endsWith(".iso", true)) {
                                     fileOverflow((item.root as com.hippo.ehviewer.ui.player.InternalVideoSource.Local).path.toPath(), item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
                                 } else {
-                                    dirOverflow(visibleEntries.filterIsInstance<BrowseEntry.Directory>().first { it.relativeName == item.name })
+                                    dirOverflow(discDirs.getValue(item.name))
                                 }
                             },
                             openDisc = { openedDisc = DiscBrowser(it) },
