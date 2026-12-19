@@ -7,6 +7,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -255,7 +256,7 @@ internal object SmbDualStack {
                 if (cause is IOException) throw cause
                 throw IOException(cause ?: e)
             } catch (_: TimeoutException) {
-                val timeoutError = IOException("SMB connect timed out: $host:$port")
+                val timeoutError = SocketTimeoutException("SMB connect timed out: $host:$port")
                 winner.completeExceptionally(timeoutError)
                 sockets.values.forEach { runCatching { it.close() } }
                 throw timeoutError

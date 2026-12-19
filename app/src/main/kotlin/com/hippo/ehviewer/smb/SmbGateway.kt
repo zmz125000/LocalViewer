@@ -4574,7 +4574,7 @@ object SmbGateway {
                 if (error is CancellationException || !canReplay()) throw error
                 val closed = isPoolClosedFailure(error)
                 val capacity = isHostCapacityError(error)
-                if (!closed && !capacity && !isSmbReadFailure(error)) throw error
+                if (!closed && !capacity && !canRetrySmbRead(error)) throw error
                 if (isNetworkUnreachable(error) && !pool.hasLiveSession()) {
                     setHostConnected(hostKey(host, source.port), false)
                     noteConnectFailure(host, error)
@@ -4997,7 +4997,7 @@ internal suspend fun <T> retrySmbPage(download: suspend () -> T): T = try {
     download()
 } catch (error: Throwable) {
     coroutineContext.ensureActive()
-    if (!isSmbReadFailure(error)) throw error
+    if (!canRetrySmbRead(error)) throw error
     download()
 }
 
@@ -5135,9 +5135,29 @@ private fun isIgnorableListError(e: SMBApiException): Boolean {
         status == NtStatus.STATUS_OBJECT_NAME_INVALID
 }
 
+// A fresh dial already spent the connect budget. Keep reporting a transport
+// failure to streaming callers, but don't replay the pool or page request.
+private class SmbConnectTimeout(cause: Throwable) : IOException("SMB connection timed out", cause)
+
+internal fun canRetrySmbRead(error: Throwable): Boolean =
+    isSmbReadFailure(error) && generateSequence(error) { it.cause }.none { it is SmbConnectTimeout }
+
+internal fun classifySmbConnectError(error: Exception): Exception {
+    if (error is CancellationException) return error
+    val timedOut = generateSequence<Throwable>(error) { it.cause }.any {
+        it is java.util.concurrent.TimeoutException || it is java.net.SocketTimeoutException ||
+            it is java.nio.channels.InterruptedByTimeoutException
+    }
+    return if (timedOut) SmbConnectTimeout(error) else error
+}
+
 private fun SMBClient.connectSmb(host: String, port: Int): Connection {
     SmbDualStack.prefetch(host)
-    return connect(host, port)
+    return try {
+        connect(host, port)
+    } catch (error: Exception) {
+        throw classifySmbConnectError(error)
+    }
 }
 
 /**
