@@ -19,6 +19,7 @@ import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseVisibility
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.ui.OpenFileExternally
@@ -38,6 +39,7 @@ import com.hippo.ehviewer.ui.music.readTags
 import com.hippo.ehviewer.ui.player.DiscBrowser
 import com.hippo.ehviewer.ui.player.DiscEntry
 import com.hippo.ehviewer.ui.player.DiscLookup
+import com.hippo.ehviewer.ui.player.IndexedDisc
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.VideoDisc
 import com.hippo.ehviewer.ui.player.discTrack
@@ -67,7 +69,7 @@ internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val 
     fun classifyVisible(entry: BrowseVisibility) {
         val queue = requests ?: return
         val path = entry.pathInFolder() ?: return
-        if (path.endsWith(".iso", true)) LaunchedEffect(queue, path) { queue.send(path) }
+        if (path.endsWith(".iso", true) && path !in sacds) LaunchedEffect(queue, path) { queue.send(path) }
     }
 
     fun allowMusic(entry: BrowseVisibility): Boolean {
@@ -117,18 +119,47 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             null
         }
         try {
-            // Auto starts with regular files. Only rows reached by the lazy list request a probe.
             val pending = candidates.indices.associateBy { requireNotNull(candidates[it].pathInFolder()) }.toMutableMap()
+            fun lookupFor(path: String, index: Int) = when (val entry = candidates[index]) {
+                is BrowseEntry -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
+                is BrowseEntryRemote -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
+                else -> error("Unexpected disc entry")
+            }
+            fun video(index: Int, lookup: DiscLookup, result: IndexedDisc): VideoDisc {
+                val disc = result.video ?: VideoDisc(roots[index], emptyList(), emptyMap())
+                return disc.copy(hidden = candidates[index].isHidden, name = lookup.path, lookup = lookup)
+            }
+            // Restore known sections together, even when Files is collapsed. Only cache
+            // misses need a visible row before opening the image.
+            if (requests != null && folder != null) {
+                discs = withContext(Dispatchers.IO) {
+                    val videos = mutableListOf<VideoDisc>()
+                    val sacds = mutableSetOf<String>()
+                    val iterator = pending.iterator()
+                    while (iterator.hasNext()) {
+                        ensureActive()
+                        val (path, index) = iterator.next()
+                        val lookup = lookupFor(path, index)
+                        val cached = lookup.cached(roots[index])
+                        when {
+                            cached == null -> {
+                                val music = NetworkFolderIndexCache.musicTags(folder, path) ?: continue
+                                if (music.size != lookup.size || music.modified != lookup.modified || music.tags.cue.isNullOrEmpty()) continue
+                                sacds.add(path)
+                            }
+                            cached.sacd -> sacds.add(path)
+                            !cached.other -> videos.add(video(index, lookup, cached))
+                        }
+                        iterator.remove()
+                    }
+                    ScannedDiscs(videos, sacds, requests)
+                }
+            }
             while (true) {
                 val path = requests?.receive() ?: pending.keys.firstOrNull() ?: break
                 val index = pending.remove(path) ?: continue
                 val root = roots[index]
-                val entry = candidates[index]
-                val lookup = when (entry) {
-                    is BrowseEntry -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
-                    is BrowseEntryRemote -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
-                    else -> continue
-                }
+                val lookup = lookupFor(path, index)
                 val result = withContext(Dispatchers.IO) {
                     var done = 0
                     try {
@@ -149,8 +180,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     }
                     discs = discs.copy(sacds = discs.sacds + path)
                 } else if (result != null && !result.other && mode != BrowseContentMode.Music) {
-                    val disc = result.video ?: VideoDisc(root, emptyList(), emptyMap(), lookup = lookup)
-                    discs = discs.copy(videos = discs.videos + disc.copy(hidden = entry.isHidden, name = path, lookup = lookup))
+                    discs = discs.copy(videos = discs.videos + video(index, lookup, result))
                 }
                 progress.completed.value = (index + 1) * 100 / roots.size
             }

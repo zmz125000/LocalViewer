@@ -3364,7 +3364,11 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             openAlbum = { musicAlbum = it },
                             discs = discs,
                             discOverflow = { item ->
-                                fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                                if (item.name.endsWith(".iso", true)) {
+                                    fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                                } else {
+                                    dirOverflow(item.name, lastModifiedMs = item.lookup?.modified ?: 0L)
+                                }
                             },
                             openDisc = { openedDisc = DiscBrowser(it) },
                             albumPicks = ::picksFor,
@@ -3513,6 +3517,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
                                         items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
+                                            scannedDiscs.classifyVisible(file)
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3565,6 +3570,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
                                             items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
+                                                scannedDiscs.classifyVisible(file)
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
