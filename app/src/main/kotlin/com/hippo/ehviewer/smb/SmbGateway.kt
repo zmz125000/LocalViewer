@@ -5125,8 +5125,7 @@ private fun isIgnorableListError(e: SMBApiException): Boolean {
 // failure to streaming callers, but don't replay the pool or page request.
 private class SmbConnectTimeout(cause: Throwable) : IOException("SMB connection timed out", cause)
 
-internal fun canRetrySmbRead(error: Throwable): Boolean =
-    isSmbReadFailure(error) && generateSequence(error) { it.cause }.none { it is SmbConnectTimeout }
+internal fun canRetrySmbRead(error: Throwable): Boolean = isSmbReadFailure(error) && generateSequence(error) { it.cause }.none { it is SmbConnectTimeout }
 
 internal fun classifySmbConnectError(error: Exception): Exception {
     if (error is CancellationException) return error

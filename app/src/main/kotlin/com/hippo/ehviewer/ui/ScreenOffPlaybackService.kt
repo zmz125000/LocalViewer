@@ -148,7 +148,9 @@ class ScreenOffPlaybackService : Service() {
                                 false
                             }
                         }
-                    ) return@launch
+                    ) {
+                        return@launch
+                    }
                     title = name
                     publish()
                     if (source == null) return@launch

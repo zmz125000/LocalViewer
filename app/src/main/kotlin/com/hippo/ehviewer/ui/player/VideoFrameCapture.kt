@@ -159,8 +159,20 @@ private data class EncodedVideoFrame(
 private suspend fun copySurfaceFrame(view: SurfaceView, format: Format, positionMs: Long, screenCapture: Boolean): CapturedVideoFrame? {
     if (!view.holder.surface.isValid) return null
     val rotated = format.rotationDegrees == 90 || format.rotationDegrees == 270
-    val width = if (screenCapture) view.width else if (rotated) format.height else format.width
-    val height = if (screenCapture) view.height else if (rotated) format.width else format.height
+    val width = if (screenCapture) {
+        view.width
+    } else if (rotated) {
+        format.height
+    } else {
+        format.width
+    }
+    val height = if (screenCapture) {
+        view.height
+    } else if (rotated) {
+        format.width
+    } else {
+        format.height
+    }
     if (width <= 0 || height <= 0) return null
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val result = try {
