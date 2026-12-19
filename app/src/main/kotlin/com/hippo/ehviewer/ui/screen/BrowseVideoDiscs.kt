@@ -218,7 +218,13 @@ private fun VideoDisc.play(external: Boolean = false, copyUrl: Boolean = false):
 }
 
 @Composable
-internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit, overflow: BrowseOverflowActions?) {
+internal fun DiscCell(
+    disc: VideoDisc,
+    grid: Boolean,
+    open: (VideoDisc) -> Unit,
+    overflow: BrowseOverflowActions?,
+    modifier: Modifier = Modifier,
+) {
     val play = disc.play()
     val browse = { open(disc) }
     val actions = overflow?.copy(
@@ -228,10 +234,10 @@ internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit,
         onExternalPlayer = disc.play(external = true),
         onCopyUrl = disc.play(external = true, copyUrl = true),
     )
-    val modifier = Modifier.hiddenBadge(disc.hidden, grid)
+    val cellModifier = modifier.hiddenBadge(disc.hidden, grid)
     val iso = disc.name.endsWith(".iso", true)
     if (grid) {
-        BrowseVideoGridItem(disc.name, play, modifier, onLongClick = browse, overflow = actions) {
+        BrowseVideoGridItem(disc.name, play, cellModifier, onLongClick = browse, overflow = actions) {
             MusicCoverBadge(disc = iso)
         }
     } else {
@@ -243,7 +249,7 @@ internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit,
         BrowseVideoRow(
             title,
             play,
-            modifier,
+            cellModifier,
             onLongClick = browse,
             overflow = actions,
             fileName = disc.name,
