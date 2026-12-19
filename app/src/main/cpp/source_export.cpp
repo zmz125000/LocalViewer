@@ -554,12 +554,13 @@ std::vector<uint8_t> source_jpeg_icc(const uint8_t* data,size_t size) { return j
 extern "C" JNIEXPORT jint JNICALL
 Java_com_hippo_ehviewer_jni_HdrConvertKt_convertSourceEncodedStill(JNIEnv* env,jclass,jobject input,jint kind,
         jint target,jstring output,jint preset,jfloat distance,jint codec_quality,jint avif_depth,jboolean downsize,
-        jboolean keep_exif,jintArray out_info,jboolean tone_mapping) try {
+        jboolean keep_exif,jintArray out_info,jboolean tone_mapping,jboolean jxl_xyb) try {
     if(!input||!output||!out_info||env->GetArrayLength(out_info)<5)return -80;
     const auto* data=static_cast<const uint8_t*>(env->GetDirectBufferAddress(input));
     const auto size=env->GetDirectBufferCapacity(input);if(!data||size<=0)return -80;
     ThumbnailOutputPath path(env,output);if(!path.get())return -83;
     StillEncodeQuality quality(preset,distance,codec_quality,avif_depth,downsize==JNI_TRUE);
+    quality.jxl_xyb = jxl_xyb == JNI_TRUE;
     if (target == 3 && kind != 3) return 0;
     Image image(nullptr,avifImageDestroy);Decoder decoder(nullptr,avifDecoderDestroy);
     avifImage* decoded_image=nullptr;
@@ -648,7 +649,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_hippo_ehviewer_jni_HdrConvertKt_encodeSourceRgb(JNIEnv* env,jclass,jobject pixels,jint width,jint height,
         jint bits,jint primaries,jint transfer,jbyteArray icc,jint storage,jint target,jstring output,
         jint preset,jfloat distance,jint codec_quality,jint avif_depth,jboolean downsize,jbyteArray exif,
-        jobject gain_pixels,jint gain_width,jint gain_height,jboolean gain_jpeg,jfloatArray gain_metadata,jintArray out_info) try {
+        jobject gain_pixels,jint gain_width,jint gain_height,jboolean gain_jpeg,jfloatArray gain_metadata,jintArray out_info,jboolean jxl_xyb) try {
     if(!pixels||!output||!out_info||width<=0||height<=0||uint64_t(width)*height>kLimit||env->GetArrayLength(out_info)<5)return -80;
     const auto* data=env->GetDirectBufferAddress(pixels);
     const unsigned format=storage&3;
@@ -672,6 +673,7 @@ Java_com_hippo_ehviewer_jni_HdrConvertKt_encodeSourceRgb(JNIEnv* env,jclass,jobj
         data=converted.data();
     }
     StillEncodeQuality quality(preset,distance,codec_quality,avif_depth,downsize==JNI_TRUE);
+    quality.jxl_xyb = jxl_xyb == JNI_TRUE;
     // Preserve source precision for JXL rather than applying AVIF's depth setting.
     if(target==1) {
         StillSourceColor color;color.bits=bits;color.primaries=primaries;color.transfer=transfer;

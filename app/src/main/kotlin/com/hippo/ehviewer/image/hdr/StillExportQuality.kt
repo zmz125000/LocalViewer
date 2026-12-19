@@ -17,6 +17,7 @@ internal class StillExportQuality(
     float32: Boolean = false,
     val srgbClamp: Boolean = false,
     val toneMapping: SdrToneMapping = SdrToneMapping(mapper = 0),
+    val jxlXyb: Boolean = false,
 ) : AbstractCoroutineContextElement(Key) {
     /** Custom-only; captured with the job so later setting changes cannot change its buffers. */
     val float32Processing = value == 4 && float32
@@ -34,6 +35,7 @@ internal class StillExportQuality(
             Settings.imageConversionFloat32.value,
             Settings.imageConversionSrgbClamp.value,
             SdrToneMapping.current(),
+            Settings.imageConversionJxlXyb.value,
         )
     }
 }

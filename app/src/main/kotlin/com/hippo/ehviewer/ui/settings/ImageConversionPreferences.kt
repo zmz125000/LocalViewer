@@ -18,6 +18,7 @@ import com.hippo.ehviewer.asMutableState
 @Composable
 internal fun ColumnScope.ImageConversionPreferences() {
     val conversionQuality = Settings.imageConversionQuality.asMutableState()
+    val distance = Settings.imageConversionJxlDistance.asMutableState()
     val srgbClamp = Settings.imageConversionSrgbClamp.asMutableState()
     SimpleMenuPreferenceInt(
         title = stringResource(id = R.string.image_conversion_quality),
@@ -27,7 +28,6 @@ internal fun ColumnScope.ImageConversionPreferences() {
     )
     AnimatedVisibility(visible = conversionQuality.value == 4) {
         Column {
-            val distance = Settings.imageConversionJxlDistance.asMutableState()
             val sliderDistance = remember { mutableIntStateOf(distance.value.coerceIn(0, 300)) }
             LaunchedEffect(distance.value) {
                 if (distance.value !in 0..300) distance.value = distance.value.coerceIn(0, 300)
@@ -93,6 +93,13 @@ internal fun ColumnScope.ImageConversionPreferences() {
         SwitchPreference(
             title = stringResource(R.string.image_conversion_extended_srgb_bt2020),
             state = Settings.imageConversionExtendedSrgbBt2020.asMutableState(),
+        )
+    }
+    AnimatedVisibility(visible = conversionQuality.value in 1..3 || (conversionQuality.value == 4 && distance.value > 0)) {
+        SwitchPreference(
+            title = stringResource(R.string.image_conversion_jxl_xyb),
+            summary = stringResource(R.string.image_conversion_jxl_xyb_summary),
+            state = Settings.imageConversionJxlXyb.asMutableState(),
         )
     }
     SwitchPreference(

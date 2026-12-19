@@ -222,6 +222,11 @@ object Settings : DataStorePreferences(null) {
     const val MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS = 2
     const val MEDIA3_FRAME_GRAB_HIDDEN_OFF = 3
     val media3SmartHistory = intPref("media3_smart_history", 0)
+    const val FRAME_CAPTURE_AUTO = 0
+    const val FRAME_CAPTURE_GRAB = 1
+    const val FRAME_CAPTURE_SCREEN = 2
+    val media3FrameCaptureMode = intPref("media3_frame_capture_mode", FRAME_CAPTURE_AUTO)
+
     val media3FrameGrab = intPref("media3_frame_grab", MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS)
 
     /**
@@ -969,6 +974,7 @@ object Settings : DataStorePreferences(null) {
     val imageConversionToneShoulder = intPref("image_conversion_tone_shoulder_v2", 50)
     val imageConversionToneRange = intPref("image_conversion_tone_range", 10000)
     val imageConversionSrgbClamp = boolPref("image_conversion_srgb_clamp", false)
+    val imageConversionJxlXyb = boolPref("image_conversion_jxl_xyb", true)
     val imageConversionJxlJpegTranscoding = boolPref("image_conversion_jxl_jpeg_transcoding", false)
 
     // JXL distance in hundredths: 0 is lossless; lower distances retain more detail.
@@ -1255,6 +1261,8 @@ object Settings : DataStorePreferences(null) {
     internal val media3PlayerBrightness = intPref("media3_player_brightness", -1)
     internal val media3PlayerVolume = floatPref("media3_player_volume", -1f)
     internal val media3PlayerCrop = boolPref("media3_player_crop", false)
+    internal val media3MediaControl = intPref("media3_media_control", 0)
+    internal val media3PlaybackMode = intPref("media3_playback_mode", 0)
     internal val media3RotateMode = intPref("media3_rotate_mode", 0)
     internal val media3VideoLoopMode = intPref("media3_video_end_mode", 3)
 

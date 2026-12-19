@@ -17,6 +17,7 @@ struct StillEncodeQuality {
     const uint8_t* exif = nullptr;
     size_t exif_size = 0;
     bool jxl_scrgb = false;
+    bool jxl_xyb = false;
     bool srgb_clamp = false;
     int sdr_mapper = 0; // Off / SKIV / SKIV custom / MPCVR.
     bool sdr_auto_curve = false;

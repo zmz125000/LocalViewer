@@ -158,6 +158,16 @@
     <string name="video_night_stereo">立体声 · 夜间</string>
     <string name="video_mono">单声道</string>
     <string name="video_player_settings">播放器设置</string>
+    <string name="video_media_control">媒体控制</string>
+    <string name="video_playback_controls">播放控制</string>
+    <string name="video_cover_auto">视频封面（自动）</string>
+    <string name="video_cover_always">视频封面（始终）</string>
+    <string name="video_playback_mode">播放模式</string>
+    <string name="video_video_only">仅视频</string>
+    <string name="video_audio_only">仅音频</string>
+    <string name="video_screen_off">息屏播放</string>
+    <string name="video_frame_capture_mode">画面捕获模式</string>
+    <string name="video_screen_capture">屏幕截图</string>
     <string name="video_frame_grab_setting">截帧</string>
     <string name="video_fast_seek">快速定位</string>
     <string name="video_filename_toast">文件名提示</string>
