@@ -43,6 +43,30 @@ internal fun hasLegacyVideoHeader(bytes: ByteArray): Boolean {
     }
 }
 
+// DTS-HD MA can temporarily decode as its lower-channel core after a random
+// seek. Start on a core + XLL access unit when available in the TS preroll.
+// Never wait past the target, even if the disc mislabels a core-only track.
+internal class DtsHdSeekSync {
+    private var targetUs = Long.MIN_VALUE
+    private var remaining = 0
+
+    fun seek(timeUs: Long) {
+        targetUs = timeUs
+        remaining = if (timeUs > 0) 128 else 0
+    }
+
+    fun accept(timeUs: Long, packet: ByteArray): Boolean {
+        if (remaining == 0) return true
+        if (timeUs < targetUs && --remaining > 0) {
+            val data = ByteBuffer.wrap(packet)
+            if (packet.size < 8 || data.getInt(0) != 0x7ffe8001) return false
+            if ((4..packet.size - 4).none { data.getInt(it) == 0x41a29547 }) return false
+        }
+        remaining = 0
+        return true
+    }
+}
+
 // AVI CBR chunks can start mid-frame, especially after a seek. FFmpeg's MP3
 // parser may return the leftover bytes and the first complete frame together.
 internal fun mp3FrameOffset(packet: ByteArray): Int {
@@ -189,6 +213,7 @@ internal class LegacyVideoExtractor(
     private var dvdHeight = 480
     private val tracks = mutableMapOf<Int, TrackOutput>()
     private val h263Tracks = mutableSetOf<Int>()
+    private val dtsHdTracks = mutableMapOf<Int, DtsHdSeekSync>()
     private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
     private var avchd = false
@@ -315,6 +340,7 @@ internal class LegacyVideoExtractor(
     }
 
     override fun seek(position: Long, timeUs: Long) {
+        dtsHdTracks.values.forEach { it.seek(timeUs) }
         bitmapTracks.values.forEach { it.reset() }
         output.resetSubtitleParsers()
         seekUs = when {
@@ -384,6 +410,7 @@ internal class LegacyVideoExtractor(
                 "eac3" -> MimeTypes.AUDIO_E_AC3
                 "dca" -> MimeTypes.AUDIO_DTS
                 "dtsl", "dtsh" -> {
+                    if (avchd && codec == "dtsl") dtsHdTracks[id] = DtsHdSeekSync()
                     format.setCodecs(codec)
                     MimeTypes.AUDIO_DTS_HD
                 }
@@ -450,6 +477,7 @@ internal class LegacyVideoExtractor(
                 )
             }
         }
+        if (dtsHdTracks[id]?.accept(timeUs, bytes) == false) return
         val offset = if (id in mp3Tracks) mp3FrameOffset(bytes) else 0
         if (offset < 0) return
         val size = bytes.size - offset
