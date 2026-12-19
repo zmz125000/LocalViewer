@@ -24,6 +24,9 @@ class ProgressInfo(
 
     @ColumnInfo(name = "SUBTITLE_TRACK")
     val subtitleTrack: String? = null,
+
+    @ColumnInfo(name = "DISC_TITLES")
+    val discTitles: String? = null,
 )
 
 /** A reader position update only touches the page column. */

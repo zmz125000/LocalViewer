@@ -141,7 +141,7 @@ private fun ReaderTapScope(policy: ReaderTapPolicy, content: @Composable () -> U
     val system = LocalViewConfiguration.current
     val reader = remember(system) {
         object : ViewConfiguration by system {
-            override val doubleTapTimeoutMillis = 150L
+            override val doubleTapTimeoutMillis = 200L
         }
     }
     key(policy) {
