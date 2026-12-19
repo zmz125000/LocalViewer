@@ -39,6 +39,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withStarted
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
@@ -227,9 +228,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        lifecycleScope.launch {
+    private var historyJob: Job? = null
+
+    private fun preloadHistory() {
+        if (historyJob != null) return
+        historyJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
                     videoHistoryRows().collect { historyRows = it }
@@ -242,6 +245,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         (application as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this, true)
         subtitleHistory = Settings.media3SubtitleHistory.value
         requestedHdrMode = Settings.media3HdrToneMapping.value
@@ -284,8 +291,51 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.hideController()
     }
 
-    /** @return false when the intent has no playable URI. */
+    private var opening: Job? = null
+
     private fun applyPlayIntent(intent: Intent, replacePlaylist: Boolean): Boolean {
+        opening?.cancel()
+        if (intent.data != null || intent.hasExtra(EXTRA_STREAM_TOKEN)) return playIntent(intent, replacePlaylist)
+        val id = intent.getStringExtra(EXTRA_PLAYLIST_SESSION) ?: return false
+        val index = intent.getIntExtra(EXTRA_PLAYLIST_INDEX, 0)
+        val source = InternalVideoPlaylistRegistry.get(id)?.items?.getOrNull(index) ?: return false
+        changingItem = true
+        updatePlaylistButtons()
+        opening = lifecycleScope.launch {
+            var prepared: PreparedInternalVideo? = null
+            try {
+                val item = OpenFileExternally.prepareInternalVideo(source, intent.getStringExtra(EXTRA_TITLE) ?: source.displayName, intent.type ?: source.mimeType)
+                prepared = item
+                lifecycle.withStarted {
+                    intent.setDataAndType(item.uri, item.mimeType)
+                    intent.putExtra(EXTRA_STREAM_TOKEN, item.token)
+                    intent.putExtra(EXTRA_SUBTITLE_TOKENS, item.subtitleTokens.toTypedArray())
+                    item.clip?.let { intent.putExtra(EXTRA_DISC_CLIP, longArrayOf(it.first, it.last + 1)) }
+                    if (!playIntent(intent, replacePlaylist)) finish()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("VideoPlayer", "Unable to prepare video", e)
+                showPlayerToast(getString(I18nR.string.history_unavailable))
+                if (player == null) finish()
+            } finally {
+                if (playlistSessionId != id) {
+                    InternalVideoPlaylistRegistry.remove(id)
+                    prepared?.let {
+                        StreamDocumentRegistry.remove(it.token)
+                        it.subtitleTokens.forEach(StreamDocumentRegistry::remove)
+                    }
+                }
+                changingItem = false
+                updatePlaylistButtons()
+            }
+        }
+        return true
+    }
+
+    /** @return false when the intent has no playable URI. */
+    private fun playIntent(intent: Intent, replacePlaylist: Boolean): Boolean {
         val token = intent.getStringExtra(EXTRA_STREAM_TOKEN)
         val title = intent.getStringExtra(EXTRA_TITLE)
         val mimeType = intent.type
@@ -1159,9 +1209,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var chapters = emptyList<VideoChapter>()
 
     private fun loadChapters(source: InternalVideoSource?) {
-        chapterJob?.cancel()
         val entry = streamToken?.let { StreamDocumentRegistry.get(it) }
-        val known = (entry?.openSource as? DiscOpener)?.title?.chapters ?: entry?.videoChapters
+        val known = (entry?.openSource as? DiscOpener)?.title?.chapters
         fun applyMarkers(markers: List<VideoChapter>) {
             chapters = markers
             findViewById<VideoScrubTimeBar>(androidx.media3.ui.R.id.exo_progress).chapters = markers
@@ -1171,7 +1220,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (known != null || source == null) return
         chapterJob = lifecycleScope.launch {
             val markers = try {
-                withContext(Dispatchers.IO) { source.videoChapters() }
+                withContext(Dispatchers.IO) { entry?.videoChapters?.markers() ?: source.videoChapters() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1288,7 +1337,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         PlaybackFocus.cancel(player)
         updatePlaylistButtons()
         savePlaybackProgress()
-        lifecycleScope.launch {
+        opening = lifecycleScope.launch {
             try {
                 val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
                 val existing = if (target != null) session?.disc else null
@@ -1569,7 +1618,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onRenderedFirstFrame() {
-                    if (player === exo) renderedVideo = true
+                    if (player === exo) {
+                        renderedVideo = true
+                        if (chapterJob == null && chapters.isEmpty()) loadChapters(currentSource())
+                    }
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1596,6 +1648,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (player !== exo) return
                     updatePipParams()
                     if (isPlaying) {
+                        preloadHistory()
                         scheduleProgressSave()
                     } else {
                         playerView?.removeCallbacks(progressSaveRunnable)
@@ -1766,7 +1819,9 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun currentSource(): InternalVideoSource? = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.getOrNull(playlistIndex)
 
     private fun armResume(source: InternalVideoSource?) {
-        loadChapters(source)
+        chapterJob?.cancel()
+        chapterJob = null
+        loadChapters(null)
         val gid = source?.progressGid() ?: return
         val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
         val key = disc?.progressKey(source, playlistIndex)

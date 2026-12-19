@@ -67,7 +67,15 @@ internal class ChapterIndex(private val source: ArchiveByteSource) {
         return null
     }
 
-    private val chapterData by lazy { element(0x1043a770) }
+    val chapterData by lazy { MatroskaChapters(element(0x1043a770)) }
+
+    fun ordered() = chapterData.ordered()
+
+    fun markers() = chapterData.markers()
+}
+
+// Retain only the small Chapters element, never the open file, until first frame.
+internal class MatroskaChapters(private val chapterData: ByteArray?) {
 
     fun ordered() = edition(true)
 
@@ -78,9 +86,12 @@ internal class ChapterIndex(private val source: ArchiveByteSource) {
         Ebml.children(data, 0, data.size) { id, at, length ->
             if (id != 0x45b9L) return@children
             var ordered = false
+            Ebml.children(data, at, at + length.toInt()) { type, p, n ->
+                if (type == 0x45ddL) ordered = Ebml.uint(data, p, n) == 1L
+            }
+            if (ordered != requireOrdered) return@children
             val chapters = mutableListOf<Chapter>()
             Ebml.children(data, at, at + length.toInt()) atom@{ type, p, n ->
-                if (type == 0x45ddL) ordered = Ebml.uint(data, p, n) == 1L
                 if (type != 0xb6L) return@atom
                 var uid: UUID? = null
                 var start = -1L
@@ -105,7 +116,7 @@ internal class ChapterIndex(private val source: ArchiveByteSource) {
                     chapters += Chapter(uid, start / 1000000, end / 1000000, name, hidden)
                 }
             }
-            if (ordered == requireOrdered) return chapters
+            return chapters
         }
         return emptyList()
     }
@@ -119,7 +130,7 @@ private inline fun <T> probeChapter(block: () -> T): T? = try {
     null
 }
 
-internal suspend fun InternalVideoSource.orderedVideo(onMarkers: (List<VideoChapter>) -> Unit): PreparedInternalVideo? = withIOContext {
+internal suspend fun InternalVideoSource.orderedVideo(onMarkers: (MatroskaChapters) -> Unit): PreparedInternalVideo? = withIOContext {
     val current = this@orderedVideo
     val track = current.discTrack()
     val (chapters, own, size) = probeChapter {
@@ -127,7 +138,7 @@ internal suspend fun InternalVideoSource.orderedVideo(onMarkers: (List<VideoChap
             val index = ChapterIndex(it)
             val chapters = index.ordered()
             if (chapters.isEmpty()) {
-                onMarkers(index.markers())
+                onMarkers(index.chapterData)
                 return@use null
             }
             Triple(chapters, index.uid(), it.size)

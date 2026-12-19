@@ -2316,6 +2316,8 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         launchIO {
             recordCurrentBrowseFolderHistory(actualName)
             LocalHistory.recordLocalFile(pathStr, title = actualName)
+        }
+        launchIO {
             try {
                 OpenFileExternally.playLocal(
                     context,

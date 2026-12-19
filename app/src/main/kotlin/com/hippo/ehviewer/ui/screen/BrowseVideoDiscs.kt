@@ -45,11 +45,14 @@ import com.hippo.ehviewer.ui.player.VideoDisc
 import com.hippo.ehviewer.ui.player.discTrack
 import com.hippo.ehviewer.ui.player.isSacdImage
 import com.hippo.ehviewer.ui.player.resolve
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
@@ -64,12 +67,12 @@ internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
 
 internal fun BrowseVisibility.inDisc(names: Set<String>) = pathInFolder()?.let { it in names || it.substringBefore('/') in names } == true
 
-internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet(), val requests: Channel<String>? = null) {
+internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet(), val requests: CompletableDeferred<suspend (String) -> Unit>? = null) {
     @Composable
     fun classifyVisible(entry: BrowseVisibility) {
         val queue = requests ?: return
         val path = entry.pathInFolder() ?: return
-        if (path.endsWith(".iso", true) && path !in sacds) LaunchedEffect(queue, path) { queue.send(path) }
+        if (path.endsWith(".iso", true) && path !in sacds) LaunchedEffect(queue, path) { queue.await().invoke(path) }
     }
 
     fun allowMusic(entry: BrowseVisibility): Boolean {
@@ -107,7 +110,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
     if (candidates.isEmpty()) return ScannedDiscs()
     val roots = remember(candidates, folder) { candidates.map(source) }
     val requests = remember(roots, candidates, folder, mode) {
-        if (mode == BrowseContentMode.Auto) Channel<String>() else null
+        if (mode == BrowseContentMode.Auto) CompletableDeferred<suspend (String) -> Unit>() else null
     }
     var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs(requests = requests)) }
     LaunchedEffect(roots, candidates, folder, mode) {
@@ -160,9 +163,8 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     ScannedDiscs(videos, sacds, requests)
                 }
             }
-            while (true) {
-                val path = requests?.receive() ?: pending.keys.firstOrNull() ?: break
-                val index = pending.remove(path) ?: continue
+            suspend fun classify(path: String) {
+                val index = pending[path] ?: return
                 val root = roots[index]
                 val lookup = lookupFor(path, index)
                 val result = withContext(Dispatchers.IO) {
@@ -177,17 +179,27 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         null
                     }
                 }
+                currentCoroutineContext().ensureActive()
                 if (result?.sacd == true) {
                     if (mode == BrowseContentMode.Music || mode == BrowseContentMode.Auto) {
                         val parent = path.substringBeforeLast('/', "")
                         val key = if (parent.isEmpty()) folder else folder?.copy(dir = listOf(folder.dir, parent).filter(String::isNotEmpty).joinToString("/"))
                         root.discTrack().copy(size = lookup.size, modified = lookup.modified, folderKey = key).readTags(ProbePriority.Grouping)
                     }
+                    currentCoroutineContext().ensureActive()
                     discs = discs.copy(sacds = discs.sacds + path)
                 } else if (result != null && !result.other && mode != BrowseContentMode.Music) {
                     discs = discs.copy(videos = discs.videos + video(index, lookup, result))
                 }
+                pending.remove(path)
                 progress.completed.value = (index + 1) * 100 / roots.size
+            }
+            if (requests == null) {
+                while (pending.isNotEmpty()) classify(pending.keys.first())
+            } else {
+                // The lazy item owns the scan, including any wait for the single IO slot.
+                val slot = Mutex()
+                requests.complete { path -> slot.withLock { classify(path) } }
             }
         } finally {
             indicator?.cancel()

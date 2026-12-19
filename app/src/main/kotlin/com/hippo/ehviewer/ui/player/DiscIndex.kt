@@ -4,6 +4,8 @@ import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
@@ -27,6 +29,7 @@ internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, va
         val result = if (!full && root.displayName.endsWith(".iso", true)) {
             root.discTrack().copy(size = size).open(readahead = false).use { source ->
                 val sacd = source.isSacdImage()
+                currentCoroutineContext().ensureActive()
                 val other = !sacd && !DiscImage(source).hasVideoRoot()
                 IndexedDisc(root.identity, size, modified, sacd, null, other)
             }
@@ -34,6 +37,7 @@ internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, va
             val video = root.scanDisc(step = step) ?: return null
             IndexedDisc(root.identity, size, modified, false, video)
         }
+        currentCoroutineContext().ensureActive()
         if (folder != null) NetworkFolderIndexCache.disc(folder, path, result)
         return result
     }
