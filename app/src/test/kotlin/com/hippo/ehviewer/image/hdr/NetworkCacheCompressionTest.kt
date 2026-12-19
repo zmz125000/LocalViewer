@@ -36,25 +36,31 @@ class NetworkCacheCompressionTest {
     @Test
     fun optionalRecompressionRequiresMoreThan512KiBAndSkipsEfficientFormats() {
         val threshold = 512L * 1024
+        assertFalse(NetworkCacheCompression.shouldCompress("JXL", threshold + 1, compressLossy = true, mode = NetworkCacheCompression.Auto))
+        assertTrue(NetworkCacheCompression.shouldCompress("jpg", threshold + 1, compressLossy = true, mode = NetworkCacheCompression.Auto))
         for (ext in listOf("JPG", "jpeg", "jxl", "gif", "ico", "wbmp")) {
-            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold, compressLossy = true))
-            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = false))
-            assertTrue(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = true))
+            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold, compressLossy = true, mode = NetworkCacheCompression.Webp))
+            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = false, mode = NetworkCacheCompression.Auto))
+            assertTrue(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = true, mode = NetworkCacheCompression.Webp))
             assertTrue(NetworkCacheCompression.hasCompressedSiblings(ext))
         }
         for (ext in listOf("webp", "awebp", "heic", "heif", "avif", "avifs", "apng", "ajxl", "svg", "dng")) {
-            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = true))
+            assertFalse(NetworkCacheCompression.shouldCompress(ext, threshold + 1, compressLossy = true, mode = NetworkCacheCompression.Webp))
         }
-        assertTrue(NetworkCacheCompression.shouldCompress("png", threshold - 1, compressLossy = false))
+        assertTrue(NetworkCacheCompression.shouldCompress("png", threshold - 1, compressLossy = false, mode = NetworkCacheCompression.Auto))
     }
 
     @Test
-    fun resolveTargetAutoUsesWebpForSdrAndJxlForHdr() {
+    fun resolveTargetAutoPrefersJxlAndOnlyFallsBackForSdr() {
         assertNull(NetworkCacheCompression.resolveTarget(NetworkCacheCompression.Original, isHdr = false, jxlAvailable = true))
         assertNull(NetworkCacheCompression.resolveTarget(NetworkCacheCompression.Original, isHdr = true, jxlAvailable = true))
 
         assertEquals(
             NetworkCacheCompression.Companion.ResolvedFormat.Webp,
+            NetworkCacheCompression.resolveTarget(NetworkCacheCompression.Auto, isHdr = false, jxlAvailable = false),
+        )
+        assertEquals(
+            NetworkCacheCompression.Companion.ResolvedFormat.Jxl,
             NetworkCacheCompression.resolveTarget(NetworkCacheCompression.Auto, isHdr = false, isDeepColor = false, jxlAvailable = true),
         )
         assertEquals(

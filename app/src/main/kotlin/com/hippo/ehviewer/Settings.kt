@@ -974,6 +974,7 @@ object Settings : DataStorePreferences(null) {
     val imageConversionToneShoulder = intPref("image_conversion_tone_shoulder_v2", 50)
     val imageConversionToneRange = intPref("image_conversion_tone_range", 10000)
     val imageConversionSrgbClamp = boolPref("image_conversion_srgb_clamp", false)
+    val imageConversionJxlXyb = boolPref("image_conversion_jxl_xyb", true)
     val imageConversionJxlJpegTranscoding = boolPref("image_conversion_jxl_jpeg_transcoding", false)
 
     // JXL distance in hundredths: 0 is lossless; lower distances retain more detail.

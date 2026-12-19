@@ -149,6 +149,8 @@
     <string name="image_conversion_quality_mid">中</string>
     <string name="image_conversion_quality_low">低</string>
     <string name="image_conversion_quality_custom">カスタム</string>
+    <string name="image_conversion_jxl_xyb">JXL XYB</string>
+    <string name="image_conversion_jxl_xyb_summary">非可逆 JXL 変換時に埋め込みプロファイルが sRGB または Display P3 に一致する場合は XYB を使用します。その他の ICC プロファイルは保持します。</string>
     <string name="image_conversion_jxl_jpeg_transcoding">JXL JPEG 可逆トランスコード</string>
     <string name="image_conversion_jxl_jpeg_transcoding_summary">JPEG から JPEG XL への変換時に、距離設定に関係なく元の JPEG データを保持します。</string>
     <string name="image_conversion_jxl_distance">JPEG XL 距離</string>
@@ -343,7 +345,7 @@
     <string name="settings_reader_allow_network_cache_archives">アーカイブのネットワークキャッシュを許可</string>
     <string name="settings_reader_allow_network_cache_archives_summary">ネットワークキャッシュ無効時でも RAR/7z ソリッドアーカイブの展開ページをディスクに保持します。ZIP は引き続きスキップします。</string>
     <string name="settings_reader_network_cache_compression">ネットワークキャッシュ圧縮</string>
-    <string name="settings_reader_network_cache_compression_summary">ネットワークページのキャッシュ時に非効率な形式（PNG、JXR、BMP、JP2）を圧縮します。自動は 8bit SDR に WebP、HDR または 8bit 超に JXL を使用します。</string>
+    <string name="settings_reader_network_cache_compression_summary">ネットワークページのキャッシュ時に非効率な形式（PNG、JXR、BMP、JP2）を圧縮します。自動では SDR と HDR の両方で JXL を優先します。</string>
     <string name="settings_reader_network_cache_compress_lossy">非可逆形式も圧縮</string>
     <string name="settings_reader_network_cache_compress_lossy_summary">512 KiB を超える対象の静止画を再圧縮します。WebP、HEIC、AVIF は対象外です。</string>
     <string name="network_cache_compression_original">オリジナル</string>
