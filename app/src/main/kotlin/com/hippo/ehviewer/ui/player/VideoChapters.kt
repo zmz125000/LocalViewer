@@ -4,6 +4,11 @@ import androidx.annotation.Keep
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.ui.music.MusicTrack
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -36,12 +41,27 @@ private class ContainerChapters(private val source: ArchiveByteSource) {
     external fun probe(size: Long)
 }
 
+// Interrupt blocking SMB/WebDAV waits and stop native probes issuing further ranges
+// even if a transport consumes the thread interrupt.
+internal suspend fun <T> MusicTrack.withChapterInput(block: (ArchiveByteSource) -> T): T {
+    val context = currentCoroutineContext()
+    return runInterruptible {
+        context.ensureActive()
+        open(readahead = false).use { input ->
+            context.ensureActive()
+            block(object : ArchiveByteSource by input {
+                override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int = if (context.isActive) input.readAt(offset, buf, off, len) else -1
+            })
+        }
+    }
+}
+
 @UnstableApi
-internal fun InternalVideoSource.videoChapters(): List<VideoChapter> {
+internal suspend fun InternalVideoSource.videoChapters(): List<VideoChapter> {
     val extension = displayName.substringAfterLast('.').lowercase()
     val matroska = extension in setOf("mkv", "webm", "mk3d")
     if (!matroska && (extension !in setOf("mp4", "m4v", "mov", "3gp", "3g2", "wmv", "asf", "ogv", "ogg") || !FfmpegLibrary.isAvailable())) return emptyList()
-    return discTrack().open(readahead = false).use { input ->
+    return discTrack().withChapterInput { input ->
         if (matroska) ChapterIndex(input).markers() else ContainerChapters(input).apply { probe(input.size) }.entries
     }.distinctBy { it.startMs }.sortedBy { it.startMs }
 }
