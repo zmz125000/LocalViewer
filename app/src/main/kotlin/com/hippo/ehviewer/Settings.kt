@@ -225,6 +225,7 @@ object Settings : DataStorePreferences(null) {
     const val FRAME_CAPTURE_AUTO = 0
     const val FRAME_CAPTURE_GRAB = 1
     const val FRAME_CAPTURE_SCREEN = 2
+    const val FRAME_CAPTURE_SURFACE = 3
     val media3FrameCaptureMode = intPref("media3_frame_capture_mode", FRAME_CAPTURE_AUTO)
 
     val media3FrameGrab = intPref("media3_frame_grab", MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS)

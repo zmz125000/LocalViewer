@@ -827,8 +827,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         ) { Settings.media3FrameGrab.value = it }
         menuChoice(
             R.string.video_frame_capture_mode,
-            listOf(getString(R.string.video_field_order_auto), getString(R.string.video_frame_grab_setting), getString(R.string.video_screen_capture)),
-            intArrayOf(Settings.FRAME_CAPTURE_AUTO, Settings.FRAME_CAPTURE_GRAB, Settings.FRAME_CAPTURE_SCREEN),
+            listOf(
+                getString(R.string.video_field_order_auto),
+                getString(R.string.video_frame_extract),
+                getString(R.string.video_surface_buffer),
+                getString(R.string.video_screen_capture),
+            ),
+            intArrayOf(Settings.FRAME_CAPTURE_AUTO, Settings.FRAME_CAPTURE_GRAB, Settings.FRAME_CAPTURE_SURFACE, Settings.FRAME_CAPTURE_SCREEN),
             Settings.media3FrameCaptureMode.value,
         ) { Settings.media3FrameCaptureMode.value = it }
         val resumeOptions = videoResumeOptions()
@@ -1156,12 +1161,19 @@ class VideoPlayerActivity : AppCompatActivity() {
         val format = exo.videoFormat ?: return
         if (grabbingFrame || changingItem) return
         val hdr = ColorInfo.isTransferHdr(format.colorInfo) || format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
-        val screenCapture = when (Settings.media3FrameCaptureMode.value) {
-            Settings.FRAME_CAPTURE_SCREEN -> true
-            Settings.FRAME_CAPTURE_AUTO -> minOf(format.width, format.height) in 1 until 600
-            else -> false
+        val mode = Settings.media3FrameCaptureMode.value
+        val capture = when {
+            mode != Settings.FRAME_CAPTURE_AUTO -> mode
+            hdr -> Settings.FRAME_CAPTURE_GRAB
+            minOf(format.width, format.height) in 1 until 600 -> Settings.FRAME_CAPTURE_SCREEN
+            else -> Settings.FRAME_CAPTURE_SURFACE
         }
-        val surface = if (renderedVideo && (screenCapture || (ffmpegVideo && !hdr))) playerView?.videoSurfaceView as? SurfaceView else null
+        val screenCapture = capture == Settings.FRAME_CAPTURE_SCREEN
+        val surface = if (renderedVideo && (screenCapture || capture == Settings.FRAME_CAPTURE_SURFACE)) {
+            playerView?.videoSurfaceView as? SurfaceView
+        } else {
+            null
+        }
         if (hdr && surface == null && !StillExportTarget.JxlHlg.available) {
             showPlayerToast(getString(R.string.video_frame_grab_hdr_unavailable))
             return

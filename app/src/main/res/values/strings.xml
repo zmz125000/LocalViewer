@@ -171,6 +171,8 @@
     <string name="video_audio_only">Audio only</string>
     <string name="video_screen_off">Screen off</string>
     <string name="video_frame_capture_mode">Frame capture mode</string>
+    <string name="video_frame_extract">Frame extract (slow)</string>
+    <string name="video_surface_buffer">Surface buffer (8-bit)</string>
     <string name="video_screen_capture">Screen capture</string>
     <string name="video_frame_grab_setting">Frame grab</string>
     <string name="video_fast_seek">Fast seek</string>

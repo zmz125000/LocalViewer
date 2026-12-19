@@ -140,6 +140,8 @@
     <string name="video_audio_only">僅音訊</string>
     <string name="video_screen_off">關閉螢幕時繼續播放音訊</string>
     <string name="video_frame_capture_mode">畫面擷取模式</string>
+    <string name="video_frame_extract">擷取影格（較慢）</string>
+    <string name="video_surface_buffer">畫面緩衝區（8 位元）</string>
     <string name="video_screen_capture">螢幕截圖</string>
     <string name="video_frame_grab_setting">擷取影格</string>
     <string name="video_fast_seek">快速定位</string>

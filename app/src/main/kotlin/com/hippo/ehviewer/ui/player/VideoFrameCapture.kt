@@ -239,7 +239,7 @@ internal suspend fun saveVideoFrame(
         check(rendered != null || !expectHdr || hdr) { "HDR frame extraction returned SDR" }
         val target = if (hdr) StillExportTarget.JxlHlg else StillExportTarget.Jpeg
         check(target.available) { "Video frame export target is unavailable" }
-        val filename = buildFrameFilename(name, frame.presentationTimeMs, target.fileExtension())
+        val filename = buildFrameFilename(name, frame.presentationTimeMs, target.fileExtension(), resized = screenCapture && rendered != null)
         val directory = with(context) { BrowseSaveAs.pickConvertDirectory(onPickerError) } ?: return null
         with(context) { awaitPickerReturn() }
         return withIOContext {
@@ -262,11 +262,12 @@ internal suspend fun saveVideoFrame(
     }
 }
 
-private fun buildFrameFilename(name: String, presentationTimeMs: Long, extension: String): String {
+private fun buildFrameFilename(name: String, presentationTimeMs: Long, extension: String, resized: Boolean = false): String {
     val stem = FileUtils.getNameFromFilename(name)?.takeIf { it.isNotBlank() } ?: "video"
     val seconds = presentationTimeMs.coerceAtLeast(0) / 1000
     val timecode = String.format(Locale.ROOT, "%02d-%02d-%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-    return FileUtils.sanitizeFilename("${stem}_frame_$timecode.$extension")
+    val suffix = if (resized) "_resized" else ""
+    return FileUtils.sanitizeFilename("${stem}_frame_$timecode$suffix.$extension")
 }
 
 /**
