@@ -377,7 +377,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 subtitleTokens = nextSubtitleTokens,
                 holdForResume = nextSource != null,
                 inheritTracks = nextSource != null && nextSource != previousSource && previousSource in nextItems,
-                boostFolder = nextSource?.audioBoostFolder(),
+                source = nextSource,
                 clip = intent.getLongArrayExtra(EXTRA_DISC_CLIP)?.takeIf { it.size == 2 }?.let { it[0] until it[1] },
             )
         } catch (e: Throwable) {
@@ -432,22 +432,50 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playbackMode = PlaybackMode.entries.getOrNull(Settings.media3PlaybackMode.value) ?: PlaybackMode.AUTO
     private var playingWithScreenOff = false
     private var audioOff = false
+    private var mediaControlSource: InternalVideoSource? = null
+    private var mediaControl = VideoMediaControl.entries.getOrNull(Settings.media3MediaControl.value) ?: VideoMediaControl.OFF
     private var screenOffBound = false
+    private var playbackService: ScreenOffPlaybackService? = null
     private val screenOffConnection = object : android.content.ServiceConnection {
-        override fun onServiceConnected(name: android.content.ComponentName, service: android.os.IBinder) = Unit
-        override fun onServiceDisconnected(name: android.content.ComponentName) = Unit
+        override fun onServiceConnected(name: android.content.ComponentName, service: android.os.IBinder) {
+            playbackService = (service as ScreenOffPlaybackService.Connection).service
+            updateScreenOffService(player)
+        }
+
+        override fun onServiceDisconnected(name: android.content.ComponentName) {
+            playbackService = null
+        }
     }
 
     private fun updateScreenOffService(exo: ExoPlayer?) {
-        val needed = playbackMode == PlaybackMode.SCREEN_OFF && !audioOff && exo?.playWhenReady == true &&
+        val controls = mediaControl != VideoMediaControl.OFF &&
+            (playingWithScreenOff || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || isInPictureInPictureMode)
+        val keepAlive = playbackMode == PlaybackMode.SCREEN_OFF && !audioOff && exo?.playWhenReady == true &&
             exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE
-        if (needed == screenOffBound) return
-        if (needed) {
-            screenOffBound = bindService(Intent(this, ScreenOffPlaybackService::class.java), screenOffConnection, Context.BIND_AUTO_CREATE)
-        } else {
-            unbindService(screenOffConnection)
-            screenOffBound = false
+        if (exo == null || isFinishing || (!controls && !keepAlive)) {
+            if (screenOffBound) {
+                playbackService?.clear()
+                playbackService = null
+                unbindService(screenOffConnection)
+                screenOffBound = false
+            }
+            return
         }
+        if (!screenOffBound) {
+            screenOffBound = bindService(Intent(this, ScreenOffPlaybackService::class.java), screenOffConnection, Context.BIND_AUTO_CREATE)
+        }
+        val service = playbackService ?: return
+        val items = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items.orEmpty()
+        val source = mediaControlSource ?: exo.currentMediaItem?.localConfiguration?.uri?.takeIf { it.scheme == "file" }
+            ?.path?.let { InternalVideoSource.Local(it) }
+        service.update(
+            exo,
+            mediaControl,
+            source,
+            !changingItem && (chapters.isNotEmpty() || adjacentPlaylistIndex(items, -1) != null),
+            !changingItem && (chapters.isNotEmpty() || adjacentPlaylistIndex(items, 1) != null),
+            ::moveChapterOrFile,
+        )
     }
 
     private fun applyPlaybackMode(exo: ExoPlayer, network: Boolean) {
@@ -513,6 +541,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         // Resume seeks once duration is known. Starting here would play from 0 first.
         if (!returningFromScreenOff && !screenTimerExpired && pendingResumeGid == 0L) player?.playWhenReady = true
+        updateScreenOffService(player)
     }
 
     override fun finish() {
@@ -538,6 +567,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             player?.playWhenReady = false
         }
         if ((!isInPictureInPictureMode && !playingWithScreenOff) || isFinishing) restoreSystemMediaVolume()
+        if (!playingWithScreenOff && !isInPictureInPictureMode) updateScreenOffService(null)
         super.onStop()
     }
 
@@ -744,6 +774,16 @@ class VideoPlayerActivity : AppCompatActivity() {
             IntArray(PlaybackMode.entries.size) { it },
             playbackMode.ordinal,
         ) { selectPlaybackMode(PlaybackMode.entries[it]) }
+        menuChoice(
+            R.string.video_media_control,
+            VideoMediaControl.entries.map { getString(it.label) },
+            IntArray(VideoMediaControl.entries.size) { it },
+            mediaControl.ordinal,
+        ) {
+            mediaControl = VideoMediaControl.entries[it]
+            Settings.media3MediaControl.value = it
+            updateScreenOffService(player)
+        }
         actions += "${getString(R.string.video_loop)} · ${loopModeLabel(loopMode)}" to { showLoopMenu(anchor) }
         menuChoice(
             R.string.video_rotate_mode,
@@ -818,6 +858,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         fieldOrder = FieldOrder.AUTO
         applyLoopMode(Settings.media3VideoLoopMode.defaultValue)
         audioOff = false
+        mediaControl = VideoMediaControl.OFF
         playbackMode = PlaybackMode.AUTO
         player?.let { applyPlaybackMode(it, playerUsesNetworkSource == true) }
         updateScreenOffService(player)
@@ -832,6 +873,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3AudioDownmixing)
             prefs.remove(Settings.media3AutoDeinterlace)
             prefs.remove(Settings.media3VideoLoopMode)
+            prefs.remove(Settings.media3MediaControl)
             prefs.remove(Settings.media3PlaybackMode)
             prefs.remove(Settings.media3RotateMode)
             prefs.remove(Settings.media3KeepScreenOnMode)
@@ -1488,7 +1530,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 subtitleTokens = prepared.subtitleTokens,
                 holdForResume = true,
                 inheritTracks = index != null,
-                boostFolder = source.audioBoostFolder(),
+                source = source,
                 clip = prepared.clip,
             )
         } catch (e: Throwable) {
@@ -1521,7 +1563,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         subtitleTokens: List<String>,
         holdForResume: Boolean,
         inheritTracks: Boolean,
-        boostFolder: String?,
+        source: InternalVideoSource?,
         clip: LongRange?,
     ) {
         historyRequest?.cancel()
@@ -1578,9 +1620,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             .build()
 
         // Start on the direct path. The selected video track enables tone mapping only if it is HDR.
+        val boostFolder = source?.audioBoostFolder()
         val boost = boostFolder?.let { sessionAudioBoostByFolder[it] } ?: 0
         playerView?.cancelSurfaceDrag()
-        startMediaItem(mediaItem, network, !holdForResume, Settings.MEDIA3_HDR, boostDb = boost)
+        startMediaItem(mediaItem, network, !holdForResume, Settings.MEDIA3_HDR, boostDb = boost, source = source)
         audioBoostFolder = boostFolder
     }
 
@@ -1625,6 +1668,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         preservePlaybackSettings: Boolean = false,
         audioOutputMode: Int = playerAudioMode,
         boostDb: Int = audioBoostDb,
+        source: InternalVideoSource? = mediaControlSource,
     ) {
         val previous = player
         val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
@@ -1701,7 +1745,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         exo.addListener(
             object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) {
-                    if (this@VideoPlayerActivity.player === exo && events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                    if (this@VideoPlayerActivity.player === exo && events.containsAny(
+                            Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                            Player.EVENT_PLAYBACK_STATE_CHANGED,
+                            Player.EVENT_IS_PLAYING_CHANGED,
+                            Player.EVENT_POSITION_DISCONTINUITY,
+                            Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                            Player.EVENT_TIMELINE_CHANGED,
+                        )
+                    ) {
                         updateScreenOffService(exo)
                     }
                 }
@@ -1870,7 +1922,9 @@ class VideoPlayerActivity : AppCompatActivity() {
                 exo.setVideoEffects(effects)
             }
             releasePlayer(nextMode = hdrMode)
+            mediaControlSource = source
             player = exo
+            if (playbackService != null && mediaControl != VideoMediaControl.OFF) updateScreenOffService(exo)
             playerUsesNetworkSource = network
             playerHdrMode = hdrMode
             playerAudioMode = audioOutputMode
@@ -2166,6 +2220,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val previous = player
         PlaybackFocus.cancel(previous)
         player = null
+        if (nextMode == null) updateScreenOffService(null)
         val leavingWideColor = playerHdrMode != Settings.media3SdrFallback(playerHdrMode) &&
             (nextMode == null || nextMode == Settings.media3SdrFallback(nextMode))
         if (ffmpegVideo || leavingWideColor) resetVideoSurface = true
@@ -2190,6 +2245,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.video_previous).setEnabledAppearance(previousEnabled)
         findViewById<ImageButton>(R.id.video_next).setEnabledAppearance(nextEnabled)
         findViewById<ImageButton>(R.id.video_history).setEnabledAppearance(!changingItem)
+        updateScreenOffService(player)
         val playlistEnabled = !changingItem && session?.discoverSiblings == false
         findViewById<ImageButton>(R.id.video_playlist).setEnabledAppearance(playlistEnabled)
         updatePipParams()

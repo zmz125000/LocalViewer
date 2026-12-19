@@ -129,6 +129,10 @@
     <string name="video_night_stereo">立體聲 · 夜間</string>
     <string name="video_mono">單聲道</string>
     <string name="video_player_settings">播放器設定</string>
+    <string name="video_media_control">媒體控制</string>
+    <string name="video_playback_controls">播放控制</string>
+    <string name="video_cover_auto">影片封面（自動）</string>
+    <string name="video_cover_always">影片封面（永遠顯示）</string>
     <string name="video_playback_mode">播放模式</string>
     <string name="video_video_only">僅影片</string>
     <string name="video_audio_only">僅音訊</string>
