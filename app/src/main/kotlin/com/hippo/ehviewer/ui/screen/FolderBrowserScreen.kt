@@ -363,7 +363,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     }
     val discs = scannedDiscs.videos.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
     val discNames = discs.mapTo(mutableSetOf()) { it.name }
-    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty()
+    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty() && scannedDiscs.ready
     val filteredResult = remember(
         visibleEntries,
         discNames,
@@ -3187,7 +3187,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             }
                         }
                     }
-                    loading && (displayEntries.isEmpty() || listedPath != currentPath) -> {
+                    !scannedDiscs.ready || (loading && (displayEntries.isEmpty() || listedPath != currentPath)) -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularWavyProgressIndicator()
                         }
@@ -3547,7 +3547,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             useFileName = music.fileListing,
                                             playlistTitle = music.playlistTitle(entry),
                                             openPlaylist = { musicAlbum = it },
-                                            browseIso = browseIso,
                                             overflow = fileOverflow(entry.path, entry.relativeName, entry.size, entry.lastModifiedMs),
                                         )
                                     } else if (grid) {

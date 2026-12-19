@@ -67,7 +67,12 @@ internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
 
 internal fun BrowseVisibility.inDisc(names: Set<String>) = pathInFolder()?.let { it in names || it.substringBefore('/') in names } == true
 
-internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet(), val requests: CompletableDeferred<suspend (String) -> Unit>? = null) {
+internal data class ScannedDiscs(
+    val videos: List<VideoDisc> = emptyList(),
+    val sacds: Set<String> = emptySet(),
+    val requests: CompletableDeferred<suspend (String) -> Unit>? = null,
+    val ready: Boolean = true,
+) {
     @Composable
     fun classifyVisible(entry: BrowseVisibility) {
         val queue = requests ?: return
@@ -88,6 +93,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
     mode: BrowseContentMode,
     enabled: Boolean,
     showHidden: Boolean,
+    cacheOnly: Boolean = false,
     onScanning: (Boolean) -> Unit,
     source: (T) -> InternalVideoSource,
 ): ScannedDiscs {
@@ -112,8 +118,8 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
     val requests = remember(roots, candidates, folder, mode) {
         if (mode == BrowseContentMode.Auto) CompletableDeferred<suspend (String) -> Unit>() else null
     }
-    var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs(requests = requests)) }
-    LaunchedEffect(roots, candidates, folder, mode) {
+    var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs(requests = requests, ready = mode != BrowseContentMode.Video)) }
+    LaunchedEffect(roots, candidates, folder, mode, cacheOnly) {
         val progress = MusicScanProgress(100, R.string.video_scanning_discs)
         val scans = listOf(progress)
         val indicator = if (requests == null) {
@@ -163,6 +169,9 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     ScannedDiscs(videos, sacds, requests)
                 }
             }
+            // Publish Video as one listing so fallback mode and scroll restoration
+            // never run against a partially classified set of discs.
+            val videoBatch = mutableListOf<VideoDisc>()
             suspend fun classify(path: String) {
                 val index = pending[path] ?: return
                 val root = roots[index]
@@ -170,9 +179,13 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                 val result = withContext(Dispatchers.IO) {
                     var done = 0
                     try {
-                        lookup.read(root, false) { count ->
-                            ensureActive()
-                            progress.completed.value = (index * 100 + done++ * 100 / count) / roots.size
+                        if (cacheOnly) {
+                            lookup.cached(root)
+                        } else {
+                            lookup.read(root, false) { count ->
+                                ensureActive()
+                                progress.completed.value = (index * 100 + done++ * 100 / count) / roots.size
+                            }
                         }
                     } catch (_: Exception) {
                         ensureActive()
@@ -180,7 +193,9 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                if (result?.sacd == true) {
+                if (mode == BrowseContentMode.Video) {
+                    if (result != null && !result.sacd && !result.other) videoBatch.add(video(index, lookup, result))
+                } else if (result?.sacd == true) {
                     if (mode == BrowseContentMode.Music || mode == BrowseContentMode.Auto) {
                         val parent = path.substringBeforeLast('/', "")
                         val key = if (parent.isEmpty()) folder else folder?.copy(dir = listOf(folder.dir, parent).filter(String::isNotEmpty).joinToString("/"))
@@ -196,6 +211,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             }
             if (requests == null) {
                 while (pending.isNotEmpty()) classify(pending.keys.first())
+                if (mode == BrowseContentMode.Video) discs = ScannedDiscs(videos = videoBatch)
             } else {
                 // The lazy item owns the scan, including any wait for the single IO slot.
                 val slot = Mutex()
