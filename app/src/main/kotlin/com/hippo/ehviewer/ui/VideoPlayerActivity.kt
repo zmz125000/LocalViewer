@@ -127,11 +127,15 @@ import com.hippo.ehviewer.util.setReaderColorMode
 import com.hippo.ehviewer.util.supportsWideColorGamut
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -144,6 +148,12 @@ import kotlinx.coroutines.withContext
  */
 @UnstableApi
 class VideoPlayerActivity : AppCompatActivity() {
+    // Stop reads as soon as exit begins. Progress and preference writes have their own lifetime.
+    private val playbackReads by lazy {
+        val context = lifecycleScope.coroutineContext
+        CoroutineScope(context + SupervisorJob(context.job))
+    }
+
     private val playbackThread = lazy {
         HandlerThread("LocalViewer:Playback", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     }
@@ -232,7 +242,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun preloadHistory() {
         if (historyJob != null) return
-        historyJob = lifecycleScope.launch {
+        historyJob = playbackReads.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
                     videoHistoryRows().collect { historyRows = it }
@@ -301,7 +311,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val source = InternalVideoPlaylistRegistry.get(id)?.items?.getOrNull(index) ?: return false
         changingItem = true
         updatePlaylistButtons()
-        opening = lifecycleScope.launch {
+        opening = playbackReads.launch {
             var prepared: PreparedInternalVideo? = null
             try {
                 val item = OpenFileExternally.prepareInternalVideo(source, intent.getStringExtra(EXTRA_TITLE) ?: source.displayName, intent.type ?: source.mimeType)
@@ -395,7 +405,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         playlistDiscovery?.cancel()
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         if (!session.discoverSiblings || current == null) return
-        playlistDiscovery = lifecycleScope.launch {
+        playlistDiscovery = playbackReads.launch {
             val siblings = try {
                 OpenFileExternally.loadInternalVideoSiblings(current)
             } catch (e: CancellationException) {
@@ -449,7 +459,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (!screenTimerExpired && pendingResumeGid == 0L) player?.playWhenReady = true
     }
 
+    override fun finish() {
+        playbackReads.cancel()
+        super.finish()
+    }
+
     override fun onStop() {
+        if (isFinishing) playbackReads.cancel()
         playerView?.cancelSurfaceDrag()
         playerView?.removeCallbacks(progressSaveRunnable)
         savePlaybackProgress()
@@ -486,7 +502,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        playlistDiscovery?.cancel()
+        playbackReads.cancel()
         unregisterPipControl()
         restoreSystemMediaVolume()
         releasePlayer()
@@ -1159,7 +1175,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun showVideoHistory(anchor: View) {
         historyRequest?.cancel()
         val current = currentSource()
-        historyRequest = lifecycleScope.launch {
+        historyRequest = playbackReads.launch {
             val items = mutableListOf<InternalVideoSource>()
             var append: ((List<String>, Int) -> Unit)? = null
             fun publish(rows: List<InternalVideoSource>) {
@@ -1218,7 +1234,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         applyMarkers(known.orEmpty())
         if (known != null || source == null) return
-        chapterJob = lifecycleScope.launch {
+        chapterJob = playbackReads.launch {
             val markers = try {
                 withContext(Dispatchers.IO) { entry?.videoChapters?.markers() ?: source.videoChapters() }
             } catch (e: CancellationException) {
@@ -1337,7 +1353,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         PlaybackFocus.cancel(player)
         updatePlaylistButtons()
         savePlaybackProgress()
-        opening = lifecycleScope.launch {
+        opening = playbackReads.launch {
             try {
                 val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
                 val existing = if (target != null) session?.disc else null
@@ -1828,7 +1844,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         discProgressKey = key
         progressGid = gid
         pendingResumeGid = gid
-        readProgressJob = lifecycleScope.launch {
+        readProgressJob = playbackReads.launch {
             val saved = progressIo.withLock {
                 try {
                     EhDB.getVideoProgress(gid)?.forTitle(key)

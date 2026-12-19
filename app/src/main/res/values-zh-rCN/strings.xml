@@ -174,4 +174,21 @@
     <string name="open_as_text_file">以文本文件打开</string>
     <string name="reset_menu_settings">重置设置</string>
     <string name="reset_menu_settings_confirm">将此菜单中的设置恢复为默认值？</string>
+    <string name="backup_export_summary">选择要加密备份的项目</string>
+    <string name="backup_import_summary">使用备份密钥恢复加密备份</string>
+    <string name="backup_warning">数据源包含已保存的密码。插件数据可能包含访问令牌和网络密钥。请将密钥与备份分开保管。</string>
+    <string name="backup_sources">数据源和密码</string>
+    <string name="backup_records">历史记录、收藏和阅读进度</string>
+    <string name="backup_key">备份密钥</string>
+    <string name="backup_save_key">请立即保存密钥，点按即可复制。密钥仅显示一次，丢失后无法找回。</string>
+    <string name="backup_saved">已保存密钥</string>
+    <string name="backup_restore_notice">请仅导入自己创建且可信的备份。粘贴密钥后即可选择要恢复的项目。</string>
+    <string name="backup_select">请选择要导入的项目。所选设置和凭据将覆盖此设备上的对应数据。</string>
+    <string name="backup_openlist_warning">请勿将 OpenList 数据复制到另一台设备上同时使用。两台设备同时使用相同的登录凭据可能导致云盘账号被封禁。迁移前请先停止旧设备上的 OpenList。</string>
+    <string name="backup_partial">已导入 %1$d 项。请重启应用以使更改生效。以下项目导入失败。</string>
+    <string name="backup_cloud_incompatible">请使用 OpenList 版恢复 OpenList 数据库。</string>
+    <string name="backup_cloud_exists">云存储数据库已存在。请在全新安装应用后、首次启用云存储前恢复备份。</string>
+    <string name="backup_source_conflict">已保存的数据源 ID 指向其他位置。请在全新安装的应用中恢复数据源。</string>
+    <string name="backup_failed">备份操作失败。请检查文件、密钥和可用存储空间。</string>
+    <string name="backup_done">导入完成。请重启应用。你可能需要重新授予本地文件夹的访问权限。</string>
 </resources>

@@ -174,4 +174,21 @@
     <string name="open_as_text_file">テキストファイルとして開く</string>
     <string name="reset_menu_settings">設定をリセット</string>
     <string name="reset_menu_settings_confirm">このメニューの設定を初期値に戻しますか？</string>
+    <string name="backup_export_summary">暗号化バックアップに含める項目を選択します</string>
+    <string name="backup_import_summary">バックアップキーを使って暗号化バックアップを復元します</string>
+    <string name="backup_warning">接続先には保存済みのパスワードが含まれます。プラグインのデータにはアクセストークンやネットワークの秘密鍵が含まれる場合があります。キーはバックアップとは別に保管してください。</string>
+    <string name="backup_sources">接続先とパスワード</string>
+    <string name="backup_records">履歴、お気に入り、読書の進捗</string>
+    <string name="backup_key">バックアップキー</string>
+    <string name="backup_save_key">今すぐキーを保存してください。タップするとコピーできます。キーは一度しか表示されず、復元できません。</string>
+    <string name="backup_saved">キーを保存しました</string>
+    <string name="backup_restore_notice">自分で作成した信頼できるバックアップのみをインポートしてください。キーを貼り付けると、復元する項目を選択できます。</string>
+    <string name="backup_select">インポートする項目を選択してください。選択した設定と認証情報は、この端末の対応するデータを上書きします。</string>
+    <string name="backup_openlist_warning">OpenList のデータを別の端末にコピーして同時に使用しないでください。両方の端末で同じ認証情報を同時に使うと、クラウドアカウントが停止されるおそれがあります。移行前に古い端末で OpenList を停止してください。</string>
+    <string name="backup_partial">%1$d 項目をインポートしました。変更を反映するにはアプリを再起動してください。次の項目のインポートに失敗しました。</string>
+    <string name="backup_cloud_incompatible">OpenList のデータベースを復元するには OpenList 版を使用してください。</string>
+    <string name="backup_cloud_exists">クラウドのデータベースがすでに存在します。新規インストール後、クラウドストレージの利用を開始する前に復元してください。</string>
+    <string name="backup_source_conflict">保存済みの接続先 ID が別の場所に割り当てられています。新規インストールしたアプリで接続先を復元してください。</string>
+    <string name="backup_failed">バックアップの処理に失敗しました。ファイル、キー、空き容量を確認してください。</string>
+    <string name="backup_done">インポートが完了しました。アプリを再起動してください。端末内のフォルダへのアクセスを再度許可する必要がある場合があります。</string>
 </resources>

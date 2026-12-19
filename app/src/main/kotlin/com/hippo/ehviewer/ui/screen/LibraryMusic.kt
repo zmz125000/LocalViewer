@@ -286,6 +286,18 @@ internal object MusicLibrarySession {
         job = null
     }
 
+    fun rescanAfterImport(roots: List<LibraryRootEntity>) {
+        invalidate()
+        val key = MusicCatalogKey(
+            roots.musicSources(),
+            Settings.scanHiddenFiles.value,
+            Settings.browseManualHiddenItems.value,
+            Settings.ebookCharset.value,
+            Settings.libraryLiveUpdate.value && MediaStoreWatch.pausedVolumes.value.isEmpty(),
+        )
+        load(MusicCatalog(key))
+    }
+
     fun load(catalog: MusicCatalog) {
         if (current?.key == catalog.key) return
         val force = refresh
@@ -342,6 +354,10 @@ internal object MusicLibrarySession {
     }
 }
 
+private fun List<LibraryRootEntity>.musicSources() = filter {
+    it.isLibraryRole && (it.treeUri == DEVICE_MUSIC_URI || !isMediaStoreRootUri(it.treeUri))
+}
+
 @Composable
 internal fun rememberMusicCatalog(
     visible: Boolean,
@@ -350,9 +366,7 @@ internal fun rememberMusicCatalog(
     hidden: Boolean,
     manual: Set<String>,
 ): MusicCatalog {
-    val sources = remember(roots) {
-        roots.filter { it.isLibraryRole && (it.treeUri == DEVICE_MUSIC_URI || !isMediaStoreRootUri(it.treeUri)) }
-    }
+    val sources = remember(roots) { roots.musicSources() }
     val charset by Settings.ebookCharset.collectAsState()
     val live by Settings.libraryLiveUpdate.collectAsState()
     val paused by MediaStoreWatch.pausedVolumes.collectAsState()
