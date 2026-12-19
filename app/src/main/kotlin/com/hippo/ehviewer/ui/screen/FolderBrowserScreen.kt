@@ -3526,7 +3526,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     )
                                 }
                                 is BrowseEntry.RegularFile -> {
-                                    scannedDiscs.classifyVisible(entry)
                                     val browseIso: (() -> Unit)? = if (entry.name.endsWith(".iso", true)) {
                                         { openedDisc = DiscBrowser(InternalVideoSource.Local(entry.path.toString())) }
                                     } else {
@@ -3870,7 +3869,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
                                         items(visibleFiles, key = { "f-${it.path}" }) { file ->
-                                            scannedDiscs.classifyVisible(file)
                                             val isImage = isImageFileName(file.name)
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3929,7 +3927,6 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
                                             items(visibleFiles, key = { "f-${it.path}" }) { file ->
-                                                scannedDiscs.classifyVisible(file)
                                                 val isImage = isImageFileName(file.name)
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),

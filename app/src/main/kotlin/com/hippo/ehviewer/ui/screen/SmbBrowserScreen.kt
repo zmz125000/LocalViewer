@@ -3215,7 +3215,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     )
                                 }
                                 is BrowseEntryRemote.RegularFile -> {
-                                    scannedDiscs.classifyVisible(entry)
                                     val browseIso: (() -> Unit)? = if (entry.name.endsWith(".iso", true)) {
                                         { openedDisc = DiscBrowser(InternalVideoSource.Smb(sourceId, joinRemoteArchivePath(relativeDir, "", entry.fileName))) }
                                     } else {
@@ -3525,7 +3524,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
                                         items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
-                                            scannedDiscs.classifyVisible(file)
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3578,7 +3576,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
                                             items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
-                                                scannedDiscs.classifyVisible(file)
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
