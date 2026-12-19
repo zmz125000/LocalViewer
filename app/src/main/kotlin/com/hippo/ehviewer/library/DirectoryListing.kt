@@ -106,6 +106,8 @@ sealed interface BrowseEntry : BrowseVisibility {
         override val virtual: Boolean = false,
         /** Number of parent rows needed to expose all contents of this folder in Auto mode. */
         val autoPromotionCount: Int = 0,
+        /** True when the folder contains only DVD video files (.vob/.ifo/.bup, with at least one .vob). */
+        val isDvdFolder: Boolean = false,
         val music: IndexedAlbums? = null,
     ) : BrowseEntry
 
@@ -382,6 +384,8 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         val zipStale: Boolean = false,
         /** Number of parent rows needed to expose all contents of this folder in Auto mode. */
         val autoPromotionCount: Int = 0,
+        /** True when the folder contains only DVD video files (.vob/.ifo/.bup, with at least one .vob). */
+        val isDvdFolder: Boolean = false,
         val music: IndexedAlbums? = null,
     ) : BrowseEntryRemote
 
@@ -1918,6 +1922,7 @@ fun classifyRemoteListingWithPeeks(
         dirs[i] = directory.copy(music = indexAlbums(children, directory.relativeName, grandPeeks))
     }
     markFullyPromotedFolders(dirs, leafGalleries, videos, childPeeks, grandPeeks)
+    markDvdFolders(dirs, childPeeks, grandPeeks)
     dirs.sortWith { a, b -> naturalCompare(a.name, b.name) }
     leafGalleries.sortWith { a, b -> naturalCompare(a.name, b.name) }
     archives.sortWith { a, b -> naturalCompare(a.name, b.name) }
@@ -1989,6 +1994,46 @@ private fun markFullyPromotedFolders(
             }
         }
         if (fullyCovered) directories[i] = directory.copy(autoPromotionCount = requiredRows)
+    }
+}
+
+internal fun isDvdVideoFileName(name: String): Boolean {
+    val dot = name.lastIndexOf('.')
+    if (dot <= 0 || dot == name.lastIndex) return false
+    return when (name.substring(dot + 1).lowercase(Locale.ROOT)) {
+        "vob", "ifo", "bup" -> true
+        else -> false
+    }
+}
+
+internal fun isDvdVideoOnlyChildren(children: List<RemoteChild>): Boolean {
+    var hasVob = false
+    for (child in children) {
+        if (isProtectedSystemName(child.name) || isOsMetadataJunkName(child.name)) continue
+        if (child.isDirectory) {
+            if (isPromotableLeafDirName(child.name)) return false
+            continue
+        }
+        if (isDvdVideoFileName(child.name)) {
+            if (child.name.endsWith(".vob", ignoreCase = true)) hasVob = true
+            continue
+        }
+        if (isBrowseVideoEntry(child.name, child.mimeType)) return false
+    }
+    return hasVob
+}
+
+private fun markDvdFolders(
+    directories: MutableList<BrowseEntryRemote.Directory>,
+    childPeeks: Map<String, List<RemoteChild>>,
+    grandPeeks: Map<String, List<RemoteChild>>,
+) {
+    for (i in directories.indices) {
+        val dir = directories[i]
+        val peek = childPeeks[dir.relativeName] ?: grandPeeks[dir.relativeName] ?: continue
+        if (isDvdVideoOnlyChildren(peek)) {
+            directories[i] = dir.copy(isDvdFolder = true)
+        }
     }
 }
 

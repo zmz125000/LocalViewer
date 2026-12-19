@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.player
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.FileArchiveByteSource
 import com.hippo.ehviewer.library.FolderIndexDisk
+import com.hippo.ehviewer.provider.ExternalHttpStreamServer
 import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.runBlocking
@@ -10,6 +11,30 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DiscPlaylistTest {
+    @Test
+    fun discHttpRangesUseIndependentReadersAndOnlySelectedTitleBytes() {
+        val file = File.createTempFile("disc", ".iso")
+        try {
+            file.writeText("0123456789")
+            val parts = listOf(DiscPart("a", DiscExtent(6, 2)), DiscPart("b", DiscExtent(1, 3)))
+            val title = DiscTitle("feature.vob", 1000, parts)
+            val playlist = DiscPlaylist(listOf(title.copy(parts = parts.take(1)), title), 1) { FileArchiveByteSource(file) }
+            fun body() = ExternalHttpStreamServer.ArchiveBody(playlist.openTitle(playlist.initialIndex))
+            body().use { first ->
+                assertEquals(5L, first.size)
+                val bytes = ByteArray(5)
+                assertEquals(2, first.readAt(0, bytes, 0, 5))
+                body().use { second -> assertEquals(3, second.readAt(2, bytes, 2, 3)) }
+                assertEquals("67123", String(bytes))
+                assertEquals(0, first.readAt(5, bytes, 0, 1))
+                assertEquals(1, first.readAt(1, bytes, 0, 1))
+                assertEquals('7'.code.toByte(), bytes[0])
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test
     fun chaptersUseTheJoinedTimelineAndMenusDoNotOutrankTheFeature() {
         fun program(count: Int, name: String): DiscProgram {

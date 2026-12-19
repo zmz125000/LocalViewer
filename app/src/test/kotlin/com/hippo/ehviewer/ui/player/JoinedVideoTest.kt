@@ -61,13 +61,14 @@ class JoinedVideoTest {
             bytes.position(base + 18000)
             bytes.put(element(0x1043a770, ordinary + edition))
             temp.writeBytes(bytes.array())
-            FileArchiveByteSource(temp).use {
+            val chapters = FileArchiveByteSource(temp).use {
                 val index = ChapterIndex(it)
                 val id = UUID(0x0101010101010101, 0x0101010101010101)
                 assertEquals(id, index.uid())
-                assertEquals(listOf(VideoChapter(138, "Opening")), index.markers())
                 assertEquals(List(2) { Chapter(id, 200, 900) }, index.ordered())
+                index.chapterData
             }
+            assertEquals(listOf(VideoChapter(138, "Opening")), chapters.markers())
         } finally {
             temp.delete()
         }
