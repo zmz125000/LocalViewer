@@ -1473,6 +1473,8 @@
     <string name="explorer_save_path">保存路径</string>
     <string name="browse_open_in_new_tab">在新标签页中打开</string>
     <string name="browse_added_to_saved_path">已将 %s 添加到已保存的路径</string>
+    <string name="browse_removed_from_saved_path">已将 %s 从已保存的路径中移除</string>
+    <string name="browse_hidden_path_blocked">无法通过长按保存隐藏路径。</string>
     <string name="browse_save_to_paths">保存到路径</string>
     <string name="explorer_close_all_windows">关闭所有窗口</string>
     <string name="action_trash">移到回收站</string>
@@ -1562,5 +1564,5 @@
     <string name="easytier_proxy_stopped">EasyTier 代理模式已停止</string>
     <string name="alist_add_storage">添加 OpenList 网盘</string>
     <string name="import_backup">导入备份</string>
-    <string name="openlist_download_hint">请从最新版本下载 LocalViewer-…-openlist-arm64-v8a.apk 以添加云存储。</string>
+    <string name="openlist_download_hint">请从最新版本下载 LocalViewer-openlist-arm64-v8a.apk 以添加云存储。</string>
 </resources>

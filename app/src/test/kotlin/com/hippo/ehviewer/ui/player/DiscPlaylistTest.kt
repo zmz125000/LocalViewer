@@ -125,6 +125,26 @@ class DiscPlaylistTest {
     }
 
     @Test
+    fun dvdFolderDefersTitleScanUntilPlayback() = runBlocking {
+        val parent = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val root = parent.resolve("VIDEO_TS").apply { mkdirs() }
+            val source = InternalVideoSource.Local(root.path)
+            val lookup = DiscLookup(null, root.name, 0, 0)
+            root.resolve("VTS_01_0.IFO").writeText("bad")
+            assertEquals(null, lookup.read(source, false) { error("Unexpected title scan") })
+            root.resolve("VTS_01_1.VOB").writeBytes(ByteArray(2048))
+            val listed = requireNotNull(lookup.read(source, false) { error("Unexpected title scan") })
+            assertEquals(null, listed.video)
+            val disc = VideoDisc(source, emptyList(), emptyMap(), lookup = lookup)
+            assertEquals(2, DiscBrowser(disc).list().size)
+            assertEquals("VTS_01_1.VOB", disc.resolve().feature.name)
+        } finally {
+            parent.deleteRecursively()
+        }
+    }
+
+    @Test
     fun folderScanUsesEachRealStreamOnceLargestFirst() = runBlocking {
         val parent = kotlin.io.path.createTempDirectory().toFile()
         try {
