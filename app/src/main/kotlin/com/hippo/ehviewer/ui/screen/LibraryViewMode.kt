@@ -466,7 +466,7 @@ fun rememberLibrarySquareGridMode(): SquareGridMode {
  * Tap icon → menu. Long-press → toggle list ↔ grid.
  */
 @Composable
-fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = false) {
+fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modifier, showMusic: Boolean = false) {
     val music = com.hippo.ehviewer.ui.music.LocalMusicPlayer.current
     val panel = LocalExplorerPanel.current
     var expanded by remember { mutableStateOf(false) }
@@ -684,6 +684,13 @@ fun LibraryViewModeMenu(modifier: Modifier = Modifier, showMusic: Boolean = fals
                     )
                 },
                 onSelect = { switchToMusic = it },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.add_media_source)) },
+                onClick = {
+                    expanded = false
+                    onAddMediaSource()
+                },
             )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.browse_menu_photo_grid),

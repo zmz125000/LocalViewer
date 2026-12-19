@@ -40,8 +40,36 @@ private fun ByteBuffer.u16(i: Int) = getShort(i).toInt() and 65535
 private fun ByteBuffer.u32(i: Int) = getInt(i).toLong() and 0xffffffffL
 private fun ByteArray.little() = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN)
 
+internal data class DiscEntry(val name: String, val directory: Boolean, val size: Long = 0)
+
 // Optical discs use 2048-byte logical sectors. Only visit the title directories.
 internal class DiscImage(private val source: ArchiveByteSource) {
+    private var browse: String? = null
+    private val children = linkedMapOf<String, DiscEntry>()
+    private var selected: String? = null
+
+    fun list(path: String): List<DiscEntry> {
+        browse = path.uppercase()
+        index()
+        return children.values.toList()
+    }
+
+    fun file(path: String): List<DiscExtent> {
+        selected = path.uppercase()
+        return index().getValue(path.uppercase())
+    }
+
+    private fun visiting(path: String): Boolean {
+        val target = browse ?: selected ?: return directory(path)
+        return target == path || target.startsWith("$path/")
+    }
+
+    private fun record(parent: String, name: String, dir: Boolean, size: Long = 0) {
+        if (browse == parent && name.isNotEmpty() && name != "." && name != ".." && '/' !in name && '\\' !in name) {
+            children[name] = DiscEntry(name, dir, size)
+        }
+    }
+
     private var rootOnly = false
     private var videoRoot = false
 
@@ -56,7 +84,7 @@ internal class DiscImage(private val source: ArchiveByteSource) {
     private var remainingEntries = 32768
     private var remainingExtensions = 4096
     private fun sector(n: Long) = source.discBytes(n * 2048, 2048).little()
-    private fun directory(path: String) = path in setOf("BDMV", "BDMV/STREAM", "BDMV/CLIPINF", "VIDEO_TS")
+    private fun directory(path: String) = path in setOf("BDMV", "BDMV/STREAM", "BDMV/CLIPINF", "BDMV/PLAYLIST", "VIDEO_TS")
     private fun child(parent: String, name: String) = if (parent.isEmpty()) name.uppercase() else "$parent/${name.uppercase()}"
 
     fun index(): Map<String, List<DiscExtent>> {
@@ -64,7 +92,7 @@ internal class DiscImage(private val source: ArchiveByteSource) {
             val anchor = sector(256)
             if (anchor.u16(0) == 2) runCatching { udf(anchor) }.onFailure { files.clear() }
         }
-        if (files.isEmpty() && !videoRoot) {
+        if (files.isEmpty() && !videoRoot && children.isEmpty() && !listed) {
             val pvd = (16L..31L).asSequence().map(::sector).first { it.get(0).toInt() == 1 && String(it.array(), 1, 5) == "CD001" }
             iso("", pvd.u32(158), pvd.u32(166))
         }
@@ -86,21 +114,24 @@ internal class DiscImage(private val source: ArchiveByteSource) {
             val path = child(parent, name)
             val lba = data.u32(i + 2)
             val bytes = data.u32(i + 10)
-            if (data.get(i + 25).toInt() and 2 != 0) {
-                if (directory(path)) {
+            val dir = data.get(i + 25).toInt() and 2 != 0
+            if (name != "\u0000" && name != "\u0001") record(parent, name, dir, bytes)
+            if (dir) {
+                if (visiting(path)) {
                     if (rootOnly) {
                         videoRoot = true
                         return
                     }
                     iso(path, lba, bytes)
                 }
-            } else {
+            } else if (browse == null && (selected == null || selected == path)) {
                 files.getOrPut(path) { mutableListOf() }.add(DiscExtent(lba * 2048, bytes))
             }
             i += length
         }
     }
 
+    private var listed = false
     private var partition = 0L
     private var metadata = emptyList<DiscExtent>()
     private fun address(block: Long, map: Int, bytes: Long): List<DiscExtent> = when (map) {
@@ -183,6 +214,7 @@ internal class DiscImage(private val source: ArchiveByteSource) {
     }
 
     private fun walk(parent: String, parts: List<DiscExtent>) {
+        if (parent == browse) listed = true
         val size = parts.sumOf { it.length }
         require(size <= 8388608)
         val data = ByteBuffer.allocate(size.toInt()).order(ByteOrder.LITTLE_ENDIAN)
@@ -200,12 +232,21 @@ internal class DiscImage(private val source: ArchiveByteSource) {
             val flags = data.get(i + 18).toInt()
             if (length > 1 && flags and 12 == 0) {
                 val encoding = if (data.get(start).toInt() == 16) Charsets.UTF_16BE else Charsets.ISO_8859_1
-                val path = child(parent, String(data.array(), start + 1, length - 1, encoding))
+                val name = String(data.array(), start + 1, length - 1, encoding)
+                val path = child(parent, name)
+                val dir = flags and 2 != 0
+                record(parent, name, dir)
                 if (rootOnly && flags and 2 != 0 && directory(path)) {
                     videoRoot = true
                     return
                 }
-                if (!rootOnly && (directory(path) || path.endsWith(".IFO") || path.endsWith(".VOB") || path.endsWith(".M2TS") || path.endsWith(".MTS") || path.endsWith(".CLPI"))) {
+                val wanted = when {
+                    dir -> visiting(path)
+                    browse != null -> false
+                    selected != null -> path == selected
+                    else -> path.substringAfterLast('.') in setOf("IFO", "VOB", "M2TS", "MTS", "CLPI", "MPLS")
+                }
+                if (!rootOnly && wanted) {
                     val partsForEntry = try {
                         entry(data.u32(i + 24), data.u16(i + 28))
                     } catch (_: IllegalArgumentException) {
@@ -215,7 +256,7 @@ internal class DiscImage(private val source: ArchiveByteSource) {
                     }
                     if (flags and 2 == 0) {
                         files[path] = partsForEntry.toMutableList()
-                    } else if (directory(path)) {
+                    } else if (visiting(path)) {
                         walk(path, partsForEntry)
                     }
                 }

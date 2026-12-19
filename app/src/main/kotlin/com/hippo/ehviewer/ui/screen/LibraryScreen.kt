@@ -1077,7 +1077,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         searchBarOffsetY = { searchBarOffsetY },
         leadingIcon = {
             // Standalone library menu: sort / layout / display + startup scan + live update.
-            LibraryViewModeMenu(showMusic = showMusic)
+            LibraryViewModeMenu(showMusic = showMusic, onAddMediaSource = { showAddMediaSource = true })
         },
         trailingIcon = {
             IconButton(

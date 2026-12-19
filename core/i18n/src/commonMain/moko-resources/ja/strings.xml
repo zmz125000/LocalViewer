@@ -1432,4 +1432,5 @@
     <string name="easytier_proxy_mode">プロキシモード</string>
     <string name="easytier_proxy_starting">EasyTier をプロキシモードで起動中…</string>
     <string name="easytier_proxy_stopped">EasyTier のプロキシモードを停止しました</string>
+    <string name="import_backup">バックアップをインポート</string>
 </resources>

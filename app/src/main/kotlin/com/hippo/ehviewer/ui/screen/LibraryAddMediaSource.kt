@@ -41,6 +41,7 @@ import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.MainActivity
 import com.hippo.ehviewer.ui.settings.PluginConsent
 import com.hippo.ehviewer.ui.settings.pluginAction
+import com.hippo.ehviewer.ui.settings.rememberBackupImport
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -51,7 +52,7 @@ import moe.tarsin.string
 
 private const val URI_FLAGS = FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
 
-/** Owns the launchers and editors used by the Library empty-state add action. */
+/** Owns the launchers and editors used by the Library add-source dialog. */
 @Composable
 context(_: MainActivity, _: SnackbarHostState, _: CoroutineScope)
 fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusicAdded: () -> Unit) {
@@ -141,8 +142,10 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
         if (accessMode == LIBRARY_ROOT_ACCESS_MEDIA) requestFolderMedia() else openSafPicker()
     }
 
+    val importBackup = rememberBackupImport()
     if (showDialog) {
         AddMediaSourceDialog(
+            onImportBackup = importBackup,
             onDismiss = onDismiss,
             onChooseSmb = { smbEditor = SmbEditorState() },
             onChooseWebDav = { webDavEditor = WebDavEditorState() },
