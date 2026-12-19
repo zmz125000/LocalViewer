@@ -138,7 +138,7 @@ internal fun BoxScope.ReaderScreenWidget(page: Page?, slideshow: Boolean, source
         if (showImageInfo && metadata != null) {
             val dimensions = if (metadata.width != null && metadata.height != null) "${metadata.width} × ${metadata.height}" else null
             val depth = metadata.bitDepth?.let { stringResource(R.string.slideshow_info_bit_depth, it) }
-            val extension = sourceName?.substringAfterLast('.', "")?.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)
+            val extension = (metadata.loadedExtension ?: sourceName?.substringAfterLast('.', ""))?.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)
             val fileSize = metadata.fileSize?.takeIf { it > 0 }?.let(FileUtils::humanReadableByteCount)
             val imageInfo = listOfNotNull(dimensions, depth, extension, fileSize).joinToString(" · ")
             if (imageInfo.isNotEmpty()) Text(imageInfo, style = style, fontSize = 16.sp, lineHeight = 22.sp)

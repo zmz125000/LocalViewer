@@ -18,7 +18,7 @@ import java.nio.ByteBuffer
  * [Bitmap.wrapHardwareBuffer] retains its own native ref; always [HardwareBuffer.close] the
  * create() acquisition (same pattern as [com.hippo.ehviewer.coil.CropBorderInterceptor]).
  */
-fun tryHardwareF16Wrap(software: Bitmap): Bitmap? {
+fun tryHardwareF16Wrap(software: Bitmap, retainSource: Boolean = false): Bitmap? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
     if (software.config != Bitmap.Config.RGBA_F16) return null
     if (!colorSpaceSupportsHardwareWrap(software.colorSpace)) return null
@@ -31,7 +31,7 @@ fun tryHardwareF16Wrap(software: Bitmap): Bitmap? {
             copyBitmapToAHB(software, buffer, 0, 0)
             val hw = Bitmap.wrapHardwareBuffer(buffer, software.colorSpace)
                 ?: error("wrapHardwareBuffer returned null")
-            software.recycle()
+            if (!retainSource) software.recycle()
             hw
         } finally {
             buffer.close()

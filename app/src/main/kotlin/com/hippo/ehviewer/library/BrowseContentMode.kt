@@ -304,6 +304,8 @@ fun List<BrowseEntry>.filterByContentMode(
             when {
                 e.virtual || (!showHiddenFiles && e.isHidden) -> emptyList()
                 e is BrowseEntry.RegularFile && musicFile(e.name) -> listOf(e)
+                e is BrowseEntry.VideoFile && e.name.endsWith(".iso", true) ->
+                    listOf(BrowseEntry.RegularFile(e.name, e.path, e.size, e.lastModifiedMs, e.hidden, e.manualHidden))
                 e is BrowseEntry.Directory -> musicRows<BrowseEntry>(e, e.relativeName, e.music, showHiddenFiles, showVirtualGalleries) { child, origin ->
                     BrowseEntry.RegularFile(
                         name = child.name,
@@ -448,6 +450,8 @@ fun List<BrowseEntryRemote>.filterRemoteByContentMode(
             when {
                 e.virtual || (!showHiddenFiles && e.isHidden) || e.isUnderUnreachableFolder(unreachable) -> emptyList()
                 e is BrowseEntryRemote.RegularFile && musicFile(e.name) -> listOf(e)
+                e is BrowseEntryRemote.VideoFile && e.name.endsWith(".iso", true) ->
+                    listOf(BrowseEntryRemote.RegularFile(e.name, e.fileName, e.size, e.lastModifiedMs, e.hidden, e.manualHidden))
                 e is BrowseEntryRemote.Directory -> musicRows<BrowseEntryRemote>(e, e.relativeName, e.music, showHiddenFiles, showVirtualGalleries) { child, origin ->
                     BrowseEntryRemote.RegularFile(
                         name = child.name,

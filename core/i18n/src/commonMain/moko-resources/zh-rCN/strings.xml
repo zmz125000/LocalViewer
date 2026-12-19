@@ -1472,6 +1472,7 @@
     <string name="explorer_duplicate">复制窗口</string>
     <string name="explorer_save_path">保存路径</string>
     <string name="browse_open_in_new_tab">在新标签页中打开</string>
+    <string name="browse_added_to_saved_path">已将 %s 添加到已保存的路径</string>
     <string name="browse_save_to_paths">保存到路径</string>
     <string name="explorer_close_all_windows">关闭所有窗口</string>
     <string name="action_trash">移到回收站</string>

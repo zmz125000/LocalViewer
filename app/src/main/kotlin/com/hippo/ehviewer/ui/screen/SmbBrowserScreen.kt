@@ -66,6 +66,7 @@ import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
+import com.ehviewer.core.util.launchUI
 import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
@@ -202,6 +203,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.hippo.ehviewer.ui.reader.convertSmbStill
 import com.hippo.ehviewer.ui.reader.exportStillToDirectory
+import com.hippo.ehviewer.ui.showBriefToast
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.addTextToClipboard
@@ -389,7 +391,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
 
     fun dirRelative(name: String): String = if (relativeDir.isEmpty()) name else SmbGateway.joinRelativePath(relativeDir, name)
 
-    fun openRemoteFolderInNewTab(name: String, switchTo: Boolean = false) {
+    fun openRemoteFolderInNewTab(name: String) {
         val segments = dirRelative(name).split('/').filter { it.isNotEmpty() }
         ExplorerWindows.openRemoteInBackground(
             ExplorerWindows.Kind.Smb,
@@ -397,10 +399,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
             source?.displayName.orEmpty(),
             segments,
         )
-        if (switchTo) {
-            ExplorerWindows.windowOnPath(ExplorerWindows.Kind.Smb, sourceId, dirRelative(name))
-                ?.let { ExplorerWindows.activateFolderTab(it) }
-        }
     }
 
     fun saveRemoteFolderToPaths(name: String) {
@@ -409,6 +407,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
             sourceId,
             dirRelative(name),
         )
+        launchUI { context.showBriefToast(context.getString(R.string.browse_added_to_saved_path, name.substringAfterLast('/'))) }
     }
 
     fun toggleDirFavorite(name: String, coverFileName: String? = null) {
@@ -499,6 +498,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         visibleEntries,
         discNames,
         scannedDiscs.sacds,
+        scannedDiscs.pendingIsos,
         allowFolderFallback,
         search.keyword,
         contentMode,
@@ -513,7 +513,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = visibleEntries.map { entry ->
-            if (entry is BrowseEntryRemote.VideoFile && entry.name.endsWith(".iso", true) && entry.name !in discNames) {
+            if (entry is BrowseEntryRemote.VideoFile && scannedDiscs.asFile(entry.fileName, contentMode, discNames)) {
                 BrowseEntryRemote.RegularFile(entry.name, entry.fileName, entry.size, entry.lastModifiedMs, entry.hidden, entry.manualHidden, entry.virtual)
             } else {
                 entry
@@ -3054,7 +3054,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                         name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
-                                            openRemoteFolderInNewTab(entry.relativeName, switchTo = true)
+                                            saveRemoteFolderToPaths(entry.relativeName)
                                         },
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
                                         cover = dirCoverFor(entry),
@@ -3075,7 +3075,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                         name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = {
-                                            openRemoteFolderInNewTab(entry.relativeName, switchTo = true)
+                                            saveRemoteFolderToPaths(entry.relativeName)
                                         },
                                         cover = dirCoverFor(entry),
                                         showFolderThumb = browseFolderThumbs,
