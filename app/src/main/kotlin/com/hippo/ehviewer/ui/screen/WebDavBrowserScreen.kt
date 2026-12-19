@@ -97,7 +97,6 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.RemoteArchiveOpen
-import com.hippo.ehviewer.library.SavedExplorerPaths
 import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.library.VideoThumbnail
 import com.hippo.ehviewer.library.VideoThumbnailSource
@@ -199,7 +198,6 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.hippo.ehviewer.ui.reader.convertWebDavStill
 import com.hippo.ehviewer.ui.reader.exportStillToDirectory
-import com.hippo.ehviewer.ui.showBriefToast
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.addTextToClipboard
@@ -372,13 +370,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         )
     }
 
-    fun saveRemoteFolderToPaths(name: String) {
-        SavedExplorerPaths.remember(
-            ExplorerWindows.Kind.WebDav,
-            sourceId,
-            dirRelative(name),
-        )
-        launchUI { context.showBriefToast(context.getString(R.string.browse_added_to_saved_path, name.substringAfterLast('/'))) }
+    fun saveRemoteFolderToPaths(name: String, pressedFolder: BrowseEntryRemote.Directory? = null) {
+        launchUI { context.saveExplorerPath(ExplorerWindows.Kind.WebDav, sourceId, dirRelative(name), name, pressedFolder) }
     }
 
     fun toggleDirFavorite(name: String, coverFileName: String? = null) {
@@ -2941,9 +2934,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
-                                        onLongClick = {
-                                            saveRemoteFolderToPaths(entry.relativeName)
-                                        },
+                                        onLongClick = { saveRemoteFolderToPaths(entry.relativeName, pressedFolder = entry) },
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
                                         cover = dirCoverFor(entry),
                                         showFolderThumb = browseFolderThumbs,
@@ -2962,9 +2953,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
-                                        onLongClick = {
-                                            saveRemoteFolderToPaths(entry.relativeName)
-                                        },
+                                        onLongClick = { saveRemoteFolderToPaths(entry.relativeName, pressedFolder = entry) },
                                         cover = dirCoverFor(entry),
                                         showFolderThumb = browseFolderThumbs,
                                         thumbRetryKey = refreshToken,

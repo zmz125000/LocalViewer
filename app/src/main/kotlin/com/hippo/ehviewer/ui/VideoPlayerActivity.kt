@@ -32,6 +32,7 @@ import android.widget.ListView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -266,7 +267,11 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        (application as com.hippo.ehviewer.EhApplication).musicPlayer.videoChanged(this, true)
+        val music = (application as com.hippo.ehviewer.EhApplication).musicPlayer
+        music.videoChanged(this, true)
+        lifecycleScope.launch {
+            snapshotFlow { music.keepMusicControlsDuringVideo }.collect { updateScreenOffService(player) }
+        }
         subtitleHistory = Settings.media3SubtitleHistory.value
         requestedHdrMode = Settings.media3HdrToneMapping.value
         loopMode = VideoLoopMode.entries.getOrNull(Settings.media3VideoLoopMode.value) ?: VideoLoopMode.NEXT
@@ -455,7 +460,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun updateScreenOffService(exo: ExoPlayer?) {
-        val controls = mediaControl != VideoMediaControl.OFF &&
+        val music = (application as com.hippo.ehviewer.EhApplication).musicPlayer
+        val controls = mediaControl != VideoMediaControl.OFF && !music.keepMusicControlsDuringVideo &&
             (playingWithScreenOff || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || isInPictureInPictureMode)
         val keepAlive = playbackMode == PlaybackMode.SCREEN_OFF && !audioOff && exo?.playWhenReady == true &&
             exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE
@@ -477,7 +483,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             ?.path?.let { InternalVideoSource.Local(it) }
         service.update(
             exo,
-            mediaControl,
+            if (controls) mediaControl else VideoMediaControl.OFF,
             source,
             !changingItem && (chapters.isNotEmpty() || adjacentPlaylistIndex(items, -1) != null),
             !changingItem && (chapters.isNotEmpty() || adjacentPlaylistIndex(items, 1) != null),
