@@ -152,4 +152,41 @@ class BrowseAutoModeTest {
         assertEquals(listOf("WithNotes"), withHidden.directories.map { it.name })
         assertEquals(setOf("Album", "HiddenAlbum", "WithNotes"), withHidden.galleries.map { it.name }.toSet())
     }
+
+    @Test
+    fun dvdOnlyFoldersAreTaggedRegardlessOfName() {
+        val listing = classifyRemoteListingWithPeeks(
+            "Root",
+            listOf(
+                RemoteChild("Concert", true),
+                RemoteChild("Mixed", true),
+                RemoteChild("NoVob", true),
+            ),
+            mapOf(
+                "Concert" to listOf(
+                    RemoteChild("VIDEO_TS.IFO", false),
+                    RemoteChild("VIDEO_TS.BUP", false),
+                    RemoteChild("VTS_01_0.IFO", false),
+                    RemoteChild("VTS_01_1.VOB", false),
+                    RemoteChild("VTS_01_2.VOB", false),
+                    RemoteChild("cover.jpg", false),
+                    RemoteChild("notes.txt", false),
+                    RemoteChild("Thumbs.db", false),
+                ),
+                "Mixed" to listOf(
+                    RemoteChild("VTS_01_1.VOB", false),
+                    RemoteChild("bonus.mkv", false),
+                ),
+                "NoVob" to listOf(
+                    RemoteChild("VIDEO_TS.IFO", false),
+                    RemoteChild("VIDEO_TS.BUP", false),
+                ),
+            ),
+            emptyMap(),
+        )
+        val byName = listing.filterIsInstance<BrowseEntryRemote.Directory>().associateBy { it.name }
+        assertEquals(true, byName.getValue("Concert").isDvdFolder)
+        assertEquals(false, byName.getValue("Mixed").isDvdFolder)
+        assertEquals(false, byName.getValue("NoVob").isDvdFolder)
+    }
 }

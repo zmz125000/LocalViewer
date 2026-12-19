@@ -94,7 +94,12 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             val name = it.pathInFolder() ?: return@filter false
             if (!showHidden && it.isHidden) return@filter false
             when (it) {
-                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> mode == BrowseContentMode.Video && (name.equals("BDMV", true) || name.equals("VIDEO_TS", true))
+                is BrowseEntry.Directory ->
+                    mode == BrowseContentMode.Video &&
+                        (name.equals("BDMV", true) || name.equals("VIDEO_TS", true) || it.isDvdFolder)
+                is BrowseEntryRemote.Directory ->
+                    mode == BrowseContentMode.Video &&
+                        (name.equals("BDMV", true) || name.equals("VIDEO_TS", true) || it.isDvdFolder)
                 else -> name.endsWith(".iso", true)
             }
         }
@@ -244,7 +249,8 @@ internal fun DiscCell(
         val title = when {
             iso -> disc.name.dropLast(4)
             disc.name.equals("BDMV", true) -> "Blu-ray"
-            else -> "DVD"
+            disc.name.equals("VIDEO_TS", true) -> "DVD"
+            else -> disc.name.substringAfterLast('/')
         }
         BrowseVideoRow(
             title,
