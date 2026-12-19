@@ -44,7 +44,7 @@ internal suspend fun sourceEncodedExport(source: Path, name: String, target: Sti
             } else if (kind != 2) {
                 convertSourceEncodedStill(
                     input, if (kind == 4) 3 else kind, format, out.absolutePath, quality.value, quality.jxlDistance,
-                    quality.codecQuality, quality.avifBitDepth, quality.downsizeGainMap, quality.keepExif, info, quality.toneMapping.enabled,
+                    quality.codecQuality, quality.avifBitDepth, quality.downsizeGainMap, quality.keepExif, info, quality.toneMapping.enabled, quality.jxlXyb,
                 )
             } else {
                 encodeHeifSource(source, name, input, format, out, quality, info)
@@ -120,7 +120,7 @@ private fun encodeHeifSource(source: Path, name: String, input: ByteBuffer, form
                 if (color.icc != null && !color.hasNclx) 2 else color.primaries,
                 if (color.icc != null && !color.hasNclx) 2 else color.transfer,
                 color.icc, 0, format, out.absolutePath, quality.value, quality.jxlDistance, quality.codecQuality,
-                quality.avifBitDepth, quality.downsizeGainMap, exif, gain, gainW, gainH, jpeg, metadata, info,
+                quality.avifBitDepth, quality.downsizeGainMap, exif, gain, gainW, gainH, jpeg, metadata, info, quality.jxlXyb,
             )
         } finally {
             ownedGain?.close()
@@ -255,7 +255,7 @@ private fun encodePlatformSource(source: Path, name: String, input: ByteBuffer, 
             return encodeSourceRgb(
                 pixels.buffer, bounds.outWidth, bounds.outHeight, depth, encodedPrimaries, transfer, icc,
                 orientation shl 8, format, out.absolutePath, quality.value, quality.jxlDistance, quality.codecQuality,
-                quality.avifBitDepth, quality.downsizeGainMap, exif, null, 0, 0, false, null, info,
+                quality.avifBitDepth, quality.downsizeGainMap, exif, null, 0, 0, false, null, info, quality.jxlXyb,
             )
         }
     }
@@ -286,7 +286,7 @@ private fun encodePlatformSource(source: Path, name: String, input: ByteBuffer, 
                 pixels.buffer, bitmap.width, bitmap.height, depth, encodedPrimaries, transfer, bitmapIcc,
                 (if (f16) 2 else 1) or (if (bitmap.isPremultiplied) 4 else 0) or (orientation shl 8), format, out.absolutePath,
                 quality.value, quality.jxlDistance, quality.codecQuality, quality.avifBitDepth, quality.downsizeGainMap,
-                exif, null, 0, 0, false, null, info,
+                exif, null, 0, 0, false, null, info, quality.jxlXyb,
             )
         }
     } finally {
