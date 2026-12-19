@@ -275,7 +275,7 @@ abstract class PageLoader(
                     decoded?.sourcePrimaries in listOf(1, 9, 11, 12),
                 )
             }.getOrDefault(ImageMetadata()).let { sourceMetadata ->
-                sourceMetadata.copy(fileSize = runCatching { getOriginalImageSize(index) }.getOrNull() ?: sourceMetadata.fileSize)
+                if (sourceMetadata.fileSize != null) sourceMetadata else sourceMetadata.copy(fileSize = runCatching { getOriginalImageSize(index) }.getOrNull())
             }
         }
         val checkAds = hasAds && detectAds(index, size)

@@ -114,6 +114,7 @@ data class ImageMetadata(
     val iso: Int? = null,
     val lensModel: String? = null,
     val animated: Boolean = false,
+    val loadedExtension: String? = null,
 )
 
 /** Header/EXIF reads only: never decodes pixels or retains the compressed source. */
@@ -187,6 +188,7 @@ internal fun ImageSource.readMetadata(
     val gainmapMarker = sourceGainmapMarker(header)
     val gainmap = gainmapMarker != null
     return ImageMetadata(
+        loadedExtension = (this as? PathSource)?.type,
         width = decodedWidth ?: bounds.outWidth.takeIf { it > 0 } ?: (nativeDimensions ushr 32).toInt().takeIf { it > 0 }
             ?: attributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION) ?: attributeInt(ExifInterface.TAG_IMAGE_WIDTH)
             ?: (dimensions ushr 32).toInt().takeIf { it > 0 },
