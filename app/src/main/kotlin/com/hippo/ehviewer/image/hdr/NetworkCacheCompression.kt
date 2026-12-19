@@ -100,17 +100,15 @@ enum class NetworkCacheCompression(val value: Int) {
         fun hasCompressedSiblings(ext: String?): Boolean = isIneffectiveExtension(ext) ||
             ext?.lowercase()?.removePrefix(".") in RECOMPRESSION_EXTENSIONS
 
-        private fun acceptsSource(mode: NetworkCacheCompression, ext: String?): Boolean =
-            mode != Original && !(mode == Auto && ext?.removePrefix(".").equals("jxl", ignoreCase = true))
+        private fun acceptsSource(mode: NetworkCacheCompression, ext: String?): Boolean = mode != Original && !(mode == Auto && ext?.removePrefix(".").equals("jxl", ignoreCase = true))
 
         fun isActiveForExtension(ext: String?): Boolean = acceptsSource(current(), ext) &&
             (isIneffectiveExtension(ext) || Settings.readerNetworkCacheCompressLossy.value && hasCompressedSiblings(ext))
 
         fun isActiveForName(fileName: String?): Boolean = isActiveForExtension(FileUtils.getExtensionFromFilename(fileName?.substringAfterLast('/')?.substringAfterLast('\\')))
 
-        internal fun shouldCompress(ext: String, size: Long, compressLossy: Boolean, mode: NetworkCacheCompression): Boolean =
-            size > 0 && acceptsSource(mode, ext) &&
-                (isIneffectiveExtension(ext) || compressLossy && size > LOSSY_RECOMPRESSION_MIN_BYTES && hasCompressedSiblings(ext))
+        internal fun shouldCompress(ext: String, size: Long, compressLossy: Boolean, mode: NetworkCacheCompression): Boolean = size > 0 && acceptsSource(mode, ext) &&
+            (isIneffectiveExtension(ext) || compressLossy && size > LOSSY_RECOMPRESSION_MIN_BYTES && hasCompressedSiblings(ext))
 
         internal enum class ResolvedFormat(val ext: String) {
             Webp("webp"),

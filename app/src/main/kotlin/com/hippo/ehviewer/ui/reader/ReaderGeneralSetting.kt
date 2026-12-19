@@ -51,14 +51,6 @@ fun ReaderGeneralSetting(
     isDocument: Boolean = false,
     isPdfReader: Boolean = false,
 ) = Column(modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-    SwitchChoice(
-        title = stringResource(com.hippo.ehviewer.R.string.music_player),
-        field = Settings.musicShowInReader.asMutableState(),
-    )
-    SwitchChoice(
-        title = stringResource(R.string.pref_fast_tap),
-        field = Settings.readerFastTap.asMutableState(),
-    )
     SpinnerChoice(
         title = stringResource(id = R.string.pref_reader_theme),
         entries = stringArrayResource(id = com.hippo.ehviewer.R.array.reader_themes),
@@ -223,6 +215,10 @@ fun ReaderGeneralSetting(
         field = Settings.readerGeneratePageThumb.asMutableState(),
     )
     SwitchChoice(
+        title = stringResource(com.hippo.ehviewer.R.string.music_player),
+        field = Settings.musicShowInReader.asMutableState(),
+    )
+    SwitchChoice(
         title = stringResource(id = R.string.pref_show_page_number),
         field = Settings.showPageNumber.asMutableState(),
     )
@@ -250,6 +246,12 @@ fun ReaderGeneralSetting(
         values = listOf(Settings.DOUBLE_TAP_OFF, Settings.DOUBLE_TAP_EXIT, Settings.DOUBLE_TAP_ZOOM, Settings.DOUBLE_TAP_GALLERY),
         field = doubleTapAction,
     )
+    AnimatedVisibility(visible = doubleTapAction.value == Settings.DOUBLE_TAP_GALLERY) {
+        SwitchChoice(
+            title = stringResource(R.string.pref_fast_tap),
+            field = Settings.readerFastTap.asMutableState(),
+        )
+    }
     val fullscreen = Settings.fullscreen.asMutableState()
     SwitchChoice(
         title = stringResource(id = R.string.pref_fullscreen),

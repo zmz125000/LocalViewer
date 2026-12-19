@@ -334,7 +334,6 @@
         </activity-alias>
         <activity
             android:name=".ui.VideoPlayerActivity"
-            android:colorMode="hdr"
             android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden"
             android:exported="false"
             android:launchMode="singleTop"

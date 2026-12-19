@@ -20,12 +20,22 @@ internal data class DiscBrowser(val disc: VideoDisc, val path: String = "") {
 
     suspend fun list(): List<DiscEntry> {
         if (iso) return disc.root.discTrack().open(readahead = false).use { DiscImage(it).list(path) }
-        val (files, dirs) = when (val dir = source) {
-            is InternalVideoSource.Local -> return dir.path.toPath().listBrowseChildrenRaw().map { DiscEntry(it.name, it.isDirectory, it.size) }
-            is InternalVideoSource.Smb -> SmbGateway.listChildFilesAndDirs(requireNotNull(SmbRepository.load(dir.sourceId)), SmbPasswordStore.get(dir.sourceId), dir.remotePath)
-            is InternalVideoSource.WebDav -> WebDavGateway.listChildFilesAndDirs(requireNotNull(WebDavRepository.load(dir.sourceId)), WebDavPasswordStore.get(dir.sourceId), dir.remotePath)
+        val children = when (val dir = source) {
+            is InternalVideoSource.Local -> return dir.path.toPath().listBrowseChildrenRaw().map { DiscEntry(it.name, it.isDirectory, it.size, it.lastModifiedMs) }
+            is InternalVideoSource.Smb -> SmbGateway.listChildFiles(
+                requireNotNull(SmbRepository.load(dir.sourceId)),
+                SmbPasswordStore.get(dir.sourceId),
+                dir.remotePath,
+                includeDirectories = true,
+            )
+            is InternalVideoSource.WebDav -> WebDavGateway.listChildFiles(
+                requireNotNull(WebDavRepository.load(dir.sourceId)),
+                WebDavPasswordStore.get(dir.sourceId),
+                dir.remotePath,
+                includeDirectories = true,
+            )
         }
-        return dirs.map { DiscEntry(it, true) } + files.map { DiscEntry(it, false) }
+        return children.map { DiscEntry(it.name, it.isDirectory, it.size, it.lastModifiedMs) }
     }
 
     suspend fun playback(): Pair<InternalVideoSource, DiscPlaylist?> {

@@ -40,7 +40,7 @@ private fun ByteBuffer.u16(i: Int) = getShort(i).toInt() and 65535
 private fun ByteBuffer.u32(i: Int) = getInt(i).toLong() and 0xffffffffL
 private fun ByteArray.little() = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN)
 
-internal data class DiscEntry(val name: String, val directory: Boolean, val size: Long = 0)
+internal data class DiscEntry(val name: String, val directory: Boolean, val size: Long = 0, val lastModifiedMs: Long = 0)
 
 // Optical discs use 2048-byte logical sectors. Only visit the title directories.
 internal class DiscImage(private val source: ArchiveByteSource) {

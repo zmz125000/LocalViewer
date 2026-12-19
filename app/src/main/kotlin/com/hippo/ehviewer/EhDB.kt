@@ -50,10 +50,14 @@ import com.hippo.ehviewer.library.SMB_BROWSE_TOKEN
 import com.hippo.ehviewer.library.SMB_FILE_TOKEN
 import com.hippo.ehviewer.library.WEBDAV_BROWSE_TOKEN
 import com.hippo.ehviewer.library.WEBDAV_FILE_TOKEN
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okio.Path
+import okio.Path.Companion.toOkioPath
+import splitties.init.appCtx
 
 object EhDB {
     private const val DB_NAME = "eh.db"
@@ -418,13 +422,48 @@ object EhDB {
         db.filterDao().update(filter)
     }
 
-    suspend fun exportDB(file: Path) {
-        db.useWriterConnection { conn ->
-            conn.execSQL("PRAGMA wal_checkpoint(FULL)")
-            conn.execSQL("VACUUM")
+    /** Filter a consistent snapshot. Never remove records from the live library during backup. */
+    private suspend fun exportVisibleHistory(file: File) {
+        val snapshot = File(file.parentFile, "history-snapshot.db")
+        db.useWriterConnection { it.execSQL("VACUUM INTO '${snapshot.absolutePath.replace("'", "''")}'") }
+        val copy = roomDb<EhDatabase>(snapshot.absolutePath) {}
+        try {
+            val history = copy.historyDao()
+            val rows = history.joinListFlow().first()
+            val hidden = history.hiddenGidsFlow().first().toHashSet()
+            val visible = HistoryHidePersist.withoutHiddenFolders(
+                rows.filterNot { it.gid in hidden },
+                Settings.historyHideFolders.value,
+                Settings.browseManualHiddenItems.value,
+            ).mapTo(hashSetOf()) { it.gid }
+            copy.useWriterConnection { connection ->
+                // Keep gallery metadata required by independent downloads and favorites.
+                for (batch in rows.filterNot { it.gid in visible }.chunked(500)) {
+                    val ids = batch.joinToString(",") { it.gid.toString() }
+                    connection.execSQL("DELETE FROM HISTORY WHERE GID IN ($ids)")
+                    connection.execSQL("DELETE FROM PROGRESS WHERE GID IN ($ids)")
+                    connection.execSQL(
+                        "DELETE FROM GALLERIES WHERE GID IN ($ids) " +
+                            "AND GID NOT IN (SELECT GID FROM LOCAL_FAVORITES) AND GID NOT IN (SELECT GID FROM DOWNLOADS)",
+                    )
+                }
+                // A fresh file also excludes deleted records in free pages and the WAL.
+                connection.execSQL("VACUUM INTO '${file.absolutePath.replace("'", "''")}'")
+            }
+        } finally {
+            copy.close()
         }
-        val dbFile = getDatabasePath(DB_NAME)
-        dbFile sendTo file
+    }
+
+    suspend fun exportDB(file: Path) {
+        val dir = Files.createTempDirectory(appCtx.noBackupFilesDir.toPath(), "history-").toFile()
+        try {
+            val filtered = File(dir, "history.db")
+            exportVisibleHistory(filtered)
+            filtered.toOkioPath() sendTo file
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     suspend fun importDB(file: Path) = resourceScope {
