@@ -1594,5 +1594,6 @@
     <string name="easytier_proxy_starting">EasyTier is starting in proxy mode…</string>
     <string name="easytier_proxy_stopped">EasyTier proxy mode stopped</string>
     <string name="alist_add_storage">Add cloud storage (OpenList)</string>
-    <string name="openlist_download_hint">Download LocalViewer-openlist-arm64-v8a.apk from the latest release to add cloud storage.</string>
+    <string name="import_backup">Import backup</string>
+    <string name="openlist_download_hint">Download LocalViewer-…-openlist-arm64-v8a.apk from the latest release to add cloud storage.</string>
 </resources>

@@ -103,7 +103,7 @@ internal object PortableBackup {
 
     private fun JSONArray.rows() = List(length()) { getJSONArray(it) }
 
-    suspend fun restore(uri: Uri, key: String) = staged { dir ->
+    suspend fun restore(uri: Uri, key: String): List<LibraryRootEntity> = staged { dir ->
         requireNotNull(appCtx.contentResolver.openInputStream(uri)).use { BackupArchive.read(dir, it, key) }
         fun part(name: String) = File(dir, name).takeIf { it.isFile }
         val prefs = part("settings")?.inputStream()?.use { PreferencesFileSerializer.readFrom(it) }
@@ -156,6 +156,7 @@ internal object PortableBackup {
         part("easytier")?.let { check(proxy.edit().putString(TOML, it.readText()).commit()) }
         part("history")?.let { EhDB.importDB(it.toOkioPath()) }
         if (prefs != null) Settings.restorePreferences(prefs)
+        roots
     }
 
     class UnsupportedCloudDatabase : Exception()

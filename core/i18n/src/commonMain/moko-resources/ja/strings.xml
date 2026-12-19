@@ -1402,5 +1402,6 @@
     <string name="easytier_proxy_starting">EasyTier をプロキシモードで起動中…</string>
     <string name="easytier_proxy_stopped">EasyTier のプロキシモードを停止しました</string>
     <string name="alist_add_storage">OpenList クラウドストレージを追加</string>
-    <string name="openlist_download_hint">クラウドストレージを追加するには、最新リリースから LocalViewer-openlist-arm64-v8a.apk をダウンロードしてください。</string>
+    <string name="import_backup">バックアップをインポート</string>
+    <string name="openlist_download_hint">クラウドストレージを追加するには、最新リリースから LocalViewer-…-openlist-arm64-v8a.apk をダウンロードしてください。</string>
 </resources>
