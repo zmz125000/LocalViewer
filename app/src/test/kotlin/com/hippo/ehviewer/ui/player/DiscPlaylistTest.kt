@@ -11,6 +11,30 @@ import org.junit.Test
 
 class DiscPlaylistTest {
     @Test
+    fun chaptersUseTheJoinedTimelineAndMenusDoNotOutrankTheFeature() {
+        fun program(count: Int, name: String): DiscProgram {
+            val data = ByteBuffer.allocate(600)
+            data.put("MPLS0200".toByteArray()).putInt(40).putInt(500).putShort(46, count.toShort())
+            repeat(count) {
+                val pos = 50 + 34 * it
+                data.position(pos)
+                data.putShort(32).put("00001M2TS".toByteArray()).putInt(pos + 14, 45000).putInt(pos + 18, 9045000)
+            }
+            data.putShort(504, 2).put(507, 1).putInt(510, 45000).put(521, 1).putShort(522, 1).putInt(524, 90000)
+            return bluRayProgram(name, data.array()) { DiscTitle(it, 0, listOf(DiscPart(it, DiscExtent(0, 1024)))) }
+        }
+        val loop = program(12, "menu.mpls")
+        val feature = program(2, "feature.mpls")
+        val short = program(1, "short.mpls")
+        val streams = bluRayStreams(mapOf("small.m2ts" to listOf(DiscExtent(0, 1024)), "large.m2ts" to listOf(DiscExtent(0, 100L shl 20))))
+        val programs = listOf(loop, short, feature) + streams
+        assertEquals(listOf(0L, 201000L), feature.title.chapters.map { it.startMs })
+        assertEquals(listOf("feature.mpls", "large.m2ts"), programs.playerPrograms().map { it.name })
+        assertEquals(feature, VideoDisc(InternalVideoSource.Local("test.iso"), programs, emptyMap()).feature)
+        assertEquals(true, short in programs.playerPrograms(short))
+    }
+
+    @Test
     fun readsAudioAndPgsLanguagesByTransportPid() {
         val clip = ByteBuffer.allocate(64)
         clip.put("HDMV0200".toByteArray()).putInt(12, 20)
@@ -48,6 +72,11 @@ class DiscPlaylistTest {
         try {
             file.writeBytes(image.array())
             assertEquals(true, FileArchiveByteSource(file).use { DiscImage(it).hasVideoRoot() })
+            FileArchiveByteSource(file).use {
+                assertEquals(listOf(DiscEntry("BDMV", true)), DiscImage(it).list(""))
+                assertEquals(listOf(DiscEntry("00001.M2TS", false)), DiscImage(it).list("BDMV/STREAM"))
+                assertEquals(listOf(340L, 360L), DiscImage(it).file("BDMV/STREAM/00001.M2TS").map { part -> part.offset / 2048 })
+            }
             val title = FileArchiveByteSource(file).use { readDiscImage(it).single() }
             assertEquals("00001.M2TS", title.name)
             assertEquals(listOf(340L, 360L), title.parts.map { it.range.offset / 2048 })
@@ -95,9 +124,17 @@ class DiscPlaylistTest {
             val disc = requireNotNull(InternalVideoSource.Local(root.path).scanDisc {})
             assertEquals(listOf("00009.M2TS · 768 B", "00042.m2ts · 768 B", "00001.m2ts · 192 B"), disc.programs.map { it.label })
             val playlist = disc.playlist(disc.programs.last())
-            assertEquals(2, playlist.initialIndex)
-            assertEquals(disc.programs.map { it.name }, playlist.streamSources?.map { it.displayName })
-            assertEquals(listOf(null, null, null), playlist.titles.map { it.inTicks })
+            assertEquals(1, playlist.initialIndex)
+            assertEquals(listOf("00009.M2TS", "00001.m2ts"), playlist.streamSources?.map { it.displayName })
+            assertEquals(listOf(null, null), playlist.titles.map { it.inTicks })
+            val playback = disc.withPlaylists()
+            assertEquals("00000.mpls", playback.feature.name)
+            assertEquals(3000L, playback.feature.title.durationMs)
+            assertEquals(3, playback.feature.title.spans.size)
+            assertEquals(listOf("00000.mpls"), playback.playlist(playback.feature).titles.map { it.listName })
+            val browser = DiscBrowser(disc)
+            assertEquals(setOf("PLAYLIST", "STREAM"), browser.list().map { it.name }.toSet())
+            assertEquals(5, browser.child("STREAM").list().size)
             val disk = FolderIndexDisk(parent.resolve("index"))
             val saved = IndexedDisc(disc.root.identity, 0, root.lastModified(), false, disc)
             disk.writeDisc("Movie/BDMV", saved)
@@ -110,7 +147,7 @@ class DiscPlaylistTest {
             reopened.removeUnder("Movie/BDMV")
             assertEquals(null, reopened.readDisc("Movie/BDMV"))
             assertEquals("00009.M2TS", disc.source(disc.feature).displayName)
-            assertEquals(3, disc.playlist(disc.programs.last()).titles.size)
+            assertEquals(2, disc.playlist(disc.programs.last()).titles.size)
         } finally {
             parent.deleteRecursively()
         }
@@ -239,11 +276,17 @@ class DiscPlaylistTest {
                 assertEquals(true, DiscImage(counted).hasVideoRoot())
                 assertEquals(listOf(16L, 17L), reads)
             }
-            val program = FileArchiveByteSource(temp).use { imagePrograms(it) }.single()
+            FileArchiveByteSource(temp).use {
+                assertEquals(listOf("BDMV"), DiscImage(it).list("").map { entry -> entry.name })
+                assertEquals(listOf("PLAYLIST", "STREAM", "CLIPINF"), DiscImage(it).list("BDMV").map { entry -> entry.name })
+            }
+            val program = FileArchiveByteSource(temp).use { imagePrograms(it) }.last()
             assertEquals("00800.M2TS · 2.0 KB", program.label)
             val title = FileArchiveByteSource(temp).use { readDiscImage(it) }.single()
             assertEquals("00800.M2TS", title.name)
-            assertEquals(null, title.inTicks)
+            assertEquals("00800.MPLS", title.listName)
+            assertEquals(2000L, title.durationMs)
+            assertEquals(0L, title.inTicks)
             assertEquals(DiscExtent(24L * 2048, 2048), title.clipInfo.single().range)
             assertEquals(DiscExtent(22L * 2048, 2048), title.parts.single().range)
         } finally {

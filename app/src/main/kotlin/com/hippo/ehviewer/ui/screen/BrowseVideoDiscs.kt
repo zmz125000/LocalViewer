@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.screen
 import android.widget.Toast
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,20 +20,27 @@ import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseVisibility
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
+import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.ui.OpenFileExternally
+import com.hippo.ehviewer.ui.main.BrowseDirectoryRow
+import com.hippo.ehviewer.ui.main.BrowseFileRow
 import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.main.hiddenBadge
+import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.MusicScanProgress
 import com.hippo.ehviewer.ui.music.ProbePriority
+import com.hippo.ehviewer.ui.music.loadPlaylist
 import com.hippo.ehviewer.ui.music.readTags
+import com.hippo.ehviewer.ui.player.DiscBrowser
+import com.hippo.ehviewer.ui.player.DiscEntry
 import com.hippo.ehviewer.ui.player.DiscLookup
-import com.hippo.ehviewer.ui.player.DiscProgram
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.VideoDisc
 import com.hippo.ehviewer.ui.player.discTrack
+import com.hippo.ehviewer.ui.player.isSacdImage
 import com.hippo.ehviewer.ui.player.resolve
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -155,18 +163,14 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
 }
 
 @Composable
-private fun VideoDisc.play(program: DiscProgram? = null, open: ((VideoDisc) -> Unit)? = null): () -> Unit {
+private fun VideoDisc.play(): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     return {
         scope.launch {
             try {
                 val loaded = resolve()
-                if (open != null) {
-                    open(loaded)
-                    return@launch
-                }
-                val selected = program ?: loaded.feature
+                val selected = loaded.feature
                 val video = loaded.source(selected)
                 OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, loaded.playlist(selected))
                 OpenFileExternally.scheduleRecordVideoPlaybackHistory(video)
@@ -181,7 +185,7 @@ private fun VideoDisc.play(program: DiscProgram? = null, open: ((VideoDisc) -> U
 @Composable
 internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit, overflow: BrowseOverflowActions?) {
     val play = disc.play()
-    val browse = disc.play(open = open)
+    val browse = { open(disc) }
     val actions = overflow?.copy(onPlayDisc = play)
     val modifier = Modifier.hiddenBadge(disc.hidden, grid)
     val iso = disc.name.endsWith(".iso", true)
@@ -211,10 +215,59 @@ internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit,
 }
 
 @Composable
-internal fun DiscProgramList(disc: VideoDisc, modifier: Modifier) {
-    LazyColumn(modifier) {
-        items(disc.programs, key = { it.title.listName }) { program ->
-            BrowseVideoRow(program.label, disc.play(program), fileName = program.name)
+internal fun DiscFileList(browser: DiscBrowser, modifier: Modifier, navigate: (DiscBrowser) -> Unit, album: (MusicAlbum) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var rows by remember(browser) { mutableStateOf<List<DiscEntry>?>(null) }
+    var opening by remember(browser) { mutableStateOf(false) }
+    LaunchedEffect(browser) {
+        rows = try {
+            withContext(Dispatchers.IO) { browser.list().sortedWith(compareByDescending<DiscEntry> { it.directory }.thenBy { it.name.lowercase() }) }
+        } catch (_: Exception) {
+            ensureActive()
+            val tracks = withContext(Dispatchers.IO) {
+                if (browser.path.isNotEmpty() || !browser.name.endsWith(".iso", true)) return@withContext null
+                val track = browser.disc.root.discTrack()
+                runCatching { if (track.open(readahead = false).use { it.isSacdImage() }) track.loadPlaylist(emptyList()) else null }.getOrNull()
+            }
+            if (tracks != null) {
+                album(tracks)
+                return@LaunchedEffect
+            }
+            Toast.makeText(context, R.string.video_disc_error, Toast.LENGTH_SHORT).show()
+            emptyList()
+        }
+    }
+    androidx.compose.runtime.key(browser) {
+        LazyColumn(modifier) {
+            if (rows == null || opening) item { LinearProgressIndicator() }
+            items(rows.orEmpty()) { entry ->
+                val file = browser.child(entry.name)
+                val click: () -> Unit = {
+                    if (entry.directory) {
+                        if (!opening) navigate(file)
+                    } else if (!opening) {
+                        opening = true
+                        scope.launch {
+                            try {
+                                val (source, playlist) = withContext(Dispatchers.IO) { file.playback() }
+                                OpenFileExternally.launchInternalVideo(context, source, emptyList(), source.displayName, source.mimeType, playlist)
+                                OpenFileExternally.scheduleRecordVideoPlaybackHistory(source)
+                            } catch (_: Exception) {
+                                ensureActive()
+                                Toast.makeText(context, R.string.video_disc_error, Toast.LENGTH_SHORT).show()
+                            } finally {
+                                opening = false
+                            }
+                        }
+                    }
+                }
+                when {
+                    entry.directory -> BrowseDirectoryRow(entry.name, click)
+                    isVideoFileName(entry.name) -> BrowseVideoRow(entry.name, click, fileName = entry.name, sizeBytes = entry.size)
+                    else -> BrowseFileRow(entry.name, {}, fileName = entry.name, sizeBytes = entry.size)
+                }
+            }
         }
     }
 }

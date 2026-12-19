@@ -662,6 +662,7 @@ internal fun MusicCell(
     showTrackNumber: Boolean = true,
     playlistTitle: String? = null,
     selectAlbum: (() -> Unit)? = null,
+    browseIso: (() -> Unit)? = null,
 ) {
     val player = LocalMusicPlayer.current
     val tags = if (useFileName) MusicTags() else rememberTags(track, enabled || track.isDisc && track.entry != null)
@@ -773,6 +774,7 @@ internal fun MusicCell(
     )
     val longClick: () -> Unit = {
         when {
+            browseIso != null -> browseIso()
             embedded != null -> (openPlaylist ?: open)?.invoke(embedded)
             playlist -> load(null)
             open != null -> open(MusicAlbum(title, queue))

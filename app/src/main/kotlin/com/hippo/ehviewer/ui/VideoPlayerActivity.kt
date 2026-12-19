@@ -1770,10 +1770,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         } else {
             playlistIndex
         }
-        val gid = if (titleIndex > 0 && disc != null) {
-            com.hippo.ehviewer.library.stableGalleryId(base, "disc:$titleIndex")
-        } else {
-            base
+        // An explicitly opened short title can change the filtered Blu-ray list.
+        val imageTitle = disc?.titles?.getOrNull(playlistIndex)?.takeIf {
+            source.displayName.endsWith(".iso", true) && (it.listName.endsWith(".mpls", true) || it.name.endsWith(".m2ts", true) || it.name.endsWith(".mts", true))
+        }
+        val gid = when {
+            imageTitle != null -> com.hippo.ehviewer.library.stableGalleryId(base, "disc:${imageTitle.listName.uppercase()}")
+            titleIndex > 0 && disc != null -> com.hippo.ehviewer.library.stableGalleryId(base, "disc:$titleIndex")
+            else -> base
         }
         progressGid = gid
         pendingResumeGid = gid

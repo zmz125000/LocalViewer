@@ -43,7 +43,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         if (tags.isEmpty()) file.delete() else encodeFile(file, tags)
     }
 
-    private fun discFile(path: String) = File(listingFile(sourceDir, path).path + ".disc4")
+    private fun discFile(path: String) = File(listingFile(sourceDir, path).path + ".disc5")
 
     fun readDisc(path: String): IndexedDisc? = decodeFile<IndexedDisc>(discFile(path))
 
@@ -88,7 +88,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         if (leaf.equals("BDMV", true) || leaf.equals("VIDEO_TS", true)) {
             discFile(key).delete()
         } else if (parent.substringAfterLast('/').equals("BDMV", true) &&
-            (leaf.equals("STREAM", true) || leaf.equals("CLIPINF", true))
+            (leaf.equals("STREAM", true) || leaf.equals("CLIPINF", true) || leaf.equals("PLAYLIST", true))
         ) {
             discFile(parent).delete()
         }

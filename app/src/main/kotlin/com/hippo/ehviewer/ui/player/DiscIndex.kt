@@ -16,12 +16,12 @@ internal fun ArchiveByteSource.isSacdImage(): Boolean {
 internal data class IndexedDisc(val identity: String, val size: Long, val modified: Long, val sacd: Boolean, val video: VideoDisc?, val other: Boolean = false)
 
 internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, val size: Long, val modified: Long) {
+    suspend fun cached(root: InternalVideoSource) = folder?.let { NetworkFolderIndexCache.disc(it, path) }
+        ?.takeIf { it.identity == root.identity && it.size == size && it.modified == modified }
+
     suspend fun read(root: InternalVideoSource, full: Boolean, step: (Int) -> Unit): IndexedDisc? {
-        val cached = folder?.let { NetworkFolderIndexCache.disc(it, path) }
-        if (cached != null &&
-            cached.identity == root.identity && cached.size == size && cached.modified == modified &&
-            (!full || cached.sacd || cached.other || cached.video != null)
-        ) {
+        val cached = cached(root)
+        if (cached != null && (!full || cached.sacd || cached.other || cached.video != null)) {
             return cached
         }
         val result = if (!full && root.displayName.endsWith(".iso", true)) {
@@ -40,7 +40,17 @@ internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, va
 }
 
 internal suspend fun VideoDisc.resolve(): VideoDisc = withContext(Dispatchers.IO) {
-    if (programs.isNotEmpty()) return@withContext this@resolve
+    if (programs.isNotEmpty()) {
+        if (playlistsRead || !root.displayName.equals("BDMV", true)) return@withContext this@resolve
+        val key = lookup
+        val saved = key?.cached(root)?.video
+        if (saved?.playlistsRead == true) return@withContext saved.copy(name = name, hidden = hidden)
+        val loaded = withPlaylists()
+        if (loaded !== this@resolve && key?.folder != null) {
+            NetworkFolderIndexCache.disc(key.folder, key.path, IndexedDisc(root.identity, key.size, key.modified, false, loaded))
+        }
+        return@withContext loaded
+    }
     val loaded = requireNotNull(lookup?.read(root, true) {}?.video)
     loaded.copy(name = name, hidden = hidden)
 }
