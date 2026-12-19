@@ -99,9 +99,12 @@ import com.hippo.ehviewer.ui.player.adjacentChapter
 import com.hippo.ehviewer.ui.player.applyVideoSubtitleDefault
 import com.hippo.ehviewer.ui.player.audioBoostFolder
 import com.hippo.ehviewer.ui.player.discPlaylist
+import com.hippo.ehviewer.ui.player.forTitle
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.joinedSource
+import com.hippo.ehviewer.ui.player.mergeTitle
 import com.hippo.ehviewer.ui.player.progressGid
+import com.hippo.ehviewer.ui.player.progressKey
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
 import com.hippo.ehviewer.ui.player.restoreVideoTrack
 import com.hippo.ehviewer.ui.player.saveVideoFrame
@@ -184,6 +187,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     /** Gallery id of the file currently loaded. Same row as reader progress. */
     private var progressGid = 0L
+    private var discProgressKey: String? = null
 
     /** Non-zero until stored progress and track choices have been applied. */
     private var pendingResumeGid = 0L
@@ -1763,28 +1767,16 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun armResume(source: InternalVideoSource?) {
         loadChapters(source)
-        val base = source?.progressGid() ?: return
+        val gid = source?.progressGid() ?: return
         val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
-        val titleIndex = if (disc?.streamSources != null) {
-            disc.streamSources.take(playlistIndex).count { it == source }
-        } else {
-            playlistIndex
-        }
-        // An explicitly opened short title can change the filtered Blu-ray list.
-        val imageTitle = disc?.titles?.getOrNull(playlistIndex)?.takeIf {
-            source.displayName.endsWith(".iso", true) && (it.listName.endsWith(".mpls", true) || it.name.endsWith(".m2ts", true) || it.name.endsWith(".mts", true))
-        }
-        val gid = when {
-            imageTitle != null -> com.hippo.ehviewer.library.stableGalleryId(base, "disc:${imageTitle.listName.uppercase()}")
-            titleIndex > 0 && disc != null -> com.hippo.ehviewer.library.stableGalleryId(base, "disc:$titleIndex")
-            else -> base
-        }
+        val key = disc?.progressKey(source, playlistIndex)
+        discProgressKey = key
         progressGid = gid
         pendingResumeGid = gid
         readProgressJob = lifecycleScope.launch {
             val saved = progressIo.withLock {
                 try {
-                    EhDB.getVideoProgress(gid)
+                    EhDB.getVideoProgress(gid)?.forTitle(key)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1850,6 +1842,8 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun savePlaybackProgress() {
         val gid = progressGid
+        val key = discProgressKey
+        val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc != null
         if (gid == 0L || pendingResumeGid == gid) return
         val exo = player ?: return
         if (exo.isScrubbingModeEnabled || exo.currentTracks.isEmpty) return
@@ -1867,7 +1861,8 @@ class VideoPlayerActivity : AppCompatActivity() {
                         if (source != null && EhDB.loadGalleryInfo(gid) == null) {
                             OpenFileExternally.recordVideoPlaybackHistory(source)
                         }
-                        EhDB.putVideoProgress(progress)
+                        val row = if (disc) progress.mergeTitle(key, EhDB.getVideoProgress(gid)) else progress
+                        EhDB.putVideoProgress(row)
                     }.onFailure { Log.w("VideoPlayer", "Unable to save video progress", it) }
                 }
             }

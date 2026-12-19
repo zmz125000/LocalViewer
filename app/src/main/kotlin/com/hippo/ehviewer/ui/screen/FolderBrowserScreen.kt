@@ -3685,7 +3685,11 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             openAlbum = { musicAlbum = it },
                             discs = discs,
                             discOverflow = { item ->
-                                fileOverflow((item.root as com.hippo.ehviewer.ui.player.InternalVideoSource.Local).path.toPath(), item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                                if (item.name.endsWith(".iso", true)) {
+                                    fileOverflow((item.root as com.hippo.ehviewer.ui.player.InternalVideoSource.Local).path.toPath(), item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                                } else {
+                                    dirOverflow(visibleEntries.filterIsInstance<BrowseEntry.Directory>().first { it.relativeName == item.name })
+                                }
                             },
                             openDisc = { openedDisc = DiscBrowser(it) },
                             albumPicks = ::picksFor,
@@ -3859,6 +3863,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
                                         items(visibleFiles, key = { "f-${it.path}" }) { file ->
+                                            scannedDiscs.classifyVisible(file)
                                             val isImage = isImageFileName(file.name)
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3917,6 +3922,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
                                             items(visibleFiles, key = { "f-${it.path}" }) { file ->
+                                                scannedDiscs.classifyVisible(file)
                                                 val isImage = isImageFileName(file.name)
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),

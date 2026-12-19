@@ -53,6 +53,7 @@ import com.hippo.ehviewer.ui.music.PlaylistMenuItems
 import com.hippo.ehviewer.ui.music.PlaylistSource
 import com.hippo.ehviewer.ui.music.loadPlaylist
 import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.discTrack
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import kotlinx.coroutines.CancellationException
@@ -371,6 +372,21 @@ fun BrowseItemOverflowButton(
                 }
                 DropdownMenuItem(text = { Text(stringResource(AppR.string.iso_play_dsd)) }, onClick = { playIso(true) })
                 DropdownMenuItem(text = { Text(stringResource(AppR.string.iso_play_dvd)) }, onClick = { playIso(false) })
+                if (actions.kind != BrowseOverflowKind.Video) {
+                    fun externalIso(copyUrl: Boolean) {
+                        expanded = false
+                        scope.launch {
+                            try {
+                                OpenFileExternally.externalDisc(context, source, requireNotNull(source.discPlaylist()), copyUrl)
+                            } catch (_: Exception) {
+                                ensureActive()
+                                Toast.makeText(context, AppR.string.video_disc_error, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    DropdownMenuItem(text = { Text(stringResource(R.string.browse_external_player)) }, onClick = { externalIso(false) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.browse_copy_url)) }, onClick = { externalIso(true) })
+                }
             }
             if (actions.onAddAlbum != null) {
                 if (iso == null) {
@@ -428,10 +444,12 @@ fun BrowseItemOverflowButton(
                     HorizontalDivider()
                 }
                 BrowseOverflowKind.Video -> {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.browse_play)) },
-                        onClick = { run(actions.onPlay) },
-                    )
+                    if (iso == null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.browse_play)) },
+                            onClick = { run(actions.onPlay) },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.browse_external_player)) },
                         onClick = { run(actions.onExternalPlayer) },
