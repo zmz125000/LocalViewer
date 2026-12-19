@@ -40,20 +40,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun BackupPreferences() {
+private fun rememberBackupTask(): (suspend () -> Int?) -> Unit {
     val scope = rememberCoroutineScope()
-    var choosing by remember { mutableStateOf(false) }
-    var selected by rememberInVM { mutableStateOf(emptySet<String>()) }
-    var available by remember { mutableStateOf(emptySet<String>()) }
-    var incoming by remember { mutableStateOf<Uri?>(null) }
-    var key by rememberInVM { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Int?>(null) }
-    fun runTask(task: suspend () -> Unit) {
+    fun runTask(task: suspend () -> Int?) {
         busy = true
         scope.launch {
             try {
-                task()
+                message = task()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -68,10 +63,73 @@ internal fun BackupPreferences() {
             }
         }
     }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) runTask { key = PortableBackup.export(uri, selected) }
+    if (busy) AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { CircularProgressIndicator() })
+    message?.let {
+        AlertDialog(onDismissRequest = { message = null }, text = { Text(stringResource(it)) }, confirmButton = {
+            TextButton(onClick = { message = null }) { Text(stringResource(android.R.string.ok)) }
+        })
     }
+    return ::runTask
+}
+
+@Composable
+internal fun rememberBackupImport(): () -> Unit {
+    val runTask = rememberBackupTask()
+    var incoming by remember { mutableStateOf<Uri?>(null) }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> incoming = uri }
+    val importTitle = stringResource(Strings.string.settings_advanced_import_data)
+    val cancel = stringResource(android.R.string.cancel)
+    val secure = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+    incoming?.let { uri ->
+        var input by remember(uri) { mutableStateOf("") }
+        AlertDialog(
+            properties = secure,
+            onDismissRequest = { incoming = null },
+            title = { Text(importTitle) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.backup_restore_notice))
+                    OutlinedTextField(input, { input = it.trim() }, label = { Text(stringResource(R.string.backup_key)) }, singleLine = true)
+                    TextButton(onClick = {
+                        incoming = null
+                        runTask {
+                            withContext(Dispatchers.IO) { EhDB.importDB(uri.toOkioPath()) }
+                            Strings.string.settings_advanced_import_data_successfully
+                        }
+                    }) { Text(stringResource(R.string.backup_legacy)) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = input.isNotEmpty(), onClick = {
+                    incoming = null
+                    runTask {
+                        PortableBackup.restore(uri, input)
+                        R.string.backup_done
+                    }
+                }) { Text(importTitle) }
+            },
+            dismissButton = { TextButton(onClick = { incoming = null }) { Text(cancel) } },
+        )
+    }
+    return { restore.launch("*/*") }
+}
+
+@Composable
+internal fun BackupPreferences() {
+    val runTask = rememberBackupTask()
+    val restore = rememberBackupImport()
+    var choosing by remember { mutableStateOf(false) }
+    var selected by rememberInVM { mutableStateOf(emptySet<String>()) }
+    var available by remember { mutableStateOf(emptySet<String>()) }
+    var key by rememberInVM { mutableStateOf<String?>(null) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) {
+            runTask {
+                key = PortableBackup.export(uri, selected)
+                null
+            }
+        }
+    }
     val exportTitle = stringResource(Strings.string.settings_advanced_export_data)
     val importTitle = stringResource(Strings.string.settings_advanced_import_data)
     val cancel = stringResource(android.R.string.cancel)
@@ -81,9 +139,10 @@ internal fun BackupPreferences() {
             available = withContext(Dispatchers.IO) { PortableBackup.available() }
             selected = available
             choosing = true
+            null
         }
     }
-    Preference(importTitle, stringResource(R.string.backup_import_summary)) { restore.launch("*/*") }
+    Preference(importTitle, stringResource(R.string.backup_import_summary)) { restore() }
     if (choosing) {
         AlertDialog(
             onDismissRequest = { choosing = false },
@@ -118,37 +177,6 @@ internal fun BackupPreferences() {
             dismissButton = { TextButton(onClick = { choosing = false }) { Text(cancel) } },
         )
     }
-    incoming?.let { uri ->
-        var input by remember(uri) { mutableStateOf("") }
-        AlertDialog(
-            properties = secure,
-            onDismissRequest = { incoming = null },
-            title = { Text(importTitle) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.backup_restore_notice))
-                    OutlinedTextField(input, { input = it.trim() }, label = { Text(stringResource(R.string.backup_key)) }, singleLine = true)
-                    TextButton(onClick = {
-                        incoming = null
-                        runTask {
-                            withContext(Dispatchers.IO) { EhDB.importDB(uri.toOkioPath()) }
-                            message = Strings.string.settings_advanced_import_data_successfully
-                        }
-                    }) { Text(stringResource(R.string.backup_legacy)) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = input.isNotEmpty(), onClick = {
-                    incoming = null
-                    runTask {
-                        PortableBackup.restore(uri, input)
-                        message = R.string.backup_done
-                    }
-                }) { Text(importTitle) }
-            },
-            dismissButton = { TextButton(onClick = { incoming = null }) { Text(cancel) } },
-        )
-    }
     key?.let { secret ->
         AlertDialog(
             properties = secure,
@@ -162,11 +190,5 @@ internal fun BackupPreferences() {
             },
             confirmButton = { TextButton(onClick = { key = null }) { Text(stringResource(R.string.backup_saved)) } },
         )
-    }
-    if (busy) AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { CircularProgressIndicator() })
-    message?.let {
-        AlertDialog(onDismissRequest = { message = null }, text = { Text(stringResource(it)) }, confirmButton = {
-            TextButton(onClick = { message = null }) { Text(stringResource(android.R.string.ok)) }
-        })
     }
 }

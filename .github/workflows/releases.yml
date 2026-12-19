@@ -102,11 +102,6 @@ jobs:
           TAG="${{ github.ref_name }}"
           mv app/build/outputs/apk/default/release/app-default-arm64-v8a-release.apk "LocalViewer-${TAG}-${{ matrix.suffix }}-arm64-v8a.apk"
 
-      # Stable filename shown by the main app's cloud-storage download prompt.
-      - name: Provide OpenList download alias
-        if: matrix.ref == 'openlist'
-        run: cp "LocalViewer-${GITHUB_REF_NAME}-openlist-arm64-v8a.apk" LocalViewer-openlist-arm64-v8a.apk
-
       - name: Releases (main)
         if: matrix.suffix == 'default'
         uses: softprops/action-gh-release@v3
@@ -126,12 +121,6 @@ jobs:
           tag_name: ${{ github.ref_name }}
           files: |
             LocalViewer-${{ github.ref_name }}-${{ matrix.suffix }}-arm64-v8a.apk
-
-      - name: Release OpenList download alias
-        if: matrix.ref == 'openlist'
-        uses: softprops/action-gh-release@v3
-        with:
-          files: LocalViewer-openlist-arm64-v8a.apk
 
   googleplay:
     if: vars.GOOGLEPLAY_RELEASE_ENABLED == 'true' && vars.GOOGLEPLAY_APPLICATION_ID != '' && vars.GOOGLEPLAY_APPLICATION_ID != 'moe.tarsin.localviewer'
