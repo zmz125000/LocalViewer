@@ -1090,11 +1090,17 @@ class Image private constructor(
          * Experimental lib-direct present: [LibDirectResult.bitmap] already decoded
          * (no Coil / UHDR JPEG). Closes [src] when the image is retained.
          */
-        fun fromLibDirect(result: LibDirectResult, src: ImageSource, attachHeifGainMap: Boolean = false): Image {
+        fun fromLibDirect(
+            result: LibDirectResult,
+            src: ImageSource,
+            attachHeifGainMap: Boolean = false,
+            onUploaded: ((Bitmap) -> Unit)? = null,
+        ): Image {
             // RAW HDR is linear scRGB/BT.2020 with no CICP transfer. PQ/HLG still
             // report their source curve; this bitmap space is only the fallback.
             val decodedColorSpace = result.bitmap.colorSpace
-            val shown = result.bitmap.presentForReader()
+            val shown = result.bitmap.presentForReader(retainSource = onUploaded != null)
+            if (shown !== result.bitmap) onUploaded?.invoke(result.bitmap)
             var coil: CoilImage = shown.asImage()
             // Native ISO AVIF can now retain its base + Gainmap instead of a
             // baked HDR bitmap. Let gain-map metadata control window headroom.

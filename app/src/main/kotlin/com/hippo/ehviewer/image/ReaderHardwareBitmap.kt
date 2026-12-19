@@ -19,8 +19,7 @@ fun Bitmap.presentForReader(retainSource: Boolean = false): Bitmap {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && hasGainmap()) return this
     val cfg = config
     if (cfg == Bitmap.Config.RGBA_F16) {
-        if (retainSource) return this
-        return tryHardwareF16Wrap(this) ?: this
+        return tryHardwareF16Wrap(this, retainSource) ?: this
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && cfg == Bitmap.Config.RGBA_1010102) {
         return this

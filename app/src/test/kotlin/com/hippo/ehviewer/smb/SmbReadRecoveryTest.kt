@@ -25,6 +25,25 @@ class SmbReadRecoveryTest {
     }
 
     @Test
+    fun connectTimeoutDoesNotReplayPoolOrPage() = runBlocking {
+        for (timeout in listOf(TimeoutException(), SocketTimeoutException())) {
+            val error = IOException("open", classifySmbConnectError(IOException("transport", timeout)))
+            assertTrue(isSmbTransientConnectFailure(error))
+            assertFalse(canRetrySmbRead(error))
+            assertTrue(canRetrySmbRead(IOException("read", timeout)))
+            var attempts = 0
+            val result = runCatching {
+                retrySmbPage {
+                    attempts++
+                    throw error
+                }
+            }
+            assertSame(error, result.exceptionOrNull())
+            assertEquals(1, attempts)
+        }
+    }
+
+    @Test
     fun retriesWithFreshOutput() = runBlocking {
         var attempts = 0
         val result = retrySmbPage {

@@ -474,11 +474,12 @@ object WebDavGateway {
         source: WebDavSourceEntity,
         password: String,
         relativeDir: String,
+        includeDirectories: Boolean = false,
     ): List<RemoteChild> = withIOContext {
         if (ZipAsDirListing.splitZipBrowsePath(relativeDir) != null) return@withIOContext emptyList()
         WebDavClient.listChildren(source, password, relativeDir)
             .asSequence()
-            .filterNot { it.isDirectory || it.name.startsWith('.') || isProtectedSystemName(it.name) }
+            .filterNot { (!includeDirectories && it.isDirectory) || it.name.startsWith('.') || isProtectedSystemName(it.name) }
             .toList()
     }
 
@@ -490,18 +491,9 @@ object WebDavGateway {
         source: WebDavSourceEntity,
         password: String,
         relativeDir: String,
-    ): Pair<List<String>, List<String>> = withIOContext {
-        if (ZipAsDirListing.splitZipBrowsePath(relativeDir) != null) {
-            return@withIOContext emptyList<String>() to emptyList()
-        }
-        val children = WebDavClient.listChildren(source, password, relativeDir)
-        val files = ArrayList<String>()
-        val dirs = ArrayList<String>()
-        for (child in children) {
-            if (child.name.startsWith('.') || isProtectedSystemName(child.name)) continue
-            if (child.isDirectory) dirs += child.name else files += child.name
-        }
-        files.sorted() to dirs.sorted()
+    ): Pair<List<String>, List<String>> {
+        val (dirs, files) = listChildFiles(source, password, relativeDir, includeDirectories = true).partition { it.isDirectory }
+        return files.map { it.name }.sorted() to dirs.map { it.name }.sorted()
     }
 
     /**

@@ -7,15 +7,20 @@ import org.junit.Test
 
 class DirectoryListingVideoTagTest {
     @Test
-    fun isoIsVideoCandidateAndKeepsParentNavigable() {
+    fun singleIsoPromotesAsVideoAndRemainsAMusicCandidate() {
         val entries = classifyRemoteListingWithPeeks(
             "Movies",
             listOf(RemoteChild("Film", true), RemoteChild("Second.ISO", false)),
             mapOf("Film" to listOf(RemoteChild("First.iso", false))),
         )
         val video = entries.filterRemoteByContentMode(BrowseContentMode.Video, false)
-        assertTrue(video.filterIsInstance<BrowseEntryRemote.Directory>().single().hasVideo)
-        assertEquals("Second.ISO", video.filterIsInstance<BrowseEntryRemote.VideoFile>().single().fileName)
+        assertTrue(video.none { it is BrowseEntryRemote.Directory })
+        assertEquals(setOf("Second.ISO", "Film/First.iso"), video.filterIsInstance<BrowseEntryRemote.VideoFile>().map { it.fileName }.toSet())
+        val folder = entries.filterRemoteByContentMode(BrowseContentMode.Folder, false)
+        assertEquals("Film", folder.filterIsInstance<BrowseEntryRemote.Directory>().single().name)
+        assertEquals("Second.ISO", folder.filterIsInstance<BrowseEntryRemote.VideoFile>().single().fileName)
+        val music = entries.filterRemoteByContentMode(BrowseContentMode.Music, false)
+        assertEquals(setOf("Second.ISO", "Film/First.iso"), music.filterIsInstance<BrowseEntryRemote.RegularFile>().map { it.fileName }.toSet())
     }
 
     @Test
