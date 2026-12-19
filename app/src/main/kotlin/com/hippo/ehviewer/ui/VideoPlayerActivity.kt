@@ -422,6 +422,57 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private enum class PlaybackMode(val label: Int) {
+        AUTO(R.string.video_field_order_auto),
+        VIDEO_ONLY(R.string.video_video_only),
+        AUDIO_ONLY(R.string.video_audio_only),
+        SCREEN_OFF(R.string.video_screen_off),
+    }
+
+    private var playbackMode = PlaybackMode.entries.getOrNull(Settings.media3PlaybackMode.value) ?: PlaybackMode.AUTO
+    private var playingWithScreenOff = false
+    private var audioOff = false
+    private var screenOffBound = false
+    private val screenOffConnection = object : android.content.ServiceConnection {
+        override fun onServiceConnected(name: android.content.ComponentName, service: android.os.IBinder) = Unit
+        override fun onServiceDisconnected(name: android.content.ComponentName) = Unit
+    }
+
+    private fun updateScreenOffService(exo: ExoPlayer?) {
+        val needed = playbackMode == PlaybackMode.SCREEN_OFF && !audioOff && exo?.playWhenReady == true &&
+            exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE
+        if (needed == screenOffBound) return
+        if (needed) {
+            screenOffBound = bindService(Intent(this, ScreenOffPlaybackService::class.java), screenOffConnection, Context.BIND_AUTO_CREATE)
+        } else {
+            unbindService(screenOffConnection)
+            screenOffBound = false
+        }
+    }
+
+    private fun applyPlaybackMode(exo: ExoPlayer, network: Boolean) {
+        val audioOnly = playbackMode == PlaybackMode.AUDIO_ONLY || playingWithScreenOff
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, audioOff || playbackMode == PlaybackMode.VIDEO_ONLY)
+            .build()
+        exo.setWakeMode(
+            when {
+                playbackMode != PlaybackMode.SCREEN_OFF -> C.WAKE_MODE_NONE
+                network -> C.WAKE_MODE_NETWORK
+                else -> C.WAKE_MODE_LOCAL
+            },
+        )
+    }
+
+    private fun selectPlaybackMode(mode: PlaybackMode) {
+        audioOff = false
+        playbackMode = mode
+        Settings.media3PlaybackMode.value = mode.ordinal
+        player?.let { applyPlaybackMode(it, playerUsesNetworkSource == true) }
+        updateScreenOffService(player)
+    }
+
     private var screenMode = KeepScreenOnMode.fromPreference(Settings.media3KeepScreenOnMode.value)
     private var screenTimer: Job? = null
     private var screenTimerExpired = false
@@ -450,13 +501,18 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        val returningFromScreenOff = playingWithScreenOff
+        if (returningFromScreenOff) {
+            playingWithScreenOff = false
+            player?.let { applyPlaybackMode(it, playerUsesNetworkSource == true) }
+        }
         resetScreenTimer()
         customMediaVolume?.let { fraction ->
             setPlayerMediaVolume((fraction * audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt())
             updateVolumeButton()
         }
         // Resume seeks once duration is known. Starting here would play from 0 first.
-        if (!screenTimerExpired && pendingResumeGid == 0L) player?.playWhenReady = true
+        if (!returningFromScreenOff && !screenTimerExpired && pendingResumeGid == 0L) player?.playWhenReady = true
     }
 
     override fun finish() {
@@ -467,15 +523,21 @@ class VideoPlayerActivity : AppCompatActivity() {
     override fun onStop() {
         if (isFinishing) playbackReads.cancel()
         playerView?.cancelSurfaceDrag()
-        playerView?.removeCallbacks(progressSaveRunnable)
+        playingWithScreenOff = !isFinishing && !audioOff && playbackMode == PlaybackMode.SCREEN_OFF &&
+            !getSystemService(android.os.PowerManager::class.java).isInteractive && player?.playWhenReady == true
+        if (playingWithScreenOff) {
+            player?.let { applyPlaybackMode(it, playerUsesNetworkSource == true) }
+        } else {
+            playerView?.removeCallbacks(progressSaveRunnable)
+        }
         savePlaybackProgress()
         // PiP stays started. Pausing here would freeze the small window.
-        if (!isInPictureInPictureMode) {
+        if (!isInPictureInPictureMode && !playingWithScreenOff) {
             screenTimer?.cancel()
             PlaybackFocus.cancel(player)
             player?.playWhenReady = false
         }
-        if (!isInPictureInPictureMode || isFinishing) restoreSystemMediaVolume()
+        if ((!isInPictureInPictureMode && !playingWithScreenOff) || isFinishing) restoreSystemMediaVolume()
         super.onStop()
     }
 
@@ -504,6 +566,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         playbackReads.cancel()
         unregisterPipControl()
+        updateScreenOffService(null)
         restoreSystemMediaVolume()
         releasePlayer()
         if (playbackThread.isInitialized()) {
@@ -584,6 +647,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.onVideoPinch = ::setVideoFit
         playerView?.onTwoFingerSwipe = { up -> if (up) handleRotation(fromButton = false) else enterPip() }
         playerView?.onTrackSelectionChanged = { type, subtitleLanguage ->
+            if (type == C.TRACK_TYPE_AUDIO) {
+                audioOff = player?.trackSelectionParameters?.disabledTrackTypes?.contains(type) == true
+                if ((audioOff && playbackMode == PlaybackMode.AUDIO_ONLY) || (!audioOff && playbackMode == PlaybackMode.VIDEO_ONLY)) {
+                    selectPlaybackMode(if (audioOff) PlaybackMode.VIDEO_ONLY else PlaybackMode.AUTO)
+                } else {
+                    updateScreenOffService(player)
+                }
+            }
             if (pendingTrackDefaults) manualTrackChoicesBeforeRestore += type
             if (type == C.TRACK_TYPE_TEXT) subtitleChoiceFromHistory = false
             if (subtitleLanguage != null) {
@@ -667,6 +738,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
         actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
+        menuChoice(
+            R.string.video_playback_mode,
+            PlaybackMode.entries.map { getString(it.label) },
+            IntArray(PlaybackMode.entries.size) { it },
+            playbackMode.ordinal,
+        ) { selectPlaybackMode(PlaybackMode.entries[it]) }
         actions += "${getString(R.string.video_loop)} · ${loopModeLabel(loopMode)}" to { showLoopMenu(anchor) }
         menuChoice(
             R.string.video_rotate_mode,
@@ -740,6 +817,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         deinterlace = DeinterlaceMode.OFF
         fieldOrder = FieldOrder.AUTO
         applyLoopMode(Settings.media3VideoLoopMode.defaultValue)
+        audioOff = false
+        playbackMode = PlaybackMode.AUTO
+        player?.let { applyPlaybackMode(it, playerUsesNetworkSource == true) }
+        updateScreenOffService(player)
         rotateMode = Settings.media3RotateMode.defaultValue
         refreshRotateButton()
         screenMode = KeepScreenOnMode.fromPreference(Settings.media3KeepScreenOnMode.defaultValue)
@@ -751,6 +832,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3AudioDownmixing)
             prefs.remove(Settings.media3AutoDeinterlace)
             prefs.remove(Settings.media3VideoLoopMode)
+            prefs.remove(Settings.media3PlaybackMode)
             prefs.remove(Settings.media3RotateMode)
             prefs.remove(Settings.media3KeepScreenOnMode)
             prefs.remove(Settings.media3FrameGrab)
@@ -1006,7 +1088,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val hdr = ColorInfo.isTransferHdr(format.colorInfo) || format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
         val screenCapture = when (Settings.media3FrameCaptureMode.value) {
             Settings.FRAME_CAPTURE_SCREEN -> true
-            Settings.FRAME_CAPTURE_AUTO -> minOf(format.width, format.height) in 1 until 720
+            Settings.FRAME_CAPTURE_AUTO -> minOf(format.width, format.height) in 1 until 600
             else -> false
         }
         val surface = if (renderedVideo && (screenCapture || (ffmpegVideo && !hdr))) playerView?.videoSurfaceView as? SurfaceView else null
@@ -1618,6 +1700,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         exo.addListener(
             object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (this@VideoPlayerActivity.player === exo && events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                        updateScreenOffService(exo)
+                    }
+                }
+
                 override fun onTracksChanged(tracks: Tracks) {
                     if (player !== exo) return
                     val supportsToneMapping = tracks.supportsHdrToneMapping() ?: return
@@ -1770,6 +1858,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             if (preservePlaybackSettings && previous != null) {
                 exo.trackSelectionParameters = previous.trackSelectionParameters
             }
+            applyPlaybackMode(exo, network)
             previous?.let { exo.playbackParameters = it.playbackParameters }
             exo.repeatMode = videoRepeatMode()
             val joined = mediaItem.joinedSource(sources, ::factory)
@@ -1881,7 +1970,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             pendingTrackDefaults = false
             savedSubtitleTrack = saved?.subtitleTrack
             val parameters = exo.trackSelectionParameters.buildUpon()
-            if (C.TRACK_TYPE_AUDIO !in manualTrackChoicesBeforeRestore &&
+            if (C.TRACK_TYPE_AUDIO !in exo.trackSelectionParameters.disabledTrackTypes &&
+                C.TRACK_TYPE_AUDIO !in manualTrackChoicesBeforeRestore &&
                 !parameters.restoreSiblingTrack(exo, C.TRACK_TYPE_AUDIO, siblingAudioChoice)
             ) {
                 parameters.restoreVideoTrack(exo, C.TRACK_TYPE_AUDIO, saved?.audioTrack)
@@ -1913,7 +2003,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         pendingResumeGid = 0L
         if (manualTrackChoicesBeforeRestore.isNotEmpty()) savePlaybackProgress()
         manualTrackChoicesBeforeRestore.clear()
-        if (!screenTimerExpired && (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || isInPictureInPictureMode)) {
+        if (!screenTimerExpired && (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || isInPictureInPictureMode || playingWithScreenOff)) {
             exo.playWhenReady = true
         }
     }

@@ -158,6 +158,10 @@
     <string name="video_night_stereo">ステレオ · 夜間</string>
     <string name="video_mono">モノラル</string>
     <string name="video_player_settings">プレーヤー設定</string>
+    <string name="video_playback_mode">再生モード</string>
+    <string name="video_video_only">映像のみ</string>
+    <string name="video_audio_only">音声のみ</string>
+    <string name="video_screen_off">画面オフ時も音声を再生</string>
     <string name="video_frame_capture_mode">フレーム保存モード</string>
     <string name="video_screen_capture">画面キャプチャ</string>
     <string name="video_frame_grab_setting">フレーム保存</string>
