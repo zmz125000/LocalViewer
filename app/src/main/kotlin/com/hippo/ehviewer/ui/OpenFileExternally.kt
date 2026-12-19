@@ -70,12 +70,14 @@ import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.main.BrowseOriginCache
 import com.hippo.ehviewer.ui.main.BrowseSaveTransfers
 import com.hippo.ehviewer.ui.main.ByteCounter
+import com.hippo.ehviewer.ui.player.DiscPlaylist
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.orderedVideo
 import com.hippo.ehviewer.util.PrivacyLog
+import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
@@ -1009,11 +1011,53 @@ object OpenFileExternally {
     /** Folder access shares one token; restricted access keeps one token per opened video. */
     private fun httpSessionKey(dirKey: String, accessDir: Boolean, displayName: String): String = if (accessDir) "$dirKey|folder" else "$dirKey|file:${displayName.length}:$displayName"
 
+    private suspend fun prepareDiscHttp(source: InternalVideoSource, playlist: DiscPlaylist): PreparedHttpVideo = withIOContext {
+        val index = if (source.displayName.endsWith(".iso", true)) {
+            playlist.titles.indices.maxBy { playlist.titles[it].durationMs }
+        } else {
+            playlist.initialIndex
+        }
+        val title = playlist.titles[index]
+        val dvd = title.name.endsWith(".vob", true)
+        val name = source.displayName.substringBeforeLast('.') + if (dvd) ".vob" else ".m2ts"
+        val mime = if (dvd) "video/mpeg" else "video/mp2t"
+        val network = source !is InternalVideoSource.Local
+        val (session, reused) = withDirHttpSession(network, "disc:${source.identity}:$index") { session, _ ->
+            session.put(
+                ExternalHttpStreamServer.FileEntry(
+                    displayName = name,
+                    mimeType = mime,
+                    sizeBytes = title.byteSize,
+                    onPlaybackStart = { scheduleRecordVideoPlaybackHistory(source) },
+                    open = { ExternalHttpStreamServer.ArchiveBody(playlist.openTitle(index)) },
+                ),
+            )
+        }
+        PreparedHttpVideo(session, reused, ExternalHttpStreamServer.uriFor(session.id, name), name, mime, accessDir = false)
+    }
+
+    internal suspend fun externalDisc(context: Context, source: InternalVideoSource, playlist: DiscPlaylist, copyUrl: Boolean) {
+        if (source !is InternalVideoSource.Local) requestStreamNotificationPermission(context)
+        val prepared = prepareDiscHttp(source, playlist)
+        try {
+            if (copyUrl) {
+                withUIContext { with(context) { addTextToClipboard(prepared.videoUri.toString()) } }
+            } else {
+                launchHttpView(context, prepared.videoUri, prepared.displayName, prepared.mimeType, prepared.session, prepared.accessDir)
+            }
+        } catch (e: Throwable) {
+            if (!prepared.reused) ExternalHttpStreamServer.removeSession(prepared.session.id)
+            throw e
+        }
+    }
+
     private suspend fun prepareLocalVideoHttp(
         pathStr: String,
         displayName: String,
         mimeType: String,
     ): PreparedHttpVideo {
+        val video = InternalVideoSource.Local(pathStr)
+        video.discPlaylist()?.let { return prepareDiscHttp(video, it) }
         val accessDir = accessDirEnabled()
         val dirKey = httpSessionKey(localDirKey(pathStr), accessDir, displayName)
         val (session, reused) = withIOContext {
@@ -1086,6 +1130,8 @@ object OpenFileExternally {
         mimeType: String,
     ): PreparedHttpVideo {
         requestStreamNotificationPermission(context)
+        val video = InternalVideoSource.Smb(sourceId, remoteRelativeFile)
+        video.discPlaylist()?.let { return prepareDiscHttp(video, it) }
         val accessDir = accessDirEnabled()
         val (session, reused) = withIOContext {
             val source = SmbRepository.load(sourceId) ?: throw IOException("SMB source missing")
@@ -1175,6 +1221,8 @@ object OpenFileExternally {
         mimeType: String,
     ): PreparedHttpVideo {
         requestStreamNotificationPermission(context)
+        val video = InternalVideoSource.WebDav(sourceId, remoteRelativeFile)
+        video.discPlaylist()?.let { return prepareDiscHttp(video, it) }
         val accessDir = accessDirEnabled()
         val (session, reused) = withIOContext {
             val source = WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")

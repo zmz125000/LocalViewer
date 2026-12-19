@@ -25,6 +25,7 @@ import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.main.BrowseDirectoryRow
 import com.hippo.ehviewer.ui.main.BrowseFileRow
 import com.hippo.ehviewer.ui.main.BrowseOverflowActions
+import com.hippo.ehviewer.ui.main.BrowseOverflowKind
 import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.main.hiddenBadge
@@ -163,7 +164,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
 }
 
 @Composable
-private fun VideoDisc.play(): () -> Unit {
+private fun VideoDisc.play(external: Boolean = false, copyUrl: Boolean = false): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     return {
@@ -172,6 +173,10 @@ private fun VideoDisc.play(): () -> Unit {
                 val loaded = resolve()
                 val selected = loaded.feature
                 val video = loaded.source(selected)
+                if (external) {
+                    OpenFileExternally.externalDisc(context, video, loaded.playlist(selected), copyUrl)
+                    return@launch
+                }
                 OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, loaded.playlist(selected))
                 OpenFileExternally.scheduleRecordVideoPlaybackHistory(video)
             } catch (_: Exception) {
@@ -186,7 +191,13 @@ private fun VideoDisc.play(): () -> Unit {
 internal fun DiscCell(disc: VideoDisc, grid: Boolean, open: (VideoDisc) -> Unit, overflow: BrowseOverflowActions?) {
     val play = disc.play()
     val browse = { open(disc) }
-    val actions = overflow?.copy(onPlayDisc = play)
+    val actions = overflow?.copy(
+        kind = BrowseOverflowKind.Video,
+        onPlay = play,
+        onPlayDisc = play,
+        onExternalPlayer = disc.play(external = true),
+        onCopyUrl = disc.play(external = true, copyUrl = true),
+    )
     val modifier = Modifier.hiddenBadge(disc.hidden, grid)
     val iso = disc.name.endsWith(".iso", true)
     if (grid) {

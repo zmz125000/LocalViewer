@@ -221,6 +221,8 @@ class DiscPlaylist internal constructor(
         require(streamSources == null || streamSources.size == titles.size)
     }
 
+    internal fun openTitle(index: Int) = DiscStream(titles[index].parts, opener)
+
     suspend fun prepare(index: Int): PreparedInternalVideo = com.ehviewer.core.util.withIOContext {
         val selected = titles[index]
         val origins = mutableMapOf<DiscPart, Long?>()
