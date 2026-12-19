@@ -485,15 +485,16 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         discEntries,
         com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
         contentMode,
-        virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
+        virtual == BrowseVirtualKind.None && listedDir == relativeDir && (listingSessionCurrent || contentMode == BrowseContentMode.Video),
         showHiddenFiles,
+        cacheOnly = !listingSessionCurrent,
         onScanning = { scanningDiscs = it },
     ) { entry ->
         com.hippo.ehviewer.ui.player.InternalVideoSource.Smb(sourceId, joinRemoteArchivePath(relativeDir, "", requireNotNull(entry.pathInFolder())))
     }
     val discs = scannedDiscs.videos.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
     val discNames = discs.mapTo(mutableSetOf()) { it.name }
-    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty()
+    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty() && scannedDiscs.ready
     val filteredResult = remember(
         visibleEntries,
         discNames,
@@ -2785,7 +2786,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                     .then(scrollToTop.fadeModifier()),
             ) {
                 when {
-                    loading && (entries.isEmpty() || listedDir != relativeDir) -> {
+                    !scannedDiscs.ready || (loading && (entries.isEmpty() || listedDir != relativeDir)) -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularWavyProgressIndicator()
                         }
@@ -3214,7 +3215,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     )
                                 }
                                 is BrowseEntryRemote.RegularFile -> {
-                                    scannedDiscs.classifyVisible(entry)
                                     val browseIso: (() -> Unit)? = if (entry.name.endsWith(".iso", true)) {
                                         { openedDisc = DiscBrowser(InternalVideoSource.Smb(sourceId, joinRemoteArchivePath(relativeDir, "", entry.fileName))) }
                                     } else {
@@ -3237,7 +3237,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             useFileName = music.fileListing,
                                             playlistTitle = music.playlistTitle(entry),
                                             openPlaylist = { musicAlbum = it },
-                                            browseIso = browseIso,
                                             overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
                                         )
                                     } else if (grid) {
@@ -3359,12 +3358,18 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             }
                         }
 
+                        val discDirs = remember(visibleEntries, discs.isEmpty()) {
+                            if (discs.isEmpty()) emptyMap() else visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>().associateBy { it.relativeName }
+                        }
                         fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
                             grid = grid,
                             music = music,
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             discs = discs,
+                            discCover = { name ->
+                                if (browseFolderThumbs) discDirs[name]?.let { dir -> DiscCover(dirCoverFor(dir), allowRemoteThumbs, refreshToken) } else null
+                            },
                             discOverflow = { item ->
                                 if (item.name.endsWith(".iso", true)) {
                                     fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
@@ -3519,7 +3524,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
                                         items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
-                                            scannedDiscs.classifyVisible(file)
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3572,7 +3576,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
                                             items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
-                                                scannedDiscs.classifyVisible(file)
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),

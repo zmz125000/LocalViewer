@@ -44,7 +44,7 @@ object LocalFolderListing {
     }
 
     /** Same idea as SMB/WebDAV peek gates: cap fan-out on [Dispatchers.IO], no extra pool. */
-    private const val PEEK_PARALLELISM = 8
+    internal const val PEEK_PARALLELISM = 8
 
     /** Deep peek/classify budget after shallow paint; keep shallow on expiry. */
     private const val DEEP_CLASSIFY_TIMEOUT_MS = 180_000L
