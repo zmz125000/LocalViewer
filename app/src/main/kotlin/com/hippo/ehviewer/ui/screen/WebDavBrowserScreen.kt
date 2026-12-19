@@ -440,8 +440,16 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         displayEntries.withManualHidden(folderId, manualHiddenKeys)
     }
     var scanningDiscs by remember(folderId) { mutableStateOf(false) }
+    val discEntries = remember(visibleEntries, contentMode, showHiddenFiles, showVirtualGalleries) {
+        if (contentMode == BrowseContentMode.Music && showVirtualGalleries) {
+            visibleEntries + visibleEntries.filterRemoteByContentMode(contentMode, showHiddenFiles)
+                .filterIsInstance<BrowseEntryRemote.RegularFile>().filter { it.promotedMusic != null && it.name.endsWith(".iso", true) }
+        } else {
+            visibleEntries
+        }
+    }
     val scannedDiscs = rememberVideoDiscs(
-        visibleEntries,
+        discEntries,
         com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
         contentMode,
         virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
@@ -456,6 +464,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val filteredResult = remember(
         visibleEntries,
         discNames,
+        scannedDiscs.sacds,
         allowFolderFallback,
         search.keyword,
         contentMode,
@@ -527,6 +536,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
         BrowseFilteredEntries(
             result.entries.filterByBrowseSearch(search.keyword) { it.name }.mapNotNull { entry ->
+                if (result.effectiveMode == BrowseContentMode.Music && entry is BrowseEntryRemote.RegularFile && !scannedDiscs.allowMusic(entry)) return@mapNotNull null
                 val origin = (entry as? BrowseEntryRemote.RegularFile)?.promotedMusic ?: return@mapNotNull entry
                 if (!com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)) {
                     entry
@@ -3088,6 +3098,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     )
                                 }
                                 is BrowseEntryRemote.RegularFile -> {
+                                    scannedDiscs.classifyVisible(entry)
                                     val isImage = isImageFileName(
                                         entry.fileName.substringAfterLast('/'),
                                     )

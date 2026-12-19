@@ -13,22 +13,22 @@ internal fun ArchiveByteSource.isSacdImage(): Boolean {
 }
 
 @Serializable
-internal data class IndexedDisc(val identity: String, val size: Long, val modified: Long, val sacd: Boolean, val video: VideoDisc?)
+internal data class IndexedDisc(val identity: String, val size: Long, val modified: Long, val sacd: Boolean, val video: VideoDisc?, val other: Boolean = false)
 
 internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, val size: Long, val modified: Long) {
     suspend fun read(root: InternalVideoSource, full: Boolean, step: (Int) -> Unit): IndexedDisc? {
         val cached = folder?.let { NetworkFolderIndexCache.disc(it, path) }
         if (cached != null &&
             cached.identity == root.identity && cached.size == size && cached.modified == modified &&
-            (!full || cached.sacd || cached.video != null)
+            (!full || cached.sacd || cached.other || cached.video != null)
         ) {
             return cached
         }
         val result = if (!full && root.displayName.endsWith(".iso", true)) {
             root.discTrack().copy(size = size).open(readahead = false).use { source ->
                 val sacd = source.isSacdImage()
-                if (!sacd && !DiscImage(source).hasVideoRoot()) return null
-                IndexedDisc(root.identity, size, modified, sacd, null)
+                val other = !sacd && !DiscImage(source).hasVideoRoot()
+                IndexedDisc(root.identity, size, modified, sacd, null, other)
             }
         } else {
             val video = root.scanDisc(step = step) ?: return null

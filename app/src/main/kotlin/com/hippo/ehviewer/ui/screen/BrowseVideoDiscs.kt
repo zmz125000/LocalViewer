@@ -26,12 +26,16 @@ import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.MusicScanProgress
+import com.hippo.ehviewer.ui.music.ProbePriority
+import com.hippo.ehviewer.ui.music.readTags
 import com.hippo.ehviewer.ui.player.DiscLookup
 import com.hippo.ehviewer.ui.player.DiscProgram
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.VideoDisc
+import com.hippo.ehviewer.ui.player.discTrack
 import com.hippo.ehviewer.ui.player.resolve
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -49,7 +53,14 @@ internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
 
 internal fun BrowseVisibility.inDisc(names: Set<String>) = pathInFolder()?.let { it in names || it.substringBefore('/') in names } == true
 
-internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet()) {
+internal data class ScannedDiscs(val videos: List<VideoDisc> = emptyList(), val sacds: Set<String> = emptySet(), val requests: Channel<String>? = null) {
+    @Composable
+    fun classifyVisible(entry: BrowseVisibility) {
+        val queue = requests ?: return
+        val path = entry.pathInFolder() ?: return
+        if (path.endsWith(".iso", true)) LaunchedEffect(queue, path) { queue.send(path) }
+    }
+
     fun allowMusic(entry: BrowseVisibility): Boolean {
         val path = entry.pathInFolder() ?: return true
         return !path.endsWith(".iso", true) || path in sacds
@@ -66,33 +77,44 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
     onScanning: (Boolean) -> Unit,
     source: (T) -> InternalVideoSource,
 ): ScannedDiscs {
-    if (!enabled || mode == BrowseContentMode.Galleries || mode == BrowseContentMode.Document) return ScannedDiscs()
+    if (!enabled || mode == BrowseContentMode.Folder || mode == BrowseContentMode.Galleries || mode == BrowseContentMode.Document) return ScannedDiscs()
     val candidates = remember(entries, showHidden, mode) {
         entries.filter {
             val name = it.pathInFolder() ?: return@filter false
             if (!showHidden && it.isHidden) return@filter false
             when (it) {
-                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> mode != BrowseContentMode.Music && (name.equals("BDMV", true) || name.equals("VIDEO_TS", true))
+                is BrowseEntry.Directory, is BrowseEntryRemote.Directory -> mode == BrowseContentMode.Video && (name.equals("BDMV", true) || name.equals("VIDEO_TS", true))
                 else -> name.endsWith(".iso", true)
             }
         }
     }
     if (candidates.isEmpty()) return ScannedDiscs()
-    val roots = candidates.map(source)
-    var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs()) }
+    val roots = remember(candidates, folder) { candidates.map(source) }
+    val requests = remember(roots, candidates, folder, mode) {
+        if (mode == BrowseContentMode.Auto) Channel<String>() else null
+    }
+    var discs by remember(roots, candidates, folder, mode) { mutableStateOf(ScannedDiscs(requests = requests)) }
     LaunchedEffect(roots, candidates, folder, mode) {
         val progress = MusicScanProgress(100, R.string.video_scanning_discs)
         val scans = listOf(progress)
-        val indicator = launch {
-            delay(120)
-            onScanning(true)
-            delay(380)
-            MusicScanProgress.current = scans
+        val indicator = if (requests == null) {
+            launch {
+                delay(120)
+                onScanning(true)
+                delay(380)
+                MusicScanProgress.current = scans
+            }
+        } else {
+            null
         }
         try {
-            for ((index, root) in roots.withIndex()) {
+            // Auto starts with regular files. Only rows reached by the lazy list request a probe.
+            val pending = candidates.indices.associateBy { requireNotNull(candidates[it].pathInFolder()) }.toMutableMap()
+            while (true) {
+                val path = requests?.receive() ?: pending.keys.firstOrNull() ?: break
+                val index = pending.remove(path) ?: continue
+                val root = roots[index]
                 val entry = candidates[index]
-                val path = requireNotNull(entry.pathInFolder())
                 val lookup = when (entry) {
                     is BrowseEntry -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
                     is BrowseEntryRemote -> DiscLookup(folder, path, entry.size, entry.lastModifiedMs)
@@ -111,15 +133,20 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     }
                 }
                 if (result?.sacd == true) {
+                    if (mode == BrowseContentMode.Music || mode == BrowseContentMode.Auto) {
+                        val parent = path.substringBeforeLast('/', "")
+                        val key = if (parent.isEmpty()) folder else folder?.copy(dir = listOf(folder.dir, parent).filter(String::isNotEmpty).joinToString("/"))
+                        root.discTrack().copy(size = lookup.size, modified = lookup.modified, folderKey = key).readTags(ProbePriority.Grouping)
+                    }
                     discs = discs.copy(sacds = discs.sacds + path)
-                } else if (result != null && mode != BrowseContentMode.Music) {
+                } else if (result != null && !result.other && mode != BrowseContentMode.Music) {
                     val disc = result.video ?: VideoDisc(root, emptyList(), emptyMap(), lookup = lookup)
                     discs = discs.copy(videos = discs.videos + disc.copy(hidden = entry.isHidden, name = path, lookup = lookup))
                 }
                 progress.completed.value = (index + 1) * 100 / roots.size
             }
         } finally {
-            indicator.cancel()
+            indicator?.cancel()
             onScanning(false)
             if (MusicScanProgress.current === scans) MusicScanProgress.current = null
         }

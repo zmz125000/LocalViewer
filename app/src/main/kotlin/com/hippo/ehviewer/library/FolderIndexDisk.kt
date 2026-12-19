@@ -88,7 +88,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         if (leaf.equals("BDMV", true) || leaf.equals("VIDEO_TS", true)) {
             discFile(key).delete()
         } else if (parent.substringAfterLast('/').equals("BDMV", true) &&
-            (leaf.equals("STREAM", true) || leaf.equals("PLAYLIST", true))
+            (leaf.equals("STREAM", true) || leaf.equals("CLIPINF", true))
         ) {
             discFile(parent).delete()
         }
@@ -582,7 +582,8 @@ internal data class IndexedGroups(val files: List<MusicStamp>, val groups: List<
 }
 
 internal fun MutableMap<String, IndexedMusic>.retainCurrentMusic(entries: List<BrowseEntryRemote>): Boolean {
-    val valid = entries.asSequence().filterIsInstance<BrowseEntryRemote.RegularFile>().mapNotNull { file ->
+    val valid = entries.asSequence().mapNotNull { file ->
+        if (file !is BrowseEntryRemote.RegularFile && !(file is BrowseEntryRemote.VideoFile && file.name.endsWith(".iso", true))) return@mapNotNull null
         val saved = get(file.name) ?: return@mapNotNull null
         file.name.takeIf { saved.size == file.size && saved.modified == file.lastModifiedMs }
     }.toSet()

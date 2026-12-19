@@ -104,7 +104,7 @@ class DiscPlaylistTest {
             root.deleteRecursively()
             val reopened = FolderIndexDisk(disk.sourceDir)
             assertEquals(saved, reopened.readDisc("Movie/BDMV"))
-            reopened.writeListing("Movie/BDMV/PLAYLIST", emptyList())
+            reopened.writeListing("Movie/BDMV/STREAM", emptyList())
             assertEquals(null, reopened.readDisc("Movie/BDMV"))
             reopened.writeDisc("Movie/BDMV", saved)
             reopened.removeUnder("Movie/BDMV")

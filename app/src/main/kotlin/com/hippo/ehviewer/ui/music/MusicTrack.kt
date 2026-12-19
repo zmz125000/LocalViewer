@@ -88,7 +88,7 @@ internal data class MusicTrack(
     }
 
     suspend fun tags(): MusicTags {
-        if (isDisc) return open().use { requireNotNull(it.sacdLayout().album) }
+        if (isDisc) return open(readahead = false).use { requireNotNull(it.sacdLayout().album) }
         val reuse = Settings.musicReuseAlbumCover.value
         if (isDsd) return dsdTags(reuse)
         val extension = name.substringAfterLast('.').lowercase()

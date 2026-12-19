@@ -334,8 +334,16 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         displayEntries.withManualHidden(folderId, manualHiddenKeys)
     }
     var scanningDiscs by remember(folderId) { mutableStateOf(false) }
+    val discEntries = remember(visibleEntries, contentMode, showHiddenFiles, showVirtualGalleries) {
+        if (contentMode == BrowseContentMode.Music && showVirtualGalleries) {
+            visibleEntries + visibleEntries.filterByContentMode(contentMode, showHiddenFiles)
+                .filterIsInstance<BrowseEntry.RegularFile>().filter { it.promotedMusic != null && it.name.endsWith(".iso", true) }
+        } else {
+            visibleEntries
+        }
+    }
     val scannedDiscs = rememberVideoDiscs(
-        visibleEntries,
+        discEntries,
         stack.lastOrNull()?.let { com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("local", it.rootId, it.relativePath) },
         contentMode,
         virtual == BrowseVirtualKind.None && listedPath == stack.lastOrNull()?.path && stack.lastOrNull()?.isZipBrowse == false,
@@ -357,6 +365,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     val filteredResult = remember(
         visibleEntries,
         discNames,
+        scannedDiscs.sacds,
         allowFolderFallback,
         search.keyword,
         contentMode,
@@ -428,6 +437,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         }
         BrowseFilteredEntries(
             result.entries.filterByBrowseSearch(search.keyword) { it.name }.mapNotNull { entry ->
+                if (result.effectiveMode == BrowseContentMode.Music && entry is BrowseEntry.RegularFile && !scannedDiscs.allowMusic(entry)) return@mapNotNull null
                 val origin = (entry as? BrowseEntry.RegularFile)?.promotedMusic ?: return@mapNotNull entry
                 if (folderId == null || !com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)) {
                     entry
@@ -3512,6 +3522,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     )
                                 }
                                 is BrowseEntry.RegularFile -> {
+                                    scannedDiscs.classifyVisible(entry)
                                     val isImage = isImageFileName(entry.name.substringAfterLast('/'))
                                     val song = music.tracks[entry]
                                     if (song != null) {

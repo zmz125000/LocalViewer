@@ -113,7 +113,7 @@ private suspend fun MusicTrack.probeTags(): MusicTags {
 
 internal suspend fun MusicTrack.displayTags(priority: ProbePriority = ProbePriority.Playback): MusicTags {
     val track = this
-    val tags = if (track.streamUrl == null && (!isPlaylist(track.name) || track.isDisc && track.entry != null)) {
+    val tags = if (track.streamUrl == null && (!isPlaylist(track.name) || track.isDisc)) {
         track.copy(entry = null, playlist = null).readTags(priority)
     } else {
         MusicTags()
