@@ -22,6 +22,7 @@ import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.MainActivity
 import com.hippo.ehviewer.ui.PlaybackFocus
+import com.hippo.ehviewer.ui.ScreenOffPlaybackService
 import com.hippo.ehviewer.ui.main.BrowseCover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -77,7 +78,12 @@ class MusicPlaybackService : Service() {
         session = MediaSession(this, "Music").apply {
             setCallback(controls)
             setSessionActivity(PendingIntent.getActivity(this@MusicPlaybackService, 0, Intent(this@MusicPlaybackService, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            isActive = true
+            isActive = !ScreenOffPlaybackService.controlsActive.value
+        }
+        scope.launch {
+            ScreenOffPlaybackService.controlsActive.collect { videoControls ->
+                session.isActive = !videoControls
+            }
         }
         scope.launch {
             // A USB Host stream bypasses Android's mixer. Only claim volume keys
