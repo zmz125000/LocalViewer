@@ -1,13 +1,15 @@
 package com.hippo.ehviewer.ui.settings
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -22,23 +24,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.ehviewer.core.i18n.R as Strings
 import com.ehviewer.core.ui.util.rememberInVM
+import com.ehviewer.core.util.isAtLeastT
+import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.backup.PortableBackup
 import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
+import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.library.isMediaStoreRootUri
+import com.hippo.ehviewer.ui.screen.MusicLibrarySession
 import com.hippo.ehviewer.util.ReadableTime
+import com.hippo.ehviewer.util.copyTextToClipboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -81,8 +92,28 @@ private fun rememberBackupTask(): (suspend () -> Int?) -> Unit {
 internal fun rememberBackupImport(): () -> Unit {
     val runTask = rememberBackupTask()
     val context = LocalContext.current
+    var pendingRoots by rememberSaveable { mutableStateOf(longArrayOf()) }
+    fun scanImportedRoots() {
+        val ids = pendingRoots
+        pendingRoots = longArrayOf()
+        if (ids.isEmpty()) return
+        val media = MediaPermissions.hasMediaAccess(context)
+        val audio = MediaPermissions.hasAudioAccess(context)
+        if (media || audio) MediaStoreWatch.start(context)
+        ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+            val roots = LocalLibrary.listRoots()
+            val imported = roots.filter { it.id in ids && it.isLibraryRole }
+            if (imported.any { !isMediaStoreRootUri(it.treeUri) || (it.treeUri == DEVICE_MUSIC_URI && audio) }) {
+                withContext(Dispatchers.Main) { MusicLibrarySession.rescanAfterImport(roots) }
+            }
+            for (root in imported) {
+                if (root.treeUri == DEVICE_MUSIC_URI || (!media && isMediaStoreRootUri(root.treeUri))) continue
+                runCatching { LocalLibrary.scanRoot(root.id) }.onFailure { logcat("BackupImport", it) }
+            }
+        }
+    }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (MediaPermissions.hasMediaAccess(context) || MediaPermissions.hasAudioAccess(context)) MediaStoreWatch.start(context)
+        scanImportedRoots()
     }
     var incoming by remember { mutableStateOf<Uri?>(null) }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> incoming = uri }
@@ -113,7 +144,8 @@ internal fun rememberBackupImport(): () -> Unit {
                             if (visual && !MediaPermissions.hasCompleteMediaAccess(context)) addAll(MediaPermissions.required)
                             if (audio && !MediaPermissions.hasAudioAccess(context)) add(MediaPermissions.audioPermission)
                         }
-                        if (missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
+                        pendingRoots = roots.filter { it.isLibraryRole }.map { it.id }.toLongArray()
+                        if (missing.isNotEmpty()) permissions.launch(missing.toTypedArray()) else scanImportedRoots()
                         R.string.backup_done
                     }
                 }) { Text(importTitle) }
@@ -196,9 +228,16 @@ internal fun BackupPreferences() {
             onDismissRequest = {},
             title = { Text(stringResource(R.string.backup_key)) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(stringResource(R.string.backup_save_key))
-                    SelectionContainer { Text(secret) }
+                    val context = LocalContext.current
+                    Text(
+                        secret,
+                        Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(android.R.string.copy)) {
+                            copyTextToClipboard(secret, isSensitive = true)
+                            if (!isAtLeastT) Toast.makeText(context, Strings.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                        },
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = { key = null }) { Text(stringResource(R.string.backup_saved)) } },
