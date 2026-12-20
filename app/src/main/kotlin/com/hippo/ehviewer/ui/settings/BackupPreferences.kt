@@ -53,6 +53,7 @@ import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.library.isMediaStoreRootUri
+import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.main.BrowseSaveAs
 import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.HttpShareItem
@@ -100,6 +101,7 @@ private fun BackupItems(available: Set<String>, selected: Set<String>, update: (
 
 private fun Context.backupError(e: Exception) = getString(
     when (e) {
+        is PortableBackup.HistoryExportFailed -> R.string.backup_history_export_failed
         is PortableBackup.UnsupportedCloudDatabase -> R.string.backup_cloud_incompatible
         is PortableBackup.ExistingCloudDatabase -> R.string.backup_cloud_exists
         is PortableBackup.SourceConflict -> R.string.backup_source_conflict
@@ -121,6 +123,7 @@ private fun rememberBackupTask(showProgress: Boolean = true): (suspend () -> Str
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                logcat("PortableBackup", e)
                 message = context.backupError(e)
             } finally {
                 busy = false
@@ -328,7 +331,19 @@ internal fun BackupPreferences() {
                                 val secret = PortableBackup.export(Uri.fromFile(file), parts)
                                 val cleanupScope = ProcessLifecycleOwner.get().lifecycleScope
                                 if (viaHttp) {
-                                    val share = HttpShare.startLocalFile(context, file.absolutePath, name, BACKUP_MIME)
+                                    val share = try {
+                                        HttpShare.startSelection(context, name, "share-backup:${file.absolutePath}") { listing ->
+                                            listing.addFile(name, network = false) { uniqueName ->
+                                                OpenFileExternally.localFileEntry(file.absolutePath, uniqueName, BACKUP_MIME)
+                                            }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        logcat("PortableBackup", e)
+                                        file.delete()
+                                        return@runTask context.getString(Strings.string.browse_http_share_failed)
+                                    }
                                     // The link stays active after the QR dialog closes, including after token rotation.
                                     cleanupScope.launch(Dispatchers.IO) {
                                         HttpShare.items.first { items -> items.none { it.dirKey == share.dirKey } }
@@ -346,8 +361,7 @@ internal fun BackupPreferences() {
                                 key = secret
                             } catch (e: Exception) {
                                 file.delete()
-                                if (e is CancellationException || !viaHttp) throw e
-                                return@runTask context.getString(Strings.string.browse_http_share_failed) + " " + e.message.orEmpty()
+                                throw e
                             }
                             null
                         }

@@ -66,7 +66,15 @@ internal object PortableBackup {
 
     suspend fun export(uri: Uri, selected: Set<String>) = staged { dir ->
         require(selected.isNotEmpty() && available().containsAll(selected))
-        if ("history" in selected) EhDB.exportDB(File(dir, "history").toOkioPath())
+        if ("history" in selected) {
+            try {
+                EhDB.exportDB(File(dir, "history").toOkioPath())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw HistoryExportFailed(e)
+            }
+        }
         if ("settings" in selected) File(dir, "settings").outputStream().use { Settings.exportPreferences(it) }
         if ("sources" in selected) File(dir, "sources").writeText(sourceData().toString())
         if ("easytier" in selected) File(dir, "easytier").writeText(requireNotNull(proxy.getString(TOML, null)))
@@ -252,6 +260,7 @@ internal object PortableBackup {
         return RestoredSources(restoredRoots.distinctBy { it.id }, localIds, smbIds, davIds)
     }
 
+    class HistoryExportFailed(cause: Exception) : Exception(cause)
     class UnsupportedCloudDatabase : Exception()
     class ExistingCloudDatabase : Exception()
     class SourceConflict : Exception()
