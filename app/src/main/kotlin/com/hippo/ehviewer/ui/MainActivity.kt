@@ -519,7 +519,7 @@ private fun MainNavDestinationIcon(
     )
 }
 
-class MainActivity : AppCompatActivity() {
+open class MainActivity : AppCompatActivity() {
     // Reader destinations overlap during animated gallery switches.
     internal val readerSessions = mutableStateListOf<Any>()
 
@@ -540,7 +540,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        musicPlayer.videoChanged(OpenFileExternally, false)
+        if (this !is OpenMediaActivity) musicPlayer.videoChanged(OpenFileExternally, false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -556,6 +556,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { !initialized }
         super.onCreate(savedInstanceState)
+        if (this is OpenMediaActivity) {
+            openExternalMedia()
+            return
+        }
         currentRef = WeakReference(this)
         musicPlayer.restoreIfOpen()
         // Manifest colorMode=wideColorGamut makes the surface capable of WCG; start in DEFAULT
@@ -644,24 +648,19 @@ class MainActivity : AppCompatActivity() {
                                 return@collect
                             }
                             val path = uri.toOkioPath()
-                            val (name, image) = withIOContext {
-                                val name = path.displayName
+                            val image = withIOContext {
                                 val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
-                                name to isExternalImageIntent(name, uri.lastPathSegment, mime)
+                                isExternalImageIntent(path.displayName, uri.lastPathSegment, mime)
                             }
                             if (image) {
-                                when (val target = withIOContext { resolveExternalImageTarget(this@MainActivity, uri, name) }) {
-                                    is ExternalImageTarget.FolderGallery -> navToLocalFolderReader(
-                                        path = target.dirPath,
-                                        page = target.startPage,
-                                        imageNames = target.imageNames,
-                                    )
-                                    is ExternalImageTarget.LargeImageList -> {
-                                        com.hippo.ehviewer.library.ReaderImageList.set(target.paths)
-                                        navToLocalImageListReader(page = target.startPage, title = target.title)
-                                    }
-                                    is ExternalImageTarget.SingleImage -> navToLocalImageReader(target.path, target.title)
-                                }
+                                // Some providers use the generic binary MIME handled by the archive filter.
+                                startActivity(
+                                    Intent(this@MainActivity, OpenMediaActivity::class.java)
+                                        .setAction(Intent.ACTION_VIEW)
+                                        .setDataAndType(uri, "image/*")
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                )
+                                if (intent === this@MainActivity.intent) finish()
                             } else {
                                 navToReader(path.toString())
                             }

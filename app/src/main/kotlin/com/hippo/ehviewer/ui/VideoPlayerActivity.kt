@@ -246,10 +246,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private var externalOpen = false
     private var historyJob: Job? = null
 
     private fun preloadHistory() {
-        if (historyJob != null) return
+        if (externalOpen || historyJob != null) return
         historyJob = playbackReads.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
@@ -316,6 +317,14 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var opening: Job? = null
 
     private fun applyPlayIntent(intent: Intent, replacePlaylist: Boolean): Boolean {
+        externalOpen = intent.action == Intent.ACTION_VIEW
+        playerView?.showLibraryControls = !externalOpen
+        if (externalOpen) {
+            historyRequest?.cancel()
+            historyJob?.cancel()
+            historyJob = null
+            historyRows = null
+        }
         opening?.cancel()
         if (intent.data != null || intent.hasExtra(EXTRA_STREAM_TOKEN)) return playIntent(intent, replacePlaylist)
         val id = intent.getStringExtra(EXTRA_PLAYLIST_SESSION) ?: return false
@@ -1394,6 +1403,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun showVideoHistory(anchor: View) {
+        if (externalOpen) return
         historyRequest?.cancel()
         val current = currentSource()
         historyRequest = playbackReads.launch {
@@ -2366,9 +2376,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         val nextEnabled = !changingItem && (chapters.adjacentChapter(position, 1) != null || adjacentPlaylistIndex(items, 1) != null)
         findViewById<ImageButton>(R.id.video_previous).setEnabledAppearance(previousEnabled)
         findViewById<ImageButton>(R.id.video_next).setEnabledAppearance(nextEnabled)
-        findViewById<ImageButton>(R.id.video_history).setEnabledAppearance(!changingItem)
+        findViewById<ImageButton>(R.id.video_history).setEnabledAppearance(!externalOpen && !changingItem)
         updateScreenOffService(player)
-        val playlistEnabled = !changingItem && session?.discoverSiblings == false
+        val playlistEnabled = !externalOpen && !changingItem && session?.discoverSiblings == false
         findViewById<ImageButton>(R.id.video_playlist).setEnabledAppearance(playlistEnabled)
         updatePipParams()
     }
