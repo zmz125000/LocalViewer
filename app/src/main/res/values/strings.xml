@@ -163,8 +163,9 @@
     <string name="video_display_color">Display color</string>
     <string name="video_forced_sdr">Forced SDR</string>
     <string name="video_media_control">Media control</string>
-    <string name="video_playback_controls">Playback controls</string>
-    <string name="video_cover_auto">Video cover (Auto)</string>
+    <string name="video_playback_controls_privacy">Playback controls (Privacy)</string>
+    <string name="video_playback_controls_always">Playback controls (Always)</string>
+    <string name="video_cover_privacy">Video cover (Privacy)</string>
     <string name="video_cover_always">Video cover (Always)</string>
     <string name="video_playback_mode">Playback mode</string>
     <string name="video_video_only">Video only</string>

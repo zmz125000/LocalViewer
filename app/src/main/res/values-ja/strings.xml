@@ -161,9 +161,10 @@
     <string name="video_display_color">ディスプレイの色モード</string>
     <string name="video_forced_sdr">SDR に固定</string>
     <string name="video_media_control">メディア操作</string>
-    <string name="video_playback_controls">再生コントロール</string>
-    <string name="video_cover_auto">動画のサムネイル（自動）</string>
-    <string name="video_cover_always">動画のサムネイル（常に表示）</string>
+    <string name="video_playback_controls_privacy">再生コントロール（プライバシー）</string>
+    <string name="video_playback_controls_always">再生コントロール（常に表示）</string>
+    <string name="video_cover_privacy">動画のカバー（プライバシー）</string>
+    <string name="video_cover_always">動画のカバー（常に表示）</string>
     <string name="video_playback_mode">再生モード</string>
     <string name="video_video_only">映像のみ</string>
     <string name="video_audio_only">音声のみ</string>

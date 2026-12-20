@@ -445,7 +445,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playingWithScreenOff = false
     private var audioOff = false
     private var mediaControlSource: InternalVideoSource? = null
-    private var mediaControl = VideoMediaControl.entries.getOrNull(Settings.media3MediaControl.value) ?: VideoMediaControl.OFF
+    private var mediaControl = VideoMediaControl.entries.firstOrNull { it.pref == Settings.media3MediaControl.value } ?: VideoMediaControl.OFF
     private var screenOffBound = false
     private var playbackService: ScreenOffPlaybackService? = null
     private val screenOffConnection = object : android.content.ServiceConnection {
@@ -459,10 +459,38 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private var playbackStarted = false
+    private var privacySource: InternalVideoSource? = null
+    private var privacyCheck: Job? = null
+    private var controlsAllowed = false
+
     private fun updateScreenOffService(exo: ExoPlayer?) {
         val music = (application as com.hippo.ehviewer.EhApplication).musicPlayer
-        val controls = mediaControl != VideoMediaControl.OFF && !music.keepMusicControlsDuringVideo &&
+        val requested = playbackStarted && !changingItem && exo != null && !isFinishing &&
+            mediaControl != VideoMediaControl.OFF && !music.keepMusicControlsDuringVideo &&
             (playingWithScreenOff || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || isInPictureInPictureMode)
+        val source = mediaControlSource ?: exo?.currentMediaItem?.localConfiguration?.uri?.takeIf { it.scheme == "file" }
+            ?.path?.let { InternalVideoSource.Local(it) }
+        // Withhold the session itself while checking, including during sibling changes.
+        val check = source.takeIf { requested && mediaControl.privacy }
+        if (privacySource != check) {
+            privacyCheck?.cancel()
+            privacySource = check
+            controlsAllowed = false
+            if (check != null) {
+                privacyCheck = playbackReads.launch {
+                    controlsAllowed = try {
+                        withIOContext { !check.isHiddenForFrameGrab() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
+                    }
+                    updateScreenOffService(player)
+                }
+            }
+        }
+        val controls = requested && (!mediaControl.privacy || controlsAllowed)
         val keepAlive = playbackMode == PlaybackMode.SCREEN_OFF && !audioOff && exo?.playWhenReady == true &&
             exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE
         if (exo == null || isFinishing || (!controls && !keepAlive)) {
@@ -479,8 +507,6 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         val service = playbackService ?: return
         val items = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items.orEmpty()
-        val source = mediaControlSource ?: exo.currentMediaItem?.localConfiguration?.uri?.takeIf { it.scheme == "file" }
-            ?.path?.let { InternalVideoSource.Local(it) }
         service.update(
             exo,
             if (controls) mediaControl else VideoMediaControl.OFF,
@@ -810,7 +836,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             mediaControl.ordinal,
         ) {
             mediaControl = VideoMediaControl.entries[it]
-            Settings.media3MediaControl.value = it
+            Settings.media3MediaControl.value = mediaControl.pref
             updateScreenOffService(player)
         }
         actions += "${getString(R.string.video_loop)} · ${loopModeLabel(loopMode)}" to { showLoopMenu(anchor) }
@@ -876,7 +902,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         menuChoice(R.string.video_hold_fast_forward, speedLabels, speeds, Settings.media3HoldSpeedPercent.value) {
             Settings.media3HoldSpeedPercent.value = it
         }
-        toggle(R.string.video_fast_seek, Settings.media3FastSeeking.value) { Settings.media3FastSeeking.value = it }
+        menuChoice(
+            R.string.video_fast_seek,
+            listOf(getString(I18nR.string.pref_keep_screen_on_off), getString(I18nR.string.pref_keep_screen_on_on)),
+            intArrayOf(0, 1),
+            if (Settings.media3FastSeeking.value) 1 else 0,
+        ) { Settings.media3FastSeeking.value = it == 1 }
         toggle(R.string.video_swap_gestures, Settings.media3SwapLevelGestures.value) {
             Settings.media3SwapLevelGestures.value = it
             playerView?.swapLevelGestures = it
@@ -1905,6 +1936,8 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (player !== exo) return
                     updatePipParams()
                     if (isPlaying) {
+                        // The subsequent onEvents callback can now check privacy and register controls.
+                        playbackStarted = true
                         preloadHistory()
                         scheduleProgressSave()
                     } else {
@@ -2308,6 +2341,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val previous = player
         PlaybackFocus.cancel(previous)
         player = null
+        playbackStarted = false
         if (nextMode == null) updateScreenOffService(null)
         val leavingWideColor = playerHdrMode != Settings.media3SdrFallback(playerHdrMode) &&
             (nextMode == null || nextMode == Settings.media3SdrFallback(nextMode))

@@ -161,8 +161,9 @@
     <string name="video_display_color">屏幕色彩模式</string>
     <string name="video_forced_sdr">强制 SDR</string>
     <string name="video_media_control">媒体控制</string>
-    <string name="video_playback_controls">播放控制</string>
-    <string name="video_cover_auto">视频封面（自动）</string>
+    <string name="video_playback_controls_privacy">播放控制（隐私）</string>
+    <string name="video_playback_controls_always">播放控制（始终）</string>
+    <string name="video_cover_privacy">视频封面（隐私）</string>
     <string name="video_cover_always">视频封面（始终）</string>
     <string name="video_playback_mode">播放模式</string>
     <string name="video_video_only">仅视频</string>
