@@ -154,7 +154,11 @@
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_audio_devices" />
-
+        </activity>
+        <activity-alias
+            android:name=".ui.OpenArchiveTarget"
+            android:exported="true"
+            android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -188,7 +192,7 @@
                 <data android:mimeType="application/x-lzma-compressed-tar" />
                 <data android:mimeType="application/x-xz-compressed-tar" />
             </intent-filter>
-        </activity>
+        </activity-alias>
         <activity-alias
             android:name=".ui.UploadShareTarget"
             android:exported="true"

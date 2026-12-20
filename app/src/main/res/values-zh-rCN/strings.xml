@@ -194,6 +194,7 @@
     <string name="backup_warning">数据源包含已保存的密码。插件数据可能包含访问令牌和网络密钥。请将密钥与备份分开保管。</string>
     <string name="backup_sources">数据源和密码</string>
     <string name="backup_records">历史记录、收藏和阅读进度</string>
+    <string name="privacy_external_open">允许从其他应用打开</string>
     <string name="backup_key">备份密钥</string>
     <string name="backup_save_key">请立即保存密钥，点按即可复制。密钥仅显示一次，丢失后无法找回。</string>
     <string name="backup_qr_code">二维码</string>

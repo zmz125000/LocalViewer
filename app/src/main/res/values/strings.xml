@@ -196,6 +196,7 @@
     <string name="backup_warning">Sources include saved passwords. Plugin data may include access tokens and network secrets. Keep your backup key separate.</string>
     <string name="backup_sources">Sources and passwords</string>
     <string name="backup_records">History, favorites and reading progress</string>
+    <string name="privacy_external_open">External open</string>
     <string name="backup_key">Backup key</string>
     <string name="backup_save_key">Save this key now. Tap to copy it. It will only appear once and cannot be recovered.</string>
     <string name="backup_qr_code">QR code</string>

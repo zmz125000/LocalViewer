@@ -194,6 +194,7 @@
     <string name="backup_warning">接続先には保存済みのパスワードが含まれます。プラグインのデータにはアクセストークンやネットワークの秘密鍵が含まれる場合があります。キーはバックアップとは別に保管してください。</string>
     <string name="backup_sources">接続先とパスワード</string>
     <string name="backup_records">履歴、お気に入り、読書の進捗</string>
+    <string name="privacy_external_open">他のアプリから開く</string>
     <string name="backup_key">バックアップキー</string>
     <string name="backup_save_key">今すぐキーを保存してください。タップするとコピーできます。キーは一度しか表示されず、復元できません。</string>
     <string name="backup_qr_code">QRコード</string>

@@ -165,6 +165,7 @@
     <string name="backup_warning">資料來源包含已儲存的密碼。外掛程式資料可能包含存取權杖和網絡密鑰。請將密鑰與備份分開保管。</string>
     <string name="backup_sources">資料來源和密碼</string>
     <string name="backup_records">歷史紀錄、收藏和閱讀進度</string>
+    <string name="privacy_external_open">允許從其他應用程式開啟</string>
     <string name="backup_key">備份密鑰</string>
     <string name="backup_save_key">請立即儲存密鑰，輕觸即可複製。密鑰只會顯示一次，遺失後無法找回。</string>
     <string name="backup_qr_code">二維碼</string>

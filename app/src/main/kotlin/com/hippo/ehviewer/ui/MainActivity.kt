@@ -640,6 +640,7 @@ open class MainActivity : AppCompatActivity() {
                         }
                         return@collect
                     }
+                    if ((intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_SEND) && !externalOpen) return@collect
                     when (intent.action) {
                         FolderHomeShortcut.ACTION -> openFolderShortcut(navigator, intent, snackbarState)
                         PendingReaderOpen.ACTION -> openPendingReader()
