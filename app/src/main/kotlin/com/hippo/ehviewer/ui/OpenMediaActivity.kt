@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
 import com.ehviewer.core.files.toOkioPath
-import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MiniPlayer
@@ -27,7 +26,6 @@ import com.hippo.ehviewer.ui.music.MusicTrack
 import com.hippo.ehviewer.ui.music.UsbHostWarning
 import com.hippo.ehviewer.ui.reader.ReaderScreen
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
-import com.hippo.ehviewer.util.displayName
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import com.ramcosta.composedestinations.utils.rememberDestinationsNavigator
 import kotlinx.coroutines.launch
@@ -45,22 +43,30 @@ class OpenMediaActivity : MainActivity() {
         }
         enableEdgeToEdge()
         lifecycleScope.launch {
-            val type = mime ?: withIOContext { runCatching { contentResolver.getType(uri) }.getOrNull() }
             val path = uri.toOkioPath()
             val stream = uri.takeIf { it.scheme == "http" || it.scheme == "https" }?.toString()
-            val name = if (stream != null) {
-                uri.lastPathSegment ?: uri.host.orEmpty()
+            val (name, kind) = if (stream != null) {
+                (uri.lastPathSegment ?: uri.host.orEmpty()) to ExternalKind.Audio
             } else {
-                withIOContext { runCatching { path.displayName }.getOrNull() } ?: path.name
+                resolveExternalMedia(uri, mime)
+            }
+            if (kind == ExternalKind.Video || kind == ExternalKind.Document) {
+                val target = if (kind == ExternalKind.Video) VideoPlayerActivity::class.java else MainActivity::class.java
+                startActivity(
+                    Intent(this@OpenMediaActivity, target)
+                        .setAction(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, kind.mime)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        .putExtra(VideoPlayerActivity.EXTRA_TITLE, name),
+                )
+                finish()
+                return@launch
             }
             val player = MusicPlayer(application, externalOpen = true)
-            if (type?.startsWith("audio/", ignoreCase = true) == true) {
+            if (kind == ExternalKind.Audio) {
                 audio = player
                 player.play(listOf(MusicTrack(name, BrowseCover.Local(path), -1L, 0L, streamUrl = stream)), 0)
                 player.expanded = true
-            } else if (!isExternalImageIntent(name, uri.lastPathSegment, type)) {
-                finish()
-                return@launch
             }
             setMD3Content {
                 val snack = remember { SnackbarHostState() }

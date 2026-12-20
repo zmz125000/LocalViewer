@@ -195,7 +195,6 @@ import com.hippo.ehviewer.ui.tools.awaitInputText
 import com.hippo.ehviewer.updater.AppUpdater
 import com.hippo.ehviewer.util.AppConfig
 import com.hippo.ehviewer.util.addTextToClipboard
-import com.hippo.ehviewer.util.displayName
 import com.hippo.ehviewer.util.displayString
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.util.findActivityOrNull
@@ -644,35 +643,28 @@ open class MainActivity : AppCompatActivity() {
                     when (intent.action) {
                         FolderHomeShortcut.ACTION -> openFolderShortcut(navigator, intent, snackbarState)
                         PendingReaderOpen.ACTION -> openPendingReader()
-                        Intent.ACTION_VIEW -> with(navigator) {
-                            val uri = intent.data ?: return@collect
+                        Intent.ACTION_VIEW, Intent.ACTION_SEND -> with(navigator) {
+                            val uri = if (intent.action == Intent.ACTION_SEND) {
+                                intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
+                            } else {
+                                intent.data
+                            } ?: return@collect
                             if (uri.scheme != SCHEME_FILE && uri.scheme != SCHEME_CONTENT) {
                                 snackbarState.showSnackbar(cannotParse)
                                 return@collect
                             }
-                            val path = uri.toOkioPath()
-                            val image = withIOContext {
-                                val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
-                                isExternalImageIntent(path.displayName, uri.lastPathSegment, mime)
-                            }
-                            if (image) {
-                                // Some providers use the generic binary MIME handled by the archive filter.
+                            val (_, kind) = resolveExternalMedia(uri, intent.type)
+                            if (kind == ExternalKind.Document) {
+                                navToReader(uri.toOkioPath().toString())
+                            } else {
+                                val target = if (kind == ExternalKind.Video) OpenVideoActivity::class.java else OpenMediaActivity::class.java
                                 startActivity(
-                                    Intent(this@MainActivity, OpenMediaActivity::class.java)
+                                    Intent(this@MainActivity, target)
                                         .setAction(Intent.ACTION_VIEW)
-                                        .setDataAndType(uri, "image/*")
+                                        .setDataAndType(uri, kind.mime)
                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                                 )
                                 if (intent === this@MainActivity.intent) finish()
-                            } else {
-                                navToReader(path.toString())
-                            }
-                        }
-                        Intent.ACTION_SEND -> {
-                            // Local viewer: only open shared files/archives if content URI present
-                            val uri = intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
-                            if (uri != null) {
-                                with(navigator) { navToReader(uri.toString()) }
                             }
                         }
                     }
