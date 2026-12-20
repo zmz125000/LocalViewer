@@ -65,6 +65,12 @@ import kotlinx.coroutines.withContext
 import okio.Path.Companion.toPath
 import splitties.init.appCtx
 
+internal fun uploadFolderName(path: String, label: String): String {
+    val leaf = path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+    val name = if (path.startsWith("content:")) humanizePathName(leaf) else leaf
+    return name.ifBlank { label }
+}
+
 internal enum class UploadPhase { Preparing, Ready, Running, Paused, Finished, Stopped, Failed }
 internal enum class UploadFileStatus { Pending, Running, Succeeded, Skipped, Failed }
 internal data class UploadRow(val file: TransferFile, val status: UploadFileStatus = UploadFileStatus.Pending, val detail: String? = null)
@@ -902,10 +908,11 @@ internal object UploadTransfers {
                             // Connection cleanup may take time; all rows are already terminal.
                             job.state.update { it.copy(phase = UploadPhase.Finished) }
                             val finished = job.state.value
+                            val destinationName = uploadFolderName(state.destination.path, finished.destinationLabel)
                             scope.launch(Dispatchers.Main.immediate) {
                                 Toast.makeText(
                                     appCtx,
-                                    appCtx.getString(R.string.transfer_upload_finished_summary, finished.succeeded, finished.total, finished.skipped, finished.failed),
+                                    appCtx.getString(R.string.transfer_upload_finished_summary, finished.succeeded, finished.total, finished.skipped, finished.failed, destinationName),
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }

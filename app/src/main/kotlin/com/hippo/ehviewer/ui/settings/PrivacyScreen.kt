@@ -22,11 +22,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.launch
@@ -41,11 +43,15 @@ import com.hippo.ehviewer.library.BrowseModePersist
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.ui.Screen
+import com.hippo.ehviewer.ui.externalOpen
 import com.hippo.ehviewer.ui.isAuthenticationSupported
 import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.NavigationIcon
+import com.hippo.ehviewer.ui.main.UploadTransfers
+import com.hippo.ehviewer.ui.main.shareToUpload
 import com.hippo.ehviewer.ui.screen.HistorySection
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
+import com.hippo.ehviewer.ui.tools.observed
 import com.hippo.ehviewer.util.AppConfig
 import com.hippo.ehviewer.util.ArchivePasswordStore
 import com.ramcosta.composedestinations.annotation.Destination
@@ -102,6 +108,18 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 title = stringResource(id = R.string.settings_privacy_secure),
                 state = Settings.enabledSecurity.asMutableState(),
             )
+            val context = LocalContext.current
+            SwitchPreference(
+                title = stringResource(com.hippo.ehviewer.R.string.privacy_external_open),
+                state = context::externalOpen.observed,
+            )
+            // Re-read Android's persisted alias state when the upload options panel closes.
+            key(UploadTransfers.choosingDestination) {
+                SwitchPreference(
+                    title = stringResource(R.string.transfer_share_to_upload),
+                    state = context::shareToUpload.observed,
+                )
+            }
             val saveHistory = Settings.saveHistory.asMutableState()
             var previousSaveHistory by remember { mutableStateOf(saveHistory.value) }
             SwitchPreference(

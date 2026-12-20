@@ -2,10 +2,13 @@ package com.hippo.ehviewer.library
 
 import android.content.ContentValues
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.ehviewer.core.files.toUri
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.download.downloadLocation
 import okio.Path
 import splitties.init.appCtx
 
@@ -70,17 +73,27 @@ object MediaStorePublish {
                 )
             }
         }
-        val filePath = when {
-            path.toString().startsWith("/") -> path.toString()
-            uri == null -> null
-            else -> runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()?.let { id ->
-                scanPath(id, Environment.getExternalStorageDirectory().absolutePath)
-            }
-        } ?: return
+        val filePath = uri?.sharedPath() ?: return
+        if (!Settings.mediaScan.value) {
+            val download = runCatching { downloadLocation.toUri().sharedPath() }.getOrNull()
+            val conversion = Settings.imageConversionLocation.value?.let { Uri.parse(it).sharedPath() }
+            if (inConfiguredFolder(filePath, download, conversion)) return
+        }
         val mime = mimeTypeForFileName(filePath.substringAfterLast('/'))
         if (!mime.startsWith("image/")) return
         MediaScannerConnection.scanFile(appCtx, arrayOf(filePath), arrayOf(mime), null)
     }
+
+    private fun Uri.sharedPath(): String? {
+        if (scheme == "file") return path
+        val id = runCatching {
+            if (pathSegments.size == 2 && DocumentsContract.isTreeUri(this)) DocumentsContract.getTreeDocumentId(this) else DocumentsContract.getDocumentId(this)
+        }.getOrNull() ?: return null
+        return scanPath(id, Environment.getExternalStorageDirectory().absolutePath)
+    }
+
+    internal fun inConfiguredFolder(path: String, vararg folders: String?): Boolean =
+        folders.any { it != null && path.startsWith(it.trimEnd('/') + "/") }
 
     private fun isMediaDocument(authority: String?): Boolean = authority == MediaStore.AUTHORITY || authority == MEDIA_DOCUMENTS
 }

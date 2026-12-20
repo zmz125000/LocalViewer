@@ -8,6 +8,7 @@ import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.backup.musicAlbumKeyTag
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.webdav.WebDavRepository
 import kotlinx.coroutines.flow.first
@@ -117,6 +118,7 @@ object LocalHistory {
             title = title,
             category = HISTORY_FILE_CATEGORY_MUSIC,
             uploader = location,
+            simpleTags = listOf(musicAlbumKeyTag(albumKey)),
         )
     }
 
