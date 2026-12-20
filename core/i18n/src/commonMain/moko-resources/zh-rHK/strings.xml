@@ -523,6 +523,7 @@
     <string name="settings_heavy_decode">重度解碼</string>
     <string name="settings_heavy_decode_summary">同時進行的全尺寸解碼數：%s</string>
     <string name="transfer_server_copy">伺服器端複製</string>
+    <string name="transfer_share_to_upload">透過分享上傳</string>
     <string name="transfer_share_target">上傳</string>
     <string name="transfer_upload">上傳</string>
     <string name="transfer_upload_to">上傳到</string>
@@ -544,7 +545,7 @@
     <string name="transfer_paused">已暫停</string>
     <string name="transfer_upload_stopped_summary">%1$d/%2$d/%3$d/%4$d 個檔案已傳輸。上傳已停止。</string>
     <string name="browse_task_finished_summary">工作已完成：%1$d/%2$d 成功，%3$d 失敗。</string>
-    <string name="transfer_upload_finished_summary">%1$d/%2$d/%3$d/%4$d 檔案上傳已完成。</string>
+    <string name="transfer_upload_finished_summary">%1$d/%2$d/%3$d/%4$d 已上傳至 %5$s。</string>
     <string name="transfer_stopped">已停止</string>
     <string name="transfer_skipped">已略過</string>
     <string name="transfer_show">顯示</string>

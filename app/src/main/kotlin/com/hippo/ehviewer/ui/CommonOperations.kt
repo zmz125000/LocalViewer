@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui
 
 import android.content.Context
 import android.widget.Toast
+import arrow.core.Either.Companion.catch
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
 import com.ehviewer.core.files.delete
@@ -10,6 +11,7 @@ import com.ehviewer.core.files.isDirectory
 import com.ehviewer.core.files.write
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.BaseGalleryInfo
+import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.download.downloadLocation
 import com.hippo.ehviewer.library.BrowseSession
@@ -47,19 +49,22 @@ suspend fun keepNoMediaFileStatus(
     downloadDir: Path? = null,
     mediaScan: Boolean = Settings.mediaScan.value,
 ) {
-    val directories = if (downloadDir != null) {
-        listOf(downloadDir)
-    } else {
-        listOfNotNull(downloadLocation, BrowseSaveAs.configuredConvertDirectory()).distinct()
+    if (downloadDir == null) {
+        val conversion = BrowseSaveAs.configuredConvertDirectory()
+        // A revoked download grant must not prevent updating the conversion folder.
+        catch {
+            val download = downloadLocation
+            if (download != conversion) keepNoMediaFileStatus(download, mediaScan)
+        }.onLeft { logcat("MediaScan", it) }
+        if (conversion != null) keepNoMediaFileStatus(conversion, mediaScan)
+        return
     }
-    for (directory in directories) {
-        if (directory.isDirectory) {
-            lck.withLock {
-                if (mediaScan) {
-                    removeNoMediaFile(directory)
-                } else {
-                    ensureNoMediaFile(directory)
-                }
+    lck.withLock {
+        if (downloadDir.isDirectory) {
+            if (mediaScan) {
+                removeNoMediaFile(downloadDir)
+            } else {
+                ensureNoMediaFile(downloadDir)
             }
         }
     }

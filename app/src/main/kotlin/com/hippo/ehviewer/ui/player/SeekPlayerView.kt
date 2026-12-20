@@ -489,6 +489,12 @@ class SeekPlayerView @JvmOverloads constructor(
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
+    var showLibraryControls = true
+        set(value) {
+            field = value
+            requestLayout()
+        }
+
     private fun layoutControls(playerWidth: Int, playerHeight: Int) {
         val row = findViewById<View>(R.id.video_controls_buttons) ?: return
         val more = findViewById<View>(R.id.video_more) ?: return
@@ -514,8 +520,8 @@ class SeekPlayerView @JvmOverloads constructor(
         button(R.id.video_playback_speed, plan.slots >= 5)
         button(R.id.video_audio_boost, plan.slots >= 6)
         button(R.id.video_hdr, plan.slots >= 6)
-        button(R.id.video_playlist, plan.slots >= 4)
-        button(R.id.video_history, plan.slots >= 5)
+        button(R.id.video_playlist, showLibraryControls && plan.slots >= 4)
+        button(R.id.video_history, showLibraryControls && plan.slots >= 5)
         button(R.id.video_fit, plan.slots >= 6)
         more.visibility = if (plan.slots < 6) VISIBLE else GONE
 

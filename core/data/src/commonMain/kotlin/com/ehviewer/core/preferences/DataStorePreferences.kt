@@ -36,51 +36,63 @@ abstract class DataStorePreferences(protected val dataStore: DataStore<Preferenc
         }
     }
 
+    private val validators = mutableMapOf<String, (Any) -> Boolean>()
+
+    private inline fun <reified T : Any> registerPref(key: Preferences.Key<T>, defaultValue: T): PrefDelegate<T> = PrefDelegate(this, key, defaultValue).also { validators[key.name] = { it is T } }
+
+    private inline fun <reified T : Any> registerPref(key: Preferences.Key<T>, defaultValue: Nothing?): PrefDelegate<T?> = PrefDelegate(this, key, defaultValue).also { validators[key.name] = { it is T } }
+
+    protected fun validateImportedPreferences(values: Preferences) {
+        values.asMap().forEach { (key, value) ->
+            require(validators[key.name]?.invoke(value) != false) { "Invalid type for preference ${key.name}" }
+        }
+    }
+
     protected fun boolPref(
         key: String,
         defaultValue: Boolean,
-    ) = PrefDelegate(this, booleanPreferencesKey(name = key), defaultValue = defaultValue)
+    ) = registerPref(booleanPreferencesKey(name = key), defaultValue)
 
     protected fun intPref(
         key: String,
         defaultValue: Int,
-    ) = PrefDelegate(this, intPreferencesKey(name = key), defaultValue = defaultValue)
+    ) = registerPref(intPreferencesKey(name = key), defaultValue)
 
     protected fun floatPref(
         key: String,
         defaultValue: Float,
-    ) = PrefDelegate(this, floatPreferencesKey(name = key), defaultValue = defaultValue)
+    ) = registerPref(floatPreferencesKey(name = key), defaultValue)
 
     protected fun doublePref(
         key: String,
         defaultValue: Double,
-    ) = PrefDelegate(this, doublePreferencesKey(name = key), defaultValue = defaultValue)
+    ) = registerPref(doublePreferencesKey(name = key), defaultValue)
 
     protected fun longPref(
         key: String,
         defaultValue: Long,
-    ) = PrefDelegate(this, longPreferencesKey(name = key), defaultValue = defaultValue)
+    ) = registerPref(longPreferencesKey(name = key), defaultValue)
 
     protected fun stringPref(
         key: String,
         defaultValue: String,
-    ) = PrefDelegate(this, stringPreferencesKey(name = key), defaultValue = defaultValue)
+    ) = registerPref(stringPreferencesKey(name = key), defaultValue)
 
     protected fun stringOrNullPref(
         key: String,
-    ) = PrefDelegate(this, stringPreferencesKey(name = key), null)
+    ) = registerPref(stringPreferencesKey(name = key), null)
 
     protected fun stringSetPref(
         key: String,
         defaultValue: Set<String> = emptySet(),
-    ) = PrefDelegate(this, stringSetPreferencesKey(name = key), defaultValue = defaultValue)
+    ) = registerPref(stringSetPreferencesKey(name = key), defaultValue)
 
     protected fun stringSetOrNullPref(
         key: String,
-    ) = PrefDelegate(this, stringSetPreferencesKey(name = key), null)
+    ) = registerPref(stringSetPreferencesKey(name = key), null)
 
     protected fun byteArrayPref(
         key: String,
         defaultValue: ByteArray,
-    ) = PrefDelegate(this, byteArrayPreferencesKey(name = key), defaultValue = defaultValue)
+    ) = registerPref(byteArrayPreferencesKey(name = key), defaultValue)
 }

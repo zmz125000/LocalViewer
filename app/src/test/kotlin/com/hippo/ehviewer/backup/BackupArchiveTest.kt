@@ -1,5 +1,12 @@
 package com.hippo.ehviewer.backup
 
+import com.ehviewer.core.data.model.asEntity
+import com.ehviewer.core.model.BaseGalleryInfo
+import com.hippo.ehviewer.library.HistoryThumbKey
+import com.hippo.ehviewer.library.LocalHistory
+import com.hippo.ehviewer.library.LocalHistoryTarget
+import com.hippo.ehviewer.library.SMB_FILE_TOKEN
+import com.hippo.ehviewer.library.stableGalleryId
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -7,10 +14,37 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackupArchiveTest {
+    @Test
+    fun remapsNetworkHistoryAndItsThumbnailToTheRestoredSource() {
+        val row = BaseGalleryInfo(
+            gid = stableGalleryId(1, "smbf:video.mkv"),
+            token = SMB_FILE_TOKEN,
+            title = "Video",
+            uploader = "1\u0000video.mkv",
+            thumbKey = HistoryThumbKey.videoSmb(1, "video.mkv"),
+        ).asEntity()
+        assertFalse(HistorySourceMap(emptyMap(), emptyMap(), mapOf(1L to 12L)).remap(row))
+        assertTrue(HistorySourceMap(emptyMap(), mapOf(1L to 7L), emptyMap()).remap(row))
+        assertEquals(LocalHistoryTarget.SmbFile(7, "video.mkv"), LocalHistory.parse(row))
+        assertEquals(stableGalleryId(7, "smbf:video.mkv"), row.gid)
+        assertEquals(HistoryThumbKey.videoSmb(7, "video.mkv"), row.thumbKey)
+    }
+
+    @Test
+    fun keepsRemappedMusicIdentityWithCommasInAlbumTags() {
+        val key = "album:Live, Volume II\u0000Artist"
+        val row = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(1, "Artist/track.flac"), "Live", key).asEntity()
+        val expected = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(2, "Artist/track.flac"), "Live", key)
+        assertTrue(HistorySourceMap(emptyMap(), emptyMap(), mapOf(1L to 2L)).remap(row))
+        assertEquals(expected.gid, row.gid)
+    }
+
     @Test
     fun easyTierCanBeSelectedAlone() = runBlocking {
         val dir = Files.createTempDirectory("lv-parts").toFile()

@@ -17,6 +17,9 @@ interface WebDavSourceDao {
     @Query("SELECT * FROM WEBDAV_SOURCES WHERE ALIST_STORAGE_ID IS NULL ORDER BY DISPLAY_NAME COLLATE NOCASE ASC")
     suspend fun list(): List<WebDavSourceEntity>
 
+    @Query("SELECT * FROM WEBDAV_SOURCES WHERE ALIST_STORAGE_ID IS NOT NULL")
+    suspend fun listCloudSources(): List<WebDavSourceEntity>
+
     @Query("SELECT * FROM WEBDAV_SOURCES WHERE ID = :id")
     suspend fun load(id: Long): WebDavSourceEntity?
 

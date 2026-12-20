@@ -90,6 +90,7 @@ object Settings : DataStorePreferences(null) {
     }
 
     internal suspend fun restorePreferences(values: Preferences) {
+        validateImportedPreferences(values)
         dataStore.edit { prefs ->
             values.asMap().forEach { (key, value) ->
                 if (key.name !in deviceOnly) {
@@ -210,7 +211,7 @@ object Settings : DataStorePreferences(null) {
      * When false: tap → external; long-press → Media3.
      * Settings → General.
      */
-    val useMedia3Player = boolPref("use_media3_player", true)
+    val useMedia3Player = boolPref("use_media3_player_v2", true)
     val media3KeepScreenOnMode = intPref("media3_keep_screen_on_mode", KeepScreenOnMode.ON.prefValue)
     val media3HoldSpeedPercent = intPref("media3_hold_speed_percent", 200)
     internal val media3AutoDeinterlace = boolPref("media3_auto_deinterlace", false)

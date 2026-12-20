@@ -549,7 +549,7 @@ object BrowseSaveAs {
         sendShareUri(ctx, uri, displayName, shareMime(displayName))
     }
 
-    private fun sendShareUri(ctx: Context, uri: Uri, displayName: String, mime: String) {
+    internal fun sendShareUri(ctx: Context, uri: Uri, displayName: String, mime: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
