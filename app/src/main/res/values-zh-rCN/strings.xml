@@ -203,6 +203,7 @@
     <string name="backup_restore_notice">请仅导入自己创建且可信的备份。粘贴密钥后即可选择要恢复的项目。</string>
     <string name="backup_select">请选择要导入的项目。所选设置和凭据将覆盖此设备上的对应数据。</string>
     <string name="backup_openlist_warning">请勿将 OpenList 数据复制到另一台设备上同时使用。两台设备同时使用相同的登录凭据可能导致云盘账号被封禁。迁移前请先停止旧设备上的 OpenList。</string>
+    <string name="backup_history_skipped">因无法匹配来源而跳过的历史记录：%1$d 条</string>
     <string name="backup_partial">已导入 %1$d 项。请重启应用以使更改生效。以下项目导入失败。</string>
     <string name="backup_cloud_incompatible">请使用 OpenList 版恢复 OpenList 数据库。</string>
     <string name="backup_cloud_exists">云存储数据库已存在。请在全新安装应用后、首次启用云存储前恢复备份。</string>

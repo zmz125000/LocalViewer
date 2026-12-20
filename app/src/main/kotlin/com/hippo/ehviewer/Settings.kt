@@ -90,6 +90,7 @@ object Settings : DataStorePreferences(null) {
     }
 
     internal suspend fun restorePreferences(values: Preferences) {
+        validateImportedPreferences(values)
         dataStore.edit { prefs ->
             values.asMap().forEach { (key, value) ->
                 if (key.name !in deviceOnly) {

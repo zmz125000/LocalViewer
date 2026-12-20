@@ -233,6 +233,7 @@ internal fun rememberBackupImport(): () -> Unit {
                                     add(context.backupLabel(item) + "\n" + context.backupError(error))
                                 }
                             }
+                            if (result.skippedHistory > 0) add(context.getString(R.string.backup_history_skipped, result.skippedHistory))
                         }.joinToString("\n\n")
                     }
                 }) { Text(stringResource(android.R.string.ok)) }

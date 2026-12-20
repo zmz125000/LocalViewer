@@ -205,6 +205,7 @@
     <string name="backup_restore_notice">Only import your own trusted backup. Paste the key to choose what to restore.</string>
     <string name="backup_select">Choose what to import. Selected settings and credentials will replace matching data on this device.</string>
     <string name="backup_openlist_warning">Do not copy OpenList to another device for simultaneous use. Using the same credentials on both devices can get your cloud account banned. Stop OpenList on the old device before migrating.</string>
+    <string name="backup_history_skipped">History records skipped because their sources could not be matched: %1$d</string>
     <string name="backup_partial">Imported %1$d categories. Restart the app to apply changes. The following items failed.</string>
     <string name="backup_cloud_incompatible">Use an OpenList build to restore an OpenList database.</string>
     <string name="backup_cloud_exists">A cloud database already exists. Restore to a fresh installation before starting cloud storage.</string>
