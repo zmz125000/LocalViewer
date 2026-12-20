@@ -19,7 +19,6 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.library.VideoThumbnail
 import com.hippo.ehviewer.library.VideoThumbnailSource
 import com.hippo.ehviewer.ui.player.InternalVideoSource
-import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,11 +29,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class VideoMediaControl(val label: Int) {
-    OFF(com.ehviewer.core.i18n.R.string.pref_keep_screen_on_off),
-    CONTROLS(R.string.video_playback_controls),
-    AUTO(R.string.video_cover_auto),
-    ALWAYS(R.string.video_cover_always),
+internal enum class VideoMediaControl(val label: Int, val pref: Int, val privacy: Boolean = false, val artwork: Boolean = false) {
+    OFF(com.ehviewer.core.i18n.R.string.pref_keep_screen_on_off, 0),
+    CONTROLS_PRIVACY(R.string.video_playback_controls_privacy, 4, privacy = true),
+    CONTROLS_ALWAYS(R.string.video_playback_controls_always, 1),
+    COVER_PRIVACY(R.string.video_cover_privacy, 2, privacy = true, artwork = true),
+    COVER_ALWAYS(R.string.video_cover_always, 3, artwork = true),
 }
 
 /** The activity owns playback. Binding keeps the process foreground while the display sleeps. */
@@ -147,23 +147,10 @@ class ScreenOffPlaybackService : Service() {
                 }
                 active.value = true
             }
-            if (control == VideoMediaControl.AUTO || control == VideoMediaControl.ALWAYS) {
+            if (control.artwork) {
                 val item = exo.currentMediaItem
                 val name = source?.displayName ?: item?.mediaMetadata?.title?.toString()
                 lookup = scope.launch {
-                    // Never publish identifying metadata before the privacy check completes.
-                    if (control == VideoMediaControl.AUTO && !withContext(Dispatchers.IO) {
-                            try {
-                                source != null && !source.isHiddenForFrameGrab()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                false
-                            }
-                        }
-                    ) {
-                        return@launch
-                    }
                     title = name
                     publish()
                     if (source == null) return@launch

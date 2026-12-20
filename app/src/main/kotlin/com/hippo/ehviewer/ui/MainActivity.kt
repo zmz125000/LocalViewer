@@ -168,6 +168,7 @@ import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.UsbDriveHost
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.isUploadShare
+import com.hippo.ehviewer.ui.main.shareToUpload
 import com.hippo.ehviewer.ui.main.sharedUploadFiles
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.LocalOpenMusicFolder
@@ -194,7 +195,6 @@ import com.hippo.ehviewer.ui.tools.awaitInputText
 import com.hippo.ehviewer.updater.AppUpdater
 import com.hippo.ehviewer.util.AppConfig
 import com.hippo.ehviewer.util.addTextToClipboard
-import com.hippo.ehviewer.util.displayName
 import com.hippo.ehviewer.util.displayString
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.util.findActivityOrNull
@@ -520,7 +520,7 @@ private fun MainNavDestinationIcon(
     )
 }
 
-class MainActivity : AppCompatActivity() {
+open class MainActivity : AppCompatActivity() {
     // Reader destinations overlap during animated gallery switches.
     internal val readerSessions = mutableStateListOf<Any>()
 
@@ -541,7 +541,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        musicPlayer.videoChanged(OpenFileExternally, false)
+        if (this !is OpenMediaActivity) musicPlayer.videoChanged(OpenFileExternally, false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -557,6 +557,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { !initialized }
         super.onCreate(savedInstanceState)
+        if (this is OpenMediaActivity) {
+            openExternalMedia()
+            return
+        }
         currentRef = WeakReference(this)
         musicPlayer.restoreIfOpen()
         // Manifest colorMode=wideColorGamut makes the surface capable of WCG; start in DEFAULT
@@ -601,6 +605,7 @@ class MainActivity : AppCompatActivity() {
                 openPendingReader()
                 intentFlow.collect { intent ->
                     if (intent.isUploadShare()) {
+                        if (!shareToUpload) return@collect
                         try {
                             val files = withIOContext { sharedUploadFiles(this@MainActivity, intent) }
                             if (files.isEmpty()) {
@@ -616,43 +621,32 @@ class MainActivity : AppCompatActivity() {
                         }
                         return@collect
                     }
+                    if ((intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_SEND) && !externalOpen) return@collect
                     when (intent.action) {
                         FolderHomeShortcut.ACTION -> openFolderShortcut(navigator, intent, snackbarState)
                         PendingReaderOpen.ACTION -> openPendingReader()
-                        Intent.ACTION_VIEW -> with(navigator) {
-                            val uri = intent.data ?: return@collect
+                        Intent.ACTION_VIEW, Intent.ACTION_SEND -> with(navigator) {
+                            val uri = if (intent.action == Intent.ACTION_SEND) {
+                                intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
+                            } else {
+                                intent.data
+                            } ?: return@collect
                             if (uri.scheme != SCHEME_FILE && uri.scheme != SCHEME_CONTENT) {
                                 snackbarState.showSnackbar(cannotParse)
                                 return@collect
                             }
-                            val path = uri.toOkioPath()
-                            val (name, image) = withIOContext {
-                                val name = path.displayName
-                                val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
-                                name to isExternalImageIntent(name, uri.lastPathSegment, mime)
-                            }
-                            if (image) {
-                                when (val target = withIOContext { resolveExternalImageTarget(this@MainActivity, uri, name) }) {
-                                    is ExternalImageTarget.FolderGallery -> navToLocalFolderReader(
-                                        path = target.dirPath,
-                                        page = target.startPage,
-                                        imageNames = target.imageNames,
-                                    )
-                                    is ExternalImageTarget.LargeImageList -> {
-                                        com.hippo.ehviewer.library.ReaderImageList.set(target.paths)
-                                        navToLocalImageListReader(page = target.startPage, title = target.title)
-                                    }
-                                    is ExternalImageTarget.SingleImage -> navToLocalImageReader(target.path, target.title)
-                                }
+                            val (_, kind) = resolveExternalMedia(uri, intent.type)
+                            if (kind == ExternalKind.Document) {
+                                navToReader(uri.toOkioPath().toString())
                             } else {
-                                navToReader(path.toString())
-                            }
-                        }
-                        Intent.ACTION_SEND -> {
-                            // Local viewer: only open shared files/archives if content URI present
-                            val uri = intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
-                            if (uri != null) {
-                                with(navigator) { navToReader(uri.toString()) }
+                                val target = if (kind == ExternalKind.Video) OpenVideoActivity::class.java else OpenMediaActivity::class.java
+                                startActivity(
+                                    Intent(this@MainActivity, target)
+                                        .setAction(Intent.ACTION_VIEW)
+                                        .setDataAndType(uri, kind.mime)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                )
+                                if (intent === this@MainActivity.intent) finish()
                             }
                         }
                     }

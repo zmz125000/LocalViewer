@@ -1499,6 +1499,7 @@
     <string name="pref_slideshow_pixels_per_second">%1$d</string>
     <string name="slideshow_info_iso">%1$d</string>
     <string name="transfer_server_copy">Server copy</string>
+    <string name="transfer_share_to_upload">Share to upload</string>
     <string name="transfer_share_target">Upload</string>
     <string name="transfer_upload">Upload</string>
     <string name="transfer_upload_to">Upload to</string>
@@ -1520,7 +1521,7 @@
     <string name="transfer_paused">Paused</string>
     <string name="transfer_upload_stopped_summary">%1$d/%2$d/%3$d/%4$d files transferred. Upload stopped.</string>
     <string name="browse_task_finished_summary">Tasks finished: %1$d/%2$d succeeded, %3$d failed.</string>
-    <string name="transfer_upload_finished_summary">%1$d/%2$d/%3$d/%4$d File upload finished.</string>
+    <string name="transfer_upload_finished_summary">%1$d/%2$d/%3$d/%4$d Upload to %5$s finished.</string>
     <string name="transfer_stopped">Stopped</string>
     <string name="transfer_skipped">Skipped</string>
     <string name="transfer_show">Show</string>
