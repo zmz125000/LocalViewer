@@ -449,14 +449,17 @@ object EhDB {
                             "AND GID NOT IN (SELECT GID FROM LOCAL_FAVORITES) AND GID NOT IN (SELECT GID FROM DOWNLOADS)",
                     )
                 }
-                // Scanned galleries normally keep only a derived ID. Save their source identity in the snapshot.
-                for (batch in copy.galleryDao().list().filter { it.token == LOCAL_GALLERY_TOKEN }.chunked(500)) {
-                    val locations = LocalLibrary.loadGalleriesByIds(batch.map { it.gid }).associateBy { it.id }
-                    val withLocations = batch.filter { row ->
-                        locations[row.gid]?.let { row.saveBackupLocation(it) } != null
-                    }
-                    copy.galleryDao().update(withLocations)
+            }
+            // Resolve source IDs with no writer connection held on the snapshot. Room DAO
+            // calls can acquire their own connections, and the library is a separate database.
+            for (batch in copy.galleryDao().list().filter { it.token == LOCAL_GALLERY_TOKEN }.chunked(500)) {
+                val locations = LocalLibrary.loadGalleriesByIds(batch.map { it.gid }).associateBy { it.id }
+                val withLocations = batch.filter { row ->
+                    locations[row.gid]?.let { row.saveBackupLocation(it) } != null
                 }
+                if (withLocations.isNotEmpty()) copy.galleryDao().update(withLocations)
+            }
+            copy.useWriterConnection { connection ->
                 // A fresh file also excludes deleted records in free pages and the WAL.
                 connection.execSQL("VACUUM INTO '${file.absolutePath.replace("'", "''")}'")
             }

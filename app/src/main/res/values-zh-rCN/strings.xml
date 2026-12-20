@@ -208,6 +208,7 @@
     <string name="backup_cloud_incompatible">请使用 OpenList 版恢复 OpenList 数据库。</string>
     <string name="backup_cloud_exists">云存储数据库已存在。请在全新安装应用后、首次启用云存储前恢复备份。</string>
     <string name="backup_source_conflict">已保存的数据源 ID 指向其他位置。请在全新安装的应用中恢复数据源。</string>
+    <string name="backup_history_export_failed">无法准备要导出的历史记录、收藏和阅读进度。</string>
     <string name="backup_failed">备份操作失败。请检查文件、密钥和可用存储空间。</string>
     <string name="backup_done">导入完成。请重启应用。你可能需要重新授予本地文件夹的访问权限。</string>
 </resources>

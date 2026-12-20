@@ -208,6 +208,7 @@
     <string name="backup_cloud_incompatible">OpenList のデータベースを復元するには OpenList 版を使用してください。</string>
     <string name="backup_cloud_exists">クラウドのデータベースがすでに存在します。新規インストール後、クラウドストレージの利用を開始する前に復元してください。</string>
     <string name="backup_source_conflict">保存済みの接続先 ID が別の場所に割り当てられています。新規インストールしたアプリで接続先を復元してください。</string>
+    <string name="backup_history_export_failed">履歴、お気に入り、読書の進捗をエクスポート用に準備できませんでした。</string>
     <string name="backup_failed">バックアップの処理に失敗しました。ファイル、キー、空き容量を確認してください。</string>
     <string name="backup_done">インポートが完了しました。アプリを再起動してください。端末内のフォルダへのアクセスを再度許可する必要がある場合があります。</string>
 </resources>
