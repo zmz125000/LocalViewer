@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ehviewer.core.i18n.R as Strings
@@ -65,6 +66,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -248,6 +250,7 @@ internal fun BackupPreferences() {
     val context = LocalContext.current
     val dialogs = LocalGlobalDialogState.current
     var shareHttp by rememberSaveable { mutableStateOf(false) }
+    var shareDirect by rememberSaveable { mutableStateOf(false) }
     var qr by rememberInVM { mutableStateOf<HttpShareItem?>(null) }
     val runTask = rememberBackupTask()
     val restore = rememberBackupImport()
@@ -290,9 +293,21 @@ internal fun BackupPreferences() {
                     Text(stringResource(R.string.backup_warning))
                     BackupItems(available, selected) { selected = it }
                     ListItem(
-                        modifier = Modifier.fillMaxWidth().toggleable(shareHttp, role = Role.Switch) { shareHttp = it },
+                        modifier = Modifier.fillMaxWidth().toggleable(shareHttp, role = Role.Switch) {
+                            shareHttp = it
+                            if (it) shareDirect = false
+                        },
                         headlineContent = { Text(stringResource(Strings.string.browse_share_via_http)) },
                         trailingContent = { Switch(shareHttp, onCheckedChange = null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    ListItem(
+                        modifier = Modifier.fillMaxWidth().toggleable(shareDirect, role = Role.Switch) {
+                            shareDirect = it
+                            if (it) shareHttp = false
+                        },
+                        headlineContent = { Text(stringResource(R.string.backup_share_direct)) },
+                        trailingContent = { Switch(shareDirect, onCheckedChange = null) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
@@ -301,24 +316,36 @@ internal fun BackupPreferences() {
                 TextButton(enabled = selected.isNotEmpty(), onClick = {
                     choosing = false
                     val name = "LocalViewer-" + ReadableTime.getFilenamableTime() + ".lvbackup"
-                    if (shareHttp) {
+                    val viaHttp = shareHttp
+                    if (viaHttp || shareDirect) {
+                        val parts = selected
                         runTask {
                             val file = withContext(Dispatchers.IO) {
                                 File.createTempFile("backup-", ".lvbackup", context.cacheDir)
                             }
                             try {
-                                val secret = PortableBackup.export(Uri.fromFile(file), selected)
-                                val share = HttpShare.startLocalFile(context, file.absolutePath, name, BACKUP_MIME)
-                                // The link stays active after the QR dialog closes, including after token rotation.
-                                ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
-                                    HttpShare.items.first { items -> items.none { it.dirKey == share.dirKey } }
-                                    file.delete()
+                                val secret = PortableBackup.export(Uri.fromFile(file), parts)
+                                val cleanupScope = ProcessLifecycleOwner.get().lifecycleScope
+                                if (viaHttp) {
+                                    val share = HttpShare.startLocalFile(context, file.absolutePath, name, BACKUP_MIME)
+                                    // The link stays active after the QR dialog closes, including after token rotation.
+                                    cleanupScope.launch(Dispatchers.IO) {
+                                        HttpShare.items.first { items -> items.none { it.dirKey == share.dirKey } }
+                                        file.delete()
+                                    }
+                                    qr = share
+                                } else {
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file, name)
+                                    BrowseSaveAs.sendShareUri(context, uri, name, BACKUP_MIME)
+                                    cleanupScope.launch(Dispatchers.IO) {
+                                        delay(10 * 60 * 1000L)
+                                        file.delete()
+                                    }
                                 }
-                                qr = share
                                 key = secret
                             } catch (e: Exception) {
                                 file.delete()
-                                if (e is CancellationException) throw e
+                                if (e is CancellationException || !viaHttp) throw e
                                 return@runTask context.getString(Strings.string.browse_http_share_failed) + " " + e.message.orEmpty()
                             }
                             null

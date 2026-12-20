@@ -161,6 +161,7 @@
     <string name="reset_menu_settings">重設設定</string>
     <string name="reset_menu_settings_confirm">要將此選單中的設定還原為預設值嗎？</string>
     <string name="backup_export_summary">選擇要加密備份的項目</string>
+    <string name="backup_share_direct">直接分享</string>
     <string name="backup_import_summary">使用備份密鑰還原加密備份</string>
     <string name="backup_warning">資料來源包含已儲存的密碼。外掛程式資料可能包含存取權杖和網絡密鑰。請將密鑰與備份分開保管。</string>
     <string name="backup_sources">資料來源和密碼</string>

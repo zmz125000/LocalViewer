@@ -192,6 +192,7 @@
     <string name="reset_menu_settings">Reset settings</string>
     <string name="reset_menu_settings_confirm">Restore the settings in this menu to their defaults?</string>
     <string name="backup_export_summary">Choose what to include in an encrypted backup</string>
+    <string name="backup_share_direct">Direct share</string>
     <string name="backup_import_summary">Restore an encrypted backup with its key</string>
     <string name="backup_warning">Sources include saved passwords. Plugin data may include access tokens and network secrets. Keep your backup key separate.</string>
     <string name="backup_sources">Sources and passwords</string>

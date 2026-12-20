@@ -190,6 +190,7 @@
     <string name="reset_menu_settings">設定をリセット</string>
     <string name="reset_menu_settings_confirm">このメニューの設定を初期値に戻しますか？</string>
     <string name="backup_export_summary">暗号化バックアップに含める項目を選択します</string>
+    <string name="backup_share_direct">直接共有</string>
     <string name="backup_import_summary">バックアップキーを使って暗号化バックアップを復元します</string>
     <string name="backup_warning">接続先には保存済みのパスワードが含まれます。プラグインのデータにはアクセストークンやネットワークの秘密鍵が含まれる場合があります。キーはバックアップとは別に保管してください。</string>
     <string name="backup_sources">接続先とパスワード</string>
