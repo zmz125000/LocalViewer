@@ -1282,6 +1282,7 @@
     <string name="pref_slideshow_next_gallery">次のギャラリー</string>
     <string name="slideshow_info_iso">%1$d</string>
     <string name="transfer_server_copy">サーバー側コピー</string>
+    <string name="transfer_share_to_upload">共有からアップロード</string>
     <string name="transfer_share_target">アップロード</string>
     <string name="transfer_upload">アップロード</string>
     <string name="transfer_upload_to">アップロード先</string>
@@ -1303,7 +1304,7 @@
     <string name="transfer_paused">一時停止中</string>
     <string name="transfer_upload_stopped_summary">%1$d/%2$d/%3$d/%4$d ファイル転送済み。アップロードを停止しました。</string>
     <string name="browse_task_finished_summary">タスク完了：%1$d/%2$d 件成功、%3$d 件失敗。</string>
-    <string name="transfer_upload_finished_summary">%1$d/%2$d/%3$d/%4$d ファイルのアップロードが完了しました。</string>
+    <string name="transfer_upload_finished_summary">%1$d/%2$d/%3$d/%4$d %5$s へのアップロードが完了しました。</string>
     <string name="transfer_stopped">停止済み</string>
     <string name="transfer_skipped">スキップ済み</string>
     <string name="transfer_show">表示</string>

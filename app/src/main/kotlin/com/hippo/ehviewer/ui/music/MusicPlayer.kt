@@ -140,6 +140,7 @@ internal data class MusicOutputs(val preferred: MusicOutput, val fallback: Music
 internal class MusicPlayer(
     private val context: Application,
     initial: Snapshot = runBlocking { Settings.snapshot() },
+    val externalOpen: Boolean = false,
 ) {
     private val scope = kotlinx.coroutines.MainScope()
     var bounds = androidx.compose.ui.geometry.Rect.Zero
@@ -163,7 +164,7 @@ internal class MusicPlayer(
     private fun saveSession(show: Boolean, cleared: Boolean) {
         restoreVisible = show
         queueCleared = cleared
-        Settings.saveMusicSession(show, cleared)
+        if (!externalOpen) Settings.saveMusicSession(show, cleared)
     }
 
     fun restoreIfOpen() {
@@ -670,7 +671,7 @@ internal class MusicPlayer(
         if (autoplay) ensureService()
         failure = null
         opening = scope.launch {
-            val saved = if (resumeProgress) {
+            val saved = if (!externalOpen && resumeProgress) {
                 withContext(Dispatchers.IO) {
                     runCatching { MusicHistory.load(track.albumInfo().gid) }.getOrNull()
                 }
@@ -711,6 +712,7 @@ internal class MusicPlayer(
     }
 
     private fun recordPlayback(player: ExoPlayer, track: MusicTrack, transition: Boolean = false) {
+        if (externalOpen) return
         progressJob = scope.launch {
             // A continuous AudioTrack may not emit another audio-position-advancing event.
             if (transition) {
@@ -923,7 +925,7 @@ internal class MusicPlayer(
     val keepMusicControlsDuringVideo get() = serviceStarted && !pauseForVideo
 
     private fun ensureService() {
-        if (serviceStarted) return
+        if (externalOpen || serviceStarted) return
         MusicPlaybackService.start(context)
         serviceStarted = true
     }
@@ -969,7 +971,7 @@ internal class MusicPlayer(
 
     private fun advanceAfterEnd(player: ExoPlayer) {
         fun finished() = engine === player && !pausing && player.playWhenReady && player.playbackState == Player.STATE_ENDED
-        if (!finished()) return
+        if (externalOpen || !finished()) return
         if (index < queue.lastIndex) {
             startPlayer(index + 1, 0L, true)
             return
@@ -1374,7 +1376,7 @@ internal class MusicPlayer(
         queue = emptyList()
         index = 0
         failure = null
-        context.stopService(android.content.Intent(context, MusicPlaybackService::class.java))
+        if (!externalOpen) context.stopService(android.content.Intent(context, MusicPlaybackService::class.java))
     }
 
     fun close(dismiss: Boolean = true) {

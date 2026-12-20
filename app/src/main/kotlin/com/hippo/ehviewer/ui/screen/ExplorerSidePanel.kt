@@ -53,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
@@ -62,11 +63,14 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -164,6 +168,7 @@ import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.rememberUploadLocalDestinationPicker
+import com.hippo.ehviewer.ui.main.shareToUpload
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.LocalOpenMusicFolder
 import com.hippo.ehviewer.ui.music.MiniPlayer
@@ -729,7 +734,32 @@ private fun ExplorerPanel(
                 },
                 tint = if (music.visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!choosingUpload) {
+            if (choosingUpload) {
+                val context = LocalContext.current
+                var options by remember { mutableStateOf(false) }
+                Box {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.browse_item_more),
+                        modifier = Modifier.padding(8.dp).size(headerIconSize).clickable(
+                            interactionSource = null,
+                            indication = null,
+                        ) { options = true },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
+                        val enabled = remember(options) { context.shareToUpload }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.transfer_share_to_upload)) },
+                            trailingIcon = { if (enabled) Icon(Icons.Default.Check, null) },
+                            onClick = {
+                                context.shareToUpload = !enabled
+                                options = false
+                            },
+                        )
+                    }
+                }
+            } else {
                 Icon(
                     Icons.Default.Palette,
                     contentDescription = stringResource(R.string.theme_selector),

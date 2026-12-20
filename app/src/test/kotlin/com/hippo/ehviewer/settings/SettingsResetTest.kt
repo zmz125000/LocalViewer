@@ -2,17 +2,22 @@ package com.hippo.ehviewer.settings
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferencesFileSerializer
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.ehviewer.core.preferences.DataStorePreferences
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.FolderModePersist
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +33,33 @@ class SettingsResetTest {
         val seconds = intPref("seconds", 5)
         val location = stringOrNullPref("location")
         val browseLayouts = stringSetPref("browse_layouts")
+        val useMedia3Player = boolPref("use_media3_player_v2", true)
+
+        fun validateImport(values: Preferences) = validateImportedPreferences(values)
+    }
+
+    @Test
+    fun newerPreferenceKeySurvivesSerializationAndLeavesCurrentDefaultUsable() = runBlocking {
+        val newerKey = booleanPreferencesKey("use_media3_player_v3")
+        val output = ByteArrayOutputStream()
+        PreferencesFileSerializer.writeTo(preferencesOf(newerKey to false), output)
+        val store = MemoryStore()
+        store.updateData { PreferencesFileSerializer.readFrom(output.toByteArray().inputStream()) }
+        val settings = TestSettings(store)
+
+        settings.validateImport(store.data.value)
+        assertTrue(settings.useMedia3Player.valueFlow().first())
+        settings.withMutableSnapshot { it[settings.useMedia3Player] = false }
+        assertFalse(settings.useMedia3Player.valueFlow().first())
+        assertEquals(false, store.data.value[newerKey])
+    }
+
+    @Test
+    fun rejectsWrongTypesForKnownSettings() {
+        val settings = TestSettings(MemoryStore())
+        assertThrows(IllegalArgumentException::class.java) {
+            settings.validateImport(preferencesOf(stringPreferencesKey("use_media3_player_v2") to "false"))
+        }
     }
 
     @Test

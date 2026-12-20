@@ -154,7 +154,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         lastQueue = queue
         lastIndex = index
     }
-    BackHandler(enabled = expanded && !docked) { player.expanded = false }
+    BackHandler(enabled = !player.externalOpen && expanded && !docked) { player.expanded = false }
     var shelf by remember(player) { mutableStateOf(false) }
     LaunchedEffect(expanded) { if (!expanded) shelf = false }
     val musicTap = Modifier.clickable(interactionSource = null, indication = null) {
@@ -171,7 +171,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val historyListState = rememberLazyListState()
     val historyGridState = rememberLazyGridState()
     val historyLimit = remember { MutableStateFlow(MusicHistory.PAGE_SIZE) }
-    val historyPage by remember { MusicHistory.albumPages(historyLimit) }.collectAsState(initial = null)
+    val historyPage = if (player.externalOpen) null else remember { MusicHistory.albumPages(historyLimit) }.collectAsState(initial = null).value
     val albums = historyPage?.rows
     val useHistoryGrid by Settings.musicHistoryGrid.collectAsState()
     historyPage?.takeIf { it.hasMore }?.let { page ->
@@ -278,8 +278,8 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
         scope.launch {
             try {
                 animate(drag, target, animationSpec = tween(200)) { value, _ -> drag = value }
-                if (target < 0f) player.close()
-                if (target > 0f) {
+                if (target < 0f || (player.externalOpen && target > 0f)) player.close()
+                if (!player.externalOpen && target > 0f) {
                     player.swipeDock()
                     if (!player.docked) panel.close()
                 }
@@ -312,6 +312,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                 }
             }
             .pointerInput(player) {
+                if (player.externalOpen) return@pointerInput
                 var distance = 0f
                 detectVerticalDragGestures(
                     onDragStart = { distance = 0f },
@@ -345,6 +346,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)) {
             if (track == null) {
+                if (player.externalOpen) return@Column
                 if (player.loadingAlbum || (expanded && !shelf && player.showAlbums && albums == null)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
@@ -404,7 +406,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Modifier.size(48.dp).clip(CircleShape).combinedClickable(
                             role = androidx.compose.ui.semantics.Role.Button,
                             onLongClickLabel = stringResource(R.string.music_clear_playlist),
-                            onLongClick = player::clearPlaylist,
+                            onLongClick = if (player.externalOpen) null else player::clearPlaylist,
                             onClick = {
                                 playing = !playing
                                 if (playing) player.resume() else player.pause()
@@ -450,6 +452,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         Text(DateUtils.formatElapsedTime((seek?.toLong() ?: position) / 1000), style = MaterialTheme.typography.bodySmall)
                         Text(DateUtils.formatElapsedTime(duration / 1000), style = MaterialTheme.typography.bodySmall)
                     }
+                    if (player.externalOpen) return@Column
                     AnimatedContent(
                         targetState = if (shelf) {
                             PlayerList.Music
@@ -518,6 +521,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                     }
                 }
             }
+            if (player.externalOpen) return@Column
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 AlbumButton(player, shelf, hasHistory) { shelf = false }
                 SkipTrackButton(player, forward = false)

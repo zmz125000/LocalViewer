@@ -1,10 +1,20 @@
 package com.hippo.ehviewer.library
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaStorePublishTest {
+    @Test
+    fun onlyConfiguredFoldersAndTheirDescendantsMatch() {
+        assertTrue(MediaStorePublish.inConfiguredFolder("/downloads/a.jpg", "/downloads", "/downloads"))
+        assertTrue(MediaStorePublish.inConfiguredFolder("/converted/sub/a.jpg", null, "/converted/"))
+        assertFalse(MediaStorePublish.inConfiguredFolder("/downloads-old/a.jpg", "/downloads", "/converted"))
+        assertFalse(MediaStorePublish.inConfiguredFolder("/other/a.jpg", null, null))
+    }
+
     @Test
     fun primaryAndVolumeIdsBecomeScanPaths() {
         assertEquals(

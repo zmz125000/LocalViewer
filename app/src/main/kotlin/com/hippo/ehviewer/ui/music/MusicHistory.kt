@@ -5,6 +5,7 @@ import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.backup.RESTORED_MUSIC_ALBUM
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
 import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.HistoryPage
@@ -86,6 +87,7 @@ private fun MusicTrack.albumInfo(tags: MusicTags): BaseGalleryInfo {
     fun BaseGalleryInfo.withArtwork() = apply {
         thumbKey = artwork
         simpleTags = buildList {
+            addAll(simpleTags.orEmpty())
             if (preferEmbedded) add(EMBEDDED_ART)
             if (playlist?.multiFileCue == true) add(MULTI_FILE_CUE)
         }.takeIf { it.isNotEmpty() }
@@ -293,7 +295,7 @@ internal object MusicHistory {
             if (song === songs.getOrNull(recorded) && anchor != null) anchor else read(song)
         }
         // The saved file identifies the group. Only search other groups if it moved.
-        val selected = if (anchor != null && songs[recorded].albumInfo(anchor).gid == info.gid) {
+        val selected = if (anchor != null && (songs[recorded].albumInfo(anchor).gid == info.gid || RESTORED_MUSIC_ALBUM in info.simpleTags.orEmpty())) {
             recorded
         } else {
             songs.indices.firstOrNull { i ->

@@ -66,9 +66,23 @@ internal class KeystoreSecretStore(
     }
 
     // The restored database cannot be opened without this key after a process restart.
-    fun restoreKey(sourceId: Long, key: String) = keystoreIo {
-        check(prefs.edit().putString(keyPrefix + sourceId, encrypt(key)).commit())
+    fun restoreKey(sourceId: Long, key: String): () -> Unit = keystoreIo {
+        val entry = keyPrefix + sourceId
+        val previous = prefs.getString(entry, null)
+        val rollback: () -> Unit = {
+            val edit = prefs.edit()
+            if (previous == null) edit.remove(entry) else edit.putString(entry, previous)
+            plainCache.remove(sourceId)
+            check(edit.commit())
+        }
+        val encrypted = encrypt(key)
+        if (!prefs.edit().putString(entry, encrypted).commit()) {
+            val failure = IllegalStateException("Could not store cloud key")
+            runCatching(rollback).onFailure(failure::addSuppressed)
+            throw failure
+        }
         plainCache[sourceId] = key
+        rollback
     }
 
     fun set(sourceId: Long, password: String) = keystoreIo {

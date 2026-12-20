@@ -17,6 +17,14 @@ import org.junit.Test
 
 class UploadTransfersTest {
     @Test
+    fun `upload toast uses destination folder or root label`() {
+        assertEquals("My Photos", uploadFolderName("content:/provider/tree/primary%3APictures/document/primary%3APictures%2FMy%20Photos", "Device"))
+        assertEquals("A+B", uploadFolderName("share/A+B/", "Server"))
+        assertEquals("Music", uploadFolderName("share\\Music", "Server"))
+        assertEquals("Server", uploadFolderName("/", "Server"))
+    }
+
+    @Test
     fun `delete progress counts whole folders as individual items`() {
         val state = UploadState(
             deleting = true,

@@ -93,7 +93,7 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
             val conversionLocation = Settings.imageConversionLocation.asMutableState()
             val askWhereToSave = Settings.browseAskWhereToSave.asMutableState()
             val askForSaveDestination = Settings.askWhereToSave.asMutableState()
-            fun saveDirectory(selectedUri: Uri, previous: Uri?, save: (Path) -> Unit) {
+            fun saveDirectory(selectedUri: Uri, previous: Uri?, otherFolder: Uri?, save: (Path) -> Unit) {
                 launchIO {
                     val ctx = contextOf<Context>()
                     runCatching {
@@ -104,7 +104,7 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                         ).toOkioPath()
                         check(path.isDirectory) { "$path is not a directory" }
                         keepNoMediaFileStatus(path)
-                        previous?.takeIf { it != selectedUri }?.let {
+                        previous?.takeIf { it != selectedUri && it != otherFolder }?.let {
                             runCatching { ctx.contentResolver.releasePersistableUriPermission(it, URI_FLAGS) }
                         }
                         save(path)
@@ -116,12 +116,12 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
             }
             val selectDownloadDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
                 treeUri?.let { selectedUri ->
-                    saveDirectory(selectedUri, downloadLocationState.treeUri()) { downloadLocationState = it }
+                    saveDirectory(selectedUri, downloadLocationState.treeUri(), conversionLocation.value?.let(Uri::parse)) { downloadLocationState = it }
                 }
             }
             val selectConversionDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
                 treeUri?.let { selectedUri ->
-                    saveDirectory(selectedUri, conversionLocation.value?.let(Uri::parse)) {
+                    saveDirectory(selectedUri, conversionLocation.value?.let(Uri::parse), downloadLocationState.treeUri()) {
                         conversionLocation.value = selectedUri.toString()
                     }
                 }

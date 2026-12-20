@@ -1,7 +1,9 @@
 package com.hippo.ehviewer.ui.main
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -14,7 +16,20 @@ import com.hippo.ehviewer.util.FileUtils
 import com.hippo.ehviewer.util.getParcelableExtraCompat
 import kotlinx.coroutines.CancellationException
 
-internal fun Intent.isUploadShare(): Boolean = component?.className?.endsWith(".ui.UploadShareTarget") == true &&
+private const val UPLOAD_TARGET = "com.hippo.ehviewer.ui.UploadShareTarget"
+
+// Android persists the alias state. The manifest default is enabled.
+internal var Context.shareToUpload: Boolean
+    get() = packageManager.getComponentEnabledSetting(ComponentName(this, UPLOAD_TARGET)) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    set(enabled) {
+        packageManager.setComponentEnabledSetting(
+            ComponentName(this, UPLOAD_TARGET),
+            if (enabled) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+    }
+
+internal fun Intent.isUploadShare(): Boolean = component?.className == UPLOAD_TARGET &&
     (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE)
 
 /** Read metadata while the receiving activity holds the sender's URI grants. */
