@@ -167,6 +167,7 @@ import com.hippo.ehviewer.ui.main.UploadTransfers
 import com.hippo.ehviewer.ui.main.UsbDriveHost
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.isUploadShare
+import com.hippo.ehviewer.ui.main.shareToUpload
 import com.hippo.ehviewer.ui.main.sharedUploadFiles
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.LocalOpenMusicFolder
@@ -623,6 +624,7 @@ open class MainActivity : AppCompatActivity() {
                 openPendingReader()
                 intentFlow.collect { intent ->
                     if (intent.isUploadShare()) {
+                        if (!shareToUpload) return@collect
                         try {
                             val files = withIOContext { sharedUploadFiles(this@MainActivity, intent) }
                             if (files.isEmpty()) {
