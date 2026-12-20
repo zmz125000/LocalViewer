@@ -198,6 +198,7 @@
     <string name="backup_records">History, favorites and reading progress</string>
     <string name="backup_key">Backup key</string>
     <string name="backup_save_key">Save this key now. Tap to copy it. It will only appear once and cannot be recovered.</string>
+    <string name="backup_qr_code">QR code</string>
     <string name="backup_saved">I saved the key</string>
     <string name="backup_restore_notice">Only import your own trusted backup. Paste the key to choose what to restore.</string>
     <string name="backup_select">Choose what to import. Selected settings and credentials will replace matching data on this device.</string>

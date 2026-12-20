@@ -196,6 +196,7 @@
     <string name="backup_records">履歴、お気に入り、読書の進捗</string>
     <string name="backup_key">バックアップキー</string>
     <string name="backup_save_key">今すぐキーを保存してください。タップするとコピーできます。キーは一度しか表示されず、復元できません。</string>
+    <string name="backup_qr_code">QRコード</string>
     <string name="backup_saved">キーを保存しました</string>
     <string name="backup_restore_notice">自分で作成した信頼できるバックアップのみをインポートしてください。キーを貼り付けると、復元する項目を選択できます。</string>
     <string name="backup_select">インポートする項目を選択してください。選択した設定と認証情報は、この端末の対応するデータを上書きします。</string>

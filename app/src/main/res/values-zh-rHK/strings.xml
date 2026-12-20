@@ -167,6 +167,7 @@
     <string name="backup_records">歷史紀錄、收藏和閱讀進度</string>
     <string name="backup_key">備份密鑰</string>
     <string name="backup_save_key">請立即儲存密鑰，輕觸即可複製。密鑰只會顯示一次，遺失後無法找回。</string>
+    <string name="backup_qr_code">二維碼</string>
     <string name="backup_saved">已儲存密鑰</string>
     <string name="backup_restore_notice">請僅匯入自己建立且可信任的備份。貼上密鑰後即可選擇要還原的項目。</string>
     <string name="backup_select">請選擇要匯入的項目。所選設定和認證資訊將覆寫此裝置上的對應資料。</string>

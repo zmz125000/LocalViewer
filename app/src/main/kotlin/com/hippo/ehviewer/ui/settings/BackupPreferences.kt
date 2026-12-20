@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,9 +19,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -48,12 +52,20 @@ import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.library.isMediaStoreRootUri
+import com.hippo.ehviewer.ui.main.BrowseSaveAs
+import com.hippo.ehviewer.ui.main.HttpShare
+import com.hippo.ehviewer.ui.main.HttpShareItem
+import com.hippo.ehviewer.ui.main.awaitHttpShareQr
+import com.hippo.ehviewer.ui.main.encodeQrBitmap
 import com.hippo.ehviewer.ui.screen.MusicLibrarySession
+import com.hippo.ehviewer.ui.tools.LocalGlobalDialogState
 import com.hippo.ehviewer.util.ReadableTime
 import com.hippo.ehviewer.util.copyTextToClipboard
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -229,18 +241,29 @@ internal fun rememberBackupImport(): () -> Unit {
     return { restore.launch("*/*") }
 }
 
+private const val BACKUP_MIME = "application/octet-stream"
+
 @Composable
 internal fun BackupPreferences() {
+    val context = LocalContext.current
+    val dialogs = LocalGlobalDialogState.current
+    var shareHttp by rememberSaveable { mutableStateOf(false) }
+    var qr by rememberInVM { mutableStateOf<HttpShareItem?>(null) }
     val runTask = rememberBackupTask()
     val restore = rememberBackupImport()
     var choosing by remember { mutableStateOf(false) }
     var selected by rememberInVM { mutableStateOf(emptySet<String>()) }
     var available by remember { mutableStateOf(emptySet<String>()) }
     var key by rememberInVM { mutableStateOf<String?>(null) }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri ->
         if (uri != null) {
             runTask {
                 key = PortableBackup.export(uri, selected)
+                try {
+                    BrowseSaveAs.sendShareUri(context, uri, "LocalViewer.lvbackup", BACKUP_MIME)
+                } catch (_: Exception) {
+                    Toast.makeText(context, Strings.string.error_cant_find_activity, Toast.LENGTH_SHORT).show()
+                }
                 null
             }
         }
@@ -266,18 +289,58 @@ internal fun BackupPreferences() {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.backup_warning))
                     BackupItems(available, selected) { selected = it }
+                    ListItem(
+                        modifier = Modifier.fillMaxWidth().toggleable(shareHttp, role = Role.Switch) { shareHttp = it },
+                        headlineContent = { Text(stringResource(Strings.string.browse_share_via_http)) },
+                        trailingContent = { Switch(shareHttp, onCheckedChange = null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
                 }
             },
             confirmButton = {
                 TextButton(enabled = selected.isNotEmpty(), onClick = {
                     choosing = false
-                    export.launch("LocalViewer-" + ReadableTime.getFilenamableTime() + ".lvbackup")
+                    val name = "LocalViewer-" + ReadableTime.getFilenamableTime() + ".lvbackup"
+                    if (shareHttp) {
+                        runTask {
+                            val file = withContext(Dispatchers.IO) {
+                                File.createTempFile("backup-", ".lvbackup", context.cacheDir)
+                            }
+                            try {
+                                val secret = PortableBackup.export(Uri.fromFile(file), selected)
+                                val share = HttpShare.startLocalFile(context, file.absolutePath, name, BACKUP_MIME)
+                                // The link stays active after the QR dialog closes, including after token rotation.
+                                ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+                                    HttpShare.items.first { items -> items.none { it.dirKey == share.dirKey } }
+                                    file.delete()
+                                }
+                                qr = share
+                                key = secret
+                            } catch (e: Exception) {
+                                file.delete()
+                                if (e is CancellationException) throw e
+                                return@runTask context.getString(Strings.string.browse_http_share_failed) + " " + e.message.orEmpty()
+                            }
+                            null
+                        }
+                    } else {
+                        export.launch(name)
+                    }
                 }) { Text(exportTitle) }
             },
             dismissButton = { TextButton(onClick = { choosing = false }) { Text(cancel) } },
         )
     }
+    val item = qr
+    if (item != null) {
+        LaunchedEffect(item) {
+            with(context) { with(dialogs) { awaitHttpShareQr(item) } }
+            qr = null
+        }
+        return
+    }
     key?.let { secret ->
+        var showQr by remember(secret) { mutableStateOf(false) }
         AlertDialog(
             properties = secure,
             onDismissRequest = {},
@@ -285,14 +348,26 @@ internal fun BackupPreferences() {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(stringResource(R.string.backup_save_key))
-                    val context = LocalContext.current
-                    Text(
-                        secret,
-                        Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(android.R.string.copy)) {
-                            copyTextToClipboard(secret, isSensitive = true)
-                            if (!isAtLeastT) Toast.makeText(context, Strings.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
-                        },
-                    )
+                    if (showQr) {
+                        Image(
+                            bitmap = remember(secret) { encodeQrBitmap(secret).asImageBitmap() },
+                            contentDescription = stringResource(R.string.backup_qr_code),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Text(
+                            secret,
+                            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(android.R.string.copy)) {
+                                copyTextToClipboard(secret, isSensitive = true)
+                                if (!isAtLeastT) Toast.makeText(context, Strings.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQr = !showQr }) {
+                    Text(stringResource(if (showQr) R.string.backup_key else R.string.backup_qr_code))
                 }
             },
             confirmButton = { TextButton(onClick = { key = null }) { Text(stringResource(R.string.backup_saved)) } },
