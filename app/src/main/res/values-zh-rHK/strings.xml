@@ -179,6 +179,7 @@
     <string name="backup_cloud_incompatible">請使用 OpenList 版還原 OpenList 資料庫。</string>
     <string name="backup_cloud_exists">雲端儲存空間的資料庫已存在。請在全新安裝應用程式後、首次啟用雲端儲存空間前還原備份。</string>
     <string name="backup_source_conflict">已儲存的資料來源 ID 指向其他位置。請在全新安裝的應用程式中還原資料來源。</string>
+    <string name="backup_history_export_failed">無法準備要匯出的歷史紀錄、收藏和閱讀進度。</string>
     <string name="backup_failed">備份操作失敗。請檢查檔案、密鑰和可用儲存空間。</string>
     <string name="backup_done">匯入完成。請重新啟動應用程式。你可能需要重新授予本機資料夾的存取權限。</string>
 </resources>
