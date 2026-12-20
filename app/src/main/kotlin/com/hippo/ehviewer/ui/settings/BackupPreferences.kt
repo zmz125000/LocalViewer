@@ -53,6 +53,7 @@ import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.library.isMediaStoreRootUri
+import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.main.BrowseSaveAs
 import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.HttpShareItem
@@ -331,7 +332,11 @@ internal fun BackupPreferences() {
                                 val cleanupScope = ProcessLifecycleOwner.get().lifecycleScope
                                 if (viaHttp) {
                                     val share = try {
-                                        HttpShare.startLocalFile(context, file.absolutePath, name, BACKUP_MIME)
+                                        HttpShare.startSelection(context, name, "share-backup:${file.absolutePath}") { listing ->
+                                            listing.addFile(name, network = false) { uniqueName ->
+                                                OpenFileExternally.localFileEntry(file.absolutePath, uniqueName, BACKUP_MIME)
+                                            }
+                                        }
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
