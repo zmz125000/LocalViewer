@@ -210,6 +210,7 @@
     <string name="backup_cloud_incompatible">Use an OpenList build to restore an OpenList database.</string>
     <string name="backup_cloud_exists">A cloud database already exists. Restore to a fresh installation before starting cloud storage.</string>
     <string name="backup_source_conflict">A saved source ID belongs to another location. Restore sources to a fresh installation.</string>
+    <string name="backup_history_export_failed">Could not prepare history, favorites, and reading progress for export.</string>
     <string name="backup_failed">Backup operation failed. Check the file, key and available storage.</string>
     <string name="backup_done">Import complete. Restart the app. You may need to grant access to local folders again.</string>
 </resources>
