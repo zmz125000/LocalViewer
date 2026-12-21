@@ -1912,6 +1912,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    retry.reset()
                     if (player === exo) renderedVideo = false
                 }
 
@@ -1943,6 +1944,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) retry.reset()
                     if (player !== exo) return
                     updatePipParams()
                     if (isPlaying) {
@@ -1957,6 +1959,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) retry.reset()
                     if (player !== exo) return
                     if (playbackState == Player.STATE_READY) tryResume()
                     if (playbackState == Player.STATE_ENDED) onVideoEnded(exo)
