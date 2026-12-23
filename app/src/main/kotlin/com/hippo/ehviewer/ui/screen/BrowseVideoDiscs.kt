@@ -264,13 +264,15 @@ private fun VideoDisc.play(external: Boolean = false, copyUrl: Boolean = false):
             try {
                 val loaded = resolve()
                 val selected = loaded.feature
-                val video = loaded.source(selected)
+                val video = loaded.root
+                val bundle = !video.displayName.endsWith(".iso", true)
+                val playlist = loaded.playlist(selected, folderBundle = bundle)
                 if (external) {
-                    OpenFileExternally.externalDisc(context, video, loaded.playlist(selected), copyUrl)
+                    OpenFileExternally.externalDisc(context, video, playlist, copyUrl)
                     return@launch
                 }
-                OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, loaded.playlist(selected))
-                OpenFileExternally.scheduleRecordVideoPlaybackHistory(video)
+                OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, playlist)
+                OpenFileExternally.scheduleRecordVideoPlaybackHistory(video, bundle)
             } catch (_: Exception) {
                 ensureActive()
                 Toast.makeText(context, R.string.video_disc_error, Toast.LENGTH_SHORT).show()

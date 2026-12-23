@@ -1034,6 +1034,7 @@ object LocalHistory {
         title: String? = null,
         thumbKey: String? = null,
         confirmedVideo: Boolean = false,
+        discFolder: Boolean = false,
     ) {
         val name = title?.ifBlank { null }
             ?: path.trimEnd('/').substringAfterLast('/').ifEmpty { "File" }
@@ -1047,6 +1048,7 @@ object LocalHistory {
             title = name,
             thumbKey = resolveThumbKey(gid, cover),
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+            simpleTags = if (discFolder) listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG) else emptyList(),
             uploader = path,
             rating = -1f,
             pages = 0,
@@ -1062,6 +1064,7 @@ object LocalHistory {
         title: String? = null,
         thumbKey: String? = null,
         confirmedVideo: Boolean = false,
+        discFolder: Boolean = false,
     ) {
         val rel = normalizeRel(remotePath)
         val name = title?.ifBlank { null }
@@ -1076,6 +1079,7 @@ object LocalHistory {
             title = name,
             thumbKey = resolveThumbKey(gid, cover),
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+            simpleTags = if (discFolder) listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG) else emptyList(),
             uploader = encodeSmbBrowse(sourceId, rel),
             rating = -1f,
             pages = 0,
@@ -1091,6 +1095,7 @@ object LocalHistory {
         title: String? = null,
         thumbKey: String? = null,
         confirmedVideo: Boolean = false,
+        discFolder: Boolean = false,
     ) {
         val rel = normalizeRel(remotePath)
         val name = title?.ifBlank { null }
@@ -1105,6 +1110,7 @@ object LocalHistory {
             title = name,
             thumbKey = resolveThumbKey(gid, cover),
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+            simpleTags = if (discFolder) listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG) else emptyList(),
             uploader = encodeWebDavBrowse(sourceId, rel),
             rating = -1f,
             pages = 0,

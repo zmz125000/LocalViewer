@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 // PROGRESS belongs to the source file's gallery row. A disc title has no gallery of its own.
 internal fun DiscPlaylist.progressKey(source: InternalVideoSource, index: Int): String? {
     val title = titles[index]
+    if (folderBundle) return title.listName.uppercase()
     if (source.displayName.endsWith(".iso", true)) {
         // Existing DVD progress for the first IFO lives in the file-level fields.
         if (index == 0 && title.listName.contains(".ifo", true)) return null

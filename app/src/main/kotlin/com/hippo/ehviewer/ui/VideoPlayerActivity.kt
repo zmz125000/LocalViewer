@@ -77,6 +77,7 @@ import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.music.UsbDirectProcessor
 import com.hippo.ehviewer.ui.music.usbAudioDevice
 import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
+import com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG
 import com.hippo.ehviewer.ui.player.DeinterlaceMode
 import com.hippo.ehviewer.ui.player.DiscOpener
 import com.hippo.ehviewer.ui.player.DiscPlaylist
@@ -101,6 +102,7 @@ import com.hippo.ehviewer.ui.player.adjacentChapter
 import com.hippo.ehviewer.ui.player.applyVideoSubtitleDefault
 import com.hippo.ehviewer.ui.player.audioBoostFolder
 import com.hippo.ehviewer.ui.player.discPlaylist
+import com.hippo.ehviewer.ui.player.folderPlaylist
 import com.hippo.ehviewer.ui.player.forTitle
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.joinedSource
@@ -1588,13 +1590,14 @@ class VideoPlayerActivity : AppCompatActivity() {
             try {
                 val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
                 val existing = if (target != null) session?.disc else null
-                val disc = existing ?: source.discPlaylist()
-                val prepared = disc?.prepare(if (existing == null) 0 else requireNotNull(target)) ?: OpenFileExternally.prepareInternalVideo(source)
+                val bundle = target == null && DISC_FOLDER_TAG in EhDB.loadGalleryInfo(source.progressGid())?.simpleTags.orEmpty()
+                val disc = existing ?: if (bundle) source.folderPlaylist() else source.discPlaylist()
+                val prepared = disc?.prepare(if (existing == null) disc.initialIndex else requireNotNull(target)) ?: OpenFileExternally.prepareInternalVideo(source)
                 switchToPrepared(target, source, prepared, disc.takeIf { existing == null })
                 if (showFilename) showPlayerToast(prepared.displayName)
                 // Next/prev (and end-of-file auto-next) skips browse open — record here.
                 // Parent browse-dir pin is bumped inside putHistoryInfo.
-                OpenFileExternally.scheduleRecordVideoPlaybackHistory(source)
+                OpenFileExternally.scheduleRecordVideoPlaybackHistory(source, disc?.folderBundle == true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -2205,7 +2208,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun savePlaybackProgress() {
         val gid = progressGid
         val key = discProgressKey
-        val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc != null
+        val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
         if (gid == 0L || pendingResumeGid == gid) return
         val exo = player ?: return
         if (exo.isScrubbingModeEnabled || exo.currentTracks.isEmpty) return
@@ -2221,9 +2224,9 @@ class VideoPlayerActivity : AppCompatActivity() {
                 progressIo.withLock {
                     runCatching {
                         if (source != null && EhDB.loadGalleryInfo(gid) == null) {
-                            OpenFileExternally.recordVideoPlaybackHistory(source)
+                            OpenFileExternally.recordVideoPlaybackHistory(source, disc?.folderBundle == true)
                         }
-                        val row = if (disc) progress.mergeTitle(key, EhDB.getVideoProgress(gid)) else progress
+                        val row = if (disc != null) progress.mergeTitle(key, EhDB.getVideoProgress(gid)) else progress
                         EhDB.putVideoProgress(row)
                     }.onFailure { Log.w("VideoPlayer", "Unable to save video progress", it) }
                 }

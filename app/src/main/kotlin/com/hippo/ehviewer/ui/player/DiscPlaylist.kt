@@ -214,6 +214,7 @@ class DiscPlaylist internal constructor(
     internal val titles: List<DiscTitle>,
     internal val initialIndex: Int = 0,
     internal val streamSources: List<InternalVideoSource>? = null,
+    internal val folderBundle: Boolean = false,
     private val opener: (String) -> ArchiveByteSource,
 ) {
     init {

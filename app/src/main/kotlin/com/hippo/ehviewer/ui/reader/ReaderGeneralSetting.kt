@@ -48,6 +48,7 @@ import com.hippo.ehviewer.ui.settings.Preference
 
 @Composable
 fun ReaderGeneralSetting(
+    galleryFolder: com.hippo.ehviewer.library.BrowseFolderId? = null,
     isDocument: Boolean = false,
     isPdfReader: Boolean = false,
 ) = Column(modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
@@ -266,6 +267,7 @@ fun ReaderGeneralSetting(
         title = stringResource(id = R.string.pref_read_with_long_tap),
         field = Settings.readerLongTapAction.asMutableState(),
     )
+    if (galleryFolder != null) GallerySortingChoice(galleryFolder)
     GallerySortingChoice()
     SpinnerChoice(
         title = stringResource(id = R.string.pref_two_finger_double_tap),
@@ -308,11 +310,16 @@ fun ReaderGeneralSetting(
 }
 
 @Composable
-private fun GallerySortingChoice() {
+private fun GallerySortingChoice(folder: com.hippo.ehviewer.library.BrowseFolderId? = null) {
     val modeField = Settings.readerGallerySortMode.asMutableState()
     val ascendingField = Settings.readerGallerySortAscending.asMutableState()
-    val mode = ReaderGallerySortMode.fromPref(modeField.value)
-    val ascending = ascendingField.value
+    val order = if (folder != null) com.hippo.ehviewer.ui.screen.rememberFolderOrder(folder, gallery = true) else null
+    val mode = when (order?.mode) {
+        null -> ReaderGallerySortMode.fromPref(modeField.value)
+        com.hippo.ehviewer.ui.screen.BrowseSortMode.Date -> ReaderGallerySortMode.DATE
+        else -> ReaderGallerySortMode.NAME
+    }
+    val ascending = order?.ascending ?: ascendingField.value
     var expanded by remember { mutableStateOf(false) }
 
     val nameLabel = stringResource(id = R.string.library_sort_name)
@@ -328,7 +335,10 @@ private fun GallerySortingChoice() {
     }
 
     fun selectSort(target: ReaderGallerySortMode) {
-        if (target.hasDirection) {
+        if (folder != null) {
+            val up = if (target == mode) !ascending else target != ReaderGallerySortMode.DATE
+            com.hippo.ehviewer.library.BrowseSortPersist.set(folder, (target.prefValue + 1) * if (up) 1 else -1)
+        } else if (target.hasDirection) {
             if (mode == target) {
                 ascendingField.value = !ascending
             } else {
@@ -353,7 +363,7 @@ private fun GallerySortingChoice() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = stringResource(id = R.string.pref_reader_gallery_sorting),
+            text = stringResource(id = if (folder == null) R.string.pref_reader_sibling_sorting else R.string.pref_reader_current_gallery_sorting),
             modifier = Modifier.weight(0.5f),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -381,7 +391,7 @@ private fun GallerySortingChoice() {
                     ReaderGallerySortMode.RANDOM to randomLabel,
                     ReaderGallerySortMode.FOLDER_LISTING to folderListingLabel,
                 )
-                options.forEach { (option, label) ->
+                options.filter { folder == null || it.first.hasDirection }.forEach { (option, label) ->
                     val selected = mode == option
                     DropdownMenuItem(
                         text = { Text(text = label) },

@@ -1230,6 +1230,8 @@
     <string name="pref_reading_mode_quick_switch">クイック切替</string>
     <string name="quick_switch_menu">メニュー</string>
     <string name="quick_switch_last_use">前回使用</string>
+    <string name="pref_reader_sibling_sorting">同じ階層の並び替え</string>
+    <string name="pref_reader_current_gallery_sorting">ギャラリーの並び替え（現在）</string>
     <string name="pref_reader_gallery_sorting">ギャラリーの並び替え</string>
     <string name="pref_reader_gallery_sort_folder_listing">フォルダ一覧</string>
     <string name="pref_two_finger_double_tap">2本指ダブルタップ</string>

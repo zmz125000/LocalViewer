@@ -78,7 +78,7 @@ object BrowseSession {
          */
         val zipInnerRel: String? = null,
         /** Initial photo-grid sort requested when opening this frame. */
-        val photoGridStartsWithDateSort: Boolean = false,
+        val photoGridStartsWithDateSort: Boolean? = null,
     ) {
         val isZipBrowse: Boolean get() = zipInnerRel != null
     }

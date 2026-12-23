@@ -437,6 +437,7 @@ internal fun <T> rememberMusicFolder(
     group: Boolean,
     fileListing: Boolean,
     musicMode: Boolean,
+    tagSort: Int = 0,
     promotion: (T) -> com.hippo.ehviewer.library.PromotedMusic?,
     covers: List<T>,
     enabled: Boolean,
@@ -503,7 +504,6 @@ internal fun <T> rememberMusicFolder(
         val cuePreviews = remember(local?.previews, children?.previews) {
             local?.previews.orEmpty() + children?.previews.orEmpty()
         }
-        val tagSort by Settings.musicTagSort.collectAsState()
         val order = if (musicMode) tagSort else 0
         // A saved tag sort needs metadata before the first frame of music rows.
         // A manual sort can keep the existing rows visible and animate into place.

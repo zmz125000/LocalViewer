@@ -181,6 +181,7 @@ internal object BrowseModePersist : FolderModePersist<BrowseContentMode>(
         BrowseHiddenFilesPersist.clearAll()
         BrowseSquareGridPersist.clearAll()
         BrowseLayoutPersist.clear()
+        BrowseSortPersist.clear()
         clear()
     }
 }
@@ -190,4 +191,21 @@ internal object BrowseLayoutPersist : FolderModePersist<Int>(
     fromPref = { it.takeIf { mode -> mode == 0 || mode == 1 } },
     toPref = { it },
     setDefault = { Settings.listMode.value = it },
+)
+
+// Signed field numbers preserve direction, including ascending/descending Name.
+internal object BrowseSortPersist : FolderModePersist<Int>(
+    savedModes = Settings.persistBrowseSorts,
+    fromPref = { it.takeIf { field -> kotlin.math.abs(field) in 1..5 } },
+    toPref = { it },
+    setDefault = { order ->
+        val field = kotlin.math.abs(order)
+        if (field > 3) {
+            Settings.musicTagSort.value = if (order > 0) field - 3 else 3 - field
+        } else {
+            Settings.musicTagSort.value = 0
+            Settings.browseSortMode.value = field - 1
+            Settings.browseSortAscending.value = order > 0
+        }
+    },
 )
