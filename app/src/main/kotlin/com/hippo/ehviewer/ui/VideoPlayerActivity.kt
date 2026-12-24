@@ -137,6 +137,9 @@ import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.remoteCatalog
+import com.hippo.ehviewer.webdav.MediaSync
+import com.hippo.ehviewer.webdav.mediaSyncEnabled
+import com.hippo.ehviewer.webdav.serverResume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -232,7 +235,16 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val manualTrackChoicesBeforeRestore = mutableSetOf<Int>()
     private var subtitleHistory = ""
 
+    private val mediaSync = MediaSync()
+
+    private fun reportPlayback(state: String) {
+        val exo = player ?: return
+        if (pendingResumeGid != 0L || exo.isScrubbingModeEnabled) return
+        mediaSync.update(currentSource(), exo.currentPosition, exo.duration, state)
+    }
+
     private val progressSaveRunnable = Runnable {
+        if (player?.isPlaying == true) reportPlayback("playing")
         savePlaybackProgress()
         if (player?.isPlaying == true) scheduleProgressSave()
     }
@@ -399,6 +411,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val previousSource = currentSource()
         val nextSubtitleTokens = intent.getStringArrayExtra(EXTRA_SUBTITLE_TOKENS)?.toList().orEmpty()
         val oldSubtitleTokens = subtitleTokens
+        reportPlayback("stopped")
         savePlaybackProgress()
         try {
             playPrepared(
@@ -618,6 +631,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         } else {
             playerView?.removeCallbacks(progressSaveRunnable)
         }
+        if (!playingWithScreenOff && !isInPictureInPictureMode) reportPlayback("stopped")
         savePlaybackProgress()
         // PiP stays started. Pausing here would freeze the small window.
         if (!isInPictureInPictureMode && !playingWithScreenOff) {
@@ -653,6 +667,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        reportPlayback("stopped")
+        mediaSync.close()
         playbackReads.cancel()
         unregisterPipControl()
         updateScreenOffService(null)
@@ -1594,6 +1610,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         changingItem = true
         PlaybackFocus.cancel(player)
         updatePlaylistButtons()
+        reportPlayback("stopped")
         savePlaybackProgress()
         opening = playbackReads.launch {
             try {
@@ -1972,6 +1989,9 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (isPlaying) retry.reset()
                     if (player !== exo) return
                     updatePipParams()
+                    if (isPlaying) reportPlayback("playing")
+                    else if (exo.playbackState == Player.STATE_ENDED) reportPlayback("stopped")
+                    else if (!exo.playWhenReady) reportPlayback("paused")
                     if (isPlaying) {
                         // The subsequent onEvents callback can now check privacy and register controls.
                         if (!playbackStarted) {
@@ -1995,7 +2015,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (playbackState == Player.STATE_ENDED) retry.reset()
                     if (player !== exo) return
                     if (playbackState == Player.STATE_READY) tryResume()
-                    if (playbackState == Player.STATE_ENDED) onVideoEnded(exo)
+                    if (playbackState == Player.STATE_ENDED) {
+                        reportPlayback("stopped")
+                        onVideoEnded(exo)
+                    }
                     updatePipParams()
                 }
 
@@ -2174,8 +2197,18 @@ class VideoPlayerActivity : AppCompatActivity() {
         pendingResumeGid = gid
         readProgressJob = playbackReads.launch {
             val saved = try {
-                progressIo.withLock { member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key) }
-                    ?: (source as? InternalVideoSource.WebDav)
+                val local = progressIo.withLock { member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key) }
+                val offset = if (mediaSyncEnabled && source is InternalVideoSource.WebDav) {
+                    try {
+                        kotlinx.coroutines.withTimeoutOrNull(3500) { source.serverResume() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else null
+                if (offset != null) ProgressInfo(gid, offset, local?.audioTrack, local?.subtitleTrack)
+                else local ?: (source as? InternalVideoSource.WebDav)
                         ?.takeIf { it.remotePath.startsWith("$PLEX_CONTINUE_WATCHING/") }
                         ?.let { video ->
                             val catalog = WebDavRepository.load(video.sourceId) ?: return@let null

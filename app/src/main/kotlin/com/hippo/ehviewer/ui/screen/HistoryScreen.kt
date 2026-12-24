@@ -111,7 +111,7 @@ import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isOpds
-import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.isMediaServer
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -223,7 +223,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             buildMap {
                 for (source in sources) {
                     if (source.isOpds) put(source.id, HistorySection.Opds)
-                    if (source.isPlex) put(source.id, HistorySection.Plex)
+                    if (source.isMediaServer) put(source.id, HistorySection.Plex)
                 }
             }
         }

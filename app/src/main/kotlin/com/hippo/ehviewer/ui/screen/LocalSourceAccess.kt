@@ -54,7 +54,9 @@ import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.webdav.OPDS_MARKER
-import com.hippo.ehviewer.webdav.PLEX_MARKER
+import com.hippo.ehviewer.webdav.MediaServer
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Movie
 
 /**
  * Access method when adding a library / folder source:
@@ -314,7 +316,7 @@ internal fun NetworkSourceChooser(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.network_add_source)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onChooseSmb != null) {
                     SourceAccessOption(Icons.Default.Lan, stringResource(R.string.network_add_smb)) {
                         onDismiss()
@@ -331,9 +333,17 @@ internal fun NetworkSourceChooser(
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = OPDS_MARKER))
                 }
-                SourceAccessOption(PlexSourceIcon, stringResource(R.string.plex_add), iconBackground = false) {
+                SourceAccessOption(PlexSourceIcon, stringResource(R.string.plex_add)) {
                     onDismiss()
-                    onChooseCatalog(WebDavEditorState(baseUrl = PLEX_MARKER))
+                    onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Plex.marker))
+                }
+                SourceAccessOption(Icons.Default.PlayCircle, stringResource(R.string.jellyfin_add)) {
+                    onDismiss()
+                    onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Jellyfin.marker))
+                }
+                SourceAccessOption(Icons.Default.Movie, stringResource(R.string.emby_add)) {
+                    onDismiss()
+                    onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Emby.marker))
                 }
             }
         },
