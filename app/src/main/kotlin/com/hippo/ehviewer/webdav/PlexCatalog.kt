@@ -3,11 +3,13 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.PlexKind
+import com.hippo.ehviewer.library.PlexMetadata
 import java.time.LocalDate
 import java.time.ZoneId
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.w3c.dom.Element
 
 internal const val PLEX_MARKER = "#plex"
 internal val WebDavSourceEntity.isPlex get() = baseUrl.endsWith(PLEX_MARKER)
@@ -24,6 +26,22 @@ internal fun String.linkedPlexId(): String? {
         url.scheme == "https" && url.host == plexCatalogOrigin.host && url.port == 443 &&
             path.size == 2 && path.first() == "devices" && it.isNotBlank()
     }
+}
+
+internal const val PLEX_CONTINUE_WATCHING = "Continue Watching"
+internal val plexContinueWatchingUrl = plexCatalogOrigin.newBuilder().addPathSegments("hubs/continueWatching").build()
+
+private fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
+    val resolution = media?.getAttribute("videoResolution").orEmpty()
+    return PlexMetadata(
+        addedAtMs = getAttribute("addedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
+        durationMs = part?.getAttribute("duration")?.toLongOrNull()
+            ?: getAttribute("duration").toLongOrNull() ?: media?.getAttribute("duration")?.toLongOrNull() ?: 0L,
+        viewOffsetMs = getAttribute("viewOffset").toLongOrNull() ?: 0L,
+        resolution = if (resolution.isNotEmpty() && resolution.all(Char::isDigit)) "${resolution}p" else resolution.uppercase(),
+        videoCodec = media?.getAttribute("videoCodec").orEmpty().uppercase(),
+        audioCodec = media?.getAttribute("audioCodec").orEmpty().uppercase(),
+    )
 }
 
 internal const val POSTER = ".plex-poster.jpg"
@@ -65,7 +83,7 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
         val label = title.replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { "Plex" }
         var suffix = 1
         var name = label + extension
-        while (name in items) name = "$label (${++suffix})$extension"
+        while (name in items || (sections && name == PLEX_CONTINUE_WATCHING)) name = "$label (${++suffix})$extension"
         return name
     }
     for (dir in root.children("Directory")) {
@@ -87,10 +105,18 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             plexKind = kind,
             poster = resolve(dir.getAttribute("thumb")),
             modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
+            plexMetadata = dir.plexMetadata(),
             plexKey = dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') },
         )
     }
-    for (video in root.children("Video")) {
+    val continuing = base.encodedPath.endsWith(plexContinueWatchingUrl.encodedPath)
+    val videos = if (continuing) {
+        val hub = root.children("Hub").firstOrNull { it.getAttribute("hubIdentifier") == "home.continue" }
+        (hub ?: root).children("Video")
+    } else {
+        root.children("Video")
+    }
+    for (video in videos) {
         val media = video.children("Media").firstOrNull() ?: continue
         val title = video.getAttribute("title")
         val series = video.getAttribute("grandparentTitle")
@@ -124,10 +150,14 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
                 size = part.getAttribute("size").toLongOrNull() ?: 0L,
                 modified = releaseDate(video.getAttribute("originallyAvailableAt")),
                 plexKey = video.getAttribute("parentRatingKey"),
+                plexMetadata = video.plexMetadata(media, part),
+                plexRatingKey = video.getAttribute("ratingKey").toLongOrNull()?.takeIf { it > 0 },
+                plexPartIndex = index,
                 poster = resolve(video.getAttribute("thumb")),
             )
         }
     }
+    if (continuing) return null
     val total = root.getAttribute("totalSize").toIntOrNull() ?: return null
     val offset = root.getAttribute("offset").toIntOrNull() ?: 0
     val size = root.getAttribute("size").toIntOrNull() ?: return null

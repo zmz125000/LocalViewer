@@ -74,15 +74,17 @@ import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.Screen
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.NavigationIcon
+import com.hippo.ehviewer.ui.screen.NetworkSourceChooser
+import com.hippo.ehviewer.ui.screen.RemoteSourceEditDialog
 import com.hippo.ehviewer.ui.screen.SmbEditDialog
 import com.hippo.ehviewer.ui.screen.SmbEditorState
-import com.hippo.ehviewer.ui.screen.WebDavEditDialog
 import com.hippo.ehviewer.ui.screen.WebDavEditorState
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.ui.screen.rememberDeviceMusicRequest
 import com.hippo.ehviewer.ui.screen.rememberMediaFolderRequest
 import com.hippo.ehviewer.ui.screen.resolvedDisplayName
 import com.hippo.ehviewer.ui.screen.resolvedShareAndPath
+import com.hippo.ehviewer.ui.screen.sourceIcon
 import com.hippo.ehviewer.ui.screen.toDuplicateEditorState
 import com.hippo.ehviewer.ui.screen.toEditorState
 import com.hippo.ehviewer.util.LocalNetworkPermission
@@ -90,6 +92,7 @@ import com.hippo.ehviewer.util.displayPath
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isCatalog
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -114,6 +117,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     val scanning by LocalLibrary.scanning.collectAsState()
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
+    var showNetworkSourceChooser by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val cannotGetLocation = stringResource(id = R.string.settings_download_cant_get_download_location)
     val alreadyAdded = stringResource(id = R.string.library_root_already_added)
@@ -421,6 +425,11 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                             com.hippo.ehviewer.ui.screen.webDavSubtitle(source),
                         )
                     },
+                    leadingContent = if (source.isCatalog) {
+                        { Icon(source.sourceIcon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                    } else {
+                        null
+                    },
                     trailingContent = {
                         Row {
                             IconButton(
@@ -460,7 +469,20 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                     onClick = { webDavEditor = WebDavEditorState() },
                 )
             }
+            item(key = "add-catalog") {
+                AddSourceRow(
+                    title = stringResource(R.string.catalog_add),
+                    onClick = { showNetworkSourceChooser = true },
+                )
+            }
         }
+    }
+
+    if (showNetworkSourceChooser) {
+        NetworkSourceChooser(
+            onDismiss = { showNetworkSourceChooser = false },
+            onChooseCatalog = { webDavEditor = it },
+        )
     }
 
     smbEditor?.let { state ->
@@ -546,7 +568,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     }
 
     webDavEditor?.let { state ->
-        WebDavEditDialog(
+        RemoteSourceEditDialog(
             state = state,
             onDismiss = { webDavEditor = null },
             onSave = { saved, password ->
@@ -607,12 +629,6 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                     }
                 }
             },
-            onDelete = {
-                launchIO {
-                    WebDavRepository.load(state.id)?.let { WebDavRepository.delete(it) }
-                }
-                webDavEditor = null
-            }.takeIf { state.id != 0L },
         )
     }
 }

@@ -26,6 +26,7 @@ import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.EbookBodyCache
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_OTHER
+import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LOCAL_FILE_TOKEN
 import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistory
@@ -79,12 +80,15 @@ import com.hippo.ehviewer.ui.player.orderedVideo
 import com.hippo.ehviewer.util.PrivacyLog
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
+import com.hippo.ehviewer.webdav.WebDavCache
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isPlex
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -137,6 +141,23 @@ object OpenFileExternally {
         historyScope.launch {
             runCatching { recordVideoPlaybackHistory(source, discFolder) }
                 .onFailure { logcat("OpenFileExternally", it) }
+        }
+    }
+
+    internal suspend fun cachePlexHistoryPoster(video: InternalVideoSource.WebDav) = withIOContext {
+        if (!Settings.downloadRemoteThumbs.value) return@withIOContext
+        val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isPlex } ?: return@withIOContext
+        val poster = HistoryThumbKey.plexPosterPath(video.remotePath)
+        if (WebDavCache.cachedThumbIfPresent(source.id, poster) != null) return@withIOContext
+        val password = WebDavPasswordStore.get(source.id)
+        try {
+            WebDavCache.ensureBrowseThumb(source.id, poster) { out ->
+                WebDavClient.downloadFile(source, password, poster, out)
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Some Plex items have no poster. History can still use a cached frame.
         }
     }
 
@@ -1445,9 +1466,9 @@ object OpenFileExternally {
             cacheBody = video,
             onPlaybackStart = if (video) {
                 {
-                    scheduleRecordVideoPlaybackHistory(
-                        InternalVideoSource.WebDav(source.id, remoteRelativeFile),
-                    )
+                    val videoSource = InternalVideoSource.WebDav(source.id, remoteRelativeFile)
+                    scheduleRecordVideoPlaybackHistory(videoSource)
+                    if (source.isPlex) historyScope.launch { cachePlexHistoryPoster(videoSource) }
                 }
             } else {
                 null

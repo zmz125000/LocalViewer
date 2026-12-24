@@ -26,11 +26,52 @@ class PlexCatalogTest {
         val path = "Films/Movie (1997).mkv"
         assertEquals("https://plex.tv/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
         assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
-        assertEquals(1, catalog.list(source, "", "", false).size)
+        assertEquals(listOf(PLEX_CONTINUE_WATCHING, "Films"), catalog.list(source, "", "", false).map { it.name })
         val movie = catalog.list(source, "", "Films", false).single().entry() as BrowseEntryRemote.VideoFile
         assertEquals(PlexKind.Movie, movie.plexKind)
         assertEquals("1997", movie.caption?.details)
         assertEquals(123L, movie.size)
+    }
+
+    @Test
+    fun continueWatchingResumesAndKeepsHistoryPathsAfterHubRefresh() = runBlocking {
+        val calls = mutableListOf<String>()
+        var inHub = true
+        val video = """
+            <Video type="movie" title="Movie" ratingKey="42" addedAt="1730000000" viewOffset="23456" thumb="/poster">
+                <Media container="mkv" videoResolution="1080" videoCodec="h264" audioCodec="aac">
+                    <Part key="/library/parts/1/file.mkv" size="321" duration="123456"/>
+                </Media>
+            </Video>
+        """.trimIndent()
+        val catalog = OpdsCatalog { _, _, url ->
+            calls += url.encodedPath
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="Films" type="movie"/>"""
+                "/hubs/continueWatching" -> """<Hub hubIdentifier="home.continue">${if (inHub) video else ""}</Hub><Hub hubIdentifier="home.ondeck">$video</Hub>"""
+                "/library/metadata/42" -> video.replace("Movie", "Renamed")
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        assertEquals(PLEX_CONTINUE_WATCHING, catalog.list(source, "", "", false).first().name)
+        assertEquals(listOf("/library/sections"), calls)
+        val entry = catalog.list(source, "", PLEX_CONTINUE_WATCHING, true).single().entry() as BrowseEntryRemote.VideoFile
+        val path = "$PLEX_CONTINUE_WATCHING/${entry.fileName}"
+        assertEquals("42-0/Movie.mkv", entry.fileName)
+        val metadata = requireNotNull(entry.plexMetadata)
+        assertEquals(1730000000000L, metadata.addedAtMs)
+        assertEquals(123456L, metadata.durationMs)
+        assertEquals("1080p", metadata.resolution)
+        assertEquals("H264", metadata.videoCodec)
+        assertEquals("AAC", metadata.audioCodec)
+        assertEquals(23456, catalog.plexResumePosition(source, "", path))
+        assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
+        inHub = false
+        assertTrue(catalog.list(source, "", PLEX_CONTINUE_WATCHING, true).isEmpty())
+        assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
+        assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
+        assertEquals("/library/metadata/42", calls.last())
     }
 
     @Test

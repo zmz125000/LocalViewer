@@ -249,6 +249,7 @@
     <string name="settings_caption_full_metadata_title">完整標題，捲動資訊</string>
     <string name="settings_caption_two">2 行</string>
     <string name="settings_caption_three">3 行</string>
+    <string name="settings_caption_four">4 行</string>
     <string name="settings_caption_full">顯示全文</string>
     <string name="settings_caption_full_artist">完整顯示歌手，標題捲動</string>
     <string name="settings_caption_full_title">完整顯示標題，歌手捲動</string>
@@ -297,7 +298,13 @@
     <string name="archive_large_message">此壓縮檔約 %1$d MiB（超過 %2$d MiB）。是否下載並開啟？</string>
     <string name="smb_listing_error">列出目錄失敗：%s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add">新增 WebDAV / OPDS / Plex</string>
+    <string name="webdav_add">新增 WebDAV</string>
+    <string name="network_add_source">新增網路來源</string>
+    <string name="catalog_add">新增 OPDS / Plex</string>
+    <string name="opds_add">新增 OPDS</string>
+    <string name="plex_add">新增 Plex</string>
+    <string name="opds_edit">編輯 OPDS</string>
+    <string name="plex_edit">編輯 Plex</string>
     <string name="webdav_edit">編輯 WebDAV</string>
     <string name="webdav_base_url">基礎 URL</string>
     <string name="webdav_path_prefix">路徑前綴（選填）</string>
@@ -1459,5 +1466,7 @@
     <string name="plex_seasons">季</string>
     <string name="plex_episodes">集</string>
     <string name="plex_collections">合集</string>
+    <string name="plex_continue_watching">繼續觀看</string>
+    <string name="plex_added_date">新增於 %s</string>
     <string name="plex_movie_cover">電影封面</string>
 </resources>

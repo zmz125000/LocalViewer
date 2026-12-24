@@ -1632,7 +1632,7 @@ internal fun FavoriteSourceGridCell(
             // (same size as labelMedium).
             val networkBadge = when (fav) {
                 is FavoriteBrowseSource.SmbFolder -> Icons.Default.Lan
-                is FavoriteBrowseSource.WebDavFolder -> Icons.Default.Cloud
+                is FavoriteBrowseSource.WebDavFolder -> fav.source.sourceIcon()
                 else -> null
             }
             val labelIconSize = with(LocalDensity.current) {
@@ -1754,7 +1754,7 @@ internal fun favoriteIcon(fav: FavoriteBrowseSource): ImageVector = when (fav) {
     is FavoriteBrowseSource.Local ->
         if (fav.root.isLibraryRole) Icons.AutoMirrored.Filled.LibraryBooks else Icons.Default.Folder
     is FavoriteBrowseSource.Smb -> Icons.Default.Lan
-    is FavoriteBrowseSource.WebDav -> Icons.Default.Cloud
+    is FavoriteBrowseSource.WebDav -> fav.source.sourceIcon()
     is FavoriteBrowseSource.Gallery -> Icons.Default.Folder
     is FavoriteBrowseSource.LocalFolder -> Icons.Default.Folder
     // Network folders: Folder main glyph; grid cell adds Lan/Cloud badge.
@@ -1771,7 +1771,8 @@ private fun favoriteListTypeIcon(fav: FavoriteBrowseSource): ImageVector = when 
     is FavoriteBrowseSource.Local ->
         if (fav.root.isLibraryRole) Icons.AutoMirrored.Filled.LibraryBooks else Icons.Default.Folder
     is FavoriteBrowseSource.Smb, is FavoriteBrowseSource.SmbFolder -> Icons.Default.Lan
-    is FavoriteBrowseSource.WebDav, is FavoriteBrowseSource.WebDavFolder -> Icons.Default.Cloud
+    is FavoriteBrowseSource.WebDav -> fav.source.sourceIcon()
+    is FavoriteBrowseSource.WebDavFolder -> fav.source.sourceIcon()
     is FavoriteBrowseSource.LocalFolder -> Icons.Default.Folder
     is FavoriteBrowseSource.Usb -> storageKindIcon(fav.volume)
     is FavoriteBrowseSource.Gallery ->

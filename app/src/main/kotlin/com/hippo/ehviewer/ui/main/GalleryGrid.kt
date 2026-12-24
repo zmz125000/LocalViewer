@@ -66,11 +66,13 @@ internal enum class MusicCaptionMode(val titleLines: Int, val artistLines: Int) 
     FullArtist(1, Int.MAX_VALUE),
     FullTitle(Int.MAX_VALUE, 1),
     FullText(Int.MAX_VALUE, Int.MAX_VALUE),
+    FourLines(3, 1),
     ;
 
     val lineLimit get() = when (this) {
         TwoLines -> 2
         ThreeLines -> 3
+        FourLines -> 4
         else -> Int.MAX_VALUE
     }
 
@@ -90,6 +92,7 @@ internal fun captionKind(isGallery: Boolean, aspectRatio: Float, book: Boolean, 
 internal fun captionLineLimit(mode: Int): Int = when (mode) {
     0 -> Int.MAX_VALUE
     3 -> 3
+    4 -> 4
     else -> 2
 }
 

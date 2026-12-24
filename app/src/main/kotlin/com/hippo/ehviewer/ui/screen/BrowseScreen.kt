@@ -190,6 +190,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     val startEasyTierVpn = rememberEasyTierStartButtonAction()
     val haptic = LocalHapticFeedback.current
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
+    var showNetworkSourceChooser by remember { mutableStateOf(false) }
     // Pending role and access mode for the next OpenDocumentTree result.
     var pendingSafRole by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
     var pendingSafAccessMode by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ACCESS_MEDIA) }
@@ -496,12 +497,21 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         )
                     }
                     IconButton(
-                        onClick = { smbEditor = SmbEditorState() },
+                        onClick = { launchAddLocalSource(LIBRARY_ROOT_ROLE_FOLDER) },
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            Icons.Default.CreateNewFolder,
+                            contentDescription = stringResource(R.string.library_add_folder_source),
+                        )
+                    }
+                    IconButton(
+                        onClick = { showNetworkSourceChooser = true },
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
                             Icons.Default.Lan,
-                            contentDescription = stringResource(R.string.network_add_smb),
+                            contentDescription = stringResource(R.string.network_add_source),
                         )
                     }
                     IconButton(
@@ -585,7 +595,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                             title = source.displayName,
                             subtitle = webDavSubtitle(source),
                             favorited = favorited,
-                            icon = { Icon(Icons.Default.Cloud, contentDescription = null) },
+                            icon = { Icon(source.sourceIcon(), contentDescription = null) },
                             onClick = { openWebDav(source) },
                             onLongClick = {
                                 notifyFavoriteToggle(BrowseFavorites.toggleWebDav(source.id))
@@ -708,7 +718,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                                 },
                                 supportingContent = { Text(webDavSubtitle(source)) },
                                 leadingContent = {
-                                    Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(source.sourceIcon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -768,6 +778,14 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         }
     }
 
+    if (showNetworkSourceChooser) {
+        NetworkSourceChooser(
+            onDismiss = { showNetworkSourceChooser = false },
+            onChooseCatalog = { webDavEditor = it },
+            onChooseSmb = { smbEditor = SmbEditorState() },
+        )
+    }
+
     smbEditor?.let { state ->
         SmbEditDialog(
             state = state,
@@ -793,17 +811,11 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         )
     }
     webDavEditor?.let { state ->
-        WebDavEditDialog(
+        RemoteSourceEditDialog(
             state = state,
             onDismiss = { webDavEditor = null },
             onSave = { saved, password -> saveWebDav(saved, password) },
             onTest = { testState, password, messages -> testWebDav(testState, password, messages) },
-            onDelete = {
-                launchIO {
-                    WebDavRepository.load(state.id)?.let { WebDavRepository.delete(it) }
-                }
-                webDavEditor = null
-            }.takeIf { state.id != 0L },
         )
     }
 }
