@@ -48,6 +48,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import com.hippo.ehviewer.webdav.mediaServer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -873,8 +874,8 @@ internal fun webDavSubtitle(source: WebDavSourceEntity, labelOpds: Boolean = fal
         append(source.opdsBaseUrl.toHttpUrlOrNull()?.host.orEmpty())
         return@buildString
     }
-    if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.PLEX_MARKER)) {
-        append("Plex")
+    if (source.baseUrl.mediaServer != null) {
+        append(source.baseUrl.mediaServer?.name)
         if (source.username.isNotBlank()) append(" · ").append(source.username)
         return@buildString
     }

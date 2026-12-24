@@ -93,7 +93,6 @@ import com.hippo.ehviewer.ui.music.isMusicHistoryItem
 import com.hippo.ehviewer.ui.music.musicDiscBadge
 import com.hippo.ehviewer.ui.screen.HistorySection
 import com.hippo.ehviewer.ui.screen.OpdsSourceIcon
-import com.hippo.ehviewer.ui.screen.PlexSourceIcon
 import okio.Path.Companion.toPath
 
 @Composable
@@ -111,7 +110,7 @@ internal fun historyIcon(
 ): ImageVector {
     when (catalog) {
         HistorySection.Opds -> return OpdsSourceIcon
-        HistorySection.Plex -> return PlexSourceIcon
+        HistorySection.Plex -> return Icons.Default.Movie
         else -> Unit
     }
     return when (kind) {

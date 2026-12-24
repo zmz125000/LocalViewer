@@ -101,7 +101,7 @@ object WebDavClient {
     val connectedSources = connections.sources
     private val connectionSource = AttributeKey<String>("WebDavConnectionSource")
     private val plexRequest = AttributeKey<Pair<String, String>>("LinkedPlex")
-    private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false) }
+    private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, plex = true) }
 
     private val connectionSignal = createClientPlugin("WebDavConnectionSignal") {
         on(Send) { request ->
@@ -116,6 +116,7 @@ object WebDavClient {
                     require(path.scheme == plexCatalogOrigin.scheme && path.host == plexCatalogOrigin.host && path.port == plexCatalogOrigin.port)
                     suspend fun send(): HttpClientCall {
                         val route = PlexRoutes.resolve(plex.first, plex.second, playbackRoute.get(), ::probePlexRoute)
+                        require(route.url.isHttps)
                         val target = route.url.newBuilder()
                             .encodedPath(route.url.encodedPath.trimEnd('/') + path.encodedPath)
                             .encodedQuery(path.encodedQuery)
@@ -656,7 +657,7 @@ object WebDavClient {
         expectSuccess = false
     }
 
-    private fun buildOkHttpClient(insecureTls: Boolean, replay: Boolean = true): HttpClient = HttpClient(OkHttp) {
+    private fun buildOkHttpClient(insecureTls: Boolean, replay: Boolean = true, plex: Boolean = false): HttpClient = HttpClient(OkHttp) {
         followRedirects = replay
         engine {
             config {
@@ -672,6 +673,7 @@ object WebDavClient {
                 readTimeout(DL_SOCKET_MS, TimeUnit.MILLISECONDS)
                 writeTimeout(DL_SOCKET_MS, TimeUnit.MILLISECONDS)
                 callTimeout(0, TimeUnit.MILLISECONDS)
+                if (plex) dns(PlexDns)
                 retryOnConnectionFailure(replay)
                 followRedirects(replay)
                 followSslRedirects(replay)
@@ -770,7 +772,7 @@ object WebDavClient {
      * Run [block]; on transport/timeout, reset the matching client and retry **once**.
      * Auth / 4xx-style failures are not retried (they rethrow immediately).
      */
-    private suspend fun <T> withTransportRetry(sticky: Boolean = false, block: suspend () -> T): T {
+    private suspend fun <T> withTransportRetry(source: WebDavSourceEntity, sticky: Boolean = false, block: suspend () -> T): T {
         val route = playbackRoute.get()
         try {
             return block()
@@ -780,6 +782,11 @@ object WebDavClient {
                 return block()
             }
             if (!isRetryableTransport(e)) throw e
+            if (source.isMediaServer) {
+                // The send plugin already retries connection failures. Retry interrupted bodies
+                // without resetting an unrelated WebDAV client.
+                return block()
+            }
             logcat {
                 "WebDavClient: transport error — reset ${if (sticky) "sticky" else "browse"} + one retry: ${e.message}"
             }
@@ -836,7 +843,7 @@ object WebDavClient {
         var s = normalizeOpdsScheme(raw.trim())
         if (s.isEmpty()) return s
         if (!s.contains("://")) s = "https://$s"
-        if (s.endsWith(OPDS_MARKER) || s.endsWith(PLEX_MARKER)) return s
+        if (s.endsWith(OPDS_MARKER) || s.mediaServer != null) return s
         if (!s.endsWith('/')) s += "/"
         return s
     }
@@ -943,28 +950,34 @@ object WebDavClient {
         val url = route.url.newBuilder().addPathSegment("identity").build()
         return linkedPlexHttp.prepareGet(url.toString()) {
             timeout {
-                connectTimeoutMillis = 1800
-                requestTimeoutMillis = 2500
-                socketTimeoutMillis = 1800
+                connectTimeoutMillis = 4000
+                requestTimeoutMillis = 6000
+                socketTimeoutMillis = 4000
             }
             header(HttpHeaders.Accept, "application/xml")
             header("X-Plex-Client-Identifier", route.clientId)
         }.execute {
             if (it.status != HttpStatusCode.OK) return@execute false
-            val identity = runCatching { catalogXml(it.bodyAsText()) }.getOrNull()
+            val identity = runCatching { catalogXml(it.limitedBody(64 * 1024).decodeToString()) }.getOrNull()
             identity?.getAttribute("machineIdentifier") == route.serverId
         }
     }
 
     // Never replay the Plex token across a redirect.
     private fun readClient(source: WebDavSourceEntity, sticky: Boolean = false) = when {
-        source.isPlex -> linkedPlexHttp
+        source.isMediaServer -> linkedPlexHttp
         source.isOpds -> noRedirectHttp(sticky)
         else -> http(sticky)
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.readCredentials(source: WebDavSourceEntity, password: String) {
-        if (source.isPlex) {
+        if (source.isFin) {
+            val target = url.buildString().toHttpUrl()
+            val base = source.finRoot
+            require(target.resolve("/") == base.resolve("/") && target.encodedPath.startsWith(base.encodedPath))
+            header("Authorization", finAuthorization(password))
+            header("X-Emby-Token", password)
+        } else if (source.isPlex) {
             val serverId = source.baseUrl.linkedPlexId() ?: error("Link this Plex source again")
             attributes.put(plexRequest, serverId to password)
             header("X-Plex-Product", "LocalViewer")
@@ -978,8 +991,19 @@ object WebDavClient {
 
     private suspend fun readUrl(source: WebDavSourceEntity, password: String, path: String): Url = if (source.isCatalog) Url(remoteCatalog.readUrl(source, password, path)) else absoluteUrl(source, path)
 
+    internal suspend fun reportPlex(source: WebDavSourceEntity, token: String, url: HttpUrl) {
+        require(source.isPlex)
+        linkedPlexHttp.prepareGet(url.toString()) {
+            timeout { requestTimeoutMillis = 8000 }
+            readCredentials(source, token)
+        }.execute { response ->
+            if (response.status.value !in 200..299) throw IOException("Plex timeline HTTP ${response.status.value}")
+        }
+    }
+
     internal suspend fun fetchCatalog(source: WebDavSourceEntity, password: String, url: okhttp3.HttpUrl): Map<String, CatalogItem> {
         require(url.username.isEmpty() && url.password.isEmpty())
+        if (source.isFin) return fetchFin(source, password, url)
         if (!source.isPlex) {
             val (resolved, bytes) = catalogPage(source, password, url, 0)
             return parseOpds(resolved, bytes)
@@ -1003,21 +1027,23 @@ object WebDavClient {
         header(HttpHeaders.Accept, if (source.isPlex) "application/xml" else "application/atom+xml, application/opds+json, application/xml, application/json")
     }.execute { response ->
         if (response.status.value !in 200..299) throw IOException("Catalog HTTP ${response.status.value}")
-        val limit = 8 * 1024 * 1024
-        val bytes = response.bodyAsChannel().toInputStream().use { input ->
+        val bytes = response.limitedBody(8 * 1024 * 1024)
+        val resolved = response.call.request.url.toString().toHttpUrl()
+        resolved to bytes
+    }
+
+    private suspend fun io.ktor.client.statement.HttpResponse.limitedBody(limit: Int): ByteArray =
+        bodyAsChannel().toInputStream().use { input ->
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(16384)
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break
-                if (out.size() + n > limit) throw IOException("Catalog feed too large")
+                if (out.size() + n > limit) throw IOException("Response too large")
                 out.write(buffer, 0, n)
             }
             out.toByteArray()
         }
-        val resolved = response.call.request.url.toString().toHttpUrl()
-        resolved to bytes
-    }
 
     suspend fun testConnection(source: WebDavSourceEntity, password: String): Result<Unit> = withIOContext {
         runCatching {
@@ -1036,7 +1062,7 @@ object WebDavClient {
         relativeDir: String,
     ): List<RemoteChild> = withIOContext {
         listSlots.withPermit {
-            withTransportRetry {
+            withTransportRetry(source) {
                 if (source.isCatalog) remoteCatalog.children(source, password, relativeDir) else propfindChildren(source, password, relativeDir)
             }
         }
@@ -1066,7 +1092,7 @@ object WebDavClient {
         }
         val downloadContext = coroutineContext
         downloadGate().withPermit {
-            withTransportRetry {
+            withTransportRetry(source) {
                 val url = readUrl(source, password, relativeFilePath)
                 readClient(source).prepareGet(url) {
                     timeout {
@@ -1112,7 +1138,7 @@ object WebDavClient {
         require(maxBytes > 0L)
         val downloadContext = coroutineContext
         downloadGate().withPermit {
-            withTransportRetry {
+            withTransportRetry(source) {
                 val url = readUrl(source, password, relativeFilePath)
                 val end = maxBytes - 1L
                 readClient(source).prepareGet(url) {
@@ -1223,7 +1249,7 @@ object WebDavClient {
             ?.let { return@withIOContext it }
         runCatching {
             downloadGate().withPermit {
-                withTransportRetry(sticky) {
+                withTransportRetry(source, sticky) {
                     val url = readUrl(source, password, relativeFilePath)
                     // Fallback: 1-byte Range — works when HEAD is unsupported/broken after restart.
                     val response = readClient(source, sticky).prepareGet(url) {
@@ -1281,7 +1307,7 @@ object WebDavClient {
         }
         runCatching {
             listSlots.withPermit {
-                withTransportRetry(sticky) {
+                withTransportRetry(source, sticky) {
                     val url = readUrl(source, password, relativeFilePath)
                     var size: Long? = null
                     var mtime: Long? = null
@@ -1435,7 +1461,7 @@ object WebDavClient {
         readTimeoutMs: Long? = null,
     ): Int = withIOContext {
         downloadGate().withPermit {
-            withTransportRetry(sticky) {
+            withTransportRetry(source, sticky) {
                 val url = readUrl(source, password, relativeFilePath)
                 val end = fileOffset + len - 1
                 readClient(source, sticky).prepareGet(url) {

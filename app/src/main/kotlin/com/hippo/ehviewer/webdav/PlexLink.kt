@@ -4,6 +4,8 @@ import android.content.Context
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -18,7 +20,7 @@ import okhttp3.Request
 
 internal class PlexUser(val id: Long, val name: String, val locked: Boolean)
 internal class PlexAddress(val url: HttpUrl, val local: Boolean)
-internal class PlexServer(val id: String, val name: String, val token: String, val addresses: List<PlexAddress>)
+internal class PlexServer(val id: String, val name: String, val token: String, val addresses: List<PlexAddress>, val discovered: Boolean = false)
 internal class PlexProfile(val name: String, val token: String, val servers: List<PlexServer>)
 
 internal fun plexLink(context: Context): PlexLink {
@@ -67,7 +69,16 @@ internal class PlexLink(val clientId: String) {
         return PlexProfile(user.name, access, servers(access))
     }
 
-    suspend fun servers(token: String) = parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", token))
+    suspend fun servers(token: String) = coroutineScope {
+        val discovery = async { discoverPlex() }
+        val servers = parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", token))
+        val hints = discovery.await().associateBy { it.id }
+        servers.map { server ->
+            val hint = hints[server.id] ?: return@map server
+            val local = server.localUrl(hint)?.let { listOf(PlexAddress(it, true)) }.orEmpty()
+            PlexServer(server.id, server.name, server.token, (local + server.addresses).distinctBy { it.url }, discovered = true)
+        }.sortedByDescending { it.discovered }
+    }
 }
 
 internal fun parseHomeUsers(xml: String) = catalogXml(xml).children("User").map {
@@ -84,7 +95,7 @@ internal fun parseServers(json: String) = Json.parseToJsonElement(json).jsonArra
         if (fields["relay"]?.jsonPrimitive?.content == "true") return@address null
         val url = fields["uri"]?.jsonPrimitive?.contentOrNull?.toHttpUrlOrNull() ?: return@address null
         if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return@address null
-        if (url.scheme != "https" && server["httpsRequired"]?.jsonPrimitive?.content == "true") return@address null
+        if (!url.isHttps) return@address null
         PlexAddress(url, fields["local"]?.jsonPrimitive?.content == "true")
     }.distinctBy { it.url }
     if (addresses.isEmpty()) return@mapNotNull null

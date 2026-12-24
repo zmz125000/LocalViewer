@@ -215,7 +215,7 @@ import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isCatalog
-import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.remoteCatalog
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -339,7 +339,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
     val contentMode = filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
-    val plexSource = source?.isPlex == true
+    val plexSource = source?.isMediaServer == true
     val plexRoot = relativeDirForMode.isEmpty()
     val movieCover by Settings.plexMovieCover.collectAsState()
     val usePlexMovieCovers = plexSource && !plexRoot && movieCover
@@ -3180,7 +3180,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        squareCoverCorners = usePlexMovieCovers && entry.plexKind == PlexKind.Movie,
                                         folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName))) else null,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,
@@ -3390,7 +3389,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 recentEntries.take(previewLimit)
                             }
                             items(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
-                                renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
+                                val modifier = Modifier.thenIf(animateItems) { animateItem() }
+                                if (grid && usePlexMovieCovers) {
+                                    CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                        renderBrowseRow(entry, grid, false, modifier)
+                                    }
+                                } else {
+                                    renderBrowseRow(entry, grid, false, modifier)
+                                }
                             }
                         }
 
