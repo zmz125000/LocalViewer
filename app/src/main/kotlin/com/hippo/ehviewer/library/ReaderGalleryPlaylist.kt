@@ -456,7 +456,7 @@ object ReaderGalleryPlaylist {
         is Item.WebDavStreamArchive -> "dava:${item.sourceId}:${item.remotePath.trim('/')}"
     }
 
-    private fun Item.toArgs(): ReaderScreenArgs = when (this) {
+    internal fun Item.toArgs(): ReaderScreenArgs = when (this) {
         is Item.LocalFolder -> ReaderScreenArgs.LocalFolder(
             path,
             page = -1,

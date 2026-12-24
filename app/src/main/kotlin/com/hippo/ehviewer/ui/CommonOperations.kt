@@ -2,9 +2,9 @@ package com.hippo.ehviewer.ui
 
 import android.content.Context
 import android.widget.Toast
-import arrow.core.Either.Companion.catch
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
+import arrow.core.Either.Companion.catch
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.isDirectory
@@ -79,8 +79,8 @@ fun navToLocalFolderReader(
     info: BaseGalleryInfo? = null,
     page: Int = -1,
     imageNames: List<String> = emptyList(),
-    dateOrdered: Boolean = false,
-) = navToReader(ReaderScreenArgs.LocalFolder(path, page, info, imageNames, dateOrdered))
+    dateOrdered: Boolean? = null,
+) = navToReader(ReaderScreenArgs.LocalFolder(path, page, info, imageNames, dateOrdered, selectedImage = imageNames.getOrNull(page)))
 
 context(_: DestinationsNavigator)
 fun navToLocalImageListReader(
@@ -98,7 +98,7 @@ fun navToLocalZipFolderReader(
     imageNames: List<String>,
     info: BaseGalleryInfo? = null,
     page: Int = -1,
-) = navToReader(ReaderScreenArgs.LocalZipFolder(zipPath, innerRel, imageNames, page, info))
+) = navToReader(ReaderScreenArgs.LocalZipFolder(zipPath, innerRel, imageNames, page, info, selectedImage = imageNames.getOrNull(page)))
 
 context(_: DestinationsNavigator)
 fun navToSmbFolderReader(
@@ -107,7 +107,7 @@ fun navToSmbFolderReader(
     imageNames: List<String>,
     info: BaseGalleryInfo? = null,
     page: Int = -1,
-) = navToReader(ReaderScreenArgs.SmbFolder(sourceId, remoteDir, imageNames, page, info))
+) = navToReader(ReaderScreenArgs.SmbFolder(sourceId, remoteDir, imageNames, page, info, selectedImage = imageNames.getOrNull(page)))
 
 context(_: DestinationsNavigator)
 fun navToWebDavFolderReader(
@@ -116,7 +116,7 @@ fun navToWebDavFolderReader(
     imageNames: List<String>,
     info: BaseGalleryInfo? = null,
     page: Int = -1,
-) = navToReader(ReaderScreenArgs.WebDavFolder(sourceId, remoteDir, imageNames, page, info))
+) = navToReader(ReaderScreenArgs.WebDavFolder(sourceId, remoteDir, imageNames, page, info, selectedImage = imageNames.getOrNull(page)))
 
 context(_: DestinationsNavigator)
 fun navToSmbStreamArchiveReader(
@@ -137,7 +137,7 @@ fun navToWebDavStreamArchiveReader(
 ) = navToReader(ReaderScreenArgs.WebDavStreamArchive(sourceId, remotePath, page, info, skipPdfPrimary))
 
 context(nav: DestinationsNavigator)
-private fun navToReader(args: ReaderScreenArgs) {
+internal fun navToReader(args: ReaderScreenArgs) {
     if (OpenPdfBySettings.shouldRedirect(args)) {
         OpenPdfBySettings.launch(appCtx, args)
         return
@@ -302,7 +302,7 @@ fun openLocalFolderPhotoGrid(
     )
     val galleryFrame = galleryStack.last().copy(
         photoGrid = true,
-        photoGridStartsWithDateSort = fromLibrary && Settings.libraryPhotoSortByDate.value,
+        photoGridStartsWithDateSort = Settings.libraryPhotoSortByDate.value.takeIf { fromLibrary },
         title = title?.takeIf { it.isNotBlank() } ?: galleryStack.last().title,
     )
     ExplorerWindows.prepareSpawn()

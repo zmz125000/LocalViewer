@@ -1251,6 +1251,7 @@ fun materializeLocalEntries(
                     autoPromotionCount = entry.autoPromotionCount,
                     isDvdFolder = entry.isDvdFolder,
                     music = entry.music,
+                    comicCandidates = entry.comicCandidates,
                     coverPath = cover,
                     lastModifiedMs = entry.lastModifiedMs,
                     size = entry.size,

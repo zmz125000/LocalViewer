@@ -281,6 +281,10 @@ object EhDB {
 
     internal fun videoHistoryPage(beforeTime: Long, beforeGid: Long, pageSize: Int, includeHidden: Boolean) = db.historyDao().filePage(HISTORY_FILE_CATEGORY_VIDEO, fileTokens, beforeTime, beforeGid, pageSize, includeHidden)
 
+    internal suspend fun lastOpened(ids: List<Long>): Long? = ids.chunked(500)
+        .mapNotNull { db.historyDao().lastOpened(it) }
+        .maxByOrNull { it.time }?.gid
+
     internal suspend fun isHistoryHidden(gid: Long) = db.historyDao().isHidden(gid)
 
     val historyListFlow

@@ -109,16 +109,17 @@ object OpenFileExternally {
      * Record video + parent browse-dir history for playlist next/prev / HTTP loopback
      * playback. Parent dir bump runs inside [LocalHistory] → [com.hippo.ehviewer.EhDB.putHistoryInfo].
      */
-    suspend fun recordVideoPlaybackHistory(source: InternalVideoSource) {
+    suspend fun recordVideoPlaybackHistory(source: InternalVideoSource, discFolder: Boolean = false) {
         when (source) {
             is InternalVideoSource.Local ->
-                LocalHistory.recordLocalFile(source.path, title = source.displayName, confirmedVideo = true)
+                LocalHistory.recordLocalFile(source.path, title = source.displayName, confirmedVideo = true, discFolder = discFolder)
             is InternalVideoSource.Smb ->
                 LocalHistory.recordSmbFile(
                     sourceId = source.sourceId,
                     remotePath = source.remotePath,
                     title = source.displayName,
                     confirmedVideo = true,
+                    discFolder = discFolder,
                 )
             is InternalVideoSource.WebDav ->
                 LocalHistory.recordWebDavFile(
@@ -126,14 +127,15 @@ object OpenFileExternally {
                     remotePath = source.remotePath,
                     title = source.displayName,
                     confirmedVideo = true,
+                    discFolder = discFolder,
                 )
         }
     }
 
     /** Fire-and-forget history write from non-suspend paths (HTTP worker, etc.). */
-    fun scheduleRecordVideoPlaybackHistory(source: InternalVideoSource) {
+    fun scheduleRecordVideoPlaybackHistory(source: InternalVideoSource, discFolder: Boolean = false) {
         historyScope.launch {
-            runCatching { recordVideoPlaybackHistory(source) }
+            runCatching { recordVideoPlaybackHistory(source, discFolder) }
                 .onFailure { logcat("OpenFileExternally", it) }
         }
     }
@@ -1009,11 +1011,7 @@ object OpenFileExternally {
     private fun httpSessionKey(dirKey: String, accessDir: Boolean, displayName: String): String = if (accessDir) "$dirKey|folder" else "$dirKey|file:${displayName.length}:$displayName"
 
     private suspend fun prepareDiscHttp(source: InternalVideoSource, playlist: DiscPlaylist): PreparedHttpVideo = withIOContext {
-        val index = if (source.displayName.endsWith(".iso", true)) {
-            playlist.titles.indices.maxBy { playlist.titles[it].durationMs }
-        } else {
-            playlist.initialIndex
-        }
+        val index = playlist.initialIndex
         val title = playlist.titles[index]
         val dvd = title.name.endsWith(".vob", true)
         val name = source.displayName.substringBeforeLast('.') + if (dvd) ".vob" else ".m2ts"
@@ -1025,7 +1023,7 @@ object OpenFileExternally {
                     displayName = name,
                     mimeType = mime,
                     sizeBytes = title.byteSize,
-                    onPlaybackStart = { scheduleRecordVideoPlaybackHistory(source) },
+                    onPlaybackStart = { scheduleRecordVideoPlaybackHistory(source, playlist.folderBundle) },
                     open = { ExternalHttpStreamServer.ArchiveBody(playlist.openTitle(index)) },
                 ),
             )

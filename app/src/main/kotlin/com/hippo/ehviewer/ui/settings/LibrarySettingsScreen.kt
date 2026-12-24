@@ -418,13 +418,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                     headlineContent = { Text(source.displayName) },
                     supportingContent = {
                         Text(
-                            buildString {
-                                append(source.baseUrl.trimEnd('/'))
-                                if (source.pathPrefix.isNotBlank()) {
-                                    append('/')
-                                    append(source.pathPrefix.trim('/'))
-                                }
-                            },
+                            com.hippo.ehviewer.ui.screen.webDavSubtitle(source),
                         )
                     },
                     trailingContent = {

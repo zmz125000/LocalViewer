@@ -19,6 +19,16 @@ import org.junit.Test
 
 class LibrarySortTest {
     @Test
+    fun galleryOrderUsesFolderDirectionUnlessOverridden() {
+        assertEquals(-1, galleryOrder(null, 0, -1))
+        assertEquals(1, galleryOrder(null, 1, -2))
+        assertEquals(-2, galleryOrder(null, 2, 1))
+        assertEquals(2, galleryOrder(2, 1, -1))
+        assertEquals(-1, galleryOrder(-1, 2, 2))
+        assertEquals(-2, galleryOrder(4, 2, 1))
+    }
+
+    @Test
     fun videoIdsDoNotCollideWithGalleryFolder() {
         assertNotEquals(stableGalleryId(1L, "."), libraryVideoFolderId(1L, "."))
         assertNotEquals(stableGalleryId(1L, "Album"), libraryVideoFolderId(1L, "Album"))

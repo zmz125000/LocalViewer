@@ -293,7 +293,7 @@
     <string name="archive_large_message">此压缩包约 %1$d MiB（超过 %2$d MiB）。是否下载并打开？</string>
     <string name="smb_listing_error">列出目录失败：%s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add">添加 WebDAV</string>
+    <string name="webdav_add">添加 WebDAV / OPDS</string>
     <string name="webdav_edit">编辑 WebDAV</string>
     <string name="webdav_base_url">基础 URL</string>
     <string name="webdav_path_prefix">路径前缀（可选）</string>
@@ -1396,6 +1396,8 @@
     <string name="pref_reading_mode_quick_switch">快速切换</string>
     <string name="quick_switch_menu">菜单</string>
     <string name="quick_switch_last_use">上次使用</string>
+    <string name="pref_reader_sibling_sorting">前后相册排序</string>
+    <string name="pref_reader_current_gallery_sorting">图库排序（当前）</string>
     <string name="pref_reader_gallery_sorting">图库排序</string>
     <string name="pref_reader_gallery_sort_folder_listing">文件夹列表</string>
     <string name="pref_two_finger_double_tap">双指双击</string>

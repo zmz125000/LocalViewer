@@ -23,6 +23,10 @@ data class TaggedHistoryRow(@Embedded val gallery: GalleryEntity, val hidden: Bo
 
 @Dao
 interface HistoryDao {
+    @Query("SELECT * FROM HISTORY WHERE GID IN (:ids) ORDER BY TIME DESC LIMIT 1")
+    suspend fun lastOpened(ids: List<Long>): HistoryInfo?
+
+
     @Query("SELECT HISTORY.* FROM HISTORY JOIN GALLERIES USING(GID) ORDER BY TIME")
     suspend fun list(): List<HistoryInfo>
 
