@@ -306,25 +306,25 @@ fun browseListSupportingLine(
     lastModifiedMs: Long = 0L,
     readProgress: Int = 0,
     durationMs: Long? = null,
+    releaseDate: String? = null,
 ): String = browseListMetaSegments(
     typeLabel = typeLabel,
     durationMs = durationMs,
     sizeBytes = sizeBytes,
     pageCount = pageCount,
     pageCountCapped = pageCountCapped,
-    dateLabel = browseListDateLabel(lastModifiedMs),
+    dateLabel = releaseDate ?: browseListDateLabel(lastModifiedMs),
     readProgress = readProgress,
 )
 
 @Composable
 private fun plexListMetadata(metadata: PlexMetadata?): String {
     if (metadata == null) return ""
-    val added = browseListDateLabel(metadata.addedAtMs)
     return listOfNotNull(
         metadata.resolution.takeIf { it.isNotEmpty() },
         metadata.videoCodec.takeIf { it.isNotEmpty() },
         metadata.audioCodec.takeIf { it.isNotEmpty() },
-        added.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.plex_added_date, it) },
+        metadata.serverFileName.takeIf { it.isNotBlank() },
     ).joinToString(BROWSE_LIST_SEP)
 }
 
@@ -840,6 +840,7 @@ fun BrowseDirectoryRow(
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
                     durationMs = plexMetadata?.durationMs,
+                    releaseDate = plexMetadata?.releaseDate,
                 ),
             )
             val metadata = plexListMetadata(plexMetadata)
@@ -1059,6 +1060,7 @@ fun BrowseVideoRow(
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
                     durationMs = plexMetadata?.durationMs,
+                    releaseDate = plexMetadata?.releaseDate,
                 ),
             )
             val metadata = plexListMetadata(plexMetadata)

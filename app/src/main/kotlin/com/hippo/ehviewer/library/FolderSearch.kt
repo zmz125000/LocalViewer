@@ -28,6 +28,13 @@ object FolderSearch {
         return if (hasWildcard(q)) globMatches(name, q) else name.contains(q, ignoreCase = true)
     }
 
+    internal fun matchesChild(child: RemoteChild, query: String): Boolean {
+        if (nameMatches(child.name, query)) return true
+        val metadata = (child.mediaEntry as? BrowseEntryRemote.VideoFile)?.plexMetadata ?: return false
+        return metadata.serverPath.isNotBlank() &&
+            (nameMatches(metadata.serverFileName, query) || nameMatches(metadata.serverPath, query))
+    }
+
     fun smbSearchPattern(query: String): String {
         val q = query.trim()
         if (q.isEmpty()) return ""
@@ -128,6 +135,11 @@ object FolderSearch {
     ): BrowseEntryRemote {
         val display = relFromRoot.ifEmpty { child.name }
         val rel = relFromRoot.ifEmpty { child.name }
+        when (val entry = child.mediaEntry) {
+            is BrowseEntryRemote.VideoFile -> return entry.copy(name = display, fileName = rel)
+            is BrowseEntryRemote.Directory -> return entry.copy(name = display, relativeName = rel)
+            else -> Unit
+        }
         val hidden = child.hidden
         return when {
             child.isDirectory || (zipAsDir && isZipArchiveFileName(child.name)) ->
@@ -225,7 +237,7 @@ object FolderSearch {
                                     continue
                                 }
                                 val childRel = joinRelative(dir, child.name)
-                                if (nameMatches(child.name, q)) {
+                                if (matchesChild(child, q)) {
                                     val rel = relativeFromRoot(searchRoot, childRel)
                                     val hit = hitFromChild(rel, child, zipAsDir)
                                     synchronized(hits) {

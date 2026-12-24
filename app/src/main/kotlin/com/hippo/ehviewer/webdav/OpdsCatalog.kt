@@ -334,5 +334,8 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
 
     suspend fun pages(source: WebDavSourceEntity, password: String, dir: String) = item(source, password, dir).pages()
 
-    suspend fun children(source: WebDavSourceEntity, password: String, dir: String) = list(source, password, dir, false).map { RemoteChild(it.fileName, it.folder, readOnly = true) }
+    suspend fun children(source: WebDavSourceEntity, password: String, dir: String) =
+        list(source, password, dir, false).map {
+            RemoteChild(it.fileName, it.folder, readOnly = true, mediaEntry = if (source.isMediaServer) it.entry() else null)
+        }
 }
