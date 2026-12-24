@@ -229,32 +229,10 @@ AUDIO_DECODER_FUNC(jint, ffmpegGetSampleRate, jlong context) {
   return ((AVCodecContext*)context)->sample_rate;
 }
 
-AUDIO_DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
-  AVCodecContext* context = (AVCodecContext*)jContext;
-  if (!context) {
-    LOGE("Tried to reset without a context.");
-    return 0L;
+AUDIO_DECODER_FUNC(void, ffmpegFlush, jlong context) {
+  if (context) {
+    avcodec_flush_buffers((AVCodecContext*)context);
   }
-
-  AVCodecID codecId = context->codec_id;
-  if (codecId == AV_CODEC_ID_TRUEHD) {
-    jboolean outputFloat =
-        (jboolean)(context->request_sample_fmt == OUTPUT_FORMAT_PCM_FLOAT);
-    // Release and recreate the context if the codec is TrueHD.
-    // TODO: Figure out why flushing doesn't work for this codec.
-    releaseContext(context);
-    const AVCodec* codec = avcodec_find_decoder(codecId);
-    if (!codec) {
-      LOGE("Unexpected error finding codec %d.", codecId);
-      return 0L;
-    }
-    return (jlong)createContext(env, codec, extraData, outputFloat,
-                                /* rawSampleRate= */ -1,
-                                /* rawChannelCount= */ -1);
-  }
-
-  avcodec_flush_buffers(context);
-  return (jlong)context;
 }
 
 AUDIO_DECODER_FUNC(void, ffmpegRelease, jlong context) {
