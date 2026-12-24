@@ -105,6 +105,7 @@ internal data class HistoryListKey(
     val section: HistorySection,
     val listingMode: HistoryListingMode,
     val defaultMask: Int = HistorySection.defaultMask,
+    val catalogs: Map<Long, HistorySection> = emptyMap(),
 )
 
 internal data class HistoryListBuild<T : GalleryInfo>(
@@ -121,7 +122,7 @@ internal fun <T : GalleryInfo> buildHistoryList(source: List<T>, key: HistoryLis
 private fun <T : GalleryInfo> buildHistorySections(source: List<T>, key: HistoryListKey): Map<HistorySection, HistoryListBuild<T>> {
     val directories = ArrayList<T>()
     val files = ArrayList<T>()
-    val categories = HistorySection.categories.associateWith { ArrayList<T>() }
+    val categories = HistorySection.entries.associateWith { ArrayList<T>() }
     val defaults = ArrayList<T>()
     for (info in source) {
         if (key.keyword.isNotEmpty() &&
@@ -135,6 +136,10 @@ private fun <T : GalleryInfo> buildHistorySections(source: List<T>, key: History
             continue
         }
         files.add(info)
+        if (key.catalogs.isNotEmpty() && info.token.startsWith("webdav_")) {
+            val id = info.uploader?.substringBefore('\u0000')?.toLongOrNull()
+            if (id != null) key.catalogs[id]?.let { categories.getValue(it).add(info) }
+        }
         if (key.listingMode == HistoryListingMode.Omni) continue
         val type = historyFileType(info, key.listingMode)
         categories.getValue(type).add(info)
@@ -142,6 +147,7 @@ private fun <T : GalleryInfo> buildHistorySections(source: List<T>, key: History
     }
     return HistorySection.entries.associateWith { section ->
         val shown = when {
+            section == HistorySection.Opds || section == HistorySection.Plex -> categories.getValue(section)
             key.listingMode == HistoryListingMode.Omni || section == HistorySection.All -> files
             section == HistorySection.Media -> defaults
             else -> categories.getValue(section)

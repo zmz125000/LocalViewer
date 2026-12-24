@@ -137,6 +137,13 @@
         <item>@string/settings_caption_full_title</item>
         <item>@string/settings_caption_full</item>
     </string-array>
+    <string-array name="metadata_caption_mode_entries" translatable="false">
+        <item>@string/settings_caption_rolling</item>
+        <item>@string/settings_caption_three</item>
+        <item>@string/settings_caption_full_details</item>
+        <item>@string/settings_caption_full_metadata_title</item>
+        <item>@string/settings_caption_full</item>
+    </string-array>
     <integer-array name="music_caption_mode_values" translatable="false">
         <item>0</item>
         <item>1</item>

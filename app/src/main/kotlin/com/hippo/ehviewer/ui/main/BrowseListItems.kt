@@ -2681,8 +2681,16 @@ private fun BrowseGridCellCard(
     }
 }
 
+internal val LocalCatalogCaption = androidx.compose.runtime.compositionLocalOf<com.hippo.ehviewer.library.CatalogCaption?> { null }
+
 @Composable
 private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspectRatio: Float, align: TextAlign, modifier: Modifier) {
+    val catalog = LocalCatalogCaption.current
+    if (catalog != null) {
+        val preference = if (catalog.movie) Settings.movieCaptionMode else Settings.ebookCaptionMode
+        MusicGridCaption(catalog.title, catalog.details, align, modifier, MusicCaptionMode.fromPref(preference.collectAsState().value))
+        return
+    }
     val style = MaterialTheme.typography.labelMedium
     if (details == null) {
         Text(name, modifier, style = style, maxLines = gridCaptionMaxLines(name, isGallery, aspectRatio), overflow = TextOverflow.Ellipsis, textAlign = align)
