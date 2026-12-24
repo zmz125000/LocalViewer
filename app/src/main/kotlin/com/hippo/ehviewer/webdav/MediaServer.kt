@@ -45,8 +45,10 @@ private val apiClient by lazy {
 }
 
 internal fun finBase(input: String): HttpUrl {
-    val url = input.trim().toHttpUrl()
-    require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
+    val address = input.trim()
+    require(address.isNotBlank())
+    val url = (if ("://" in address) address else "https://$address").toHttpUrl()
+    require((url.isHttps || WebDavClient.isExplicitHttp(address)) && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
     return url.newBuilder().encodedPath(url.encodedPath.trimEnd('/') + "/").build()
 }
 
@@ -84,8 +86,8 @@ internal suspend fun serverRequest(request: Request, readBody: Boolean = true) =
     })
 }
 
-internal fun finRequest(url: HttpUrl, token: String?, body: JsonObject? = null): Request {
-    require(url.isHttps)
+internal fun finRequest(root: HttpUrl, url: HttpUrl, token: String?, body: JsonObject? = null): Request {
+    require(url.resolve("/") == root.resolve("/") && url.encodedPath.startsWith(root.encodedPath))
     return Request.Builder().url(url).header("Authorization", finAuthorization(token))
         .header("Accept", "application/json").apply {
             if (token != null) header("X-Emby-Token", token)
@@ -97,7 +99,7 @@ private fun JsonObject.str(key: String) = get(key)?.jsonPrimitive?.contentOrNull
 private fun JsonObject.num(key: String) = str(key).toLongOrNull() ?: 0L
 
 internal suspend fun finLogin(root: HttpUrl, user: String, password: String): Pair<String, String> {
-    val request = finRequest(root.resolve("Users/AuthenticateByName")!!, null, buildJsonObject {
+    val request = finRequest(root, root.resolve("Users/AuthenticateByName")!!, null, buildJsonObject {
         put("Username", user)
         put("Pw", password)
     })
@@ -130,7 +132,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
         val page = url.newBuilder().addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams")
             .addQueryParameter("EnableUserData", "true").addQueryParameter("StartIndex", start.toString())
             .addQueryParameter("Limit", "100").build()
-        val json = Json.parseToJsonElement(serverRequest(finRequest(page, token))).jsonObject
+        val json = Json.parseToJsonElement(serverRequest(finRequest(root, page, token))).jsonObject
         val items = json["Items"]?.jsonArray ?: JsonArray(listOf(json))
         for (item in items) result.appendFin(source, item.jsonObject)
         start += items.size

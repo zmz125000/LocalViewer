@@ -84,7 +84,7 @@ internal class MediaSync {
                         }
                         val url = source.finRoot.resolve("Sessions/Playing$suffix")!!
                         val body = finProgress(item, key, event.position, event.state == "paused")
-                        serverRequest(finRequest(url, token, body), readBody = false)
+                        serverRequest(finRequest(source.finRoot, url, token, body), readBody = false)
                         previous = event.video
                         session = key.takeUnless { event.state == "stopped" }
                     }

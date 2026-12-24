@@ -63,7 +63,7 @@ class MediaServerTest {
 
     @Test
     fun rejectsUnsafeEndpointsAndItemIds() {
-        for (url in listOf("http://example.org", "https://a:b@example.org", "https://example.org/?token=a", "https://example.org/#frag")) {
+        for (url in listOf("ftp://example.org", "https://a:b@example.org", "https://example.org/?token=a", "https://example.org/#frag")) {
             assertTrue(runCatching { finBase(url) }.isFailure)
         }
         val entries = linkedMapOf<String, CatalogItem>()
@@ -94,5 +94,18 @@ class MediaServerTest {
         val entries = requireNotNull(catalog.seriesEpisodes(src, "secret", "Shows/Series"))
         assertEquals("Season 2/S02E03 Pilot.mkv", entries.single().fileName)
         assertEquals("S02E03 Pilot.mkv", catalog.list(src, "secret", "Shows/Series/Season 2", false).single().name)
+    }
+
+    @Test
+    fun explicitMediaHttpStaysWithTheSavedOrigin() {
+        val url = "http://192.168.1.8:8096/media/"
+        assertEquals("https", finBase("192.168.1.8:8096/media/").scheme)
+        val root = finBase(url)
+        val saved = source(MediaServer.Jellyfin).copy(baseUrl = url + MediaServer.Jellyfin.marker)
+        assertEquals(root, saved.finRoot)
+        assertEquals("http", saved.finItems("123").scheme)
+        assertEquals(root, saved.copy(baseUrl = url + MediaServer.Emby.marker).finRoot)
+        assertTrue(runCatching { finBase("http://user:pw@host/") }.isFailure)
+        assertTrue(runCatching { finRequest(root, root.resolve("http://other.example/")!!, "secret") }.exceptionOrNull() is IllegalArgumentException)
     }
 }

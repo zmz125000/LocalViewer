@@ -192,31 +192,14 @@ private fun UrlSourceEditDialog(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { baseFocus.requestFocus() }),
             )
-            OutlinedTextField(
-                value = baseUrl,
-                onValueChange = { baseUrl = it },
-                label = { Text(urlLabel) },
-                placeholder = { Text(urlHint) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().focusRequester(baseFocus),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = if (opds && anonymous) ImeAction.Done else ImeAction.Next,
-                ),
-                keyboardActions = KeyboardActions(
+            SourceUrlField(
+                baseUrl, { baseUrl = it }, urlLabel, urlHint,
+                modifier = Modifier.focusRequester(baseFocus),
+                done = opds && anonymous,
+                actions = KeyboardActions(
                     onNext = { if (opds) userFocus.requestFocus() else pathFocus.requestFocus() },
                     onDone = { submit() },
                 ),
-                supportingText = if (WebDavClient.isExplicitHttp(baseUrl)) {
-                    {
-                        Text(
-                            stringResource(R.string.webdav_http_hint),
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
-                    }
-                } else {
-                    null
-                },
             )
             if (!opds) {
                 OutlinedTextField(
@@ -507,8 +490,10 @@ private fun FinEditDialog(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
                 label = { Text(stringResource(R.string.network_display_name_optional)) })
-            OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
-                isError = url.isNotBlank() && base == null, label = { Text("HTTPS URL") }, placeholder = { Text("https://server:8920/") })
+            SourceUrlField(
+                url, { url = it }, stringResource(R.string.webdav_base_url), "https://server:8920/",
+                enabled = !busy, isError = url.isNotBlank() && base == null,
+            )
             OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
                 label = { Text(stringResource(R.string.network_username)) })
             OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
@@ -518,4 +503,38 @@ private fun FinEditDialog(
             if (failure) Text(error, color = MaterialTheme.colorScheme.error)
         }
     }
+}
+
+@Composable
+private fun SourceUrlField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    hint: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    done: Boolean = false,
+    actions: KeyboardActions = KeyboardActions.Default,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        placeholder = { Text(hint) },
+        enabled = enabled,
+        isError = isError,
+        singleLine = true,
+        modifier = modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Uri,
+            imeAction = if (done) ImeAction.Done else ImeAction.Next,
+        ),
+        keyboardActions = actions,
+        supportingText = if (WebDavClient.isExplicitHttp(value)) {
+            { Text(stringResource(R.string.webdav_http_hint), color = MaterialTheme.colorScheme.tertiary) }
+        } else {
+            null
+        },
+    )
 }
