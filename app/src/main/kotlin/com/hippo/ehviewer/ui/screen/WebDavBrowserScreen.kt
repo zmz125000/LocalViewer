@@ -342,12 +342,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val plexSource = source?.isPlex == true
     val plexRoot = relativeDirForMode.isEmpty()
     val movieCover by Settings.plexMovieCover.collectAsState()
-    val plexCoverRatio = if (!plexSource) {
-        null
-    } else if (plexRoot || !movieCover) {
-        1f
-    } else {
-        2f / 3f
+    val usePlexMovieCovers = plexSource && !plexRoot && movieCover
+    val plexCoverRatio = when {
+        usePlexMovieCovers -> 2f / 3f
+        plexSource -> 1f
+        else -> null
     }
     val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && !plexSource
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
@@ -3181,6 +3180,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
+                                        squareCoverCorners = usePlexMovieCovers && entry.plexKind == PlexKind.Movie,
                                         folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName))) else null,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,
@@ -3313,7 +3313,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                             }
                         }
-                        val renderBrowseRow = withMetadataCaptions(folderId, renderEntry)
+                        val renderBrowseRow = withMetadataCaptions<BrowseEntryRemote>(folderId) { entry, grid, fromSearch, modifier ->
+                            if (grid && usePlexMovieCovers && entry.plexKind == PlexKind.Episode) {
+                                CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                    renderEntry(entry, grid, fromSearch, modifier)
+                                }
+                            } else {
+                                renderEntry(entry, grid, fromSearch, modifier)
+                            }
+                        }
                         fun LazyGridScope.searchSection(grid: Boolean) {
                             if (search.submittedKeyword.isEmpty() && !searching) return
                             item(key = "hdr-search", span = { GridItemSpan(maxLineSpan) }) {
