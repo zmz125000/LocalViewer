@@ -23,6 +23,7 @@ import org.w3c.dom.Element
 // A local URL fragment keeps the source type in existing backups. Never sent to the server.
 internal const val OPDS_MARKER = "#opds"
 internal val WebDavSourceEntity.isOpds get() = baseUrl.endsWith(OPDS_MARKER)
+internal val WebDavSourceEntity.opdsBaseUrl get() = normalizeOpdsScheme(baseUrl.substringBefore('#'))
 private const val PAGE = "LVOPDSPAGENUMBER"
 private const val PSE = "http://vaemendis.net/opds-pse/stream"
 internal const val OPDS_COVER = ".opds-cover.jpg"
@@ -86,19 +87,11 @@ internal fun catalogXml(text: String): Element {
 
 internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem> {
     val items = linkedMapOf<String, CatalogItem>()
-    fun linkUrl(href: String): HttpUrl? {
-        if (href.isBlank()) return null
-        val url = base.resolve(href) ?: return null
-        // Catalog URLs reuse the source credentials.
-        return url.takeIf {
-            it.host == base.host && it.port == base.port && it.scheme == base.scheme && it.username.isEmpty() && it.password.isEmpty()
-        }
-    }
     fun add(title: String, links: List<Link>, details: String = "", images: List<Link> = emptyList()) {
         val options = links.mapNotNull { link ->
             val streaming = link.rel == PSE && link.count in 1..100000 && "{pageNumber}" in link.href
             val href = link.href.replace("{pageNumber}", PAGE).replace("{maxWidth}", "8192")
-            val url = linkUrl(href) ?: return@mapNotNull null
+            val url = base.resolveOpdsLink(href) ?: return@mapNotNull null
             val type = link.type.substringBefore(';').trim().lowercase()
             val ext = when (type) {
                 "application/vnd.comicbook+zip", "application/x-cbz" -> "cbz"
@@ -127,9 +120,9 @@ internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
         }
         val poster = links.asSequence()
             .filter { it.rel == "$OPDS_IMAGE/thumbnail" || it.rel == "http://opds-spec.org/thumbnail" }
-            .firstNotNullOfOrNull { linkUrl(it.href) }
-            ?: images.firstNotNullOfOrNull { linkUrl(it.href) }
-            ?: links.asSequence().filter { it.rel == OPDS_IMAGE }.firstNotNullOfOrNull { linkUrl(it.href) }
+            .firstNotNullOfOrNull { base.resolveOpdsLink(it.href) }
+            ?: images.firstNotNullOfOrNull { base.resolveOpdsLink(it.href) }
+            ?: links.asSequence().filter { it.rel == OPDS_IMAGE }.firstNotNullOfOrNull { base.resolveOpdsLink(it.href) }
         items[name] = item.copy(
             name = name,
             fileName = name,
@@ -199,7 +192,7 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
         val metadataId = if (source.isPlex) plexMetadataId(dir) else null
         val url = allEpisodesUrl ?: if (dir.isEmpty()) {
-            val base = if (source.isPlex) plexCatalogOrigin else source.baseUrl.substringBefore('#').toHttpUrl()
+            val base = if (source.isPlex) plexCatalogOrigin else source.opdsBaseUrl.toHttpUrl()
             if (source.isPlex) base.newBuilder().addPathSegments("library/sections").build() else base
         } else if (metadataId != null) {
             plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$metadataId").build()

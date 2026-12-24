@@ -46,9 +46,10 @@ class OpdsCatalogTest {
             </feed>
             """.trimIndent().encodeToByteArray(),
         )
-        assertEquals(listOf("Series", "Issue.cbz", "Issue (2).cbz"), items.keys.toList())
+        assertEquals(listOf("Series", "Issue.cbz", "Issue (2).cbz", "External.pdf"), items.keys.toList())
         assertTrue(items.getValue("Series").entry() is BrowseEntryRemote.Directory)
         assertTrue(items.getValue("Issue.cbz").entry() is BrowseEntryRemote.ArchiveGallery)
+        assertEquals("https://other.test/file.pdf", items.getValue("External.pdf").url.toString())
     }
 
     @Test
@@ -56,13 +57,13 @@ class OpdsCatalogTest {
         val items = parseOpds(
             url,
             """
-            {"navigation":[{"title":"Authors","href":"authors"}],"groups":[{"publications":[
+            {"navigation":[{"title":"Authors","href":"opds://library.test/authors"}],"groups":[{"publications":[
               {"metadata":{"title":"Book"},"links":[{"rel":"http://opds-spec.org/acquisition/open-access","type":"application/epub+zip","href":"/file"}],
                "images":[{"href":"/cover","type":"image/webp"}]}
             ]}]}
             """.trimIndent().encodeToByteArray(),
         )
-        assertEquals("https://books.test/opds/authors", items.getValue("Authors").url.toString())
+        assertEquals("https://library.test/authors", items.getValue("Authors").url.toString())
         val book = items.getValue("Book.epub")
         assertTrue(book.entry() is BrowseEntryRemote.ArchiveGallery)
         assertEquals("https://books.test/cover", book.poster.toString())
@@ -70,7 +71,7 @@ class OpdsCatalogTest {
 
     @Test
     fun coldReaderRebuildsPathThenReusesFeedForPages() = kotlinx.coroutines.runBlocking {
-        val source = com.ehviewer.core.database.model.WebDavSourceEntity(displayName = "Books", baseUrl = "$url#opds", addedAt = 0)
+        val source = com.ehviewer.core.database.model.WebDavSourceEntity(displayName = "Books", baseUrl = "opds://books.test/opds/root#opds", addedAt = 0)
         val requests = mutableListOf<String>()
         val catalog = OpdsCatalog { _, _, target ->
             requests += target.toString()
@@ -110,7 +111,7 @@ class OpdsCatalogTest {
         }
         val entry = catalog.list(source, "", "", false).single().entry() as BrowseEntryRemote.ArchiveGallery
         assertEquals(true, entry.caption?.poster)
-        assertEquals("https://books.test/thumbnail", catalog.readUrl(source, "", "Book.pdf/$OPDS_COVER"))
+        assertEquals("https://another.test/thumbnail", catalog.readUrl(source, "", "Book.pdf/$OPDS_COVER"))
         assertEquals("https://books.test/book", catalog.readUrl(source, "", "Book.pdf"))
     }
 

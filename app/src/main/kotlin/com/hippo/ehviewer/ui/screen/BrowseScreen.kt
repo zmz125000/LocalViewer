@@ -109,6 +109,7 @@ import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isOpds
+import com.hippo.ehviewer.webdav.opdsBaseUrl
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -815,7 +816,7 @@ internal fun storageKindIcon(volume: UsbVolume) = when (volume.kind) {
 
 internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourceEntity): String = buildString {
     if (source.isOpds) {
-        append(source.baseUrl.toHttpUrlOrNull()?.host.orEmpty())
+        append(source.opdsBaseUrl.toHttpUrlOrNull()?.host.orEmpty())
         return@buildString
     }
     if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.PLEX_MARKER)) {
