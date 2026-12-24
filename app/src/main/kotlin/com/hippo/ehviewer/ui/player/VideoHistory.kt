@@ -19,8 +19,14 @@ import kotlinx.coroutines.flow.map
 private const val VIDEO_HISTORY_PAGE_SIZE = 50
 private const val VIDEO_HISTORY_LIMIT = 300
 
+internal data class VideoHistoryEntry(
+    val source: InternalVideoSource,
+    val hidden: Boolean,
+    val label: String = source.displayName,
+)
+
 internal class VideoHistoryRows(
-    val videos: List<Pair<InternalVideoSource, Boolean>>,
+    val videos: List<VideoHistoryEntry>,
     val next: (suspend () -> VideoHistoryRows)? = null,
 )
 
@@ -40,7 +46,8 @@ private fun videoPage(rows: List<FileHistoryRow>, includeHidden: Boolean): Video
             is LocalHistoryTarget.WebDavFile -> InternalVideoSource.WebDav(target.sourceId, target.remotePath)
             else -> return@mapNotNull null
         }
-        video to row.hidden
+        val seasonTitle = row.title?.takeIf { it.isNotBlank() && PLEX_SEASON_TAG in row.simpleTags.orEmpty() }
+        VideoHistoryEntry(video, row.hidden, seasonTitle ?: video.displayName)
     }
     if (rows.size < VIDEO_HISTORY_PAGE_SIZE) return VideoHistoryRows(videos)
     val last = rows.last()
@@ -48,7 +55,7 @@ private fun videoPage(rows: List<FileHistoryRow>, includeHidden: Boolean): Video
 }
 
 // Recheck live path marks and .nomedia when opening the menu, including after PiP.
-internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?, preview: suspend (List<InternalVideoSource>) -> Unit): List<InternalVideoSource> {
+internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?, preview: suspend (List<VideoHistoryEntry>) -> Unit): List<VideoHistoryEntry> {
     val privacy = VideoPathPrivacy()
     val mode = Settings.media3SmartHistory.value
     val hiddenFolder = current?.takeIf {
@@ -63,19 +70,20 @@ internal suspend fun VideoHistoryRows.visibleTo(current: InternalVideoSource?, p
 internal suspend fun VideoHistoryRows.recentVideos(
     hiddenFolder: VideoHistoryScope?,
     mounted: Set<String>,
-    preview: suspend (List<InternalVideoSource>) -> Unit = {},
+    preview: suspend (List<VideoHistoryEntry>) -> Unit = {},
     hidden: suspend (InternalVideoSource) -> Boolean,
-): List<InternalVideoSource> = buildList {
+): List<VideoHistoryEntry> = buildList {
     var page: VideoHistoryRows = this@recentVideos
     while (true) {
-        for ((video, marked) in page.videos) {
+        for (entry in page.videos) {
+            val (video, marked) = entry
             currentCoroutineContext().ensureActive()
             if (video is InternalVideoSource.Local) {
                 val volume = removableStorageVolumeId(video.path)
                 if (volume != null && volume.lowercase() !in mounted) continue
             }
             if (hiddenFolder?.contains(video) != true && (marked || hidden(video))) continue
-            add(video)
+            add(entry)
             if (size == VIDEO_HISTORY_LIMIT) return@buildList
             if (size % VIDEO_HISTORY_PAGE_SIZE == 0) preview(toList())
         }

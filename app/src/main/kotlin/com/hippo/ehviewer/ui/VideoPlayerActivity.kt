@@ -97,6 +97,7 @@ import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.player.SiblingTrackChoice
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import com.hippo.ehviewer.ui.player.VideoChapter
+import com.hippo.ehviewer.ui.player.VideoHistoryEntry
 import com.hippo.ehviewer.ui.player.VideoHistoryRows
 import com.hippo.ehviewer.ui.player.VideoLevelAdjustment
 import com.hippo.ehviewer.ui.player.VideoLevelControl
@@ -1445,9 +1446,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         historyRequest?.cancel()
         val current = currentSource()
         historyRequest = playbackReads.launch {
-            val items = mutableListOf<InternalVideoSource>()
+            val items = mutableListOf<VideoHistoryEntry>()
             var append: ((List<String>, Int) -> Unit)? = null
-            fun publish(rows: List<InternalVideoSource>) {
+            fun publish(rows: List<VideoHistoryEntry>) {
                 if (changingItem || current != currentSource() || !anchor.isAttachedToWindow) return
                 if (rows.isEmpty()) {
                     showPlayerToast(getString(I18nR.string.library_empty_videos))
@@ -1456,19 +1457,20 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (rows.size <= items.size) return
                 val extra = rows.drop(items.size)
                 items.addAll(extra)
-                val selected = items.indexOf(InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason?.folder ?: current)
+                val selectedSource = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason?.folder ?: current
+                val selected = items.indexOfFirst { it.source == selectedSource }
                 append?.let {
-                    it(extra.map { source -> source.displayName }, selected)
+                    it(extra.map { row -> row.label }, selected)
                     return
                 }
-                showVideoList(anchor, items, selected, onListReady = { list, adapter ->
+                showVideoList(anchor, items.map { it.source }, selected, labels = items.map { it.label }, onListReady = { list, adapter ->
                     append = { labels, checked ->
                         adapter.addAll(labels)
                         if (checked >= 0) list.setItemChecked(checked, true)
                     }
                 }) { index ->
                     if (current != currentSource() || changingItem) return@showVideoList
-                    val source = items[index]
+                    val source = items[index].source
                     if (source == current) return@showVideoList
                     val sibling = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.indexOf(source) ?: -1
                     if (sibling >= 0) openPlaylistItem(sibling, showFilename = false) else openVideo(source, null, false)
