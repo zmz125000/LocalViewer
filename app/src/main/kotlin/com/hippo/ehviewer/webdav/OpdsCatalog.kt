@@ -7,6 +7,7 @@ import com.hippo.ehviewer.library.DirPresence
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.RemoteChild
+import com.hippo.ehviewer.library.isDocumentFileName
 import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +25,8 @@ internal const val OPDS_MARKER = "#opds"
 internal val WebDavSourceEntity.isOpds get() = baseUrl.endsWith(OPDS_MARKER)
 private const val PAGE = "LVOPDSPAGENUMBER"
 private const val PSE = "http://vaemendis.net/opds-pse/stream"
+internal const val OPDS_COVER = ".opds-cover.jpg"
+private const val OPDS_IMAGE = "http://opds-spec.org/image"
 private const val ACQUIRE = "http://opds-spec.org/acquisition"
 
 internal data class CatalogItem(
@@ -53,10 +56,10 @@ internal data class CatalogItem(
     }
 
     fun entry(): BrowseEntryRemote = when {
-        count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = "000001.$extension", imageFileNames = emptyList(), caption = caption)
-        folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
+        count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = if (poster != null) OPDS_COVER else "000001.$extension", imageFileNames = emptyList(), caption = caption)
+        folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
         caption?.movie == true -> BrowseEntryRemote.VideoFile(name, fileName = fileName, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption, plexMetadata = plexMetadata)
-        name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
+        name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") || isDocumentFileName(name) -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
         else -> BrowseEntryRemote.RegularFile(name, caption = caption)
     }
 }
@@ -83,14 +86,19 @@ internal fun catalogXml(text: String): Element {
 
 internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem> {
     val items = linkedMapOf<String, CatalogItem>()
-    fun add(title: String, links: List<Link>, details: String = "") {
+    fun linkUrl(href: String): HttpUrl? {
+        if (href.isBlank()) return null
+        val url = base.resolve(href) ?: return null
+        // Catalog URLs reuse the source credentials.
+        return url.takeIf {
+            it.host == base.host && it.port == base.port && it.scheme == base.scheme && it.username.isEmpty() && it.password.isEmpty()
+        }
+    }
+    fun add(title: String, links: List<Link>, details: String = "", images: List<Link> = emptyList()) {
         val options = links.mapNotNull { link ->
             val streaming = link.rel == PSE && link.count in 1..100000 && "{pageNumber}" in link.href
             val href = link.href.replace("{pageNumber}", PAGE).replace("{maxWidth}", "8192")
-            if (href.isBlank()) return@mapNotNull null
-            val url = base.resolve(href) ?: return@mapNotNull null
-            // Only use source credentials on the configured origin.
-            if (url.host != base.host || url.port != base.port || url.scheme != base.scheme || url.username.isNotEmpty() || url.password.isNotEmpty()) return@mapNotNull null
+            val url = linkUrl(href) ?: return@mapNotNull null
             val type = link.type.substringBefore(';').trim().lowercase()
             val ext = when (type) {
                 "application/vnd.comicbook+zip", "application/x-cbz" -> "cbz"
@@ -117,7 +125,17 @@ internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
             i++
             name = if (item.folder) "${item.name} ($i)" else "${item.name.substringBeforeLast('.')} ($i).${item.name.substringAfterLast('.')}"
         }
-        items[name] = item.copy(name = name, fileName = name, caption = if (details.isBlank()) null else CatalogCaption(title.trim(), details))
+        val poster = links.asSequence()
+            .filter { it.rel == "$OPDS_IMAGE/thumbnail" || it.rel == "http://opds-spec.org/thumbnail" }
+            .firstNotNullOfOrNull { linkUrl(it.href) }
+            ?: images.firstNotNullOfOrNull { linkUrl(it.href) }
+            ?: links.asSequence().filter { it.rel == OPDS_IMAGE }.firstNotNullOfOrNull { linkUrl(it.href) }
+        items[name] = item.copy(
+            name = name,
+            fileName = name,
+            poster = poster,
+            caption = if (details.isBlank() && poster == null) null else CatalogCaption(title.trim(), details, poster = poster != null),
+        )
     }
     val text = bytes.decodeToString().removePrefix("\uFEFF").trimStart()
     if (text.startsWith("{")) {
@@ -136,7 +154,7 @@ internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
                 val series = (meta["belongsTo"] as? JsonObject)?.get("series")
                 val groupInfo = (series as? JsonObject) ?: (series as? JsonArray)?.firstOrNull() as? JsonObject
                 val details = listOfNotNull(authors, groupInfo?.text("name"), groupInfo?.text("position")?.takeIf { it.isNotBlank() }?.let { "#$it" }).filter { it.isNotBlank() }.joinToString(" · ")
-                add(meta.text("title"), book.rows("links").map { it.link() }, details)
+                add(meta.text("title"), book.rows("links").map { it.link() }, details, book.rows("images").map { it.link() })
             }
         }
         root.rows("links").filter { it.text("rel") == "next" }.forEach { add("Next →", listOf(it.link())) }
@@ -234,7 +252,9 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
             }
             if (!source.isPlex) {
                 val parent = item(source, password, dir)
-                if (parent.count > 0) return parent.page(path.substringAfterLast('/'))
+                val name = path.substringAfterLast('/')
+                if (name == OPDS_COVER) return requireNotNull(parent.poster).toString()
+                if (parent.count > 0) return parent.page(name)
             }
         }
         val file = item(source, password, path)
