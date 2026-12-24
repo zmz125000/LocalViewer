@@ -17,6 +17,8 @@
     <!-- LocalViewer / missing UI strings -->
     <string name="library">圖庫</string>
     <string name="network">網路</string>
+    <string name="smb_shares">SMB 共用</string>
+    <string name="network_services">網路服務</string>
     <string name="storage">儲存</string>
     <string name="storage_sd_card">SD卡</string>
     <string name="storage_usb_drive">USB 隨身碟</string>

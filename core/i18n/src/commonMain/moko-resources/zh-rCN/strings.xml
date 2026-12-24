@@ -17,6 +17,8 @@
     <!-- LocalViewer / missing UI strings -->
     <string name="library">图库</string>
     <string name="network">网络</string>
+    <string name="smb_shares">SMB 共享</string>
+    <string name="network_services">网络服务</string>
     <string name="storage">存储</string>
     <string name="storage_sd_card">SD卡</string>
     <string name="storage_usb_drive">U盘</string>
