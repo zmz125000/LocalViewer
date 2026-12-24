@@ -1417,4 +1417,9 @@
     <string name="plex_user">Plex Home ユーザーを選択</string>
     <string name="plex_servers">サーバーを検索</string>
     <string name="plex_link_failed">Plex に接続できません。コード、PIN、サーバーへのアクセス権を確認してください。</string>
+    <string name="plex_movies">映画</string>
+    <string name="plex_shows">テレビシリーズ</string>
+    <string name="plex_seasons">シーズン</string>
+    <string name="plex_episodes">エピソード</string>
+    <string name="plex_collections">コレクション</string>
 </resources>

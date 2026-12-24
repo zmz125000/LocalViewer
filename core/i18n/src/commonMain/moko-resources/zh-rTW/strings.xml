@@ -1451,4 +1451,9 @@
     <string name="plex_user">選擇 Plex Home 使用者</string>
     <string name="plex_servers">尋找伺服器</string>
     <string name="plex_link_failed">無法連結 Plex。請檢查驗證碼、PIN 和伺服器存取權後重試。</string>
+    <string name="plex_movies">電影</string>
+    <string name="plex_shows">電視影集</string>
+    <string name="plex_seasons">季</string>
+    <string name="plex_episodes">集</string>
+    <string name="plex_collections">合集</string>
 </resources>

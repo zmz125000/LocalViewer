@@ -330,7 +330,10 @@ internal fun List<RemoteChild>.remoteFileAttrs(fileName: String): Pair<Long, Lon
 
 data class CatalogCaption(val title: String, val details: String, val movie: Boolean = false, val poster: Boolean = false)
 
+enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
+
 sealed interface BrowseEntryRemote : BrowseVisibility {
+    val plexKind: PlexKind? get() = null
     val caption: CatalogCaption? get() = null
     val name: String
 
@@ -392,6 +395,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         val isDvdFolder: Boolean = false,
         val music: IndexedAlbums? = null,
         val comicCandidates: List<ComicCandidate> = emptyList(),
+        override val plexKind: PlexKind? = null,
         override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 
@@ -438,6 +442,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        override val plexKind: PlexKind? = null,
         override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 

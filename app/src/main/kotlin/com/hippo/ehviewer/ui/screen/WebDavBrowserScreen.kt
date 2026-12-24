@@ -95,6 +95,7 @@ import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.RemoteArchiveOpen
 import com.hippo.ehviewer.library.TransferLocation
@@ -207,6 +208,7 @@ import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isCatalog
+import com.hippo.ehviewer.webdav.isPlex
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -431,8 +433,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
      * Disk-hydrated (old) listings stay false so UI withholds network thumbs.
      */
     var listingSessionCurrent by remember { mutableStateOf(false) }
-    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys) {
-        displayEntries.withManualHidden(folderId, manualHiddenKeys)
+    var plexFilter by remember(folderId) { mutableStateOf<PlexKind?>(null) }
+    val plexKinds = remember(source?.isPlex, displayEntries) {
+        if (source?.isPlex == true) displayEntries.mapNotNullTo(mutableSetOf()) { it.plexKind } else null
+    }
+    val activePlexFilter = plexFilter?.takeIf { plexKinds?.contains(it) == true }
+    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys, activePlexFilter) {
+        displayEntries.withManualHidden(folderId, manualHiddenKeys).let { rows ->
+            if (activePlexFilter == null) rows else rows.filter { it.plexKind == activePlexFilter }
+        }
     }
     var scanningDiscs by remember(folderId) { mutableStateOf(false) }
     val discEntries = remember(visibleEntries, contentMode, showHiddenFiles, showVirtualGalleries) {
@@ -2606,6 +2615,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
+                            plexKinds = plexKinds,
+                            plexFilter = activePlexFilter,
+                            onPlexFilter = { plexFilter = it },
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
                             sortOrder = folderOrder,
                             ephemeralUseList = if (photoGrid) photoList else null,

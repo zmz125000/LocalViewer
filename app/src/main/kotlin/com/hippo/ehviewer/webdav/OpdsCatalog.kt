@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.DirPresence
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.RemoteChild
 import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
@@ -24,7 +25,7 @@ private const val PAGE = "LVOPDSPAGENUMBER"
 private const val PSE = "http://vaemendis.net/opds-pse/stream"
 private const val ACQUIRE = "http://opds-spec.org/acquisition"
 
-internal data class CatalogItem(val name: String, val url: HttpUrl, val folder: Boolean, val count: Int = 0, val extension: String = "jpg", val caption: CatalogCaption? = null, val size: Long = 0L, val modified: Long = 0L, val poster: HttpUrl? = null) {
+internal data class CatalogItem(val name: String, val url: HttpUrl, val folder: Boolean, val count: Int = 0, val extension: String = "jpg", val caption: CatalogCaption? = null, val size: Long = 0L, val modified: Long = 0L, val poster: HttpUrl? = null, val plexKind: PlexKind? = null) {
     fun pages() = List(count) { "${(it + 1).toString().padStart(6, '0')}.$extension" }
     fun page(name: String): String {
         val index = name.substringBefore('.').toIntOrNull() ?: throw IOException("Invalid page")
@@ -34,8 +35,8 @@ internal data class CatalogItem(val name: String, val url: HttpUrl, val folder: 
 
     fun entry(): BrowseEntryRemote = when {
         count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = "000001.$extension", imageFileNames = emptyList(), caption = caption)
-        folder -> BrowseEntryRemote.Directory(name, hasVideo = false, hasGallery = true, hasDocument = true, presence = DirPresence.Navigable, coverFileName = poster?.let { POSTER })
-        caption?.movie == true -> BrowseEntryRemote.VideoFile(name, size = size, lastModifiedMs = modified, caption = caption)
+        folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { POSTER })
+        caption?.movie == true -> BrowseEntryRemote.VideoFile(name, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption)
         name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
         else -> BrowseEntryRemote.RegularFile(name, caption = caption)
     }

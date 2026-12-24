@@ -1487,4 +1487,9 @@
     <string name="plex_user">选择 Plex Home 用户</string>
     <string name="plex_servers">查找服务器</string>
     <string name="plex_link_failed">无法关联 Plex。请检查验证码、PIN 和服务器访问权限后重试。</string>
+    <string name="plex_movies">电影</string>
+    <string name="plex_shows">电视剧</string>
+    <string name="plex_seasons">季</string>
+    <string name="plex_episodes">剧集</string>
+    <string name="plex_collections">合集</string>
 </resources>

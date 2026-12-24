@@ -2,6 +2,7 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
+import com.hippo.ehviewer.library.PlexKind
 import okhttp3.HttpUrl
 
 internal const val PLEX_MARKER = "#plex"
@@ -35,7 +36,14 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(base: HttpUrl, bytes
         if (sections && (dir.getAttribute("type") !in listOf("movie", "show") || key.toLongOrNull() == null)) continue
         val url = resolve(if (sections) "${base.encodedPath.trimEnd('/')}/$key/all" else key) ?: continue
         val name = unique(dir.getAttribute("title"))
-        items[name] = CatalogItem(name, url, true, poster = resolve(dir.getAttribute("thumb")))
+        val kind = when (dir.getAttribute("type")) {
+            "movie" -> PlexKind.Movie
+            "show" -> PlexKind.Show
+            "season" -> PlexKind.Season
+            "collection" -> PlexKind.Collection
+            else -> PlexKind.Video
+        }
+        items[name] = CatalogItem(name, url, true, plexKind = kind, poster = resolve(dir.getAttribute("thumb")))
     }
     for (video in root.children("Video")) {
         val media = video.children("Media").firstOrNull() ?: continue
@@ -62,6 +70,11 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(base: HttpUrl, bytes
                 name,
                 url,
                 false,
+                plexKind = when (video.getAttribute("type")) {
+                    "movie" -> PlexKind.Movie
+                    "episode" -> PlexKind.Episode
+                    else -> PlexKind.Video
+                },
                 caption = CatalogCaption(label, if (episode) series else year, movie = true, poster = resolve(video.getAttribute("thumb")) != null),
                 size = part.getAttribute("size").toLongOrNull() ?: 0L,
                 modified = (video.getAttribute("updatedAt").toLongOrNull() ?: 0L) * 1000,

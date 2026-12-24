@@ -2,6 +2,7 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.PlexKind
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -27,8 +28,21 @@ class PlexCatalogTest {
         assertEquals("$server/poster", catalog.readUrl(source, "", "$path/$POSTER"))
         assertEquals(1, catalog.list(source, "", "", false).size)
         val movie = catalog.list(source, "", "Films", false).single().entry() as BrowseEntryRemote.VideoFile
+        assertEquals(PlexKind.Movie, movie.plexKind)
         assertEquals("1997", movie.caption?.details)
         assertEquals(123L, movie.size)
+    }
+
+    @Test
+    fun filtersUsePlexTypesInsteadOfNames() {
+        val xml = """<MediaContainer>
+            <Directory title="One" key="/1" type="show"/>
+            <Directory title="Two" key="/2" type="season"/>
+            <Directory title="Three" key="/3" type="collection"/>
+            <Video title="Four" type="clip"><Media><Part key="/4.mp4"/></Media></Video>
+        </MediaContainer>"""
+        val rows = parsePlex(server.toHttpUrl(), xml.encodeToByteArray()).values.map { it.entry() }
+        assertEquals(listOf(PlexKind.Show, PlexKind.Season, PlexKind.Collection, PlexKind.Video), rows.map { it.plexKind })
     }
 
     @Test
@@ -50,6 +64,7 @@ class PlexCatalogTest {
             <Directory title="Rejected" key="//other.example/children"/>
         </MediaContainer>"""
         val row = parsePlex(server.toHttpUrl(), body.encodeToByteArray()).values.single()
+        assertEquals(PlexKind.Episode, row.entry().plexKind)
         assertEquals("S01E02 First", row.caption?.title)
         assertEquals("Show", row.caption?.details)
         assertTrue(row.name.endsWith(".mp4"))
