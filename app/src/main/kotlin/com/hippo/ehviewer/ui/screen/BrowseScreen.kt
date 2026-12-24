@@ -746,10 +746,18 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                     )
                     SourceAccessOption(
                         icon = Icons.Default.Cloud,
-                        title = stringResource(R.string.webdav_add),
+                        title = stringResource(R.string.webdav_add_only),
                         onClick = {
                             showNetworkSourceChooser = false
                             webDavEditor = WebDavEditorState()
+                        },
+                    )
+                    SourceAccessOption(
+                        icon = Icons.AutoMirrored.Filled.LibraryBooks,
+                        title = "OPDS",
+                        onClick = {
+                            showNetworkSourceChooser = false
+                            webDavEditor = WebDavEditorState(baseUrl = com.hippo.ehviewer.webdav.OPDS_MARKER)
                         },
                     )
                 }
@@ -836,7 +844,8 @@ internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourc
         return if (mount.isEmpty()) "AList" else "AList · /$mount"
     }
     return buildString {
-        append(source.baseUrl.trimEnd('/'))
+        if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.OPDS_MARKER)) append("OPDS · ")
+        append(source.baseUrl.removeSuffix(com.hippo.ehviewer.webdav.OPDS_MARKER).trimEnd('/'))
         if (source.pathPrefix.isNotBlank()) {
             append('/')
             append(source.pathPrefix.trim('/'))

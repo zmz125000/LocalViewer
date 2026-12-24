@@ -563,7 +563,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val root = roots.firstOrNull { it.id == gallery.rootId }
         val rootPath = root?.let { LocalLibrary.rootPath(it) }
         if (root == null || rootPath == null) {
-            navToLocalFolderReader(gallery.contentPath, info)
+            navToLocalFolderReader(gallery.contentPath, info, dateOrdered = false)
         } else {
             openLocalFolderPhotoGrid(
                 rootId = root.id,

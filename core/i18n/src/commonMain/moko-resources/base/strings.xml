@@ -319,7 +319,8 @@
     <string name="archive_large_message">This archive is about %1$d MiB (over %2$d MiB). Download and open it?</string>
     <string name="smb_listing_error">Failed to list directory: %s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add">Add WebDAV</string>
+    <string name="webdav_add">Add WebDAV / OPDS</string>
+    <string name="webdav_add_only">Add WebDAV</string>
     <string name="webdav_edit">Edit WebDAV</string>
     <string name="webdav_base_url">Base URL</string>
     <string name="webdav_base_url_hint">https://host/remote.php/dav/files/user/</string>
@@ -1439,6 +1440,8 @@
     <string name="pref_reading_mode_quick_switch">Quick switch</string>
     <string name="quick_switch_menu">Menu</string>
     <string name="quick_switch_last_use">Last used</string>
+    <string name="pref_reader_sibling_sorting">Sibling sorting</string>
+    <string name="pref_reader_current_gallery_sorting">Gallery sorting (current)</string>
     <string name="pref_reader_gallery_sorting">Gallery sorting</string>
     <string name="pref_reader_gallery_sort_folder_listing">Folder listing</string>
     <string name="pref_two_finger_double_tap">Two-finger double-tap</string>

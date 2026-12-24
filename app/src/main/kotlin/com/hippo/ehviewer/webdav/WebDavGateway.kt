@@ -109,6 +109,13 @@ object WebDavGateway {
         onCached: ((List<BrowseEntryRemote>) -> Unit)? = null,
         onRefreshDone: (() -> Unit)? = null,
     ): List<BrowseEntryRemote> {
+        if (source.isOpds) {
+            return withIOContext {
+                opdsCatalog.list(source, password, relativeDir, !useCache).map { it.entry() }.also {
+                    BrowseSession.putWebDavListing(source.id, relativeDir, it, sessionCurrent = true)
+                }
+            }
+        }
         if (Settings.browseZipAsDir.value) {
             ZipAsDirListing.splitZipBrowsePath(relativeDir)?.let { (zipRel, inner) ->
                 return listZipVirtualDirectory(
@@ -1048,6 +1055,7 @@ object WebDavGateway {
         password: String,
         relativeDir: String,
     ): List<String> {
+        if (source.isOpds && relativeDir.isNotEmpty()) return withIOContext { opdsCatalog.pages(source, password, relativeDir) }
         // Complete index → no PROPFIND. Miss → live list like before (stateless HTTP).
         FolderGalleryIndex.loadWebDav(source.id, sourceConfigKey(source), relativeDir)?.let { return it }
         if (Settings.browseZipAsDir.value) {

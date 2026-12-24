@@ -136,7 +136,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
     )
 
     companion object {
-        const val LAYOUT_VERSION = 13
+        const val LAYOUT_VERSION = 14
         const val LEGACY_BLOB_VERSION = 5
 
         private const val MAX_SEGMENT_LEN = 200
@@ -405,6 +405,7 @@ private data class FolderIndexEntryFile(
     val autoPromotionCount: Int = 0,
     val isDvdFolder: Boolean = false,
     val music: IndexedAlbums? = null,
+    val comicCandidates: List<ComicCandidate> = emptyList(),
     val pageCount: Int = 0,
     val pageCountCapped: Boolean = false,
     val imageFileNames: List<String> = emptyList(),
@@ -430,6 +431,7 @@ private data class FolderIndexEntryFile(
             autoPromotionCount = autoPromotionCount,
             isDvdFolder = isDvdFolder,
             music = music,
+            comicCandidates = comicCandidates,
         )
         KIND_FOLDER_GALLERY -> BrowseEntryRemote.FolderGallery(
             name = name,
@@ -498,6 +500,7 @@ private data class FolderIndexEntryFile(
                 autoPromotionCount = entry.autoPromotionCount,
                 isDvdFolder = entry.isDvdFolder,
                 music = entry.music,
+                comicCandidates = entry.comicCandidates,
             )
             is BrowseEntryRemote.FolderGallery -> FolderIndexEntryFile(
                 kind = KIND_FOLDER_GALLERY,

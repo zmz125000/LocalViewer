@@ -50,6 +50,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.VideoDisc
 import com.hippo.ehviewer.ui.player.discTrack
 import com.hippo.ehviewer.ui.player.isSacdImage
+import com.hippo.ehviewer.ui.player.lastPlayedProgram
 import com.hippo.ehviewer.ui.player.resolve
 import com.hippo.ehviewer.webdav.WebDavGateway
 import java.util.concurrent.atomic.AtomicInteger
@@ -72,7 +73,14 @@ internal fun BrowseVisibility.pathInFolder(): String? = when (this) {
     else -> null
 }
 
-internal fun BrowseVisibility.inDisc(names: Set<String>) = pathInFolder()?.let { it in names || it.substringBefore('/') in names } == true
+internal fun BrowseVisibility.inDisc(names: Set<String>): Boolean {
+    val path = when (this) {
+        is BrowseEntry.FolderGallery -> relativeName
+        is BrowseEntryRemote.FolderGallery -> relativeName
+        else -> pathInFolder() ?: return false
+    }
+    return path in names || path.substringBefore('/') in names
+}
 
 internal data class ScannedDiscs(
     val videos: List<VideoDisc> = emptyList(),
@@ -110,10 +118,10 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             if (!showHidden && it.isHidden) return@filter false
             when (it) {
                 is BrowseEntry.Directory ->
-                    mode == BrowseContentMode.Video &&
+                    (mode == BrowseContentMode.Video || mode == BrowseContentMode.Auto) &&
                         (name.equals("BDMV", true) || name.equals("VIDEO_TS", true) || it.isDvdFolder)
                 is BrowseEntryRemote.Directory ->
-                    mode == BrowseContentMode.Video &&
+                    (mode == BrowseContentMode.Video || mode == BrowseContentMode.Auto) &&
                         (name.equals("BDMV", true) || name.equals("VIDEO_TS", true) || it.isDvdFolder)
                 else -> name.endsWith(".iso", true)
             }
@@ -163,6 +171,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         val cached = lookup.cached(roots[index])
                         when {
                             cached == null -> {
+                                if (!path.endsWith(".iso", true)) continue
                                 val music = NetworkFolderIndexCache.musicTags(folder, path) ?: continue
                                 if (music.size != lookup.size || music.modified != lookup.modified || music.tags.cue.isNullOrEmpty()) continue
                                 sacds.add(path)
@@ -172,7 +181,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         }
                         iterator.remove()
                     }
-                    ScannedDiscs(videos, sacds, pendingIsos = pending.keys.toSet())
+                    ScannedDiscs(videos, sacds, pendingIsos = pending.keys.filterTo(mutableSetOf()) { it.endsWith(".iso", true) })
                 }
             }
             // Publish Video as one listing so fallback mode and scroll restoration
@@ -198,7 +207,12 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     else -> false
                 }
                 if (dvd && !path.equals("BDMV", true)) {
-                    videoBatch[index] = VideoDisc(root, emptyList(), emptyMap(), candidates[index].isHidden, path, lookup = lookup)
+                    val disc = VideoDisc(root, emptyList(), emptyMap(), candidates[index].isHidden, path, lookup = lookup)
+                    if (mode == BrowseContentMode.Auto) {
+                        discs = discs.copy(videos = discs.videos + disc, pendingIsos = discs.pendingIsos - path)
+                    } else {
+                        videoBatch[index] = disc
+                    }
                     report(100)
                     return
                 }
@@ -263,14 +277,16 @@ private fun VideoDisc.play(external: Boolean = false, copyUrl: Boolean = false):
         scope.launch {
             try {
                 val loaded = resolve()
-                val selected = loaded.feature
-                val video = loaded.source(selected)
+                val selected = loaded.lastPlayedProgram()
+                val video = loaded.root
+                val bundle = !video.displayName.endsWith(".iso", true)
+                val playlist = loaded.playlist(selected, folderBundle = bundle)
                 if (external) {
-                    OpenFileExternally.externalDisc(context, video, loaded.playlist(selected), copyUrl)
+                    OpenFileExternally.externalDisc(context, video, playlist, copyUrl)
                     return@launch
                 }
-                OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, loaded.playlist(selected))
-                OpenFileExternally.scheduleRecordVideoPlaybackHistory(video)
+                OpenFileExternally.launchInternalVideo(context, video, emptyList(), video.displayName, video.mimeType, playlist)
+                OpenFileExternally.scheduleRecordVideoPlaybackHistory(video, bundle)
             } catch (_: Exception) {
                 ensureActive()
                 Toast.makeText(context, R.string.video_disc_error, Toast.LENGTH_SHORT).show()
