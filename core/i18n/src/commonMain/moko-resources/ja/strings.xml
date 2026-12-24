@@ -18,6 +18,8 @@
     <!-- LocalViewer / missing UI strings -->
     <string name="library">ライブラリ</string>
     <string name="network">ネットワーク</string>
+    <string name="smb_shares">SMB 共有</string>
+    <string name="network_services">ネットワークサービス</string>
     <string name="storage">ストレージ</string>
     <string name="storage_sd_card">SDカード</string>
     <string name="storage_usb_drive">USBドライブ</string>
