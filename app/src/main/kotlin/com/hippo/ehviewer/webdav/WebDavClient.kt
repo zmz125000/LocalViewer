@@ -201,6 +201,9 @@ object WebDavClient {
                 socketTimeoutMillis = DL_SOCKET_MS
             }
         }.execute { response ->
+            if (source.isPlex && relative.substringAfterLast('/').startsWith(PLEX_SUBTITLE_PREFIX) && response.status.value != 200) {
+                throw IOException("Expected full Plex subtitle, got HTTP ${response.status.value}")
+            }
             check(response.status.value in 200..299) { "WebDAV GET: ${response.status}" }
             response.bodyAsChannel().toInputStream().use { block(it) }
         }
