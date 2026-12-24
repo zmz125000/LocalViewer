@@ -3389,7 +3389,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 recentEntries.take(previewLimit)
                             }
                             items(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
-                                renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
+                                val modifier = Modifier.thenIf(animateItems) { animateItem() }
+                                if (grid && usePlexMovieCovers) {
+                                    CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                        renderBrowseRow(entry, grid, false, modifier)
+                                    }
+                                } else {
+                                    renderBrowseRow(entry, grid, false, modifier)
+                                }
                             }
                         }
 
