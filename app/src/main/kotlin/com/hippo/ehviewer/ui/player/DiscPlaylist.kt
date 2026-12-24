@@ -277,7 +277,14 @@ internal fun videoPts(prefix: ByteArray): Long? {
 
 internal suspend fun InternalVideoSource.discPlaylist(): DiscPlaylist? {
     if (displayName.substringAfterLast('.').lowercase() !in discExtensions) return null
-    return com.ehviewer.core.util.withIOContext { readPlaylist() }
+    return com.ehviewer.core.util.withIOContext {
+        if (displayName.endsWith(".iso", true)) {
+            val disc = requireNotNull(scanDisc {})
+            disc.playlist(disc.lastPlayedProgram())
+        } else {
+            readPlaylist()
+        }
+    }
 }
 
 internal fun InternalVideoSource.discTrack(): MusicTrack {
@@ -294,10 +301,6 @@ internal fun MusicTrack.openDiscIndex() = com.hippo.ehviewer.library.ReadAheadAr
 internal fun InternalVideoSource.readPlaylist(): DiscPlaylist {
     val root = discTrack()
     fun relative(path: String) = root.copy(name = path.substringAfterLast('/'), source = requireNotNull(root.resolveSong(path)))
-    if (displayName.endsWith(".iso", true)) {
-        val titles = root.openDiscIndex().use { readDiscImage(it) }
-        return DiscPlaylist(titles) { root.open(sticky = true, readahead = false) }
-    }
     fun bytes(track: MusicTrack) = track.open().use { it.discBytes(0, Math.toIntExact(it.size)) }
     val cache = mutableMapOf<String, List<DiscPart>>()
     fun file(path: String): List<DiscPart> = cache.getOrPut(path) {

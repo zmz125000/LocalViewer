@@ -106,6 +106,7 @@ import com.hippo.ehviewer.ui.player.folderPlaylist
 import com.hippo.ehviewer.ui.player.forTitle
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.joinedSource
+import com.hippo.ehviewer.ui.player.member
 import com.hippo.ehviewer.ui.player.mergeTitle
 import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.progressKey
@@ -2134,13 +2135,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         val gid = source?.progressGid() ?: return
         val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
         val key = disc?.progressKey(source, playlistIndex)
+        val member = disc?.member(playlistIndex)
         discProgressKey = key
         progressGid = gid
         pendingResumeGid = gid
         readProgressJob = playbackReads.launch {
             val saved = progressIo.withLock {
                 try {
-                    EhDB.getVideoProgress(gid)?.forTitle(key)
+                    member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -2210,6 +2212,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val key = discProgressKey
         val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
         if (gid == 0L || pendingResumeGid == gid) return
+        val member = disc?.member(playlistIndex)
         val exo = player ?: return
         if (exo.isScrubbingModeEnabled || exo.currentTracks.isEmpty) return
         val progress = ProgressInfo(
@@ -2228,6 +2231,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                         }
                         val row = if (disc != null) progress.mergeTitle(key, EhDB.getVideoProgress(gid)) else progress
                         EhDB.putVideoProgress(row)
+                        member?.save(progress)
                     }.onFailure { Log.w("VideoPlayer", "Unable to save video progress", it) }
                 }
             }

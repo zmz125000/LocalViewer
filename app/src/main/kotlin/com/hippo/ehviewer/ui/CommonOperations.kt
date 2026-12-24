@@ -137,7 +137,7 @@ fun navToWebDavStreamArchiveReader(
 ) = navToReader(ReaderScreenArgs.WebDavStreamArchive(sourceId, remotePath, page, info, skipPdfPrimary))
 
 context(nav: DestinationsNavigator)
-private fun navToReader(args: ReaderScreenArgs) {
+internal fun navToReader(args: ReaderScreenArgs) {
     if (OpenPdfBySettings.shouldRedirect(args)) {
         OpenPdfBySettings.launch(appCtx, args)
         return

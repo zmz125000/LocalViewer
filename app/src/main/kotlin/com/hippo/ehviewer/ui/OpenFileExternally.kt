@@ -1011,11 +1011,7 @@ object OpenFileExternally {
     private fun httpSessionKey(dirKey: String, accessDir: Boolean, displayName: String): String = if (accessDir) "$dirKey|folder" else "$dirKey|file:${displayName.length}:$displayName"
 
     private suspend fun prepareDiscHttp(source: InternalVideoSource, playlist: DiscPlaylist): PreparedHttpVideo = withIOContext {
-        val index = if (source.displayName.endsWith(".iso", true)) {
-            playlist.titles.indices.maxBy { playlist.titles[it].durationMs }
-        } else {
-            playlist.initialIndex
-        }
+        val index = playlist.initialIndex
         val title = playlist.titles[index]
         val dvd = title.name.endsWith(".vob", true)
         val name = source.displayName.substringBeforeLast('.') + if (dvd) ".vob" else ".m2ts"

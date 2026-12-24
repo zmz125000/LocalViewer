@@ -446,16 +446,26 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         discEntries,
         com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
         contentMode,
-        virtual == BrowseVirtualKind.None && listedDir == relativeDir && (listingSessionCurrent || contentMode == BrowseContentMode.Video),
+        virtual == BrowseVirtualKind.None && listedDir == relativeDir && (listingSessionCurrent || contentMode == BrowseContentMode.Video || contentMode == BrowseContentMode.Auto),
         showHiddenFiles,
         cacheOnly = !listingSessionCurrent,
         onScanning = { scanningDiscs = it },
     ) { entry ->
         com.hippo.ehviewer.ui.player.InternalVideoSource.WebDav(sourceId, joinRemoteArchivePath(relativeDir, "", requireNotNull(entry.pathInFolder())))
     }
+    val comics = rememberComicSeries(
+        visibleEntries,
+        folderId,
+        contentMode,
+        virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
+        showHiddenFiles,
+        manualHiddenKeys,
+    ).filter { (path, series) ->
+        path.contains(search.keyword.trim(), true) || series.name.contains(search.keyword.trim(), true)
+    }
     val discs = scannedDiscs.videos.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
     val discNames = discs.mapTo(mutableSetOf()) { it.name }
-    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty() && scannedDiscs.ready
+    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty() && comics.isEmpty() && scannedDiscs.ready
     val filteredResult = remember(
         visibleEntries,
         discNames,
@@ -2674,7 +2684,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     displayEntries.isEmpty() && searchHits.isEmpty() && !searching -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
-                    discs.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
+                    discs.isEmpty() && comics.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
                         search.submittedKeyword.isEmpty() -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
@@ -2686,9 +2696,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val browseSortMode = folderOrder.mode
                         val browseSortAscending = folderOrder.ascending
                         val autoMode = effectiveContentMode == BrowseContentMode.Auto
-                        val sections = remember(filteredEntries, effectiveContentMode, discNames) {
+                        val sections = remember(filteredEntries, effectiveContentMode, discNames, comics, visibleEntries) {
                             val rows = if (discNames.isEmpty()) filteredEntries else filteredEntries.filterNot { it.inDisc(discNames) }
-                            rows.toRemoteBrowseSections(effectiveContentMode)
+                            rows.toRemoteBrowseSections(effectiveContentMode).withComics(visibleEntries, comics)
                         }
                         // Folder listing follows the folder-view Name/Date/Size setting.
                         val dirsRaw = sections.directories
@@ -2925,7 +2935,16 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val renderBrowseRow: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
                             val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             when (entry) {
-                                is BrowseEntryRemote.Directory -> if (grid) {
+                                is BrowseEntryRemote.Directory -> if (entry.relativeName in comics) {
+                                    ComicCell(
+                                        comics.getValue(entry.relativeName),
+                                        grid,
+                                        itemMod,
+                                        dirCoverFor(entry),
+                                        entry.lastModifiedMs,
+                                        dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs),
+                                    ) { enterDir(entry.relativeName, fromSearch = fromSearch) }
+                                } else if (grid) {
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         name = entry.name,

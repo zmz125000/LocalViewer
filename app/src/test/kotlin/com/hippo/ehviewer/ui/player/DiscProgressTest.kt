@@ -17,6 +17,8 @@ class DiscProgressTest {
         val created = InternalVideoPlaylistRegistry.createDisc(root, playlist)
         try {
             assertEquals(listOf(root, root), created.session.items)
+            assertEquals(root.child(first.name), playlist.member(0)?.file)
+            assertEquals(root.child(second.name), playlist.member(1)?.file)
             assertEquals("VTS_01_0.IFO", playlist.progressKey(root, 0))
             assertEquals("VTS_02_0.IFO", playlist.progressKey(root, 1))
         } finally {
@@ -36,6 +38,7 @@ class DiscProgressTest {
         assertEquals(gid, saved.gid)
         assertNull(saved.forTitle(first.progressKey(source, 1)))
         val both = ProgressInfo(gid, 25000).mergeTitle(first.progressKey(source, 1), saved)
+        assertEquals("00001.M2TS", both.lastDiscTitle())
         val resumed = requireNotNull(both.forTitle(reopened.progressKey(source, 1)))
         assertEquals(630000, resumed.page)
         assertEquals("audio", resumed.audioTrack)
@@ -52,6 +55,7 @@ class DiscProgressTest {
         val both = ProgressInfo(1, 9000).mergeTitle(dvd.progressKey(source, 1), saved)
         assertEquals(30000, both.forTitle(dvd.progressKey(source, 0))?.page)
         val updated = ProgressInfo(1, 40000).mergeTitle(dvd.progressKey(source, 0), both)
+        assertNull(updated.lastDiscTitle())
         assertEquals(9000, updated.forTitle(dvd.progressKey(source, 1))?.page)
     }
 }
