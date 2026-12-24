@@ -133,6 +133,10 @@ import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.displayLabel
 import com.hippo.ehviewer.util.setReaderColorMode
 import com.hippo.ehviewer.util.supportsWideColorGamut
+import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
+import com.hippo.ehviewer.webdav.WebDavPasswordStore
+import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.remoteCatalog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -2169,15 +2173,20 @@ class VideoPlayerActivity : AppCompatActivity() {
         progressGid = gid
         pendingResumeGid = gid
         readProgressJob = playbackReads.launch {
-            val saved = progressIo.withLock {
-                try {
-                    member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w("VideoPlayer", "Unable to read video progress", e)
-                    null
-                }
+            val saved = try {
+                progressIo.withLock { member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key) }
+                    ?: (source as? InternalVideoSource.WebDav)
+                        ?.takeIf { it.remotePath.startsWith("$PLEX_CONTINUE_WATCHING/") }
+                        ?.let { video ->
+                            val catalog = WebDavRepository.load(video.sourceId) ?: return@let null
+                            val offset = remoteCatalog.plexResumePosition(catalog, WebDavPasswordStore.get(video.sourceId), video.remotePath)
+                            ProgressInfo(gid, offset)
+                        }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("VideoPlayer", "Unable to read video progress", e)
+                null
             }
             resumeProgress = saved ?: ProgressInfo(gid, 0)
             tryResume()

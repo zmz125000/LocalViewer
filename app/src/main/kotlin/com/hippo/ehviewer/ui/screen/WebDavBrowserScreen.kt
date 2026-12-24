@@ -207,6 +207,7 @@ import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -365,7 +366,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         FolderSelectHost.attach(folderSelect)
         onDispose { FolderSelectHost.detach(folderSelect) }
     }
-    val title = segments.lastOrNull() ?: source?.displayName ?: stringResource(R.string.network)
+    val continueWatching = stringResource(R.string.plex_continue_watching)
+    val title = if (plexSource && relativeDir == PLEX_CONTINUE_WATCHING) {
+        continueWatching
+    } else {
+        segments.lastOrNull() ?: source?.displayName ?: stringResource(R.string.network)
+    }
     folderSelect.bindFolder(
         "dav:$sourceId:$relativeDir",
         title,
@@ -3040,6 +3046,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             folderCover = cover,
                                             allowRemoteFetch = allowRemoteThumbs,
                                             thumbRetryKey = refreshToken,
+                                            plexMetadata = entry.plexMetadata,
                                             typeLabel = stringResource(R.string.plex_seasons),
                                             lastModifiedMs = entry.lastModifiedMs,
                                         )
@@ -3056,7 +3063,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else if (grid) {
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
-                                        name = entry.name,
+                                        name = if (plexSource && plexRoot && entry.relativeName == PLEX_CONTINUE_WATCHING) continueWatching else entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = { saveRemoteFolderToPaths(entry.relativeName, pressedFolder = entry) },
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
@@ -3075,13 +3082,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else {
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
-                                        name = entry.name,
+                                        name = if (plexSource && plexRoot && entry.relativeName == PLEX_CONTINUE_WATCHING) continueWatching else entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = { saveRemoteFolderToPaths(entry.relativeName, pressedFolder = entry) },
                                         cover = dirCoverFor(entry),
                                         showFolderThumb = browseFolderThumbs,
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = allowRemoteThumbs,
+                                        plexMetadata = entry.plexMetadata,
                                         lastModifiedMs = entry.lastModifiedMs,
                                         sizeBytes = entry.size,
                                         typeLabel = browseZipAsDirTypeLabel(
@@ -3208,6 +3216,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         onLongClick = { openVideoSecondary(entry.fileName) },
                                         fileName = entry.fileName,
                                         sizeBytes = entry.size,
+                                        plexMetadata = entry.plexMetadata,
                                         lastModifiedMs = entry.lastModifiedMs,
                                         overflow = videoOverflow(
                                             entry.fileName,

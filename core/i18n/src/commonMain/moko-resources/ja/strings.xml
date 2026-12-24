@@ -1429,5 +1429,7 @@
     <string name="plex_seasons">シーズン</string>
     <string name="plex_episodes">エピソード</string>
     <string name="plex_collections">コレクション</string>
+    <string name="plex_continue_watching">視聴を続ける</string>
+    <string name="plex_added_date">追加日 %s</string>
     <string name="plex_movie_cover">映画ポスター</string>
 </resources>

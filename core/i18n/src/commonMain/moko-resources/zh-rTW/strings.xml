@@ -1463,5 +1463,7 @@
     <string name="plex_seasons">季</string>
     <string name="plex_episodes">集</string>
     <string name="plex_collections">合集</string>
+    <string name="plex_continue_watching">繼續觀看</string>
+    <string name="plex_added_date">新增於 %s</string>
     <string name="plex_movie_cover">電影封面</string>
 </resources>
