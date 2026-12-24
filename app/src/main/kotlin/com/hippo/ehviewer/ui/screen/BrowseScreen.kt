@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,7 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -117,6 +117,8 @@ import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isOpds
+import com.hippo.ehviewer.webdav.opdsBaseUrl
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -125,6 +127,7 @@ import kotlinx.coroutines.launch
 import moe.tarsin.navigate
 import moe.tarsin.snackbar
 import moe.tarsin.string
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val URI_FLAGS = FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
 
@@ -658,11 +661,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         items(storageVolumes, key = { "vol-${it.uuid}" }) { volume ->
                             val matched = matchUsbRoot(roots, volume.uuid)
                             val favorited = matched != null && BrowseFavorites.localKey(matched.id) in favoriteKeys
-                            ListItem(
-                                headlineContent = {
-                                    BrowseFavoriteTitle(name = volume.label, favorited = favorited)
-                                },
-                                supportingContent = { Text(storageKindLabel(volume)) },
+                            BrowseSourceRow(
+                                name = volume.label,
+                                details = storageKindLabel(volume),
+                                favorited = favorited,
                                 leadingContent = {
                                     Icon(
                                         storageKindIcon(volume),
@@ -692,11 +694,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         }
                         items(smbSources, key = { "s-${it.id}" }) { source ->
                             val favorited = BrowseFavorites.smbKey(source.id) in favoriteKeys
-                            ListItem(
-                                headlineContent = {
-                                    BrowseFavoriteTitle(name = source.displayName, favorited = favorited)
-                                },
-                                supportingContent = { Text(smbSubtitle(source)) },
+                            BrowseSourceRow(
+                                name = source.displayName,
+                                details = smbSubtitle(source),
+                                favorited = favorited,
                                 leadingContent = {
                                     Icon(Icons.Default.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
@@ -712,11 +713,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         }
                         items(webDavSources, key = { "w-${it.id}" }) { source ->
                             val favorited = BrowseFavorites.webDavKey(source.id) in favoriteKeys
-                            ListItem(
-                                headlineContent = {
-                                    BrowseFavoriteTitle(name = source.displayName, favorited = favorited)
-                                },
-                                supportingContent = { Text(webDavSubtitle(source)) },
+                            BrowseSourceRow(
+                                name = source.displayName,
+                                details = webDavSubtitle(source),
+                                favorited = favorited,
                                 leadingContent = {
                                     Icon(source.sourceIcon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
@@ -740,17 +740,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         }
                         items(roots, key = { "r-${it.id}" }) { root ->
                             val favorited = BrowseFavorites.localKey(root.id) in favoriteKeys
-                            ListItem(
-                                headlineContent = {
-                                    BrowseFavoriteTitle(name = root.displayName.safFolderLabel(), favorited = favorited)
-                                },
-                                supportingContent = {
-                                    Text(
-                                        stringResource(
-                                            if (root.isLibraryRole) R.string.library else R.string.folder,
-                                        ),
-                                    )
-                                },
+                            BrowseSourceRow(
+                                name = root.displayName.safFolderLabel(),
+                                details = stringResource(if (root.isLibraryRole) R.string.library else R.string.folder),
+                                favorited = favorited,
                                 leadingContent = {
                                     Icon(
                                         when {
@@ -821,6 +814,43 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
 }
 
 @Composable
+private fun BrowseSourceRow(
+    name: String,
+    details: String,
+    favorited: Boolean,
+    leadingContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var titleLines by remember { mutableIntStateOf(1) }
+    var detailLines by remember(details) { mutableIntStateOf(0) }
+    val iconAlignment = Alignment.Vertical { iconHeight, rowHeight ->
+        if (titleLines + detailLines > 2) 0 else (rowHeight - iconHeight) / 2
+    }
+    Row(
+        modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(Modifier.align(iconAlignment)) { leadingContent() }
+        Column(Modifier.weight(1f)) {
+            BrowseFavoriteTitle(
+                name = name,
+                favorited = favorited,
+                style = MaterialTheme.typography.bodyLarge,
+                onTextLayout = { titleLines = it.lineCount },
+            )
+            if (details.isNotBlank()) {
+                Text(
+                    details,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onTextLayout = { detailLines = it.lineCount },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun storageKindLabel(volume: UsbVolume): String = stringResource(
     if (volume.kind == ExternalStorageKind.SdCard) {
         R.string.storage_sd_card
@@ -835,7 +865,10 @@ internal fun storageKindIcon(volume: UsbVolume) = when (volume.kind) {
 }
 
 internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourceEntity): String = buildString {
-    if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.OPDS_MARKER)) append("OPDS · ")
+    if (source.isOpds) {
+        append(source.opdsBaseUrl.toHttpUrlOrNull()?.host.orEmpty())
+        return@buildString
+    }
     if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.PLEX_MARKER)) {
         append("Plex")
         if (source.username.isNotBlank()) append(" · ").append(source.username)

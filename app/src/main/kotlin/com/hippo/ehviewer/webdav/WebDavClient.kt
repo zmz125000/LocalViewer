@@ -221,7 +221,7 @@ object WebDavClient {
     }
 
     suspend fun transferMkdir(source: WebDavSourceEntity, password: String, relative: String) = withIOContext {
-        val response = mutationHttp().request(dirUrl(source, relative)) {
+        val response = noRedirectHttp().request(dirUrl(source, relative)) {
             method = HttpMethod("MKCOL")
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
             basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
@@ -243,7 +243,7 @@ object WebDavClient {
     /** DELETE removes the collection on the server, with no client-side traversal. */
     suspend fun deleteEntry(source: WebDavSourceEntity, password: String, relative: String, directory: Boolean) = withIOContext {
         require(relative.trim('/').isNotEmpty()) { "Cannot delete a source root" }
-        val response = mutationHttp().request(if (directory) dirUrl(source, relative) else absoluteUrl(source, relative)) {
+        val response = noRedirectHttp().request(if (directory) dirUrl(source, relative) else absoluteUrl(source, relative)) {
             method = HttpMethod.Delete
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
             basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
@@ -270,7 +270,7 @@ object WebDavClient {
     }
 
     private suspend fun mutationRequest(source: WebDavSourceEntity, password: String, operation: WebDavTrashRequest): WebDavTrashResponse {
-        val client = mutationHttp()
+        val client = noRedirectHttp()
         val auth = basicAuthHeader(source.username, password)
         val url = if (operation.directory) dirUrl(source, operation.path) else absoluteUrl(source, operation.path)
         val response = client.request(url) {
@@ -346,7 +346,7 @@ object WebDavClient {
         var ownsTemp = true
         var putCompleted = false
         try {
-            val response = mutationHttp().request(tempUrl) {
+            val response = noRedirectHttp().request(tempUrl) {
                 method = HttpMethod.Put
                 timeout {
                     requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
@@ -388,7 +388,7 @@ object WebDavClient {
                 )
                 // Some servers accept getlastmodified; others use X-OC-Mtime on PUT.
                 runCatching {
-                    mutationHttp().request(tempUrl) {
+                    noRedirectHttp().request(tempUrl) {
                         method = HttpMethod("PROPPATCH")
                         attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                         auth?.let { header(HttpHeaders.Authorization, it) }
@@ -416,7 +416,7 @@ object WebDavClient {
                         cleanupWebDavUpload(
                             putCompleted = putCompleted,
                             delete = {
-                                mutationHttp().request(tempUrl) {
+                                noRedirectHttp().request(tempUrl) {
                                     method = HttpMethod.Delete
                                     timeout {
                                         connectTimeoutMillis = 3000
@@ -542,17 +542,27 @@ object WebDavClient {
     @Volatile
     private var stickyClientHttp2: Boolean = false
 
-    private var mutationClient: HttpClient? = null
-    private var mutationClientConfig: Pair<Boolean, Boolean>? = null
+    private var noRedirectClient: HttpClient? = null
+    private var noRedirectClientConfig: Pair<Boolean, Boolean>? = null
+
+    private var stickyNoRedirectClient: HttpClient? = null
+    private var stickyNoRedirectClientConfig: Pair<Boolean, Boolean>? = null
 
     @Synchronized
-    private fun mutationHttp(): HttpClient {
+    private fun noRedirectHttp(sticky: Boolean = false): HttpClient {
         val config = Settings.webDavInsecureTls.value to Settings.webDavHttp2.value
-        mutationClient?.let { if (mutationClientConfig == config) return it }
-        runCatching { mutationClient?.close() }
+        val existing = if (sticky) stickyNoRedirectClient else noRedirectClient
+        val existingConfig = if (sticky) stickyNoRedirectClientConfig else noRedirectClientConfig
+        if (existing != null && existingConfig == config) return existing
+        runCatching { existing?.close() }
         val built = if (config.second || EasyTierProxy.active) buildOkHttpClient(config.first, replay = false) else buildCioClient(config.first, redirects = false)
-        mutationClient = built
-        mutationClientConfig = config
+        if (sticky) {
+            stickyNoRedirectClient = built
+            stickyNoRedirectClientConfig = config
+        } else {
+            noRedirectClient = built
+            noRedirectClientConfig = config
+        }
         return built
     }
 
@@ -677,6 +687,7 @@ object WebDavClient {
 
     private fun io.ktor.client.HttpClientConfig<*>.installListDownloadTimeout() {
         install(connectionSignal)
+        install(opdsRedirects)
         install(HttpTimeout) {
             requestTimeoutMillis = DL_REQUEST_MS
             connectTimeoutMillis = DL_CONNECT_MS
@@ -692,9 +703,9 @@ object WebDavClient {
         synchronized(this) {
             val old = client
             client = null
-            runCatching { mutationClient?.close() }
-            mutationClient = null
-            mutationClientConfig = null
+            runCatching { noRedirectClient?.close() }
+            noRedirectClient = null
+            noRedirectClientConfig = null
             runCatching { old?.close() }
         }
     }
@@ -704,6 +715,9 @@ object WebDavClient {
         synchronized(this) {
             val old = stickyClient
             stickyClient = null
+            runCatching { stickyNoRedirectClient?.close() }
+            stickyNoRedirectClient = null
+            stickyNoRedirectClientConfig = null
             runCatching { old?.close() }
         }
     }
@@ -819,7 +833,7 @@ object WebDavClient {
 
     // Explicit http or https kept; missing scheme defaults to https.
     fun normalizeBaseUrl(raw: String): String {
-        var s = raw.trim()
+        var s = normalizeOpdsScheme(raw.trim())
         if (s.isEmpty()) return s
         if (!s.contains("://")) s = "https://$s"
         if (s.endsWith(OPDS_MARKER) || s.endsWith(PLEX_MARKER)) return s
@@ -945,6 +959,7 @@ object WebDavClient {
     // Never replay the Plex token across a redirect.
     private fun readClient(source: WebDavSourceEntity, sticky: Boolean = false) = when {
         source.isPlex -> linkedPlexHttp
+        source.isOpds -> noRedirectHttp(sticky)
         else -> http(sticky)
     }
 
@@ -954,6 +969,9 @@ object WebDavClient {
             attributes.put(plexRequest, serverId to password)
             header("X-Plex-Product", "LocalViewer")
         } else {
+            if (source.isOpds) {
+                attributes.put(opdsCredentialOrigin, source.opdsBaseUrl.toHttpUrl())
+            }
             basicAuthHeader(source.username, password)?.let { header(HttpHeaders.Authorization, it) }
         }
     }
@@ -998,7 +1016,6 @@ object WebDavClient {
             out.toByteArray()
         }
         val resolved = response.call.request.url.toString().toHttpUrl()
-        if (!source.isPlex) require(resolved.scheme == url.scheme && resolved.host == url.host && resolved.port == url.port)
         resolved to bytes
     }
 
