@@ -17,6 +17,8 @@
     <string name="app_name" translatable="false">LocalViewer</string>
     <string name="library">Library</string>
     <string name="network">Network</string>
+    <string name="smb_shares">SMB shares</string>
+    <string name="network_services">Network services</string>
     <string name="storage">Storage</string>
     <string name="storage_sd_card">SD card</string>
     <string name="storage_usb_drive">USB drive</string>
