@@ -418,7 +418,8 @@ internal fun BrowseViewModeMenu(
             if (!hideContentModes && plexKinds != null) {
                 @Composable
                 fun PlexItem(kind: PlexKind?, label: Int) {
-                    if (kind != null && kind !in plexKinds) return
+                    val episodeView = kind == PlexKind.Episode && plexKinds.any { it == PlexKind.Show || it == PlexKind.Season }
+                    if (kind != null && kind !in plexKinds && !episodeView) return
                     ContentModeItem(
                         label = stringResource(label),
                         mark = if (plexFilter == kind) ModeMark.Tick else ModeMark.None,

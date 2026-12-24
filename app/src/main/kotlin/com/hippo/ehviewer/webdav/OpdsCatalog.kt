@@ -25,7 +25,7 @@ private const val PAGE = "LVOPDSPAGENUMBER"
 private const val PSE = "http://vaemendis.net/opds-pse/stream"
 private const val ACQUIRE = "http://opds-spec.org/acquisition"
 
-internal data class CatalogItem(val name: String, val url: HttpUrl, val folder: Boolean, val count: Int = 0, val extension: String = "jpg", val caption: CatalogCaption? = null, val size: Long = 0L, val modified: Long = 0L, val poster: HttpUrl? = null, val plexKind: PlexKind? = null) {
+internal data class CatalogItem(val name: String, val url: HttpUrl, val folder: Boolean, val count: Int = 0, val extension: String = "jpg", val caption: CatalogCaption? = null, val size: Long = 0L, val modified: Long = 0L, val poster: HttpUrl? = null, val plexKind: PlexKind? = null, val plexKey: String = "") {
     fun pages() = List(count) { "${(it + 1).toString().padStart(6, '0')}.$extension" }
     fun page(name: String): String {
         val index = name.substringBefore('.').toIntOrNull() ?: throw IOException("Invalid page")
@@ -35,7 +35,7 @@ internal data class CatalogItem(val name: String, val url: HttpUrl, val folder: 
 
     fun entry(): BrowseEntryRemote = when {
         count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = "000001.$extension", imageFileNames = emptyList(), caption = caption)
-        folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { POSTER })
+        folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { POSTER }, lastModifiedMs = modified)
         caption?.movie == true -> BrowseEntryRemote.VideoFile(name, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption)
         name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
         else -> BrowseEntryRemote.RegularFile(name, caption = caption)
@@ -148,11 +148,19 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         synchronized(cache) { cache.keys.removeAll { it.first.startsWith("${source.id}|") } }
     }
 
-    private suspend fun feed(source: WebDavSourceEntity, password: String, dir: String, refresh: Boolean = false): Map<String, CatalogItem> {
+    private suspend fun feed(
+        source: WebDavSourceEntity,
+        password: String,
+        dir: String,
+        refresh: Boolean = false,
+        allEpisodesUrl: HttpUrl? = null,
+    ): Map<String, CatalogItem> {
         require(dir.count { it == '/' } < 100)
-        val key = WebDavGateway.sourceConfigKey(source) to dir
+        val config = WebDavGateway.sourceConfigKey(source)
+        val episodesKey = config to (dir + Char.MIN_VALUE)
+        val key = if (allEpisodesUrl == null) config to dir else episodesKey
         if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
-        val url = if (dir.isEmpty()) {
+        val url = allEpisodesUrl ?: if (dir.isEmpty()) {
             val base = if (source.isPlex) plexCatalogOrigin else source.baseUrl.substringBefore('#').toHttpUrl()
             if (source.isPlex) base.newBuilder().addPathSegments("library/sections").build() else base
         } else {
@@ -165,6 +173,7 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
             val result = fetch(source, password, url)
             synchronized(cache) {
                 cache[key] = result
+                if (refresh && allEpisodesUrl == null) cache.remove(episodesKey)
                 if (cache.size > 48) cache.remove(cache.keys.first())
             }
             result
@@ -191,6 +200,35 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
             if (parent.count > 0) return parent.pages().map { CatalogItem(it, parent.url, false) }
         }
         return feed(source, password, dir, refresh).values.toList()
+    }
+
+    /** The series feed and its episode feed share the server's season IDs. */
+    suspend fun seriesEpisodes(source: WebDavSourceEntity, password: String, dir: String): List<BrowseEntryRemote.VideoFile>? {
+        if (!source.isPlex || dir.isEmpty()) return null
+        val series = item(source, password, dir).takeIf { it.plexKind == PlexKind.Show } ?: return null
+        val showId = series.plexKey.toLongOrNull() ?: return null
+        val seasons = feed(source, password, dir).values
+            .filter { it.plexKind == PlexKind.Season && it.plexKey.isNotEmpty() }
+            .associateBy { it.plexKey }
+        val url = plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$showId/allLeaves").build()
+        val episodes = feed(source, password, dir, allEpisodesUrl = url).values
+            .filter { it.plexKind == PlexKind.Episode }
+            .groupBy { it.plexKey }
+        val config = WebDavGateway.sourceConfigKey(source)
+        return buildList {
+            for ((id, season) in seasons) {
+                val items = episodes[id] ?: continue
+                val seasonPath = WebDavGateway.joinRelative(dir, season.name)
+                synchronized(cache) {
+                    cache[config to seasonPath] = items.associateBy { it.name }
+                    if (cache.size > 48) cache.remove(cache.keys.first())
+                }
+                for (episode in items) {
+                    val entry = episode.entry() as BrowseEntryRemote.VideoFile
+                    add(entry.copy(fileName = WebDavGateway.joinRelative(season.name, entry.fileName)))
+                }
+            }
+        }
     }
 
     suspend fun pages(source: WebDavSourceEntity, password: String, dir: String) = item(source, password, dir).pages()

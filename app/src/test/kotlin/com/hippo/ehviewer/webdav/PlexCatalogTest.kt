@@ -34,6 +34,41 @@ class PlexCatalogTest {
     }
 
     @Test
+    fun seriesLoadsAllEpisodesAndPreservesSeasonPaths() = runBlocking {
+        val calls = mutableListOf<String>()
+        val catalog = OpdsCatalog { _, _, url ->
+            calls += url.encodedPath
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="TV" type="show"/>"""
+                "/library/sections/2/all" -> """<Directory key="/library/metadata/10/children" title="Show" type="show" ratingKey="10"/>"""
+                "/library/metadata/10/children" ->
+                    """
+                    <Directory key="/library/metadata/11/children" title="Season 1" type="season"/>
+                    <Directory key="/library/metadata/12/children" title="Season 2" type="season"/>
+                """
+                "/library/metadata/10/allLeaves" ->
+                    """
+                    <Video type="episode" title="First" grandparentTitle="Show" parentIndex="1" index="1" parentRatingKey="11" originallyAvailableAt="2021-05-01" updatedAt="1700000000">
+                        <Media container="mp4"><Part key="/part/1"/></Media>
+                    </Video>
+                    <Video type="episode" title="Second" grandparentTitle="Show" parentIndex="2" index="1" parentRatingKey="12">
+                        <Media container="mp4"><Part key="/part/2"/></Media>
+                    </Video>
+                """
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val episodes = requireNotNull(catalog.seriesEpisodes(source, "", "TV/Show"))
+        assertEquals(listOf("Season 1/Show - S01E01 First.mp4", "Season 2/Show - S02E01 Second.mp4"), episodes.map { it.fileName })
+        val release = java.time.LocalDate.of(2021, 5, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals(release, episodes.first().lastModifiedMs)
+        assertEquals(0L, episodes.last().lastModifiedMs)
+        assertEquals("https://plex.tv/part/2", catalog.readUrl(source, "", "TV/Show/${episodes.last().fileName}"))
+        assertEquals(4, calls.size)
+    }
+
+    @Test
     fun filtersUsePlexTypesInsteadOfNames() {
         val xml = """<MediaContainer>
             <Directory title="One" key="/1" type="show"/>

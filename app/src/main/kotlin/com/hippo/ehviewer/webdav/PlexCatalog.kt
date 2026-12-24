@@ -3,6 +3,8 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.PlexKind
+import java.time.LocalDate
+import java.time.ZoneId
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -40,6 +42,11 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
     val root = catalogXml(bytes.decodeToString())
     require(root.localName == "MediaContainer")
     val items = this
+    fun releaseDate(value: String): Long = if (value.isBlank()) {
+        0L
+    } else {
+        runCatching { LocalDate.parse(value).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(0L)
+    }
     val sections = base.encodedPath.trimEnd('/').endsWith("/library/sections")
     val prefix = catalogPath?.let { base.encodedPath.removeSuffix(it) }
     fun resolve(key: String): HttpUrl? {
@@ -73,7 +80,15 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             "collection" -> PlexKind.Collection
             else -> PlexKind.Video
         }
-        items[name] = CatalogItem(name, url, true, plexKind = kind, poster = resolve(dir.getAttribute("thumb")))
+        items[name] = CatalogItem(
+            name,
+            url,
+            true,
+            plexKind = kind,
+            poster = resolve(dir.getAttribute("thumb")),
+            modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
+            plexKey = dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') },
+        )
     }
     for (video in root.children("Video")) {
         val media = video.children("Media").firstOrNull() ?: continue
@@ -107,7 +122,8 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
                 },
                 caption = CatalogCaption(label, if (episode) series else year, movie = true, poster = resolve(video.getAttribute("thumb")) != null),
                 size = part.getAttribute("size").toLongOrNull() ?: 0L,
-                modified = (video.getAttribute("updatedAt").toLongOrNull() ?: 0L) * 1000,
+                modified = releaseDate(video.getAttribute("originallyAvailableAt")),
+                plexKey = video.getAttribute("parentRatingKey"),
                 poster = resolve(video.getAttribute("thumb")),
             )
         }
