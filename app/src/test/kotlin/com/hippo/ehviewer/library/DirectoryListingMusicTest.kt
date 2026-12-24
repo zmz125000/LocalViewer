@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.library
 
+import com.hippo.ehviewer.ui.music.MusicTags
 import java.nio.file.Files
 import okio.Path.Companion.toPath
 import org.junit.Assert.assertEquals
@@ -7,6 +8,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DirectoryListingMusicTest {
+    @Test
+    fun serverAlbumIndexRecoversOrderAndRejectsStaleTags() {
+        val temp = Files.createTempDirectory("album-index").toFile()
+        try {
+            val disk = FolderIndexDisk(temp)
+            val dir = "Band/Record"
+            val row = IndexedMusic(123, 0, MusicTags(album = "Record", artist = "Band"))
+            disk.writeMusic(dir, mapOf("A" to row, "B" to row))
+            disk.writeGroups(dir, IndexedGroups(listOf(MusicStamp("A", 123, 0), MusicStamp("B", 123, 0)), listOf(listOf(1, 0))))
+            val reopened = FolderIndexDisk(temp)
+            val groups = requireNotNull(reopened.readGroups(dir))
+            val tags = reopened.readMusic(dir)
+            val album = requireNotNull(groups.orderedAlbum(tags))
+            assertEquals(listOf("B", "A"), album.keys.toList())
+            assertEquals("Band", album.getValue("B").tags.artist)
+            tags["A"] = row.copy(size = 456)
+            assertEquals(null, groups.orderedAlbum(tags))
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
     private fun listing(nested: Boolean = false) = classifyRemoteListingWithPeeks(
         currentDirName = "Artist",
         entries = listOf(RemoteChild("Album", true), RemoteChild("track.flac", false)),

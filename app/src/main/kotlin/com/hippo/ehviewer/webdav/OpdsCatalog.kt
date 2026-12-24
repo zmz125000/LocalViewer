@@ -8,6 +8,7 @@ import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.isDocumentFileName
+import com.hippo.ehviewer.ui.music.cacheServerAlbum
 import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.sync.Mutex
@@ -186,9 +187,12 @@ internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
     return items
 }
 
-internal val remoteCatalog = OpdsCatalog { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
+internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
-internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, String, HttpUrl) -> Map<String, CatalogItem>) {
+internal class OpdsCatalog(
+    private val onAlbum: suspend (WebDavSourceEntity, String, List<CatalogItem>) -> Unit = { _, _, _ -> },
+    private val fetch: suspend (WebDavSourceEntity, String, HttpUrl) -> Map<String, CatalogItem>,
+) {
     private val collections = SeriesCollections(fetch)
     private val locks = Array(16) { Mutex() }
     private val cache = LinkedHashMap<Pair<String, String>, Map<String, CatalogItem>>(32, 0.75f, true)
@@ -211,6 +215,7 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         val key = if (allEpisodesUrl == null) config to dir else episodesKey
         if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
         val metadataId = if (source.isVideoServer) metadataId(source, dir) else null
+        var album = false
         val url = allEpisodesUrl ?: if (dir.isEmpty() && source.isNavidrome) {
             source.finRoot.resolve("rest/getArtists.view")!!
         } else if (dir.isEmpty()) {
@@ -231,11 +236,13 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         } else {
             val parent = item(source, password, dir)
             require(parent.folder && parent.count == 0)
+            album = parent.musicAlbum
             parent.url
         }
         return locks[key.hashCode() and 15].withLock {
             if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
             val result = fetch(source, password, url)
+            if (album) onAlbum(source, dir, result.values.toList())
             if (refresh && source.isFin && result.values.any { it.plexKind == PlexKind.Season }) {
                 collections.invalidate(source)
             }

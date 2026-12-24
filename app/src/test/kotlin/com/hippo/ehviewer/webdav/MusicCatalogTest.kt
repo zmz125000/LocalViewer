@@ -3,8 +3,11 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.FolderSearch
+import com.hippo.ehviewer.library.LocalHistory
+import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.ui.main.BrowseCover
-import com.hippo.ehviewer.ui.screen.serverAlbumTracks
+import com.hippo.ehviewer.ui.music.MusicHistory
+import com.hippo.ehviewer.ui.music.serverAlbumTracks
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -48,6 +51,34 @@ class MusicCatalogTest {
     }
 
     @Test
+    fun plexHistoryRebuildsAlbumFromColdCatalog() = runBlocking {
+        val src = WebDavSourceEntity(id = 8, baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
+        val dir = "Music/Band/Record"
+        val target = LocalHistoryTarget.WebDavFile(src.id, "$dir/02 Last.flac")
+        val history = LocalHistory.musicAlbumInfo(target, "Record · Band", "album:Record\u0000Band")
+        val catalog = OpdsCatalog { _, _, url ->
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
+                "/library/sections/4/all" -> """<Directory key="/artist" title="Band" type="artist"/>"""
+                "/artist" -> """<Directory key="/album" title="Record" type="album" thumb="/art"/>"""
+                "/album" ->
+                    """<Track title="Last" index="2" grandparentTitle="Band" parentTitle="Record">
+                    <Media container="flac"><Part key="/two.flac"/></Media></Track>
+                    <Track title="First" index="1" originalTitle="Guest" parentTitle="Record">
+                    <Media container="flac"><Part key="/one.flac"/></Media></Track>"""
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val tracks = MusicHistory.reopenServerAlbum(history, src, "", dir, catalog)
+        assertEquals(listOf("01 First.flac", "02 Last.flac"), tracks.map { it.name })
+        assertEquals("Guest", tracks.first().indexedTags?.artist)
+        assertEquals(BrowseCover.WebDav(src.id, "$dir/$POSTER"), tracks.first().cover)
+        assertEquals(BrowseCover.WebDav(src.id, target.remotePath), tracks.last().source)
+        assertEquals("https://plex.tv/two.flac", catalog.readUrl(src, "", target.remotePath))
+    }
+
+    @Test
     fun finAlbumsUseStaticAudioStreamsUnderServerPrefix() = runBlocking {
         for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
             val src = WebDavSourceEntity(baseUrl = "https://test.example/base/${type.marker}", pathPrefix = "user", displayName = "Music", addedAt = 0)
@@ -68,6 +99,11 @@ class MusicCatalogTest {
             assertEquals("Band", song.caption?.music?.artist)
             assertEquals(123000L, song.caption?.music?.durationMs)
             val path = "Music/Record/${song.name}"
+            catalog.invalidate(src)
+            val history = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(src.id, path), "Record", "album:Record")
+            val restored = MusicHistory.reopenServerAlbum(history, src, "", "Music/Record", catalog).single()
+            assertEquals(BrowseCover.WebDav(src.id, path), restored.source)
+            assertEquals("Band", restored.indexedTags?.artist)
             assertEquals("https://test.example/base/Audio/3/stream?Static=true&MediaSourceId=source", catalog.readUrl(src, "", path))
             assertEquals("https://test.example/base/Items/2/Images/Primary?maxWidth=600", catalog.readUrl(src, "", "$path/$POSTER"))
         }
@@ -103,7 +139,7 @@ class MusicCatalogTest {
         val first = song.copy(name = "First", caption = caption.copy(music = tags.copy(disc = 1, number = 1)))
         val ordered = serverAlbumTracks(7, "Band/Record", null, listOf(nextDisc, song, first))
         assertEquals(listOf("First", song.name, "Disc 2"), ordered.map { it.name })
-        assertEquals(123000L, song.caption?.music?.durationMs)
+        assertEquals(123000L, tags.durationMs)
         assertEquals(98765L, song.size)
         val path = "Band/Record/${song.name}"
         assertEquals("https://test.example/music/rest/stream.view?id=c&format=raw", catalog.readUrl(src, "", path))
@@ -113,6 +149,12 @@ class MusicCatalogTest {
         catalog.list(src, "", "Band", true)
         catalog.list(src, "", "Band/Record", false)
         assertEquals(2, albumRequests)
+        catalog.invalidate(src)
+        val history = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(src.id, path), "Record", "album:Record")
+        val restored = MusicHistory.reopenServerAlbum(history, src, "", "Band/Record", catalog).single()
+        assertEquals(BrowseCover.WebDav(src.id, path), restored.source)
+        assertEquals(2, restored.indexedTags?.number)
+        assertEquals(3, albumRequests)
     }
 
     @Test
