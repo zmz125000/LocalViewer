@@ -79,125 +79,105 @@ fun WebDavSourceEntity.toDuplicateEditorState() = toEditorState(includePassword 
 )
 
 @Composable
-fun WebDavEditDialog(
+internal fun RemoteSourceEditDialog(
     state: WebDavEditorState,
     onDismiss: () -> Unit,
     onSave: (WebDavEditorState, password: String) -> Unit,
     onTest: (WebDavEditorState, password: String, SnackbarHostState) -> Unit,
-    onDelete: (() -> Unit)? = null,
+) {
+    when {
+        state.baseUrl.endsWith(PLEX_MARKER) -> PlexEditDialog(state, onDismiss, onSave, onTest)
+        state.baseUrl.endsWith(OPDS_MARKER) -> OpdsEditDialog(state, onDismiss, onSave, onTest)
+        else -> WebDavEditDialog(state, onDismiss, onSave, onTest)
+    }
+}
+
+@Composable
+private fun WebDavEditDialog(
+    state: WebDavEditorState,
+    onDismiss: () -> Unit,
+    onSave: (WebDavEditorState, password: String) -> Unit,
+    onTest: (WebDavEditorState, password: String, SnackbarHostState) -> Unit,
+) = UrlSourceEditDialog(
+    state = state,
+    title = stringResource(if (state.id == 0L) R.string.webdav_add else R.string.webdav_edit),
+    urlLabel = stringResource(R.string.webdav_base_url),
+    urlHint = stringResource(R.string.webdav_base_url_hint),
+    onDismiss = onDismiss,
+    onSave = onSave,
+    onTest = onTest,
+)
+
+@Composable
+private fun OpdsEditDialog(
+    state: WebDavEditorState,
+    onDismiss: () -> Unit,
+    onSave: (WebDavEditorState, password: String) -> Unit,
+    onTest: (WebDavEditorState, password: String, SnackbarHostState) -> Unit,
+) = UrlSourceEditDialog(
+    state = state,
+    title = stringResource(if (state.id == 0L) R.string.opds_add else R.string.opds_edit),
+    urlLabel = "OPDS URL",
+    urlHint = "https://example.org/opds",
+    onDismiss = onDismiss,
+    onSave = onSave,
+    onTest = onTest,
+    opds = true,
+)
+
+@Composable
+private fun UrlSourceEditDialog(
+    state: WebDavEditorState,
+    title: String,
+    urlLabel: String,
+    urlHint: String,
+    onDismiss: () -> Unit,
+    onSave: (WebDavEditorState, password: String) -> Unit,
+    onTest: (WebDavEditorState, password: String, SnackbarHostState) -> Unit,
+    opds: Boolean = false,
 ) {
     var displayName by remember(state.id) { mutableStateOf(state.displayName) }
-    var plex by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(PLEX_MARKER)) }
-    var opds by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(OPDS_MARKER)) }
-    val hasLinkedAccount = state.baseUrl.linkedPlexId() != null
-    var baseUrl by remember(state.id) {
-        mutableStateOf(if (plex) "" else state.baseUrl.removeSuffix(OPDS_MARKER))
-    }
+    var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER)) }
     var pathPrefix by remember(state.id) { mutableStateOf(state.pathPrefix) }
     var username by remember(state.id) { mutableStateOf(state.username) }
-    var password by remember(state.id) { mutableStateOf(if (plex) "" else state.password) }
+    var password by remember(state.id) { mutableStateOf(state.password) }
     // Default off for new adds. For edit, only on if already blank credentials.
     var anonymous by remember(state.id) {
         mutableStateOf(
             state.id != 0L && state.username.isBlank() && state.password.isBlank(),
         )
     }
-    val snackbarHostState = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
     val baseFocus = remember { FocusRequester() }
     val pathFocus = remember { FocusRequester() }
     val userFocus = remember { FocusRequester() }
     val passFocus = remember { FocusRequester() }
 
-    var selected by remember(plex) { mutableStateOf<Pair<PlexProfile, PlexServer>?>(null) }
-    val keepLinkedAccount = plex && hasLinkedAccount && state.password.isNotBlank() && selected == null
-    val linkedUser = selected?.first?.name ?: state.username
-
     fun current() = WebDavEditorState(
         id = state.id,
-        displayName = displayName.ifBlank { selected?.second?.name.orEmpty() },
-        baseUrl = when {
-            plex -> selected?.second?.id?.let(::linkedPlexUrl) ?: state.baseUrl
-            opds -> WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER)
-            else -> baseUrl
-        },
-        pathPrefix = if (opds || plex) "" else pathPrefix,
-        username = when {
-            plex -> linkedUser
-            anonymous -> ""
-            else -> username
-        },
-        password = when {
-            plex -> selected?.first?.token ?: state.password
-            anonymous -> ""
-            else -> password
-        },
+        displayName = displayName,
+        baseUrl = if (opds) WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER) else baseUrl,
+        pathPrefix = if (opds) "" else pathPrefix,
+        username = if (anonymous) "" else username,
+        password = if (anonymous) "" else password,
     )
 
-    val canSave = if (plex) selected != null || keepLinkedAccount else baseUrl.isNotBlank()
-
+    val canSave = baseUrl.isNotBlank()
     fun submit() {
         if (!canSave) return
         focusManager.clearFocus()
-        val cur = current()
-        onSave(cur, cur.password)
+        val value = current()
+        onSave(value, value.password)
     }
 
-    NetworkSourceEditDialog(
-        title = if (plex) {
-            "Plex"
-        } else if (opds) {
-            "OPDS"
-        } else {
-            stringResource(
-                if (state.id == 0L) R.string.webdav_add else R.string.webdav_edit,
-            )
-        },
-        onDismissRequest = onDismiss,
-        snackbarHostState = snackbarHostState,
-        confirmButton = {
-            TextButton(
-                onClick = { submit() },
-                enabled = canSave,
-            ) {
-                Text(stringResource(R.string.network_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(android.R.string.cancel))
-            }
-            TextButton(
-                onClick = {
-                    val cur = current()
-                    onTest(cur, cur.password, snackbarHostState)
-                },
-                enabled = canSave,
-            ) {
-                Text(stringResource(R.string.network_test))
-            }
-        },
-    ) {
+    RemoteSourceForm(title, canSave, onDismiss, ::submit, { messages ->
+        val value = current()
+        onTest(value, value.password, messages)
+    }) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("OPDS", Modifier.weight(1f))
-                Switch(checked = opds, onCheckedChange = {
-                    opds = it
-                    plex = false
-                    password = ""
-                })
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Plex", Modifier.weight(1f))
-                Switch(checked = plex, onCheckedChange = {
-                    plex = it
-                    opds = false
-                    password = ""
-                })
-            }
             OutlinedTextField(
                 value = displayName,
                 onValueChange = { displayName = it },
@@ -205,49 +185,23 @@ fun WebDavEditDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { if (plex) focusManager.clearFocus() else baseFocus.requestFocus() }),
+                keyboardActions = KeyboardActions(onNext = { baseFocus.requestFocus() }),
             )
-            if (plex) {
-                if (linkedUser.isNotBlank()) Text(linkedUser)
-                PlexAccountPicker(selected?.second, onReset = { selected = null }) { profile, server -> selected = profile to server }
-                return@Column
-            }
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
-                label = {
-                    Text(
-                        if (opds) {
-                            "OPDS URL"
-                        } else {
-                            stringResource(R.string.webdav_base_url)
-                        },
-                    )
-                },
-                placeholder = {
-                    Text(
-                        if (opds) {
-                            "https://example.org/opds"
-                        } else {
-                            stringResource(R.string.webdav_base_url_hint)
-                        },
-                    )
-                },
+                label = { Text(urlLabel) },
+                placeholder = { Text(urlHint) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(baseFocus),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next,
+                    imeAction = if (opds && anonymous) ImeAction.Done else ImeAction.Next,
                 ),
-                keyboardActions = KeyboardActions(onNext = {
-                    if (!opds) {
-                        pathFocus.requestFocus()
-                    } else if (anonymous) {
-                        submit()
-                    } else {
-                        userFocus.requestFocus()
-                    }
-                }),
+                keyboardActions = KeyboardActions(
+                    onNext = { if (opds) userFocus.requestFocus() else pathFocus.requestFocus() },
+                    onDone = { submit() },
+                ),
                 supportingText = if (WebDavClient.isExplicitHttp(baseUrl)) {
                     {
                         Text(
@@ -313,6 +267,89 @@ fun WebDavEditDialog(
             }
         }
     }
+}
+
+@Composable
+private fun PlexEditDialog(
+    state: WebDavEditorState,
+    onDismiss: () -> Unit,
+    onSave: (WebDavEditorState, password: String) -> Unit,
+    onTest: (WebDavEditorState, password: String, SnackbarHostState) -> Unit,
+) {
+    var displayName by remember(state.id) { mutableStateOf(state.displayName) }
+    var selected by remember(state.id) { mutableStateOf<Pair<PlexProfile, PlexServer>?>(null) }
+    val linkedUser = selected?.first?.name ?: state.username
+    val canSave = selected != null || (state.baseUrl.linkedPlexId() != null && state.password.isNotBlank())
+    val focusManager = LocalFocusManager.current
+    fun current() = state.copy(
+        displayName = displayName.ifBlank { selected?.second?.name.orEmpty() },
+        baseUrl = selected?.second?.id?.let(::linkedPlexUrl) ?: state.baseUrl,
+        pathPrefix = "",
+        username = linkedUser,
+        password = selected?.first?.token ?: state.password,
+    )
+
+    RemoteSourceForm(
+        title = stringResource(if (state.id == 0L) R.string.plex_add else R.string.plex_edit),
+        enabled = canSave,
+        onDismiss = onDismiss,
+        onSave = {
+            focusManager.clearFocus()
+            val value = current()
+            onSave(value, value.password)
+        },
+        onTest = { messages ->
+            val value = current()
+            onTest(value, value.password, messages)
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                label = { Text(stringResource(R.string.network_display_name_optional)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            )
+            if (linkedUser.isNotBlank()) Text(linkedUser)
+            PlexAccountPicker(selected?.second, onReset = { selected = null }) { profile, server -> selected = profile to server }
+        }
+    }
+}
+
+@Composable
+private fun RemoteSourceForm(
+    title: String,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onTest: (SnackbarHostState) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    NetworkSourceEditDialog(
+        title = title,
+        onDismissRequest = onDismiss,
+        snackbarHostState = snackbarHostState,
+        confirmButton = {
+            TextButton(onClick = onSave, enabled = enabled) {
+                Text(stringResource(R.string.network_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+            TextButton(onClick = { onTest(snackbarHostState) }, enabled = enabled) {
+                Text(stringResource(R.string.network_test))
+            }
+        },
+    ) { content() }
 }
 
 @Composable

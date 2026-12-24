@@ -109,6 +109,8 @@ fun <T : GalleryInfo> filterHistoryFileItems(
     return items.filter { historyFileType(it, listingMode).bit and mask != 0 }
 }
 
+internal fun GalleryInfo.historyWebDavSourceId(): Long? = if (token.startsWith("webdav_")) uploader?.substringBefore(Char.MIN_VALUE)?.toLongOrNull() else null
+
 internal fun historyFileType(info: GalleryInfo, mode: HistoryListingMode): HistorySection = when {
     info.isMusicHistoryItem() -> HistorySection.Music
     LocalHistory.isHistoryVideo(info) -> HistorySection.Video

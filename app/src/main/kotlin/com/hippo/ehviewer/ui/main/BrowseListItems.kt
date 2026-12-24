@@ -2759,7 +2759,6 @@ internal fun MusicGridCaption(
             name,
             if (mode.titleLines == 1) scrolling else fixed,
             style = style,
-            minLines = if (mode == MusicCaptionMode.ThreeLines) 2 else 1,
             maxLines = mode.titleLines,
             overflow = if (mode.titleLines == 1) TextOverflow.Clip else TextOverflow.Ellipsis,
             textAlign = align,

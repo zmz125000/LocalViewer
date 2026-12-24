@@ -3169,7 +3169,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, dirRelative(entry.fileName) + "/" + com.hippo.ehviewer.webdav.POSTER) else null,
+                                        folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName))) else null,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,
                                             remoteRelativeFile = joinRemoteArchivePath(
@@ -3193,7 +3193,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoRow(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, dirRelative(entry.fileName) + "/" + com.hippo.ehviewer.webdav.POSTER) else null,
+                                        folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName))) else null,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,
                                             remoteRelativeFile = joinRemoteArchivePath(

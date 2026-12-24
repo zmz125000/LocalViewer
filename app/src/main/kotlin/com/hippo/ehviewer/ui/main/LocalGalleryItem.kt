@@ -91,6 +91,9 @@ import com.hippo.ehviewer.library.safFolderLabel
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.isMusicHistoryItem
 import com.hippo.ehviewer.ui.music.musicDiscBadge
+import com.hippo.ehviewer.ui.screen.HistorySection
+import com.hippo.ehviewer.ui.screen.OpdsSourceIcon
+import com.hippo.ehviewer.ui.screen.PlexSourceIcon
 import okio.Path.Companion.toPath
 
 @Composable
@@ -101,19 +104,30 @@ private fun historyCaptionMaxLines(info: GalleryInfo, aspectRatio: Float) = libr
     music = info.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC,
 )
 
-internal fun historyIcon(info: GalleryInfo, kind: LocalHistory.KindLabel = LocalHistory.kindLabelKey(info)): ImageVector = when (kind) {
-    LocalHistory.KindLabel.Archive -> Icons.Default.Inventory2
-    LocalHistory.KindLabel.Smb -> Icons.Default.Lan
-    LocalHistory.KindLabel.WebDav -> Icons.Default.Cloud
-    LocalHistory.KindLabel.Library -> Icons.AutoMirrored.Filled.InsertDriveFile
-    LocalHistory.KindLabel.File -> if (info.isMusicHistoryItem()) Icons.Default.MusicNote else browseFileIcon(LocalHistory.fileNameOfHistory(info))
-    LocalHistory.KindLabel.Video -> Icons.Default.Movie
-    else -> Icons.Default.Folder
+internal fun historyIcon(
+    info: GalleryInfo,
+    catalog: HistorySection? = null,
+    kind: LocalHistory.KindLabel = LocalHistory.kindLabelKey(info),
+): ImageVector {
+    when (catalog) {
+        HistorySection.Opds -> return OpdsSourceIcon
+        HistorySection.Plex -> return PlexSourceIcon
+        else -> Unit
+    }
+    return when (kind) {
+        LocalHistory.KindLabel.Archive -> Icons.Default.Inventory2
+        LocalHistory.KindLabel.Smb -> Icons.Default.Lan
+        LocalHistory.KindLabel.WebDav -> Icons.Default.Cloud
+        LocalHistory.KindLabel.Library -> Icons.AutoMirrored.Filled.InsertDriveFile
+        LocalHistory.KindLabel.File -> if (info.isMusicHistoryItem()) Icons.Default.MusicNote else browseFileIcon(LocalHistory.fileNameOfHistory(info))
+        LocalHistory.KindLabel.Video -> Icons.Default.Movie
+        else -> Icons.Default.Folder
+    }
 }
 
 @Composable
-internal fun rememberHistoryCoverKey(info: GalleryInfo): String? {
-    val stored = remember(info.gid, info.thumbKey, info.token, info.uploader) { historyCoverKey(info) }
+internal fun rememberHistoryCoverKey(info: GalleryInfo, catalog: HistorySection? = null): String? {
+    val stored = remember(info.gid, info.thumbKey, info.token, info.uploader, catalog) { historyCoverKey(info, catalog) }
     if (info.category != com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) return stored
     return androidx.compose.runtime.key(info.gid, stored, info.uploader) {
         androidx.compose.runtime.produceState(stored) {
@@ -127,8 +141,13 @@ internal fun rememberHistoryCoverKey(info: GalleryInfo): String? {
 }
 
 /** Prefer stored [GalleryInfo.thumbKey]; for network archives / videos derive the logical cover key. */
-private fun historyCoverKey(info: GalleryInfo): String? {
-    info.thumbKey?.takeIf { it.isNotBlank() }?.let { return HistoryThumbKey.coerceVideoCoverKey(it) }
+private fun historyCoverKey(info: GalleryInfo, catalog: HistorySection?): String? {
+    val stored = info.thumbKey?.takeIf { it.isNotBlank() }?.let(HistoryThumbKey::coerceVideoCoverKey)
+    if (catalog == HistorySection.Plex && LocalHistory.isHistoryVideo(info) && (stored == null || HistoryThumbKey.isVideoThumbKey(stored))) {
+        val video = LocalHistory.parse(info) as? LocalHistoryTarget.WebDavFile
+        if (video != null) return HistoryThumbKey.plexPoster(video.sourceId, video.remotePath)
+    }
+    if (stored != null) return stored
     return when (val target = LocalHistory.parse(info)) {
         is LocalHistoryTarget.SmbStreamArchive ->
             HistoryThumbKey.smbArchive(target.sourceId, target.remotePath)
@@ -495,10 +514,11 @@ fun HistoryListItem(
     showProgress: Boolean,
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
+    catalog: HistorySection? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val kind = LocalHistory.kindLabelKey(info)
-    val placeholderIcon = historyIcon(info, kind)
+    val placeholderIcon = historyIcon(info, catalog, kind)
     val historyFileName = remember(info.uploader, info.title) { LocalHistory.fileNameOfHistory(info) }
     val typeLabel = when {
         LocalHistory.isBrowseDirectory(info) -> "Dir"
@@ -528,7 +548,7 @@ fun HistoryListItem(
     val listDecodePx = CoverThumb.listDecodePx()
     val browseFolderThumbs by Settings.browseFolderThumbs.collectAsState()
     val videoFolderCover by Settings.videoFolderCover.collectAsState()
-    val coverKey = rememberHistoryCoverKey(info)
+    val coverKey = rememberHistoryCoverKey(info, catalog)
     // Browse dir may store a video cover key; pref off skips paint / resolve effect.
     val displayCoverKey = remember(coverKey, videoFolderCover, info.token) {
         directoryFolderDisplayCoverKey(info, coverKey, videoFolderCover)
@@ -632,12 +652,13 @@ fun HistoryGridItem(
     showProgress: Boolean,
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
+    catalog: HistorySection? = null,
 ) {
     if (Settings.gridCards.collectAsState().value) {
-        HistoryGridItemCard(info, onClick, onLongClick, onCaptionLongClick, showPages, showProgress, modifier, overflow)
+        HistoryGridItemCard(info, onClick, onLongClick, onCaptionLongClick, showPages, showProgress, modifier, overflow, catalog)
         return
     }
-    val placeholderIcon = historyIcon(info)
+    val placeholderIcon = historyIcon(info, catalog)
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
@@ -645,7 +666,7 @@ fun HistoryGridItem(
     val nameHeight = captionBelowNameHeight()
     val breakableTitle = remember(info.title) { breakableHistoryTitle(info.title.orEmpty()) }
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
-    val coverKey = rememberHistoryCoverKey(info)
+    val coverKey = rememberHistoryCoverKey(info, catalog)
     CaptionBelowGridFrame(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -838,12 +859,13 @@ fun HistoryDirectoryGridItem(
     onCaptionLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
+    catalog: HistorySection? = null,
 ) {
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val browseFolderThumbs by Settings.browseFolderThumbs.collectAsState()
     val videoFolderCover by Settings.videoFolderCover.collectAsState()
-    val coverKey = rememberHistoryCoverKey(info)
+    val coverKey = rememberHistoryCoverKey(info, catalog)
     val displayCoverKey = remember(coverKey, videoFolderCover, info.token) {
         directoryFolderDisplayCoverKey(info, coverKey, videoFolderCover)
     }
@@ -856,7 +878,7 @@ fun HistoryDirectoryGridItem(
     val useThumbStyle = browseFolderThumbs && resolvedThumb != null
     val networkBadge = when (info.token) {
         SMB_BROWSE_TOKEN -> Icons.Default.Lan
-        WEBDAV_BROWSE_TOKEN -> Icons.Default.Cloud
+        WEBDAV_BROWSE_TOKEN -> historyIcon(info, catalog)
         else -> null
     }
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
@@ -1115,15 +1137,16 @@ private fun HistoryGridItemCard(
     showProgress: Boolean,
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
+    catalog: HistorySection? = null,
 ) {
-    val placeholderIcon = historyIcon(info)
+    val placeholderIcon = historyIcon(info, catalog)
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     val captionMaxLines = historyCaptionMaxLines(info, aspectRatio)
     val nameHeight = GalleryGridDefaults.nameHeight()
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val gridDecodePx = GalleryGridDefaults.gridDecodePx()
-    val coverKey = rememberHistoryCoverKey(info)
+    val coverKey = rememberHistoryCoverKey(info, catalog)
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,

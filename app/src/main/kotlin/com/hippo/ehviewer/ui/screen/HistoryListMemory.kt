@@ -136,9 +136,8 @@ private fun <T : GalleryInfo> buildHistorySections(source: List<T>, key: History
             continue
         }
         files.add(info)
-        if (key.catalogs.isNotEmpty() && info.token.startsWith("webdav_")) {
-            val id = info.uploader?.substringBefore('\u0000')?.toLongOrNull()
-            if (id != null) key.catalogs[id]?.let { categories.getValue(it).add(info) }
+        if (key.catalogs.isNotEmpty()) {
+            key.catalogs[info.historyWebDavSourceId()]?.let { categories.getValue(it).add(info) }
         }
         if (key.listingMode == HistoryListingMode.Omni) continue
         val type = historyFileType(info, key.listingMode)

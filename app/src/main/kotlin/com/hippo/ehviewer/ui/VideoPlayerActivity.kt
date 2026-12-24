@@ -1970,7 +1970,14 @@ class VideoPlayerActivity : AppCompatActivity() {
                     updatePipParams()
                     if (isPlaying) {
                         // The subsequent onEvents callback can now check privacy and register controls.
-                        if (!playbackStarted) markPlexEpisodePlaying()
+                        if (!playbackStarted) {
+                            markPlexEpisodePlaying()
+                            val season = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason
+                            val video = season?.folder ?: currentSource() as? InternalVideoSource.WebDav
+                            if (video != null) {
+                                plexPosterJob = playbackReads.launch { OpenFileExternally.cachePlexHistoryPoster(video) }
+                            }
+                        }
                         playbackStarted = true
                         preloadHistory()
                         scheduleProgressSave()
@@ -2146,7 +2153,11 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun currentSource(): InternalVideoSource? = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.getOrNull(playlistIndex)
 
+    private var plexPosterJob: Job? = null
+
     private fun armResume(source: InternalVideoSource?) {
+        plexPosterJob?.cancel()
+        plexPosterJob = null
         chapterJob?.cancel()
         chapterJob = null
         loadChapters(null)
