@@ -1528,4 +1528,5 @@
     <string name="plex_seasons">Seasons</string>
     <string name="plex_episodes">Episodes</string>
     <string name="plex_collections">Collections</string>
+    <string name="plex_movie_cover">Movie cover</string>
 </resources>

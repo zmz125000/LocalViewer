@@ -35,12 +35,14 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.webdav.OPDS_MARKER
 import com.hippo.ehviewer.webdav.PLEX_MARKER
-import com.hippo.ehviewer.webdav.PlexLink
+import com.hippo.ehviewer.webdav.PlexProfile
 import com.hippo.ehviewer.webdav.PlexServer
 import com.hippo.ehviewer.webdav.PlexUser
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
-import java.util.UUID
+import com.hippo.ehviewer.webdav.linkedPlexId
+import com.hippo.ehviewer.webdav.linkedPlexUrl
+import com.hippo.ehviewer.webdav.plexLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,10 +89,13 @@ fun WebDavEditDialog(
     var displayName by remember(state.id) { mutableStateOf(state.displayName) }
     var plex by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(PLEX_MARKER)) }
     var opds by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(OPDS_MARKER)) }
-    var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER).removeSuffix(PLEX_MARKER)) }
+    val hasLinkedAccount = state.baseUrl.linkedPlexId() != null
+    var baseUrl by remember(state.id) {
+        mutableStateOf(if (plex) "" else state.baseUrl.removeSuffix(OPDS_MARKER))
+    }
     var pathPrefix by remember(state.id) { mutableStateOf(state.pathPrefix) }
     var username by remember(state.id) { mutableStateOf(state.username) }
-    var password by remember(state.id) { mutableStateOf(state.password) }
+    var password by remember(state.id) { mutableStateOf(if (plex) "" else state.password) }
     // Default off for new adds. For edit, only on if already blank credentials.
     var anonymous by remember(state.id) {
         mutableStateOf(
@@ -104,33 +109,32 @@ fun WebDavEditDialog(
     val userFocus = remember { FocusRequester() }
     val passFocus = remember { FocusRequester() }
 
-    var linkAccount by remember(plex) { mutableStateOf(state.id == 0L && state.password.isEmpty()) }
-    val linking = plex && linkAccount
-    var selected by remember(linking) { mutableStateOf<PlexServer?>(null) }
+    var selected by remember(plex) { mutableStateOf<Pair<PlexProfile, PlexServer>?>(null) }
+    val keepLinkedAccount = plex && hasLinkedAccount && state.password.isNotBlank() && selected == null
+    val linkedUser = selected?.first?.name ?: state.username
 
     fun current() = WebDavEditorState(
         id = state.id,
-        displayName = displayName.ifBlank { selected?.name.orEmpty() },
+        displayName = displayName.ifBlank { selected?.second?.name.orEmpty() },
         baseUrl = when {
-            plex -> WebDavClient.normalizeBaseUrl((selected?.url ?: baseUrl).trim().substringBefore('#').substringBefore('?').trimEnd('/') + PLEX_MARKER)
+            plex -> selected?.second?.id?.let(::linkedPlexUrl) ?: state.baseUrl
             opds -> WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER)
             else -> baseUrl
         },
         pathPrefix = if (opds || plex) "" else pathPrefix,
-        username = if (anonymous || plex) "" else username,
-        password = selected?.token ?: if (anonymous) "" else password,
+        username = when {
+            plex -> linkedUser
+            anonymous -> ""
+            else -> username
+        },
+        password = when {
+            plex -> selected?.first?.token ?: state.password
+            anonymous -> ""
+            else -> password
+        },
     )
 
-    val canSave = if (linking) {
-        selected != null
-    } else {
-        baseUrl.trim().isNotEmpty() && (
-            !plex || runCatching {
-                val parsed = java.net.URI(WebDavClient.normalizeBaseUrl(baseUrl))
-                parsed.scheme in listOf("http", "https") && parsed.host != null && parsed.userInfo == null && parsed.query == null && parsed.fragment == null
-            }.getOrDefault(false)
-            )
-    }
+    val canSave = if (plex) selected != null || keepLinkedAccount else baseUrl.isNotBlank()
 
     fun submit() {
         if (!canSave) return
@@ -201,16 +205,11 @@ fun WebDavEditDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { if (linking) focusManager.clearFocus() else baseFocus.requestFocus() }),
+                keyboardActions = KeyboardActions(onNext = { if (plex) focusManager.clearFocus() else baseFocus.requestFocus() }),
             )
             if (plex) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.plex_link), Modifier.weight(1f))
-                    Switch(checked = linkAccount, onCheckedChange = { linkAccount = it })
-                }
-            }
-            if (linking) {
-                PlexAccountPicker(selected) { selected = it }
+                if (linkedUser.isNotBlank()) Text(linkedUser)
+                PlexAccountPicker(selected?.second, onReset = { selected = null }) { profile, server -> selected = profile to server }
                 return@Column
             }
             OutlinedTextField(
@@ -218,9 +217,7 @@ fun WebDavEditDialog(
                 onValueChange = { baseUrl = it },
                 label = {
                     Text(
-                        if (plex) {
-                            "Plex URL"
-                        } else if (opds) {
+                        if (opds) {
                             "OPDS URL"
                         } else {
                             stringResource(R.string.webdav_base_url)
@@ -229,9 +226,7 @@ fun WebDavEditDialog(
                 },
                 placeholder = {
                     Text(
-                        if (plex) {
-                            "http://192.168.1.2:32400"
-                        } else if (opds) {
+                        if (opds) {
                             "https://example.org/opds"
                         } else {
                             stringResource(R.string.webdav_base_url_hint)
@@ -245,12 +240,12 @@ fun WebDavEditDialog(
                     imeAction = ImeAction.Next,
                 ),
                 keyboardActions = KeyboardActions(onNext = {
-                    if (!opds && !plex) {
+                    if (!opds) {
                         pathFocus.requestFocus()
                     } else if (anonymous) {
                         submit()
                     } else {
-                        if (plex) passFocus.requestFocus() else userFocus.requestFocus()
+                        userFocus.requestFocus()
                     }
                 }),
                 supportingText = if (WebDavClient.isExplicitHttp(baseUrl)) {
@@ -264,7 +259,7 @@ fun WebDavEditDialog(
                     null
                 },
             )
-            if (!opds && !plex) {
+            if (!opds) {
                 OutlinedTextField(
                     value = pathPrefix,
                     onValueChange = { pathPrefix = it },
@@ -293,21 +288,19 @@ fun WebDavEditDialog(
                 Switch(checked = anonymous, onCheckedChange = { anonymous = it })
             }
             if (!anonymous) {
-                if (!plex) {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text(stringResource(R.string.network_username)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { passFocus.requestFocus() }),
-                    )
-                }
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text(stringResource(R.string.network_username)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { passFocus.requestFocus() }),
+                )
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(if (plex) "X-Plex-Token" else stringResource(R.string.network_password)) },
+                    label = { Text(stringResource(R.string.network_password)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().focusRequester(passFocus),
@@ -323,17 +316,11 @@ fun WebDavEditDialog(
 }
 
 @Composable
-private fun PlexAccountPicker(selected: PlexServer?, select: (PlexServer?) -> Unit) {
+private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select: (PlexProfile, PlexServer) -> Unit) {
     val context = LocalContext.current
     val browser = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val client = remember {
-        val prefs = context.getSharedPreferences("plex_link", 0)
-        val id = prefs.getString("client", null) ?: UUID.randomUUID().toString().also {
-            prefs.edit().putString("client", it).apply()
-        }
-        PlexLink(id)
-    }
+    val client = remember(context) { plexLink(context) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -341,7 +328,7 @@ private fun PlexAccountPicker(selected: PlexServer?, select: (PlexServer?) -> Un
     var users by remember { mutableStateOf(emptyList<PlexUser>()) }
     var user by remember { mutableStateOf<PlexUser?>(null) }
     var pin by remember { mutableStateOf("") }
-    var servers by remember { mutableStateOf(emptyList<PlexServer>()) }
+    var profileResult by remember { mutableStateOf<PlexProfile?>(null) }
 
     fun runStep(block: suspend () -> Unit) {
         busy = true
@@ -384,15 +371,15 @@ private fun PlexAccountPicker(selected: PlexServer?, select: (PlexServer?) -> Un
         Text(stringResource(R.string.plex_user))
         users.forEach { profile ->
             TextButton(enabled = !busy, onClick = {
-                select(null)
+                onReset()
                 user = profile
-                servers = emptyList()
+                profileResult = null
                 pin = ""
                 failed = false
             }) { Text(if (profile == user) "✓ ${profile.name}" else profile.name) }
         }
         user?.let { profile ->
-            if (servers.isEmpty()) {
+            if (profileResult == null) {
                 if (profile.locked) {
                     OutlinedTextField(
                         value = pin,
@@ -408,17 +395,19 @@ private fun PlexAccountPicker(selected: PlexServer?, select: (PlexServer?) -> Un
                     runStep {
                         val input = pin
                         pin = ""
-                        servers = client.servers(token, profile, input)
-                        check(servers.isNotEmpty())
+                        val result = client.profile(token, profile, input)
+                        check(result.servers.isNotEmpty())
+                        profileResult = result
                     }
                 }) { Text(stringResource(R.string.plex_servers)) }
             } else {
-                servers.forEach { server ->
-                    TextButton(onClick = { select(server) }) {
-                        Text((if (selected == server) "✓ " else "") + server.name + "\n" + server.url)
+                profileResult?.let { result ->
+                    result.servers.forEach { server ->
+                        TextButton(onClick = { select(result, server) }) {
+                            Text((if (selected == server) "✓ " else "") + server.name)
+                        }
                     }
                 }
-                if (selected?.url?.startsWith("http:") == true) Text(stringResource(R.string.webdav_http_hint))
             }
         }
     }

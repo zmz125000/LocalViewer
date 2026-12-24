@@ -300,6 +300,7 @@ internal fun BrowseViewModeMenu(
     skipAncestorKeys: Set<String> = emptySet(),
     hideContentModes: Boolean = false,
     plexKinds: Set<PlexKind>? = null,
+    plexRoot: Boolean = false,
     plexFilter: PlexKind? = null,
     onPlexFilter: (PlexKind?) -> Unit = {},
     /**
@@ -354,7 +355,7 @@ internal fun BrowseViewModeMenu(
     val squareGridMatch = remember(virtualGalleriesFolder, skipAncestorKeys, squareGridRevision, squareGridSaved, squareGridMode) {
         virtualGalleriesFolder?.let { BrowseSquareGridPersist.resolve(it, skipAncestorKeys) }
     }
-    val squareGridLockedOff = squareGridMatch?.effective == SquareGridMode.Off
+    val squareGridLockedOff = plexKinds == null && squareGridMatch?.effective == SquareGridMode.Off
     val useGrid = if (onEphemeralLayout != null) {
         ephemeralUseList != true
     } else {
@@ -504,7 +505,16 @@ internal fun BrowseViewModeMenu(
             }
             LayoutItem(0, R.string.browse_layout_list)
             LayoutItem(1, R.string.browse_layout_grid)
-            if (virtualGalleriesFolder != null) {
+            if (plexKinds != null) {
+                if (!plexRoot) {
+                    var movieCover by Settings.plexMovieCover.asMutableState()
+                    ContentModeItem(
+                        label = stringResource(R.string.plex_movie_cover),
+                        mark = if (movieCover) ModeMark.Tick else ModeMark.None,
+                        onClick = { movieCover = !movieCover },
+                    )
+                }
+            } else if (virtualGalleriesFolder != null) {
                 ContentModeItem(
                     label = stringResource(R.string.browse_book_cover),
                     mark = when {

@@ -11,7 +11,7 @@ import org.junit.Test
 
 class PlexCatalogTest {
     private val server = "http://localhost:32400"
-    private val source = WebDavSourceEntity(baseUrl = "$server#plex", displayName = "Test", addedAt = 0)
+    private val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("server-id"), displayName = "Test", addedAt = 0)
 
     @Test
     fun coldHistoryResolvesMovieAndPoster() = runBlocking {
@@ -24,8 +24,8 @@ class PlexCatalogTest {
             parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
         }
         val path = "Films/Movie (1997).mkv"
-        assertEquals("$server/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
-        assertEquals("$server/poster", catalog.readUrl(source, "", "$path/$POSTER"))
+        assertEquals("https://plex.tv/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
+        assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
         assertEquals(1, catalog.list(source, "", "", false).size)
         val movie = catalog.list(source, "", "Films", false).single().entry() as BrowseEntryRemote.VideoFile
         assertEquals(PlexKind.Movie, movie.plexKind)
@@ -87,16 +87,20 @@ class PlexCatalogTest {
     }
 
     @Test
-    fun linkChoosesServerCredentialsAndPrefersHttps() {
+    fun discoveryKeepsDirectAddressesForOneServer() {
         val choices = parseServers(
             """[
               {"provides":"player"},
-              {"provides":"server","name":"Home","accessToken":"server-key","connections":[
-                {"uri":"http://localhost:32400"},{"uri":"https://example.org:32400"},{"uri":"http://user@localhost"}
+              {"provides":"server","clientIdentifier":"server-id","name":"Home","accessToken":"server-key","connections":[
+                {"uri":"http://localhost:32400","local":true},{"uri":"https://example.org:32400"},{"uri":"http://user@localhost"},{"uri":"https://relay.example","relay":true}
               ]}
             ]""",
         )
-        assertEquals(listOf("https://example.org:32400", "http://localhost:32400"), choices.map { it.url })
-        assertTrue(choices.all { it.token == "server-key" })
+        val server = choices.single()
+        assertEquals("server-id", server.id)
+        assertEquals("server-key", server.token)
+        assertEquals(listOf("http://localhost:32400/", "https://example.org:32400/"), server.addresses.map { it.url.toString() })
+        assertEquals(listOf(true, false), server.addresses.map { it.local })
+        assertEquals(server.id, linkedPlexUrl(server.id).linkedPlexId())
     }
 }

@@ -153,7 +153,7 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         val key = WebDavGateway.sourceConfigKey(source) to dir
         if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
         val url = if (dir.isEmpty()) {
-            val base = source.baseUrl.substringBefore('#').toHttpUrl()
+            val base = if (source.isPlex) plexCatalogOrigin else source.baseUrl.substringBefore('#').toHttpUrl()
             if (source.isPlex) base.newBuilder().addPathSegments("library/sections").build() else base
         } else {
             val parent = item(source, password, dir)

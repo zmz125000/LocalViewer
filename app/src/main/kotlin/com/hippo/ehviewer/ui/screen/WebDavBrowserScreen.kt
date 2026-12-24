@@ -173,6 +173,7 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.HttpSelectionListing
 import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.HttpShareItem
+import com.hippo.ehviewer.ui.main.LocalBrowseCoverAspectRatio
 import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.LocalSquareGridModeOverride
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
@@ -331,7 +332,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
     val contentMode = filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
-    val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
+    val plexSource = source?.isPlex == true
+    val plexRoot = relativeDirForMode.isEmpty()
+    val movieCover by Settings.plexMovieCover.collectAsState()
+    val plexCoverRatio = if (!plexSource) {
+        null
+    } else if (plexRoot || !movieCover) {
+        1f
+    } else {
+        2f / 3f
+    }
+    val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && !plexSource
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
     val removedFromFavourites = stringResource(id = R.string.remove_from_favourites)
@@ -2616,6 +2627,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
                             plexKinds = plexKinds,
+                            plexRoot = plexRoot,
                             plexFilter = activePlexFilter,
                             onPlexFilter = { plexFilter = it },
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
@@ -2672,7 +2684,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             }
         },
     ) { padding ->
-        CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+        CompositionLocalProvider(
+            LocalSquareGridModeOverride provides effectiveSquareGridMode,
+            LocalBrowseCoverAspectRatio provides plexCoverRatio,
+        ) {
             var scanningMusic by remember(folderId) { mutableStateOf(false) }
             PullToRefreshBox(
                 isRefreshing = refreshing || loading || scanningMusic || scanningDiscs,
