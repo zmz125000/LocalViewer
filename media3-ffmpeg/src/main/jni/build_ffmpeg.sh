@@ -43,7 +43,6 @@ COMMON_OPTIONS="
     --enable-parser=tak,mpegaudio,aac,ac3,dca,vorbis,h264,hevc,mlp,mjpeg,mpegvideo,mpeg4video,vc1,rv30,rv40
     --enable-bsf=extract_extradata
     --enable-swscale
-    --disable-postproc
     --disable-avfilter
     --disable-symver
     --enable-swresample

@@ -118,8 +118,8 @@ struct Legacy {
         env->SetByteArrayRegion(extra, prefix, p->extradata_size, reinterpret_cast<jbyte *>(p->extradata));
       const char *codec = bitmap ? bitmap : hevc ? "hevc" : decoder->name;
       if (p->codec_id == AV_CODEC_ID_DTS) {
-        if (p->profile == FF_PROFILE_DTS_HD_MA || p->codec_tag == 0x86) codec = "dtsl";
-        else if (p->profile == FF_PROFILE_DTS_HD_HRA || p->codec_tag == 0x85) codec = "dtsh";
+        if (p->profile == AV_PROFILE_DTS_HD_MA || p->codec_tag == 0x86) codec = "dtsl";
+        else if (p->profile == AV_PROFILE_DTS_HD_HRA || p->codec_tag == 0x85) codec = "dtsh";
       }
       auto name = env->NewStringUTF(codec);
       auto lang = av_dict_get(st->metadata, "language", nullptr, 0);
