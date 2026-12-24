@@ -149,6 +149,7 @@ import com.hippo.ehviewer.ui.destinations.ReaderScreenDestination
 import com.hippo.ehviewer.ui.main.BrowseArchiveGalleryRow
 import com.hippo.ehviewer.ui.main.BrowseArchiveGridItem
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.ui.main.BrowseCoverThumb
 import com.hippo.ehviewer.ui.main.BrowseDirectoryGridItem
 import com.hippo.ehviewer.ui.main.BrowseDirectoryRow
 import com.hippo.ehviewer.ui.main.BrowseEmptyHint
@@ -207,6 +208,7 @@ import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.webdav.OPDS_COVER
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
@@ -2988,6 +2990,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             zipMemberCover(dir.relativeName, fileName)?.let { return it }
                             return BrowseCover.WebDav(sourceId, remote)
                         }
+                        fun opdsCoverFor(relativeFile: String): BrowseCover = BrowseCover.WebDav(sourceId, WebDavGateway.joinRelative(relativeFile, OPDS_COVER))
+
                         fun archiveCoverFor(entry: BrowseEntryRemote.ArchiveGallery): BrowseCover? {
                             // ZIP/TAR/EPUB stream + solid RAR/7z + documents.
                             if (!isStreamableArchiveFileName(entry.fileName) &&
@@ -3003,7 +3007,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 entry.parentRelativeName,
                                 entry.fileName,
                             )
-                            return BrowseCover.WebDavArchive(sourceId, remote)
+                            return if (entry.caption?.poster == true) opdsCoverFor(remote) else BrowseCover.WebDavArchive(sourceId, remote)
                         }
                         fun browseEntryKey(entry: BrowseEntryRemote): String = when (entry) {
                             is BrowseEntryRemote.Directory -> "d-${entry.relativeName}"
@@ -3235,6 +3239,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     val isImage = isImageFileName(
                                         entry.fileName.substringAfterLast('/'),
                                     )
+                                    val catalogCover = if (entry.caption?.poster == true) opdsCoverFor(dirRelative(entry.fileName)) else null
                                     val song = music.tracks[entry]
                                     if (song != null) {
                                         MusicCell(
@@ -3268,6 +3273,16 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             BrowseFileGridItem(
                                                 modifier = itemMod,
                                                 name = entry.name,
+                                                artwork = catalogCover?.let { cover ->
+                                                    {
+                                                        BrowseCoverThumb(
+                                                            cover,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            retryKey = refreshToken,
+                                                            allowRemoteFetch = allowRemoteThumbs,
+                                                        )
+                                                    }
+                                                },
                                                 onClick = { openListedFile(entry.fileName) },
                                                 onLongClick = browseIso ?: { openExternalFile(entry.fileName) },
                                                 overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
@@ -3277,8 +3292,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         BrowseFileRow(
                                             modifier = itemMod,
                                             name = entry.name,
-                                            cover = if (isImage) imageCoverFor(entry) else null,
-                                            showPhotoThumb = isImage,
+                                            cover = if (isImage) imageCoverFor(entry) else catalogCover,
+                                            showPhotoThumb = isImage || catalogCover != null,
                                             thumbRetryKey = refreshToken,
                                             allowRemoteFetch = allowRemoteThumbs,
                                             onClick = {

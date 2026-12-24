@@ -24,7 +24,9 @@ class OpdsCatalogTest {
             """.trimIndent().encodeToByteArray(),
         )
         val book = items.getValue("A B")
-        assertEquals(3, (book.entry() as BrowseEntryRemote.FolderGallery).pageCount)
+        val gallery = book.entry() as BrowseEntryRemote.FolderGallery
+        assertEquals(3, gallery.pageCount)
+        assertEquals("000001.jpg", gallery.coverFileName)
         assertEquals("https://books.test/image?page=0&width=8192", book.page(book.pages().first()))
         assertEquals("https://books.test/image?page=2&width=8192", book.page(book.pages().last()))
         assertTrue(runCatching { book.page("000004.jpg") }.isFailure)
@@ -44,9 +46,10 @@ class OpdsCatalogTest {
             </feed>
             """.trimIndent().encodeToByteArray(),
         )
-        assertEquals(listOf("Series", "Issue.cbz", "Issue (2).cbz"), items.keys.toList())
+        assertEquals(listOf("Series", "Issue.cbz", "Issue (2).cbz", "External.pdf"), items.keys.toList())
         assertTrue(items.getValue("Series").entry() is BrowseEntryRemote.Directory)
         assertTrue(items.getValue("Issue.cbz").entry() is BrowseEntryRemote.ArchiveGallery)
+        assertEquals("https://other.test/file.pdf", items.getValue("External.pdf").url.toString())
     }
 
     @Test
@@ -54,18 +57,21 @@ class OpdsCatalogTest {
         val items = parseOpds(
             url,
             """
-            {"navigation":[{"title":"Authors","href":"authors"}],"groups":[{"publications":[
-              {"metadata":{"title":"Book"},"links":[{"rel":"http://opds-spec.org/acquisition/open-access","type":"application/epub+zip","href":"/file"}]}
+            {"navigation":[{"title":"Authors","href":"opds://library.test/authors"}],"groups":[{"publications":[
+              {"metadata":{"title":"Book"},"links":[{"rel":"http://opds-spec.org/acquisition/open-access","type":"application/epub+zip","href":"/file"}],
+               "images":[{"href":"/cover","type":"image/webp"}]}
             ]}]}
             """.trimIndent().encodeToByteArray(),
         )
-        assertEquals("https://books.test/opds/authors", items.getValue("Authors").url.toString())
-        assertTrue(items.getValue("Book.epub").entry() is BrowseEntryRemote.RegularFile)
+        assertEquals("https://library.test/authors", items.getValue("Authors").url.toString())
+        val book = items.getValue("Book.epub")
+        assertTrue(book.entry() is BrowseEntryRemote.ArchiveGallery)
+        assertEquals("https://books.test/cover", book.poster.toString())
     }
 
     @Test
     fun coldReaderRebuildsPathThenReusesFeedForPages() = kotlinx.coroutines.runBlocking {
-        val source = com.ehviewer.core.database.model.WebDavSourceEntity(displayName = "Books", baseUrl = "$url#opds", addedAt = 0)
+        val source = com.ehviewer.core.database.model.WebDavSourceEntity(displayName = "Books", baseUrl = "opds://books.test/opds/root#opds", addedAt = 0)
         val requests = mutableListOf<String>()
         val catalog = OpdsCatalog { _, _, target ->
             requests += target.toString()
@@ -83,6 +89,30 @@ class OpdsCatalogTest {
         catalog.invalidate(source)
         assertEquals("https://books.test/pages/0", catalog.readUrl(source, "", "$path/000001.jpg"))
         assertEquals(4, requests.size)
+    }
+
+    @Test
+    fun coverThumbnailPreferredWithoutChangingBookDownload() = kotlinx.coroutines.runBlocking {
+        val source = com.ehviewer.core.database.model.WebDavSourceEntity(displayName = "Books", baseUrl = "$url#opds", addedAt = 0)
+        val catalog = OpdsCatalog { _, _, target ->
+            parseOpds(
+                target,
+                """
+                <feed xmlns="http://www.w3.org/2005/Atom">
+                  <entry><title>Book</title>
+                    <link rel="http://opds-spec.org/acquisition" type="application/pdf" href="/book"/>
+                    <link rel="http://opds-spec.org/image" href="/cover"/>
+                    <link rel="http://opds-spec.org/image/thumbnail" href="//another.test/thumbnail"/>
+                    <link rel="http://opds-spec.org/image/thumbnail" href="/thumbnail"/>
+                  </entry>
+                </feed>
+                """.trimIndent().encodeToByteArray(),
+            )
+        }
+        val entry = catalog.list(source, "", "", false).single().entry() as BrowseEntryRemote.ArchiveGallery
+        assertEquals(true, entry.caption?.poster)
+        assertEquals("https://another.test/thumbnail", catalog.readUrl(source, "", "Book.pdf/$OPDS_COVER"))
+        assertEquals("https://books.test/book", catalog.readUrl(source, "", "Book.pdf"))
     }
 
     @Test

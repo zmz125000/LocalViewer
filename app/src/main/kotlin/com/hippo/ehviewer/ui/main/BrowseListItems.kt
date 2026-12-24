@@ -38,6 +38,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.ShapeDefaults
@@ -76,6 +77,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -597,11 +600,13 @@ fun BrowseFavoriteTitle(
     name: String,
     favorited: Boolean,
     modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     // Inline star so PlaceholderVerticalAlign.TextCenter lines up with the
     // glyph center (not the taller line box that Row+CenterVertically uses).
     if (!favorited) {
-        Text(name, modifier = modifier, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(name, modifier = modifier, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout)
         return
     }
     val starId = "fav"
@@ -634,6 +639,8 @@ fun BrowseFavoriteTitle(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         inlineContent = inline,
+        style = style,
+        onTextLayout = onTextLayout,
     )
 }
 
