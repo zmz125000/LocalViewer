@@ -3180,7 +3180,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        squareCoverCorners = usePlexMovieCovers && entry.plexKind == PlexKind.Movie,
                                         folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName))) else null,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,

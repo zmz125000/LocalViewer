@@ -46,6 +46,7 @@ internal data class CatalogItem(
     val plexRatingKey: Long? = null,
     val plexPartIndex: Int = 0,
     val fileName: String = name,
+    val plexSubtitles: List<PlexSubtitle>? = null,
 ) {
     val plexPartKey: String? get() = plexRatingKey?.let { "$it-$plexPartIndex" }
 
@@ -237,15 +238,29 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         return feed(source, password, dir)[path.substringAfterLast('/')] ?: throw IOException("Missing catalog entry")
     }
 
+    suspend fun plexSubtitles(source: WebDavSourceEntity, password: String, path: String): List<PlexSubtitle> {
+        val file = item(source, password, path)
+        file.plexSubtitles?.let { return it }
+        val key = file.plexPartKey ?: return emptyList()
+        return feed(source, password, "$PLEX_CONTINUE_WATCHING/$key").values
+            .firstOrNull { it.plexPartKey == key }?.plexSubtitles.orEmpty()
+    }
+
     suspend fun readUrl(source: WebDavSourceEntity, password: String, path: String): String {
         val dir = path.substringBeforeLast('/', "")
         if (dir.isNotEmpty()) {
+            val name = path.substringAfterLast('/')
+            if (source.isPlex && name.startsWith(PLEX_SUBTITLE_PREFIX)) {
+                val index = name.removePrefix(PLEX_SUBTITLE_PREFIX).toIntOrNull()
+                    ?: throw IOException("Invalid Plex subtitle")
+                return plexSubtitles(source, password, dir).getOrNull(index)?.url?.toString()
+                    ?: throw IOException("Missing Plex subtitle")
+            }
             if (source.isPlex && path.substringAfterLast('/') == POSTER) {
                 return requireNotNull(item(source, password, dir).poster).toString()
             }
             if (!source.isPlex) {
                 val parent = item(source, password, dir)
-                val name = path.substringAfterLast('/')
                 if (name == OPDS_COVER) return requireNotNull(parent.poster).toString()
                 if (parent.count > 0) return parent.page(name)
             }

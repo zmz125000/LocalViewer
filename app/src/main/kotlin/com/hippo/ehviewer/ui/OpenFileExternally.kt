@@ -79,6 +79,7 @@ import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.orderedVideo
 import com.hippo.ehviewer.util.PrivacyLog
 import com.hippo.ehviewer.util.addTextToClipboard
+import com.hippo.ehviewer.webdav.PLEX_SUBTITLE_PREFIX
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavCache
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -86,6 +87,7 @@ import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.remoteCatalog
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -808,22 +810,50 @@ object OpenFileExternally {
         StreamDocumentRegistry.get(token)?.videoChapters = markers
         val subtitleTokens = ArrayList<String>()
         try {
-            val names = when (source) {
-                is InternalVideoSource.Local -> withIOContext {
-                    SidecarSubtitles.matchSiblings(displayName, findLocalSiblingNames(source.path))
+            val plex = source is InternalVideoSource.WebDav && davAccess?.first?.isPlex == true
+            if (plex && source is InternalVideoSource.WebDav) {
+                val access = requireNotNull(davAccess)
+                try {
+                    val subtitles = remoteCatalog.plexSubtitles(access.first, access.second, source.remotePath)
+                    for ((index, subtitle) in subtitles.take(MAX_INTERNAL_SUBTITLES).withIndex()) {
+                        val language = subtitle.language.takeIf { it.matches(Regex("[a-zA-Z]{2,3}(-[a-zA-Z0-9]+)*")) } ?: "und"
+                        val title = subtitle.title.filterNot { it.isISOControl() || it == '/' || it == '\\' }.trim().take(80)
+                        val label = "${displayName.substringBeforeLast('.')}.$language ${title.ifBlank { "Subtitle" }} (${index + 1}).${subtitle.extension}"
+                        subtitleTokens += registerWebDavStreamdoc(
+                            source.sourceId,
+                            "${source.remotePath}/$PLEX_SUBTITLE_PREFIX$index",
+                            label,
+                            SidecarSubtitles.mimeTypeForSubtitle(label),
+                            probeSize = false,
+                            access = access,
+                        )
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat("OpenFileExternally", e)
                 }
-                is InternalVideoSource.Smb -> {
-                    val (smb, password) = requireNotNull(smbAccess)
-                    findSmbSidecarNames(source.sourceId, smb, password, source.remotePath, displayName)
-                        .filter(SidecarSubtitles::isSubtitleFileName)
-                }
-                is InternalVideoSource.WebDav -> {
-                    val (dav, password) = requireNotNull(davAccess)
-                    findWebDavSidecarNames(source.sourceId, dav, password, source.remotePath, displayName)
-                        .filter(SidecarSubtitles::isSubtitleFileName)
-                }
-            }.filter { SidecarSubtitles.mimeTypeForSubtitle(it) in INTERNAL_SUBTITLE_MIMES }
-                .take(MAX_INTERNAL_SUBTITLES)
+            }
+            val names = if (plex) {
+                emptyList()
+            } else {
+                when (source) {
+                    is InternalVideoSource.Local -> withIOContext {
+                        SidecarSubtitles.matchSiblings(displayName, findLocalSiblingNames(source.path))
+                    }
+                    is InternalVideoSource.Smb -> {
+                        val (smb, password) = requireNotNull(smbAccess)
+                        findSmbSidecarNames(source.sourceId, smb, password, source.remotePath, displayName)
+                            .filter(SidecarSubtitles::isSubtitleFileName)
+                    }
+                    is InternalVideoSource.WebDav -> {
+                        val (dav, password) = requireNotNull(davAccess)
+                        findWebDavSidecarNames(source.sourceId, dav, password, source.remotePath, displayName)
+                            .filter(SidecarSubtitles::isSubtitleFileName)
+                    }
+                }.filter { SidecarSubtitles.mimeTypeForSubtitle(it) in INTERNAL_SUBTITLE_MIMES }
+                    .take(MAX_INTERNAL_SUBTITLES)
+            }
             for (name in names) {
                 val subToken = try {
                     val subMime = SidecarSubtitles.mimeTypeForSubtitle(name)

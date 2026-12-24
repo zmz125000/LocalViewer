@@ -44,6 +44,10 @@ private fun Element.plexMetadata(media: Element? = null, part: Element? = null):
     )
 }
 
+internal data class PlexSubtitle(val url: HttpUrl, val extension: String, val language: String, val title: String)
+
+internal const val PLEX_SUBTITLE_PREFIX = ".plex-subtitle-"
+
 internal const val POSTER = ".plex-poster.jpg"
 
 internal fun parsePlex(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem> = linkedMapOf<String, CatalogItem>().apply {
@@ -137,6 +141,25 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
                 },
                 ".$extension",
             )
+            val streams = part.children("Stream").toList()
+            val subtitles = streams.mapNotNull { stream ->
+                if (stream.getAttribute("streamType") != "3") return@mapNotNull null
+                val key = resolve(stream.getAttribute("key")) ?: return@mapNotNull null
+                val extension = stream.getAttribute("codec").lowercase().let {
+                    when (it) {
+                        "subrip" -> "srt"
+                        "webvtt" -> "vtt"
+                        else -> it
+                    }
+                }
+                if (extension !in setOf("srt", "ass", "ssa", "vtt", "ttml")) return@mapNotNull null
+                PlexSubtitle(
+                    key,
+                    extension,
+                    stream.getAttribute("languageTag").ifBlank { stream.getAttribute("languageCode") },
+                    stream.getAttribute("title").ifBlank { stream.getAttribute("displayTitle") },
+                )
+            }
             items[name] = CatalogItem(
                 name,
                 url,
@@ -153,6 +176,7 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
                 plexMetadata = video.plexMetadata(media, part),
                 plexRatingKey = video.getAttribute("ratingKey").toLongOrNull()?.takeIf { it > 0 },
                 plexPartIndex = index,
+                plexSubtitles = subtitles.takeIf { streams.isNotEmpty() },
                 poster = resolve(video.getAttribute("thumb")),
             )
         }

@@ -14,6 +14,38 @@ class PlexCatalogTest {
     private val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("server-id"), displayName = "Test", addedAt = 0)
 
     @Test
+    fun externalSubtitlesResolveFromPlaybackMetadataForTheSelectedPart() = runBlocking {
+        val catalog = OpdsCatalog { _, _, url ->
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="Films" type="movie"/>"""
+                "/library/sections/2/all" -> """
+                    <Video type="movie" title="Movie" ratingKey="42"><Media container="mkv">
+                        <Part key="/first.mkv"/><Part key="/second.mkv"/>
+                    </Media></Video>
+                """
+                "/library/metadata/42" -> """
+                    <Video type="movie" title="Movie" ratingKey="42"><Media container="mkv">
+                        <Part key="/first.mkv"><Stream streamType="3" codec="srt" key="/stream/1"/></Part>
+                        <Part key="/second.mkv">
+                            <Stream streamType="3" codec="srt"/>
+                            <Stream streamType="3" codec="srt" key="https://other.example/sub.srt"/>
+                            <Stream streamType="3" codec="subrip" key="/stream/2" languageTag="en-US" title="English SDH"/>
+                        </Part>
+                    </Media></Video>
+                """
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val path = "Films/Movie (2).mkv"
+        val subtitle = catalog.plexSubtitles(source, "", path).single()
+        assertEquals("en-US", subtitle.language)
+        assertEquals("srt", subtitle.extension)
+        assertEquals("English SDH", subtitle.title)
+        assertEquals("https://plex.tv/stream/2", catalog.readUrl(source, "", "$path/${PLEX_SUBTITLE_PREFIX}0"))
+    }
+
+    @Test
     fun coldHistoryResolvesMovieAndPoster() = runBlocking {
         val catalog = OpdsCatalog { _, _, url ->
             val body = when (url.encodedPath) {
