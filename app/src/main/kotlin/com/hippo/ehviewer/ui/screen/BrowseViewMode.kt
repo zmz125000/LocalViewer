@@ -53,6 +53,7 @@ import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
 import com.hippo.ehviewer.library.HistoryHideMode
 import com.hippo.ehviewer.library.HistoryHidePersist
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.ui.main.SquareGridMode
@@ -298,6 +299,9 @@ internal fun BrowseViewModeMenu(
     historyFolder: BrowseFolderId? = virtualGalleriesFolder,
     skipAncestorKeys: Set<String> = emptySet(),
     hideContentModes: Boolean = false,
+    plexKinds: Set<PlexKind>? = null,
+    plexFilter: PlexKind? = null,
+    onPlexFilter: (PlexKind?) -> Unit = {},
     /**
      * Temporary content-mode override for the current folder (e.g. auto-fallback to Folder
      * when the active filter hides every file). A clock identifies a temporary Folder fallback.
@@ -320,7 +324,7 @@ internal fun BrowseViewModeMenu(
         folder?.let { BrowseModePersist.resolve(it, skipAncestorKeys) }
     }
     val realContentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
-    val selectedMode = filterPreview.mode ?: realContentMode
+    val selectedMode = if (plexKinds != null) BrowseContentMode.Auto else filterPreview.mode ?: realContentMode
     val contentMode = tempContentMode ?: selectedMode
     val folderFallback = tempContentMode == BrowseContentMode.Folder && selectedMode != BrowseContentMode.Folder
 
@@ -410,7 +414,28 @@ internal fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
-            if (!hideContentModes) {
+            if (!hideContentModes && plexKinds != null) {
+                @Composable
+                fun PlexItem(kind: PlexKind?, label: Int) {
+                    if (kind != null && kind !in plexKinds) return
+                    ContentModeItem(
+                        label = stringResource(label),
+                        mark = if (plexFilter == kind) ModeMark.Tick else ModeMark.None,
+                        onClick = {
+                            onPlexFilter(kind)
+                            dismissMenu()
+                        },
+                    )
+                }
+                PlexItem(null, R.string.settings_square_grid_all)
+                PlexItem(PlexKind.Movie, R.string.plex_movies)
+                PlexItem(PlexKind.Show, R.string.plex_shows)
+                PlexItem(PlexKind.Season, R.string.plex_seasons)
+                PlexItem(PlexKind.Episode, R.string.plex_episodes)
+                PlexItem(PlexKind.Collection, R.string.plex_collections)
+                PlexItem(PlexKind.Video, R.string.browse_mode_video)
+                HorizontalDivider()
+            } else if (!hideContentModes) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
                     ContentModeItem(

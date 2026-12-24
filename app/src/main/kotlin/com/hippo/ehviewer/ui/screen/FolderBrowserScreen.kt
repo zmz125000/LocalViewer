@@ -3392,7 +3392,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             is BrowseEntry.VideoFile -> "v-${entry.path}"
                             is BrowseEntry.RegularFile -> "f-${entry.path}"
                         }
-                        val renderBrowseRow: @Composable (BrowseEntry, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
+                        val renderEntry: @Composable (BrowseEntry, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
                             val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             when (entry) {
                                 is BrowseEntry.Directory -> if (entry.relativeName in comics) {
@@ -3611,6 +3611,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 }
                             }
                         }
+                        val renderBrowseRow = withMetadataCaptions(folderId, renderEntry)
                         fun LazyGridScope.searchSection(grid: Boolean) {
                             if (search.submittedKeyword.isEmpty() && !searching) return
                             item(key = "hdr-search", span = { GridItemSpan(maxLineSpan) }) {

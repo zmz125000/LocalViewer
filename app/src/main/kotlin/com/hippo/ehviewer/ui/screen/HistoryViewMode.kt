@@ -17,13 +17,15 @@ enum class HistorySection(val prefValue: Int, val label: Int) {
     Music(5, R.string.history_filter_music),
     Documents(1, R.string.history_filter_ebook),
     File(6, R.string.history_filter_file),
+    Opds(7, R.string.history_filter_opds),
+    Plex(8, R.string.history_filter_plex),
     All(2, R.string.history_filter_all),
     ;
 
     val bit get() = 1 shl prefValue
 
     companion object {
-        val categories = entries.filter { it != Media && it != All }
+        val categories = entries.filter { it != Media && it != All && it != Opds && it != Plex }
         val defaultMask = Gallery.bit or Video.bit or Music.bit or File.bit
         val allMask = categories.fold(0) { mask, section -> mask or section.bit }
 

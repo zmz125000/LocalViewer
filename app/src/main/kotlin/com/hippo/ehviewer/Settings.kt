@@ -430,6 +430,8 @@ object Settings : DataStorePreferences(null) {
     val folderOnlyCaptions = boolPref("folder_only_captions", true)
     val musicReuseAlbumCover = boolPref("music_reuse_album_cover", true)
     val musicCaptionMode = intPref("music_caption_mode_2", 3)
+    val ebookCaptionMode = intPref("ebook_caption_mode", 3)
+    val movieCaptionMode = intPref("movie_caption_mode", 3)
     val bookCaptionMode = intPref("book_caption_mode", 3)
 
     val enableFileDeletion = boolPref("enable_file_deletion", true)

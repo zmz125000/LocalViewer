@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
@@ -760,6 +761,14 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                             webDavEditor = WebDavEditorState(baseUrl = com.hippo.ehviewer.webdav.OPDS_MARKER)
                         },
                     )
+                    SourceAccessOption(
+                        icon = Icons.Default.PlayArrow,
+                        title = "Plex",
+                        onClick = {
+                            showNetworkSourceChooser = false
+                            webDavEditor = WebDavEditorState(baseUrl = com.hippo.ehviewer.webdav.PLEX_MARKER)
+                        },
+                    )
                 }
             },
             confirmButton = {
@@ -845,7 +854,8 @@ internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourc
     }
     return buildString {
         if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.OPDS_MARKER)) append("OPDS · ")
-        append(source.baseUrl.removeSuffix(com.hippo.ehviewer.webdav.OPDS_MARKER).trimEnd('/'))
+        if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.PLEX_MARKER)) append("Plex · ")
+        append(source.baseUrl.substringBefore('#').trimEnd('/'))
         if (source.pathPrefix.isNotBlank()) {
             append('/')
             append(source.pathPrefix.trim('/'))

@@ -17,12 +17,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,8 +34,16 @@ import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.webdav.OPDS_MARKER
+import com.hippo.ehviewer.webdav.PLEX_MARKER
+import com.hippo.ehviewer.webdav.PlexLink
+import com.hippo.ehviewer.webdav.PlexServer
+import com.hippo.ehviewer.webdav.PlexUser
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 data class WebDavEditorState(
     val id: Long = 0,
@@ -77,8 +88,9 @@ fun WebDavEditDialog(
     onDelete: (() -> Unit)? = null,
 ) {
     var displayName by remember(state.id) { mutableStateOf(state.displayName) }
+    var plex by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(PLEX_MARKER)) }
     var opds by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(OPDS_MARKER)) }
-    var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER)) }
+    var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER).removeSuffix(PLEX_MARKER)) }
     var easytierHost by remember(state.id) { mutableStateOf(state.easytierHost) }
     var pathPrefix by remember(state.id) { mutableStateOf(state.pathPrefix) }
     var username by remember(state.id) { mutableStateOf(state.username) }
@@ -97,27 +109,46 @@ fun WebDavEditDialog(
     val userFocus = remember { FocusRequester() }
     val passFocus = remember { FocusRequester() }
 
+    var linkAccount by remember(plex) { mutableStateOf(state.id == 0L && state.password.isEmpty()) }
+    val linking = plex && linkAccount
+    var selected by remember(linking) { mutableStateOf<PlexServer?>(null) }
+
     fun current() = WebDavEditorState(
         id = state.id,
-        displayName = displayName,
-        baseUrl = if (opds) WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER) else baseUrl,
-        pathPrefix = if (opds) "" else pathPrefix,
-        easytierHost = if (opds) "" else easytierHost,
-        username = if (anonymous) "" else username,
-        password = if (anonymous) "" else password,
+        displayName = displayName.ifBlank { selected?.name.orEmpty() },
+        baseUrl = when {
+            plex -> WebDavClient.normalizeBaseUrl((selected?.url ?: baseUrl).trim().substringBefore('#').substringBefore('?').trimEnd('/') + PLEX_MARKER)
+            opds -> WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER)
+            else -> baseUrl
+        },
+        pathPrefix = if (opds || plex) "" else pathPrefix,
+        easytierHost = if (opds || plex) "" else easytierHost,
+        username = if (anonymous || plex) "" else username,
+        password = selected?.token ?: if (anonymous) "" else password,
     )
 
-    val canSave = baseUrl.trim().isNotEmpty()
+    val canSave = if (linking) {
+        selected != null
+    } else {
+        baseUrl.trim().isNotEmpty() && (
+            !plex || runCatching {
+                val parsed = java.net.URI(WebDavClient.normalizeBaseUrl(baseUrl))
+                parsed.scheme in listOf("http", "https") && parsed.host != null && parsed.userInfo == null && parsed.query == null && parsed.fragment == null
+            }.getOrDefault(false)
+            )
+    }
 
     fun submit() {
         if (!canSave) return
         focusManager.clearFocus()
         val cur = current()
-        onSave(cur, if (anonymous) "" else password)
+        onSave(cur, cur.password)
     }
 
     NetworkSourceEditDialog(
-        title = if (opds) {
+        title = if (plex) {
+            "Plex"
+        } else if (opds) {
             "OPDS"
         } else {
             stringResource(
@@ -141,7 +172,7 @@ fun WebDavEditDialog(
             TextButton(
                 onClick = {
                     val cur = current()
-                    onTest(cur, if (anonymous) "" else password, snackbarHostState)
+                    onTest(cur, cur.password, snackbarHostState)
                 },
                 enabled = canSave,
             ) {
@@ -155,7 +186,19 @@ fun WebDavEditDialog(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("OPDS", Modifier.weight(1f))
-                Switch(checked = opds, onCheckedChange = { opds = it })
+                Switch(checked = opds, onCheckedChange = {
+                    opds = it
+                    plex = false
+                    password = ""
+                })
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Plex", Modifier.weight(1f))
+                Switch(checked = plex, onCheckedChange = {
+                    plex = it
+                    opds = false
+                    password = ""
+                })
             }
             OutlinedTextField(
                 value = displayName,
@@ -164,13 +207,43 @@ fun WebDavEditDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { baseFocus.requestFocus() }),
+                keyboardActions = KeyboardActions(onNext = { if (linking) focusManager.clearFocus() else baseFocus.requestFocus() }),
             )
+            if (plex) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.plex_link), Modifier.weight(1f))
+                    Switch(checked = linkAccount, onCheckedChange = { linkAccount = it })
+                }
+            }
+            if (linking) {
+                PlexAccountPicker(selected) { selected = it }
+                return@Column
+            }
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
-                label = { Text(if (opds) "OPDS URL" else stringResource(R.string.webdav_base_url)) },
-                placeholder = { Text(if (opds) "https://example.org/opds" else stringResource(R.string.webdav_base_url_hint)) },
+                label = {
+                    Text(
+                        if (plex) {
+                            "Plex URL"
+                        } else if (opds) {
+                            "OPDS URL"
+                        } else {
+                            stringResource(R.string.webdav_base_url)
+                        },
+                    )
+                },
+                placeholder = {
+                    Text(
+                        if (plex) {
+                            "http://192.168.1.2:32400"
+                        } else if (opds) {
+                            "https://example.org/opds"
+                        } else {
+                            stringResource(R.string.webdav_base_url_hint)
+                        },
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(baseFocus),
                 keyboardOptions = KeyboardOptions(
@@ -178,12 +251,12 @@ fun WebDavEditDialog(
                     imeAction = ImeAction.Next,
                 ),
                 keyboardActions = KeyboardActions(onNext = {
-                    if (!opds) {
+                    if (!opds && !plex) {
                         easytierHostFocus.requestFocus()
                     } else if (anonymous) {
                         submit()
                     } else {
-                        userFocus.requestFocus()
+                        if (plex) passFocus.requestFocus() else userFocus.requestFocus()
                     }
                 }),
                 supportingText = if (WebDavClient.isExplicitHttp(baseUrl)) {
@@ -197,7 +270,7 @@ fun WebDavEditDialog(
                     null
                 },
             )
-            if (!opds) {
+            if (!opds && !plex) {
                 OutlinedTextField(
                     value = easytierHost,
                     onValueChange = { easytierHost = it },
@@ -235,19 +308,21 @@ fun WebDavEditDialog(
                 Switch(checked = anonymous, onCheckedChange = { anonymous = it })
             }
             if (!anonymous) {
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text(stringResource(R.string.network_username)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { passFocus.requestFocus() }),
-                )
+                if (!plex) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text(stringResource(R.string.network_username)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { passFocus.requestFocus() }),
+                    )
+                }
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.network_password)) },
+                    label = { Text(if (plex) "X-Plex-Token" else stringResource(R.string.network_password)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().focusRequester(passFocus),
@@ -260,4 +335,108 @@ fun WebDavEditDialog(
             }
         }
     }
+}
+
+@Composable
+private fun PlexAccountPicker(selected: PlexServer?, select: (PlexServer?) -> Unit) {
+    val context = LocalContext.current
+    val browser = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val client = remember {
+        val prefs = context.getSharedPreferences("plex_link", 0)
+        val id = prefs.getString("client", null) ?: UUID.randomUUID().toString().also {
+            prefs.edit().putString("client", it).apply()
+        }
+        PlexLink(id)
+    }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var users by remember { mutableStateOf(emptyList<PlexUser>()) }
+    var user by remember { mutableStateOf<PlexUser?>(null) }
+    var pin by remember { mutableStateOf("") }
+    var servers by remember { mutableStateOf(emptyList<PlexServer>()) }
+
+    fun runStep(block: suspend () -> Unit) {
+        busy = true
+        failed = false
+        scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                code = ""
+                busy = false
+            }
+        }
+    }
+    if (users.isEmpty()) {
+        TextButton(enabled = !busy, onClick = {
+            runStep {
+                val link = client.start()
+                code = link.code
+                repeat(link.seconds) {
+                    delay(1000)
+                    val account = client.poll(link.id) ?: return@repeat
+                    val profiles = client.users(account)
+                    check(profiles.isNotEmpty())
+                    token = account
+                    users = profiles
+                    return@runStep
+                }
+                error("Expired")
+            }
+        }) { Text(stringResource(R.string.plex_link)) }
+        if (code.isNotEmpty()) {
+            Text(code, style = MaterialTheme.typography.headlineMedium)
+            TextButton(onClick = { runCatching { browser.openUri("https://plex.tv/link") } }) { Text("plex.tv/link") }
+        }
+    } else {
+        Text(stringResource(R.string.plex_user))
+        users.forEach { profile ->
+            TextButton(enabled = !busy, onClick = {
+                select(null)
+                user = profile
+                servers = emptyList()
+                pin = ""
+                failed = false
+            }) { Text(if (profile == user) "✓ ${profile.name}" else profile.name) }
+        }
+        user?.let { profile ->
+            if (servers.isEmpty()) {
+                if (profile.locked) {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pin = it },
+                        enabled = !busy,
+                        label = { Text("PIN") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+                TextButton(enabled = !busy && (!profile.locked || pin.length == 4), onClick = {
+                    runStep {
+                        val input = pin
+                        pin = ""
+                        servers = client.servers(token, profile, input)
+                        check(servers.isNotEmpty())
+                    }
+                }) { Text(stringResource(R.string.plex_servers)) }
+            } else {
+                servers.forEach { server ->
+                    TextButton(onClick = { select(server) }) {
+                        Text((if (selected == server) "✓ " else "") + server.name + "\n" + server.url)
+                    }
+                }
+                if (selected?.url?.startsWith("http:") == true) Text(stringResource(R.string.webdav_http_hint))
+            }
+        }
+    }
+    if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (failed) Text(stringResource(R.string.plex_link_failed), color = MaterialTheme.colorScheme.error)
 }

@@ -37,7 +37,7 @@ internal fun comicCandidates(children: List<RemoteChild>, parent: String, peeks:
 }
 
 internal const val MAX_COMIC_INFO = 512 * 1024
-internal data class ComicInfo(val series: String, val number: String, val title: String)
+internal data class ComicInfo(val series: String, val number: String, val title: String, val writer: String = "")
 
 internal fun parseComicInfo(bytes: ByteArray): ComicInfo? {
     if (bytes.size !in 1..MAX_COMIC_INFO) return null
@@ -62,7 +62,7 @@ internal fun parseComicInfo(bytes: ByteArray): ComicInfo? {
     }
     return try {
         SAXParserFactory.newInstance().apply { isNamespaceAware = true }.newSAXParser().parse(ByteArrayInputStream(bytes), handler)
-        ComicInfo(fields["series"].orEmpty(), fields["number"].orEmpty(), fields["title"].orEmpty())
+        ComicInfo(fields["series"].orEmpty(), fields["number"].orEmpty(), fields["title"].orEmpty(), fields["writer"].orEmpty())
     } catch (_: Exception) {
         null
     }
