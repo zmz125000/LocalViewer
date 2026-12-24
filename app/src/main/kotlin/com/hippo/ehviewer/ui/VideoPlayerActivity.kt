@@ -301,7 +301,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             snapshotFlow { music.keepMusicControlsDuringVideo }.collect { updateScreenOffService(player) }
         }
         subtitleHistory = Settings.media3SubtitleHistory.value
-        requestedHdrMode = Settings.media3HdrToneMapping.value
+        requestedHdrMode = when (val saved = Settings.media3HdrToneMapping.value) {
+            // Retired Auto Tone preferences used the corresponding piecewise curve.
+            7 -> Settings.MEDIA3_SKIV_PIECEWISE
+            8 -> Settings.MEDIA3_SKIV_PIECEWISE_WCG
+            else -> saved
+        }
         loopMode = VideoLoopMode.entries.getOrNull(Settings.media3VideoLoopMode.value) ?: VideoLoopMode.NEXT
         customMediaVolume = Settings.media3PlayerVolume.value.takeIf { it in 0f..1f }
         playerBrightness = Settings.media3PlayerBrightness.value.takeIf { it in 1..100 }
@@ -1807,7 +1812,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun effectiveVideoColorMode(mode: Int): Int {
         // MEDIA3_HDR selects the unmodified renderer, without a tone-mapping shader.
         if (forceSdr || hdrToneMappingFailed || trackSupportsHdrToneMapping != true) return Settings.MEDIA3_HDR
-        if (mode !in Settings.MEDIA3_HDR..Settings.MEDIA3_SKIV_AUTO_WCG) return Settings.MEDIA3_HDR
+        if (mode !in Settings.MEDIA3_HDR..Settings.MEDIA3_MPCVR_WCG) return Settings.MEDIA3_HDR
         val sdrMode = Settings.media3SdrFallback(mode)
         return if (mode != sdrMode && (wideColorOutputFailed || !supportsWideColorGamut())) sdrMode else mode
     }
