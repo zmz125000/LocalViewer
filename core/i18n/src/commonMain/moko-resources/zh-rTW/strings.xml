@@ -1447,4 +1447,8 @@
     <string name="alist_add_storage">新增 OpenList 雲端硬碟</string>
     <string name="import_backup">匯入備份</string>
     <string name="openlist_download_hint">請從最新版本下載 LocalViewer-openlist-arm64-v8a.apk 以新增雲端儲存空間。</string>
+    <string name="plex_link">連結帳號</string>
+    <string name="plex_user">選擇 Plex Home 使用者</string>
+    <string name="plex_servers">尋找伺服器</string>
+    <string name="plex_link_failed">無法連結 Plex。請檢查驗證碼、PIN 和伺服器存取權後重試。</string>
 </resources>

@@ -1413,4 +1413,8 @@
     <string name="alist_add_storage">OpenList クラウドストレージを追加</string>
     <string name="import_backup">バックアップをインポート</string>
     <string name="openlist_download_hint">クラウドストレージを追加するには、最新リリースから LocalViewer-openlist-arm64-v8a.apk をダウンロードしてください。</string>
+    <string name="plex_link">アカウントをリンク</string>
+    <string name="plex_user">Plex Home ユーザーを選択</string>
+    <string name="plex_servers">サーバーを検索</string>
+    <string name="plex_link_failed">Plex に接続できません。コード、PIN、サーバーへのアクセス権を確認してください。</string>
 </resources>

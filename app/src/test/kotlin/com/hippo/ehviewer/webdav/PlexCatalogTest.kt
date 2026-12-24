@@ -63,4 +63,25 @@ class PlexCatalogTest {
         val caption = parseOpds(server.toHttpUrl(), body.encodeToByteArray()).values.single().entry().caption
         assertEquals("Author · Series · #4", caption?.details)
     }
+
+    @Test
+    fun homeProfilesRespectPinProtection() {
+        val profiles = parseHomeUsers("""<MediaContainer><User id="1" title="Owner" protected="1"/><User id="2" title="Guest" protected="0"/></MediaContainer>""")
+        assertEquals(listOf("Owner", "Guest"), profiles.map { it.name })
+        assertEquals(listOf(true, false), profiles.map { it.locked })
+    }
+
+    @Test
+    fun linkChoosesServerCredentialsAndPrefersHttps() {
+        val choices = parseServers(
+            """[
+              {"provides":"player"},
+              {"provides":"server","name":"Home","accessToken":"server-key","connections":[
+                {"uri":"http://localhost:32400"},{"uri":"https://example.org:32400"},{"uri":"http://user@localhost"}
+              ]}
+            ]""",
+        )
+        assertEquals(listOf("https://example.org:32400", "http://localhost:32400"), choices.map { it.url })
+        assertTrue(choices.all { it.token == "server-key" })
+    }
 }
