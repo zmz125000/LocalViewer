@@ -464,7 +464,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         }
                     }
                     IconButton(
-                        onClick = { if (plugins) showNetworkSourceChooser = true else smbEditor = SmbEditorState() },
+                        onClick = { showNetworkSourceChooser = true },
                         shapes = IconButtonDefaults.shapes(),
                     ) {
                         Icon(
@@ -567,7 +567,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                                         contentDescription = null,
                                     )
                                 } else {
-                                    Icon(Icons.Default.Cloud, contentDescription = null)
+                                    Icon(source.sourceIcon(), contentDescription = null)
                                 }
                             },
                             onClick = { openWebDav(source) },
@@ -700,7 +700,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                                             tint = MaterialTheme.colorScheme.primary,
                                         )
                                     } else {
-                                        Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Icon(source.sourceIcon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     }
                                 },
                                 modifier = Modifier
@@ -762,34 +762,11 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     if (showNetworkSourceChooser) {
-        AlertDialog(
-            onDismissRequest = { showNetworkSourceChooser = false },
-            title = { Text(stringResource(R.string.network_add_source)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SourceAccessOption(
-                        icon = Icons.Default.Lan,
-                        title = stringResource(R.string.network_add_smb),
-                        onClick = {
-                            showNetworkSourceChooser = false
-                            smbEditor = SmbEditorState()
-                        },
-                    )
-                    SourceAccessOption(
-                        icon = Icons.Default.Cloud,
-                        title = stringResource(R.string.webdav_add),
-                        onClick = {
-                            showNetworkSourceChooser = false
-                            webDavEditor = WebDavEditorState()
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showNetworkSourceChooser = false }) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
+        NetworkSourceChooser(
+            onDismiss = { showNetworkSourceChooser = false },
+            onChooseCatalog = { webDavEditor = it },
+            onChooseSmb = { smbEditor = SmbEditorState() },
+            onChooseWebDav = if (plugins) ({ webDavEditor = WebDavEditorState() }) else null,
         )
     }
 
@@ -809,7 +786,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     webDavEditor?.let { state ->
-        WebDavEditDialog(
+        RemoteSourceEditDialog(
             state = state,
             onDismiss = { webDavEditor = null },
             onSave = { saved, password ->

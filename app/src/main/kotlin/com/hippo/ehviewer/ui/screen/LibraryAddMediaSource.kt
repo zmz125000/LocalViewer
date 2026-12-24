@@ -68,6 +68,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
     val addCloud = pluginAction(PluginConsent.OpenList) { alistEditor = AlistEditorState() }
+    var showNetworkSourceChooser by remember { mutableStateOf(false) }
 
     LaunchedEffect(mediaDenied) {
         if (mediaDenied) {
@@ -149,11 +150,19 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
             onDismiss = onDismiss,
             onChooseSmb = { smbEditor = SmbEditorState() },
             onChooseWebDav = { webDavEditor = WebDavEditorState() },
+            onChooseCatalog = { showNetworkSourceChooser = true },
             onChooseAlist = addCloud,
             onChooseDeviceMusic = { requestMusic(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseDeviceMedia = { mediaPermission.request(LIBRARY_ROOT_ROLE_LIBRARY) },
             onChooseFolderMedia = { launchFolderPicker(LIBRARY_ROOT_ACCESS_MEDIA) },
             onChooseFolderFiles = { launchFolderPicker(LIBRARY_ROOT_ACCESS_MEDIA_ARCHIVE) },
+        )
+    }
+
+    if (showNetworkSourceChooser) {
+        NetworkSourceChooser(
+            onDismiss = { showNetworkSourceChooser = false },
+            onChooseCatalog = { webDavEditor = it },
         )
     }
 
@@ -185,7 +194,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
     }
 
     webDavEditor?.let { state ->
-        WebDavEditDialog(
+        RemoteSourceEditDialog(
             state = state,
             onDismiss = { webDavEditor = null },
             onSave = { saved, password ->
@@ -203,7 +212,6 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
                 webDavEditor = null
             },
             onTest = { testState, password, messages -> testWebDavSource(testState, password, messages) },
-            onDelete = null,
         )
     }
 

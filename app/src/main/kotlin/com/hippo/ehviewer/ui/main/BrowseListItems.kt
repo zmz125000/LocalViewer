@@ -107,6 +107,7 @@ import com.hippo.ehviewer.library.EmptyArchiveRegistry
 import com.hippo.ehviewer.library.LandscapeCoverMarks
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.PdfPageCounts
+import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.ReaderPageThumb
 import com.hippo.ehviewer.library.VideoThumbnail
 import com.hippo.ehviewer.library.VideoThumbnailSource
@@ -311,6 +312,18 @@ fun browseListSupportingLine(
     dateLabel = browseListDateLabel(lastModifiedMs),
     readProgress = readProgress,
 )
+
+@Composable
+private fun plexListMetadata(metadata: PlexMetadata?): String {
+    if (metadata == null) return ""
+    val added = browseListDateLabel(metadata.addedAtMs)
+    return listOfNotNull(
+        metadata.resolution.takeIf { it.isNotEmpty() },
+        metadata.videoCodec.takeIf { it.isNotEmpty() },
+        metadata.audioCodec.takeIf { it.isNotEmpty() },
+        added.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.plex_added_date, it) },
+    ).joinToString(BROWSE_LIST_SEP)
+}
 
 /** Same second line as a folder list row, including reading progress when known. */
 @Composable
@@ -806,6 +819,7 @@ fun BrowseDirectoryRow(
     overflow: BrowseOverflowActions? = null,
     /** Inline star after the name — same as Browse source list. */
     showFavoriteStar: Boolean = false,
+    plexMetadata: PlexMetadata? = null,
 ) {
     val name = name.safFolderLabel()
     val leadMod = GalleryGridDefaults.listLeadModifier(isGallery = false)
@@ -818,8 +832,11 @@ fun BrowseDirectoryRow(
                     typeLabel = typeLabel,
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
+                    durationMs = plexMetadata?.durationMs,
                 ),
             )
+            val metadata = plexListMetadata(plexMetadata)
+            if (metadata.isNotEmpty()) Text(metadata)
         },
         // Same 56dp leading width as [BrowseFolderGalleryRow]. Thumbs off: folder icon only,
         // so [BrowseCoverThumb]'s fetch effect is not started.
@@ -1019,6 +1036,7 @@ fun BrowseVideoRow(
     typeLabel: String = browseFileExtensionLabel(fileName),
     showFileName: Boolean = false,
     onCaptionClick: (() -> Unit)? = null,
+    plexMetadata: PlexMetadata? = null,
 ) {
     val menu = if (onCaptionClick != null && overflow != null && folderSelectTap(overflow) == null) remember { mutableStateOf(false) } else null
     val openMenu: (() -> Unit)? = menu?.let { { it.value = true } }
@@ -1033,8 +1051,11 @@ fun BrowseVideoRow(
                     typeLabel = typeLabel,
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
+                    durationMs = plexMetadata?.durationMs,
                 ),
             )
+            val metadata = plexListMetadata(plexMetadata)
+            if (metadata.isNotEmpty()) Text(metadata)
         },
         leadingContent = {
             BrowseVideoThumbnail(
@@ -2759,7 +2780,6 @@ internal fun MusicGridCaption(
             name,
             if (mode.titleLines == 1) scrolling else fixed,
             style = style,
-            minLines = if (mode == MusicCaptionMode.ThreeLines) 2 else 1,
             maxLines = mode.titleLines,
             overflow = if (mode.titleLines == 1) TextOverflow.Clip else TextOverflow.Ellipsis,
             textAlign = align,

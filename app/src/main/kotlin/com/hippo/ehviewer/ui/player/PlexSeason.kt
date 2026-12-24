@@ -13,7 +13,6 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.WEBDAV_FILE_TOKEN
 import com.hippo.ehviewer.library.naturalCompare
-import com.hippo.ehviewer.webdav.POSTER
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -32,7 +31,7 @@ internal class PlexSeason(
     suspend fun markPlaying(episode: InternalVideoSource.WebDav) {
         val folderId = BrowseFolderId.webDav(folder.sourceId, folder.remotePath)
         if (!BrowseManualHidePersist.isDirectlyHidden(folderId, episode.displayName)) {
-            val poster = HistoryThumbKey.webdav(folder.sourceId, "${folder.remotePath}/$POSTER")
+            val poster = HistoryThumbKey.plexPoster(folder.sourceId, folder.remotePath)
             LocalHistory.recordWebDavFile(folder.sourceId, folder.remotePath, title, poster, confirmedVideo = true, plexSeason = true)
         }
         val gid = folder.progressGid()
