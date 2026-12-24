@@ -1187,6 +1187,7 @@ internal class MusicPlayer(
         val retry = NetworkPlaybackRetry(player) { engine === player && (index in remoteSources || queue.getOrNull(index)?.streamUrl != null) }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                retry.reset()
                 if (engine !== player || reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
                 saveProgress(completed = true)
                 progressJob?.cancel()
@@ -1226,6 +1227,7 @@ internal class MusicPlayer(
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) retry.reset()
                 if (engine !== player) return
                 usbStartup?.cancel()
                 if (isPlaying && !audioStarted && activeOutput.usesDirect) {
@@ -1257,6 +1259,7 @@ internal class MusicPlayer(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) retry.reset()
                 if (playbackState == Player.STATE_ENDED) {
                     android.os.Handler(player.applicationLooper).post { advanceAfterEnd(player) }
                 }

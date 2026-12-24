@@ -867,7 +867,8 @@ internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourc
         return if (mount.isEmpty()) "OpenList" else "OpenList · /$mount"
     }
     return buildString {
-        append(source.baseUrl.trimEnd('/'))
+        if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.OPDS_MARKER)) append("OPDS · ")
+        append(source.baseUrl.removeSuffix(com.hippo.ehviewer.webdav.OPDS_MARKER).trimEnd('/'))
         if (source.pathPrefix.isNotBlank()) {
             append('/')
             append(source.pathPrefix.trim('/'))

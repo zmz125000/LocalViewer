@@ -34,6 +34,7 @@ private val tabs = intArrayOf(
 @Composable
 fun SettingsPager(
     isWebtoon: Boolean,
+    galleryFolder: com.hippo.ehviewer.library.BrowseFolderId? = null,
     isDocument: Boolean = false,
     rawLoaded: StateFlow<Boolean> = NoRawLoaded,
     showImageScaler: Boolean = true,
@@ -76,7 +77,7 @@ fun SettingsPager(
             ProvideTextStyle(value = MaterialTheme.typography.labelLarge) {
                 when (page) {
                     0 -> ReaderModeSetting(isWebtoon, isDocument, supportsSlideshow, supportsPageTransitions, supportsScreenWidget)
-                    1 -> ReaderGeneralSetting(isDocument, isPdfReader)
+                    1 -> ReaderGeneralSetting(galleryFolder, isDocument, isPdfReader)
                     2 -> ColorFilterSetting(showImageScaler, showCameraRaw, showGrayscaleDithering)
                 }
             }

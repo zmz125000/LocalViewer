@@ -201,7 +201,8 @@ sealed interface ReaderScreenArgs {
         /** Basenames from the browse listing; empty → resolve from folder index, else list. */
         val imageNames: List<String> = emptyList(),
         /** Library photo-sort-by-date. Live updates keep modified-time order. */
-        val dateOrdered: Boolean = false,
+        val dateOrdered: Boolean? = null,
+        val selectedImage: String? = null,
     ) : ReaderScreenArgs
 
     /**
@@ -227,6 +228,7 @@ sealed interface ReaderScreenArgs {
         val imageNames: List<String>,
         val page: Int = -1,
         val info: BaseGalleryInfo? = null,
+        val selectedImage: String? = null,
     ) : ReaderScreenArgs
 
     /** SMB image folder — pages fetched into local disk cache on demand. */
@@ -237,6 +239,7 @@ sealed interface ReaderScreenArgs {
         val imageNames: List<String>,
         val page: Int = -1,
         val info: BaseGalleryInfo? = null,
+        val selectedImage: String? = null,
     ) : ReaderScreenArgs
 
     /** WebDAV image folder — pages fetched into local disk cache on demand. */
@@ -247,6 +250,7 @@ sealed interface ReaderScreenArgs {
         val imageNames: List<String>,
         val page: Int = -1,
         val info: BaseGalleryInfo? = null,
+        val selectedImage: String? = null,
     ) : ReaderScreenArgs
 
     /**
@@ -366,14 +370,17 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
             CircularWavyProgressIndicator()
         }
     } else {
+        var reload by remember(args) { mutableStateOf<Pair<Int, Int>?>(null) }
         Await(
-            block = asyncInVM(args) { alive ->
+            block = asyncInVM(args to reload) { alive ->
                 suspendCancellableCoroutine { cont ->
                     with(alive) {
                         launchIO {
                             catch {
-                                usePageLoader(args) { loader ->
-                                    cont.resume(loader.right())
+                                val folder = args.galleryFolder()
+                                val ordered = args.orderedGallery(folder, reload?.second)
+                                usePageLoader(ordered) { loader ->
+                                    cont.resume(Triple(loader, ordered, folder).right())
                                     awaitCancellation()
                                 }
                             }.let { left -> cont.resume(left) }
@@ -398,13 +405,13 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
                     )
                 }
                 is Either.Right -> {
-                    val loader = result.value
+                    val (loader, ordered, folder) = result.value
                     if (loader is PageLoader && readerGallerySupportsPhotoGrid(args)) {
                         loader.pageThumbIdentity = { index ->
                             browseCoverThumbIdentity(
                                 readerPageCover(
-                                    args,
-                                    readerPageFileName(args, loader, index),
+                                    ordered,
+                                    readerPageFileName(ordered, loader, index),
                                     index,
                                 ),
                             )
@@ -432,7 +439,9 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
                         }
                     }
                     key(loader) {
-                        ReaderScreen(pageLoader = loader, info = info, args = args, session = session)
+                        ReaderScreen(pageLoader = loader, info = info, args = ordered, session = session, folder = folder) { page ->
+                            reload = (reload?.first ?: 0) + 1 to page
+                        }
                     }
                 }
             }
@@ -442,7 +451,7 @@ fun AnimatedVisibilityScope.ReaderScreen(args: ReaderScreenArgs, navigator: Dest
 
 @Composable
 context(activity: MainActivity, _: SnackbarHostState, _: DialogState, _: CoroutineScope, nav: DestinationsNavigator)
-private fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: ReaderScreenArgs, session: Any) {
+private fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args: ReaderScreenArgs, session: Any, folder: com.hippo.ehviewer.library.BrowseFolderId?, reloadGallery: (Int) -> Unit) {
     val explorer = LocalExplorerPanel.current
     LaunchedEffect(Unit) {
         val orientation = activity.requestedOrientation
@@ -1442,6 +1451,7 @@ private fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args
             onSliderValueChange = syncState::sliderScrollTo,
             onClickSettings = {
                 launch {
+                    val previousSort = com.hippo.ehviewer.library.BrowseSortPersist.effective(folder)
                     dialog { cont ->
                         // Sheet dismiss can fire onDismissRequest more than once (animation /
                         // back / mode change under a transparent scrim). Guard the resume.
@@ -1462,11 +1472,15 @@ private fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args
                             Box(Modifier.readerSettingsSheetBox()) {
                                 SettingsPager(
                                     isWebtoon = isWebtoon,
+                                    galleryFolder = folder,
                                     rawLoaded = pageLoader.rawLoaded,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
                         }
+                    }
+                    if (previousSort != com.hippo.ehviewer.library.BrowseSortPersist.effective(folder)) {
+                        reloadGallery(syncState.sliderValue - 1)
                     }
                 }
             },

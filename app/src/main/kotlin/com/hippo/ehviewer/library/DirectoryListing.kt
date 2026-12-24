@@ -109,6 +109,7 @@ sealed interface BrowseEntry : BrowseVisibility {
         /** True when the folder contains only DVD video files (.vob/.ifo/.bup, with at least one .vob). */
         val isDvdFolder: Boolean = false,
         val music: IndexedAlbums? = null,
+        val comicCandidates: List<ComicCandidate> = emptyList(),
     ) : BrowseEntry
 
     data class FolderGallery(
@@ -387,6 +388,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         /** True when the folder contains only DVD video files (.vob/.ifo/.bup, with at least one .vob). */
         val isDvdFolder: Boolean = false,
         val music: IndexedAlbums? = null,
+        val comicCandidates: List<ComicCandidate> = emptyList(),
     ) : BrowseEntryRemote
 
     data class FolderGallery(
@@ -1919,7 +1921,10 @@ fun classifyRemoteListingWithPeeks(
         val directory = dirs[i]
         if (directory.virtual) continue
         val children = childPeeks[directory.relativeName] ?: continue
-        dirs[i] = directory.copy(music = indexAlbums(children, directory.relativeName, grandPeeks))
+        dirs[i] = directory.copy(
+            music = indexAlbums(children, directory.relativeName, grandPeeks),
+            comicCandidates = comicCandidates(children, directory.relativeName, grandPeeks),
+        )
     }
     markFullyPromotedFolders(dirs, leafGalleries, videos, childPeeks, grandPeeks)
     markDvdFolders(dirs, childPeeks, grandPeeks)

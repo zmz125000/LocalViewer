@@ -75,6 +75,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Protocol
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -117,12 +118,14 @@ object WebDavClient {
     }
 
     fun invalidateConnection(source: WebDavSourceEntity) {
+        opdsCatalog.invalidate(source)
         connections.invalidate(WebDavGateway.sourceConfigKey(source))
     }
 
     /** Depth zero checks the source without enumerating or changing cached folder contents. */
     suspend fun refreshConnectionSignal(source: WebDavSourceEntity, password: String) = withIOContext {
         try {
+            if (source.isOpds) return@withIOContext
             http().request(dirUrl(source, "")) {
                 method = PropFind
                 header("Depth", "0")
@@ -150,7 +153,7 @@ object WebDavClient {
         relative: String,
         block: suspend (java.io.InputStream) -> T,
     ): T = withIOContext {
-        http().prepareGet(absoluteUrl(source, relative)) {
+        http().prepareGet(readUrl(source, password, relative)) {
             attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
             basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
             timeout {
@@ -801,6 +804,7 @@ object WebDavClient {
         var s = raw.trim()
         if (s.isEmpty()) return s
         if (!s.contains("://")) s = "https://$s"
+        if (s.endsWith(OPDS_MARKER)) return s
         if (!s.endsWith('/')) s += "/"
         return s
     }
@@ -862,6 +866,7 @@ object WebDavClient {
     }
 
     private suspend fun rootUrl(source: WebDavSourceEntity): Url {
+        check(!source.isOpds) { "OPDS is read-only" }
         val storageId = AlistWebDavBridge.managedStorageId(source)
         val (baseUrl, pathPrefix) = if (storageId == null) {
             connectBaseUrl(source) to source.pathPrefix
@@ -914,9 +919,37 @@ object WebDavClient {
         return "Basic $token"
     }
 
+    private suspend fun readUrl(source: WebDavSourceEntity, password: String, path: String): Url = if (source.isOpds) Url(opdsCatalog.readUrl(source, password, path)) else absoluteUrl(source, path)
+
+    internal suspend fun fetchOpds(source: WebDavSourceEntity, password: String, url: okhttp3.HttpUrl): Map<String, OpdsItem> {
+        require(url.username.isEmpty() && url.password.isEmpty())
+        return http().prepareGet(url.toString()) {
+            attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
+            basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
+            header(HttpHeaders.Accept, "application/atom+xml, application/opds+json, application/xml, application/json")
+        }.execute { response ->
+            if (response.status.value !in 200..299) throw IOException("OPDS HTTP ${response.status.value}")
+            val limit = 8 * 1024 * 1024
+            val bytes = response.bodyAsChannel().toInputStream().use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16384)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (out.size() + n > limit) throw IOException("OPDS feed too large")
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
+            }
+            val resolved = response.call.request.url.toString().toHttpUrl()
+            require(resolved.scheme == url.scheme && resolved.host == url.host && resolved.port == url.port)
+            parseOpds(resolved, bytes)
+        }
+    }
+
     suspend fun testConnection(source: WebDavSourceEntity, password: String): Result<Unit> = withIOContext {
         runCatching {
-            propfindChildren(source, password, relativeDir = "")
+            if (source.isOpds) opdsCatalog.list(source, password, "", true) else propfindChildren(source, password, relativeDir = "")
             Unit
         }
     }
@@ -932,7 +965,7 @@ object WebDavClient {
     ): List<RemoteChild> = withIOContext {
         listSlots.withPermit {
             withTransportRetry {
-                propfindChildren(source, password, relativeDir)
+                if (source.isOpds) opdsCatalog.children(source, password, relativeDir) else propfindChildren(source, password, relativeDir)
             }
         }
     }
@@ -962,7 +995,7 @@ object WebDavClient {
         val downloadContext = coroutineContext
         downloadGate().withPermit {
             withTransportRetry {
-                val url = absoluteUrl(source, relativeFilePath)
+                val url = readUrl(source, password, relativeFilePath)
                 val auth = basicAuthHeader(source, password)
                 http().prepareGet(url) {
                     timeout {
@@ -1009,7 +1042,7 @@ object WebDavClient {
         val downloadContext = coroutineContext
         downloadGate().withPermit {
             withTransportRetry {
-                val url = absoluteUrl(source, relativeFilePath)
+                val url = readUrl(source, password, relativeFilePath)
                 val auth = basicAuthHeader(source, password)
                 val end = maxBytes - 1L
                 http().prepareGet(url) {
@@ -1121,7 +1154,7 @@ object WebDavClient {
         runCatching {
             downloadGate().withPermit {
                 withTransportRetry(sticky) {
-                    val url = absoluteUrl(source, relativeFilePath)
+                    val url = readUrl(source, password, relativeFilePath)
                     val auth = basicAuthHeader(source, password)
                     // Fallback: 1-byte Range — works when HEAD is unsupported/broken after restart.
                     val response = http(sticky).prepareGet(url) {
@@ -1180,7 +1213,7 @@ object WebDavClient {
         runCatching {
             listSlots.withPermit {
                 withTransportRetry(sticky) {
-                    val url = absoluteUrl(source, relativeFilePath)
+                    val url = readUrl(source, password, relativeFilePath)
                     val auth = basicAuthHeader(source, password)
                     var size: Long? = null
                     var mtime: Long? = null
@@ -1206,7 +1239,7 @@ object WebDavClient {
                             }
                         }
                     }
-                    if (size != null && mtime != null) return@withTransportRetry RemoteFileStat(size, mtime)
+                    if (source.isOpds || (size != null && mtime != null)) return@withTransportRetry RemoteFileStat(size, mtime)
 
                     val response = requestDepthZero(source, url, auth, sticky)
                     val code = response.status
@@ -1328,7 +1361,7 @@ object WebDavClient {
     ): Int = withIOContext {
         downloadGate().withPermit {
             withTransportRetry(sticky) {
-                val url = absoluteUrl(source, relativeFilePath)
+                val url = readUrl(source, password, relativeFilePath)
                 val auth = basicAuthHeader(source, password)
                 val end = fileOffset + len - 1
                 http(sticky).prepareGet(url) {

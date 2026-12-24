@@ -11,6 +11,14 @@ import org.junit.Test
 
 class ReaderPhotoGridTest {
     @Test
+    fun sortingKeepsExplicitImageTapsAndNumericSlideshowStartsDistinct() {
+        val sorted = listOf("b.jpg", "a.jpg")
+        assertEquals(1, galleryStartPage(0, "a.jpg", sorted))
+        assertEquals(0, galleryStartPage(0, null, sorted))
+        assertEquals(-1, galleryStartPage(-1, null, sorted))
+    }
+
+    @Test
     fun folderGalleriesSupportPhotoGrid() {
         assertTrue(readerGallerySupportsPhotoGrid(ReaderScreenArgs.LocalFolder("/sdcard/Album")))
         assertTrue(readerGallerySupportsPhotoGrid(ReaderScreenArgs.LocalImageList(page = 3)))
