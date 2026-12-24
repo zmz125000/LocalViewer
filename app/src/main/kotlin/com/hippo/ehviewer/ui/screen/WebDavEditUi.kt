@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.webdav.MediaServer
 import com.hippo.ehviewer.webdav.OPDS_MARKER
 import com.hippo.ehviewer.webdav.PLEX_MARKER
 import com.hippo.ehviewer.webdav.PlexProfile
@@ -46,6 +47,7 @@ import com.hippo.ehviewer.webdav.finLogin
 import com.hippo.ehviewer.webdav.linkedPlexId
 import com.hippo.ehviewer.webdav.linkedPlexUrl
 import com.hippo.ehviewer.webdav.mediaServer
+import com.hippo.ehviewer.webdav.pingNavidrome
 import com.hippo.ehviewer.webdav.plexLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -475,6 +477,9 @@ private fun FinEditDialog(
                 val address = root.toString() + server.marker
                 val (id, token) = if (address == state.baseUrl && user == state.username && password.isEmpty() && state.password.isNotBlank()) {
                     state.pathPrefix to state.password
+                } else if (server == MediaServer.Navidrome) {
+                    pingNavidrome(root, user.trim(), password)
+                    "" to password
                 } else {
                     finLogin(root, user.trim(), password)
                 }
@@ -503,7 +508,7 @@ private fun FinEditDialog(
                 url,
                 { url = it },
                 stringResource(R.string.webdav_base_url),
-                "https://server:8920/",
+                if (server == MediaServer.Navidrome) "https://server:4533/" else "https://server:8920/",
                 enabled = !busy,
                 isError = url.isNotBlank() && base == null,
             )

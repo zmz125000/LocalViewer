@@ -196,7 +196,6 @@ import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
-import com.hippo.ehviewer.ui.music.MusicTags
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.navToWebDavFolderReader
@@ -466,6 +465,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
      */
     var listingSessionCurrent by remember { mutableStateOf(false) }
     var refreshToken by remember { mutableStateOf(0) }
+    var albumRevision by remember { mutableStateOf(0) }
     var plexFilter by remember(folderId) { mutableStateOf<PlexKind?>(null) }
     var plexEpisodesView by remember(sourceId) { mutableStateOf(false) }
     var plexEpisodes by remember(folderId) { mutableStateOf<List<BrowseEntryRemote.VideoFile>?>(null) }
@@ -1000,6 +1000,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             // A navigation event can invalidate callbacks before Compose cancels this effect.
             if (activeListingRequest !== request) return@LaunchedEffect
             entries = result
+            if (force || configChanged) albumRevision++
             listedDir = loadDir
             listingSessionCurrent =
                 BrowseSession.isWebDavListingSessionCurrent(sourceId, loadDir)
@@ -2929,20 +2930,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             name = { it.name },
                             source = { imageCoverFor(it) },
                             size = { it.size },
-                            indexedTags = { file ->
-                                file.caption?.music?.let { tags ->
-                                    MusicTags(
-                                        title = file.caption.title,
-                                        artist = tags.artist,
-                                        album = tags.album,
-                                        albumArtist = tags.albumArtist,
-                                        number = tags.number,
-                                        disc = tags.disc,
-                                        year = tags.year,
-                                        durationMs = tags.durationMs,
-                                    )
-                                }
-                            },
+                            indexedTags = { it.caption?.musicTags() },
                             trackCover = { file ->
                                 if (file.caption?.music != null && file.caption.poster) {
                                     BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(file.fileName)))
@@ -3080,8 +3068,26 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
                         val renderEntry: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
                             val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
+                            val albumTracks = if (entry is BrowseEntryRemote.Directory && entry.caption?.musicAlbum == true &&
+                                (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting && allowRemoteThumbs
+                            ) {
+                                rememberServerAlbum(source, dirRelative(entry.relativeName), dirCoverFor(entry), albumRevision)
+                            } else {
+                                emptyList()
+                            }
                             when (entry) {
-                                is BrowseEntryRemote.Directory -> if (entry.plexKind == PlexKind.Season) {
+                                is BrowseEntryRemote.Directory -> if (albumTracks.isNotEmpty()) {
+                                    MusicCell(
+                                        albumTracks.first(),
+                                        albumTracks,
+                                        grid,
+                                        modifier = itemMod,
+                                        browser = music,
+                                        open = { musicAlbum = it },
+                                        albumFallback = entry.name,
+                                        overflow = dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs),
+                                    )
+                                } else if (entry.plexKind == PlexKind.Season) {
                                     val play = { playPlexSeason(entry.relativeName) }
                                     val browse = { enterDir(entry.relativeName, fromSearch = fromSearch) }
                                     val cover = dirCoverFor(entry)

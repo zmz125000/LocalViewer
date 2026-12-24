@@ -16,6 +16,17 @@ import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.isPlex
 import com.hippo.ehviewer.webdav.mediaServer
 
+internal val NavidromeSourceIcon: ImageVector by lazy {
+    ImageVector.Builder("Navidrome", 24.dp, 24.dp, 24f, 24f).apply {
+        path(stroke = SolidColor(Color.Black), strokeLineWidth = 2.5f, strokeLineCap = StrokeCap.Round) {
+            listOf(3f, 7f, 4f, 9f, 3f).forEachIndexed { index, height ->
+                moveTo(4f + index * 4f, 12f - height)
+                lineTo(4f + index * 4f, 12f + height)
+            }
+        }
+    }.build()
+}
+
 internal val PlexSourceIcon: ImageVector by lazy {
     ImageVector.Builder("Plex", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = SolidColor(Color.Black)) {
@@ -92,6 +103,7 @@ internal val OpdsSourceIcon: ImageVector by lazy {
 
 internal fun WebDavSourceEntity.sourceIcon(): ImageVector = when {
     baseUrl.mediaServer == MediaServer.Jellyfin -> JellyfinSourceIcon
+    baseUrl.mediaServer == MediaServer.Navidrome -> NavidromeSourceIcon
     baseUrl.mediaServer == MediaServer.Emby -> EmbySourceIcon
     isPlex -> PlexSourceIcon
     isOpds -> OpdsSourceIcon

@@ -36,11 +36,14 @@ internal enum class MediaServer(val marker: String) {
     Plex(PLEX_MARKER),
     Jellyfin("#jellyfin"),
     Emby("#emby"),
+    Navidrome("#navidrome"),
 }
 
 internal val String.mediaServer get() = MediaServer.entries.firstOrNull { endsWith(it.marker) }
 internal val WebDavSourceEntity.isMediaServer get() = baseUrl.mediaServer != null
-internal val WebDavSourceEntity.isFin get() = isMediaServer && !isPlex
+internal val WebDavSourceEntity.isNavidrome get() = baseUrl.mediaServer == MediaServer.Navidrome
+internal val WebDavSourceEntity.isVideoServer get() = isMediaServer && !isNavidrome
+internal val WebDavSourceEntity.isFin get() = isVideoServer && !isPlex
 
 private val safeId = Regex("[a-zA-Z0-9_-]{1,128}")
 private val apiClient by lazy {
@@ -256,6 +259,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     this[name] = CatalogItem(
         name, url, folder, poster = poster,
         musicFolder = musicFolder,
+        musicAlbum = type == "MusicAlbum",
         boxSet = item.str("Type") == "BoxSet", tvLibrary = item.str("CollectionType") == "tvshows", plexKind = kind, modified = date("PremiereDate"),
         caption = if (folder) null else CatalogCaption(title, subtitle, movie = true, poster = poster != null),
         plexKey = if (episode) item.str("SeasonId") else id, serverItemId = id, mediaSourceId = mediaId,

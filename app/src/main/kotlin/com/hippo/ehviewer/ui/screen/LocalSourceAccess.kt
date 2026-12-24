@@ -336,6 +336,10 @@ internal fun NetworkSourceChooser(
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Emby.marker))
                 }
+                SourceAccessOption(NavidromeSourceIcon, MediaServer.Navidrome.name) {
+                    onDismiss()
+                    onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Navidrome.marker))
+                }
             }
         },
         confirmButton = {

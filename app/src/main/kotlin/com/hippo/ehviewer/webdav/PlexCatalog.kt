@@ -110,6 +110,7 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             name,
             url,
             true,
+            musicAlbum = dir.getAttribute("type") == "album",
             musicFolder = dir.getAttribute("type") in listOf("artist", "album"),
             plexKind = kind,
             poster = resolve(dir.getAttribute("thumb")),

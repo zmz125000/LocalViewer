@@ -24,7 +24,7 @@ internal val mediaSyncEnabled get() = allowMediaSync(Settings.syncMediaHistory.v
 
 private suspend fun InternalVideoSource.WebDav.syncSource(): WebDavSourceEntity? {
     if (!mediaSyncEnabled) return null
-    val source = WebDavRepository.load(sourceId)?.takeIf { it.isMediaServer } ?: return null
+    val source = WebDavRepository.load(sourceId)?.takeIf { it.isVideoServer } ?: return null
     if (isHiddenForFrameGrab() || EhDB.isHistoryHidden(progressGid())) return null
     return source
 }

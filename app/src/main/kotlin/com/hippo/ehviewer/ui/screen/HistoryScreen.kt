@@ -111,6 +111,7 @@ import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
+import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isOpds
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -224,7 +225,13 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         }
     }.collectAsState(initial = emptyMap())
     val catalogs = remember(catalogSources) {
-        catalogSources.mapValues { (_, source) -> if (source.isOpds) HistorySection.Opds else HistorySection.Plex }
+        catalogSources.mapValues { (_, source) ->
+            when {
+                source.isOpds -> HistorySection.Opds
+                source.isNavidrome -> HistorySection.Music
+                else -> HistorySection.Plex
+            }
+        }
     }
     val requestedSection = if (searching || omni) temporarySection else HistorySection.fromPref(historySectionPref)
     val historySection = if (requestedSection in listOf(HistorySection.Opds, HistorySection.Plex) && requestedSection !in catalogs.values) HistorySection.Media else requestedSection

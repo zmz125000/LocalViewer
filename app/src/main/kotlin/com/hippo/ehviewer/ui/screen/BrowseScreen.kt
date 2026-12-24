@@ -154,7 +154,11 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     val webDavSources by rememberInVM {
         mutableStateOf(emptyList<WebDavSourceEntity>()).also { state ->
             viewModelScope.launch {
-                WebDavRepository.sourcesFlow().collect { state.value = it }
+                WebDavRepository.sourcesFlow().collect { sources ->
+                    state.value = sources.sortedBy { source ->
+                        if (source.isOpds) Int.MAX_VALUE else source.baseUrl.mediaServer?.ordinal ?: -1
+                    }
+                }
             }
         }
     }
