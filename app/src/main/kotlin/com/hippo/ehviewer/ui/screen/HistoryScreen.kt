@@ -218,16 +218,14 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
     }
-    val catalogs by remember {
+    val catalogSources by remember {
         com.hippo.ehviewer.webdav.WebDavRepository.sourcesFlow().map { sources ->
-            buildMap {
-                for (source in sources) {
-                    if (source.isOpds) put(source.id, HistorySection.Opds)
-                    if (source.isMediaServer) put(source.id, HistorySection.Plex)
-                }
-            }
+            sources.filter { it.isOpds || it.isMediaServer }.associateBy { it.id }
         }
     }.collectAsState(initial = emptyMap())
+    val catalogs = remember(catalogSources) {
+        catalogSources.mapValues { (_, source) -> if (source.isOpds) HistorySection.Opds else HistorySection.Plex }
+    }
     val requestedSection = if (searching || omni) temporarySection else HistorySection.fromPref(historySectionPref)
     val historySection = if (requestedSection in listOf(HistorySection.Opds, HistorySection.Plex) && requestedSection !in catalogs.values) HistorySection.Media else requestedSection
     val selectSection: (HistorySection) -> Unit = {
@@ -618,6 +616,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                         showProgress = showProgress,
                                         modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
                                         catalog = catalogs[info.historyWebDavSourceId()],
+                                        catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
                                         overflow = overflowFor(info),
                                     )
                                 }
@@ -631,6 +630,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                     onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
                                     catalog = catalogs[info.historyWebDavSourceId()],
+                                    catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
                                     overflow = overflowFor(info),
                                 )
                             }
@@ -695,6 +695,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                         showProgress = showProgress,
                                         modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
                                         catalog = catalogs[info.historyWebDavSourceId()],
+                                        catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
                                         overflow = overflowFor(info),
                                     )
                                 }
@@ -710,6 +711,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                     showProgress = showProgress,
                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
                                     catalog = catalogs[info.historyWebDavSourceId()],
+                                    catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
                                     overflow = overflowFor(info),
                                 )
                             }

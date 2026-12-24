@@ -236,6 +236,7 @@ data class RemoteChild(
     val readOnly: Boolean = false,
     /** MediaStore MIME when known; browse video tags can use video MIME without an extension. */
     val mimeType: String? = null,
+    val mediaEntry: BrowseEntryRemote? = null,
 )
 
 /**
@@ -337,7 +338,15 @@ data class PlexMetadata(
     val resolution: String = "",
     val videoCodec: String = "",
     val audioCodec: String = "",
-)
+    val serverPath: String = "",
+    val releaseDate: String = "",
+) {
+    val serverFileName: String get() = serverPath.substringAfterLast('/').substringAfterLast('\\')
+}
+
+// Server paths are searchable metadata only. Never use them to construct playback URLs.
+internal fun String.mediaFilePath(): String = takeUnless { "://" in it }.orEmpty()
+
 
 enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
 

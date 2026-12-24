@@ -598,7 +598,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 )
         }
         BrowseFilteredEntries(
-            result.entries.filterByBrowseSearch(search.keyword) { it.name }.mapNotNull { entry ->
+            result.entries.filterByBrowseSearch(search.keyword) {
+                val path = (it as? BrowseEntryRemote.VideoFile)?.plexMetadata?.serverPath
+                if (path.isNullOrEmpty()) it.name else "${it.name}\n$path"
+            }.mapNotNull { entry ->
                 if (result.effectiveMode == BrowseContentMode.Music && entry is BrowseEntryRemote.RegularFile && !scannedDiscs.allowMusic(entry)) return@mapNotNull null
                 val origin = (entry as? BrowseEntryRemote.RegularFile)?.promotedMusic ?: return@mapNotNull entry
                 if (!com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)) {
@@ -3313,7 +3316,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             }
                         }
                         val renderBrowseRow = withMetadataCaptions<BrowseEntryRemote>(folderId) { entry, grid, fromSearch, modifier ->
-                            if (grid && usePlexMovieCovers && entry.plexKind == PlexKind.Episode) {
+                            if (entry.plexKind == PlexKind.Episode) {
                                 CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
                                     renderEntry(entry, grid, fromSearch, modifier)
                                 }
