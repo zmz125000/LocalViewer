@@ -1,5 +1,12 @@
 package com.hippo.ehviewer.ui.screen
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import com.hippo.ehviewer.R
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.ui.graphics.Color
@@ -59,4 +66,25 @@ internal fun WebDavSourceEntity.sourceIcon(): ImageVector = when {
     isPlex -> PlexSourceIcon
     isOpds -> OpdsSourceIcon
     else -> Icons.Default.Cloud
+}
+
+internal val WebDavSourceEntity.sourceLogo: Int?
+    get() = when (baseUrl.mediaServer) {
+        MediaServer.Jellyfin -> R.drawable.ic_jellyfin
+        MediaServer.Emby -> R.drawable.ic_emby
+        else -> null
+    }
+
+@Composable
+internal fun SourceIcon(
+    icon: ImageVector,
+    logo: Int?,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+) {
+    if (logo != null) {
+        Icon(painterResource(logo), contentDescription = null, modifier = modifier.size(24.dp), tint = Color.Unspecified)
+    } else {
+        Icon(icon, contentDescription = null, modifier = modifier, tint = tint)
+    }
 }

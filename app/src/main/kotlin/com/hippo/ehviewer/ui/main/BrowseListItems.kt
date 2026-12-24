@@ -111,6 +111,7 @@ import com.hippo.ehviewer.library.LandscapeCoverMarks
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.PdfPageCounts
 import com.hippo.ehviewer.library.PlexMetadata
+import com.hippo.ehviewer.ui.screen.SourceIcon
 import com.hippo.ehviewer.library.ReaderPageThumb
 import com.hippo.ehviewer.library.VideoThumbnail
 import com.hippo.ehviewer.library.VideoThumbnailSource
@@ -306,25 +307,25 @@ fun browseListSupportingLine(
     lastModifiedMs: Long = 0L,
     readProgress: Int = 0,
     durationMs: Long? = null,
+    releaseDate: String? = null,
 ): String = browseListMetaSegments(
     typeLabel = typeLabel,
     durationMs = durationMs,
     sizeBytes = sizeBytes,
     pageCount = pageCount,
     pageCountCapped = pageCountCapped,
-    dateLabel = browseListDateLabel(lastModifiedMs),
+    dateLabel = releaseDate ?: browseListDateLabel(lastModifiedMs),
     readProgress = readProgress,
 )
 
 @Composable
 private fun plexListMetadata(metadata: PlexMetadata?): String {
     if (metadata == null) return ""
-    val added = browseListDateLabel(metadata.addedAtMs)
     return listOfNotNull(
         metadata.resolution.takeIf { it.isNotEmpty() },
         metadata.videoCodec.takeIf { it.isNotEmpty() },
         metadata.audioCodec.takeIf { it.isNotEmpty() },
-        added.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.plex_added_date, it) },
+        metadata.serverFileName.takeIf { it.isNotBlank() },
     ).joinToString(BROWSE_LIST_SEP)
 }
 
@@ -450,6 +451,7 @@ internal fun GridCountBadge(text: String, modifier: Modifier = Modifier) {
 fun BrowseListSupportingContent(
     text: String,
     typeIcon: ImageVector? = null,
+    logo: Int? = null,
     maxLines: Int = Int.MAX_VALUE,
 ) {
     if (typeIcon == null) {
@@ -460,9 +462,8 @@ fun BrowseListSupportingContent(
         MaterialTheme.typography.bodyMedium.fontSize.toDp()
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = typeIcon,
-            contentDescription = null,
+        SourceIcon(
+            typeIcon, logo,
             modifier = Modifier
                 .padding(end = 4.dp)
                 .size(iconSize),
@@ -840,6 +841,7 @@ fun BrowseDirectoryRow(
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
                     durationMs = plexMetadata?.durationMs,
+                    releaseDate = plexMetadata?.releaseDate,
                 ),
             )
             val metadata = plexListMetadata(plexMetadata)
@@ -1059,6 +1061,7 @@ fun BrowseVideoRow(
                     sizeBytes = sizeBytes,
                     lastModifiedMs = lastModifiedMs,
                     durationMs = plexMetadata?.durationMs,
+                    releaseDate = plexMetadata?.releaseDate,
                 ),
             )
             val metadata = plexListMetadata(plexMetadata)

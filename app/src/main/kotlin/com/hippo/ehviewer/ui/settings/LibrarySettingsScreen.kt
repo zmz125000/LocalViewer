@@ -87,6 +87,8 @@ import com.hippo.ehviewer.ui.screen.resolvedDisplayName
 import com.hippo.ehviewer.ui.screen.resolvedShareAndPath
 import com.hippo.ehviewer.ui.screen.smbSubtitle
 import com.hippo.ehviewer.ui.screen.sourceIcon
+import com.hippo.ehviewer.ui.screen.sourceLogo
+import com.hippo.ehviewer.ui.screen.SourceIcon
 import com.hippo.ehviewer.ui.screen.toDuplicateEditorState
 import com.hippo.ehviewer.ui.screen.toEditorState
 import com.hippo.ehviewer.ui.screen.webDavSubtitle
@@ -625,7 +627,7 @@ private fun ManageWebDavSourceRow(
         name = source.displayName,
         details = webDavSubtitle(source, labelOpds = true),
         leadingContent = if (source.isCatalog) {
-            { Icon(source.sourceIcon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+            { SourceIcon(source.sourceIcon(), source.sourceLogo, tint = MaterialTheme.colorScheme.primary) }
         } else {
             null
         },
