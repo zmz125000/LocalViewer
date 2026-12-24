@@ -13,20 +13,20 @@ class VideoHistoryTest {
     @Test
     fun fillsThreeHundredVisibleVideosAcrossPages() = runBlocking {
         fun video(id: Int) = current.copy(remotePath = "$id.mp4")
-        fun page(start: Int): VideoHistoryRows = VideoHistoryRows((start until start + 50).map { video(it) to (it == 1) }) {
+        fun page(start: Int): VideoHistoryRows = VideoHistoryRows((start until start + 50).map { VideoHistoryEntry(video(it), it == 1) }) {
             check(start < 301)
             page(start + 50)
         }
         val shown = page(1).recentVideos(null, emptySet()) { it == video(2) }
-        assertEquals((3..302).map(::video), shown)
+        assertEquals((3..302).map(::video), shown.map { it.source })
     }
 
     @Test
     fun previewOnlyWaitsForFirstVisibleRows() = runBlocking {
         val videos = (0..110).map { current.copy(remotePath = "$it.mp4") }
-        val page = VideoHistoryRows(videos.mapIndexed { index, video -> video to (index == 0) })
+        val page = VideoHistoryRows(videos.mapIndexed { index, video -> VideoHistoryEntry(video, index == 0) })
         var checked = 0
-        val previews = mutableListOf<List<InternalVideoSource>>()
+        val previews = mutableListOf<List<VideoHistoryEntry>>()
         val shown = page.recentVideos(null, emptySet(), preview = {
             assertEquals(it.size + 1, checked)
             previews.add(it)
@@ -34,13 +34,13 @@ class VideoHistoryTest {
             checked++
             it == videos[1]
         }
-        assertEquals(videos.drop(2), shown)
+        assertEquals(videos.drop(2), shown.map { it.source })
         assertEquals(listOf(shown.take(50), shown.take(100)), previews)
     }
 
     @Test
     fun fullPageDoesNotLoadOlderRows() = runBlocking {
-        val first = VideoHistoryRows(List(300) { current.copy(remotePath = "$it.mp4") to false }) { error("Unnecessary page") }
+        val first = VideoHistoryRows(List(300) { VideoHistoryEntry(current.copy(remotePath = "$it.mp4"), false) }) { error("Unnecessary page") }
         assertEquals(300, first.recentVideos(null, emptySet()) { false }.size)
     }
 

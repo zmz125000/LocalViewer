@@ -243,7 +243,7 @@ while ($true) {
 
 **Native codecs**
 
-- [FFmpeg](https://ffmpeg.org/) for demuxing and audio and video decoding, including the libavcodec decoders for [TAK](https://github.com/FFmpeg/FFmpeg/blob/release/6.0/libavcodec/takdec.c), [Monkey’s Audio (APE)](https://github.com/FFmpeg/FFmpeg/blob/release/6.0/libavcodec/apedec.c) and [WavPack (WV)](https://github.com/FFmpeg/FFmpeg/blob/release/6.0/libavcodec/wavpack.c).
+- [FFmpeg](https://ffmpeg.org/) for demuxing and audio and video decoding, including the libavcodec decoders for [TAK](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavcodec/takdec.c), [Monkey’s Audio (APE)](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavcodec/apedec.c) and [WavPack (WV)](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavcodec/wavpack.c).
 - [libwebp](https://github.com/webmproject/libwebp)
 - [jxl-rs](https://github.com/libjxl/jxl-rs) for JPEG XL decoding
 - [libjxl](https://github.com/libjxl/libjxl) for JPEG XL encoding

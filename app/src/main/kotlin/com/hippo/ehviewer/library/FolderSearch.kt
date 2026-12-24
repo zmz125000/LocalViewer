@@ -30,6 +30,9 @@ object FolderSearch {
 
     internal fun matchesChild(child: RemoteChild, query: String): Boolean {
         if (nameMatches(child.name, query)) return true
+        child.mediaEntry?.caption?.music?.let { song ->
+            return listOf(song.artist, song.albumArtist, song.album, song.path).any { it.isNotBlank() && nameMatches(it, query) }
+        }
         val metadata = (child.mediaEntry as? BrowseEntryRemote.VideoFile)?.plexMetadata ?: return false
         return metadata.serverPath.isNotBlank() &&
             (nameMatches(metadata.serverFileName, query) || nameMatches(metadata.serverPath, query))
@@ -136,6 +139,7 @@ object FolderSearch {
         val display = relFromRoot.ifEmpty { child.name }
         val rel = relFromRoot.ifEmpty { child.name }
         when (val entry = child.mediaEntry) {
+            is BrowseEntryRemote.RegularFile -> return entry.copy(name = display, fileName = rel)
             is BrowseEntryRemote.VideoFile -> return entry.copy(name = display, fileName = rel)
             is BrowseEntryRemote.Directory -> return entry.copy(name = display, relativeName = rel)
             else -> Unit

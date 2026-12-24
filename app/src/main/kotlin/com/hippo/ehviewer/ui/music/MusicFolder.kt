@@ -448,16 +448,17 @@ internal fun <T> rememberMusicFolder(
     fileFolder: ((T) -> MusicFolderKey)? = null,
     collectAlbumTags: Boolean = false,
     indexedTags: ((T) -> MusicTags?)? = null,
+    trackCover: ((T) -> BrowseCover?)? = null,
 ): MusicFolder<T> {
     val promoted = remember(files) { files.mapNotNull { file -> promotion(file)?.let { file to it.folder } }.toMap() }
-    val tracks = remember(files, source, covers, folderKey, fileFolder, indexedTags) {
+    val tracks = remember(files, source, covers, folderKey, fileFolder, indexedTags, trackCover) {
         val cover = musicCover(covers.associateBy(name))?.let(source)
         files.filter { isMusic(name(it)) || isPlaylist(name(it)) }.mapNotNull {
             val location = source(it)
             if (location is BrowseCover.Local || location is BrowseCover.Smb || location is BrowseCover.WebDav) {
                 val origin = promotion(it)
                 val key = fileFolder?.invoke(it) ?: if (origin == null) folderKey else folderKey?.copy(dir = listOf(folderKey.dir, origin.folder).filter(String::isNotEmpty).joinToString("/"))
-                val artwork = if (origin == null) cover else origin.cover?.let { location.sibling(it) }
+                val artwork = if (origin == null) trackCover?.invoke(it) ?: cover else origin.cover?.let { location.sibling(it) }
                 it to MusicTrack(name(it), location, size(it), modified(it), artwork, folderKey = key, indexedTags = indexedTags?.invoke(it))
             } else {
                 null
