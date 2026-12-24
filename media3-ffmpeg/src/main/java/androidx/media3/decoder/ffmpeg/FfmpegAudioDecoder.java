@@ -21,7 +21,6 @@ import androidx.annotation.Nullable;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.common.util.ParsableByteArray;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.util.Util;
 import androidx.media3.decoder.DecoderInputBuffer;
@@ -48,11 +47,10 @@ public final class FfmpegAudioDecoder
   private static final int FLAC_STREAM_INFO_DATA_SIZE = 34;
 
   private final String codecName;
-  @Nullable private final byte[] extraData;
   private final @C.PcmEncoding int encoding;
   private int outputBufferSize;
 
-  private long nativeContext; // May be reassigned on resetting the codec.
+  private long nativeContext;
   private boolean hasOutputFormat;
   private volatile int channelCount;
   private volatile int sampleRate;
@@ -70,7 +68,7 @@ public final class FfmpegAudioDecoder
     }
     checkNotNull(format.sampleMimeType);
     codecName = checkNotNull(FfmpegLibrary.getCodecName(format.sampleMimeType));
-    extraData = getExtraData(format.sampleMimeType, format.initializationData);
+    byte[] extraData = getExtraData(format.sampleMimeType, format.initializationData);
     encoding = outputFloat ? C.ENCODING_PCM_FLOAT : C.ENCODING_PCM_16BIT;
     outputBufferSize =
         outputFloat ? INITIAL_OUTPUT_BUFFER_SIZE_32BIT : INITIAL_OUTPUT_BUFFER_SIZE_16BIT;
@@ -109,10 +107,7 @@ public final class FfmpegAudioDecoder
   protected FfmpegDecoderException decode(
       DecoderInputBuffer inputBuffer, SimpleDecoderOutputBuffer outputBuffer, boolean reset) {
     if (reset) {
-      nativeContext = ffmpegReset(nativeContext, extraData);
-      if (nativeContext == 0) {
-        return new FfmpegDecoderException("Error resetting (see logcat).");
-      }
+      ffmpegFlush(nativeContext);
     }
     ByteBuffer inputData = Util.castNonNull(inputBuffer.data);
     int inputSize = inputData.limit();
@@ -136,14 +131,6 @@ public final class FfmpegAudioDecoder
     if (!hasOutputFormat) {
       int decodedChannelCount = ffmpegGetChannelCount(nativeContext);
       int decodedSampleRate = ffmpegGetSampleRate(nativeContext);
-      if (decodedSampleRate == 0 && "alac".equals(codecName)) {
-        checkNotNull(extraData);
-        // ALAC decoder did not set the sample rate in earlier versions of FFmpeg. See
-        // https://trac.ffmpeg.org/ticket/6096.
-        ParsableByteArray parsableExtraData = new ParsableByteArray(extraData);
-        parsableExtraData.setPosition(extraData.length - 4);
-        decodedSampleRate = parsableExtraData.readUnsignedIntToInt();
-      }
       if (decodedChannelCount <= 0 || decodedSampleRate <= 0) {
         outputBuffer.shouldBeSkipped = true;
         return null;
@@ -331,7 +318,7 @@ public final class FfmpegAudioDecoder
 
   private native int ffmpegGetSampleRate(long context);
 
-  private native long ffmpegReset(long context, @Nullable byte[] extraData);
+  private native void ffmpegFlush(long context);
 
   private native void ffmpegRelease(long context);
 }

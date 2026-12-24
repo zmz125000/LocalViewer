@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build Media3 1.11.0's FFmpeg JNI wrapper against FFmpeg release/6.0.
+# Build Media3 1.11.0's FFmpeg JNI wrapper against FFmpeg 9.1.
 # Usage: ./media3-ffmpeg/build-native.sh /path/to/FFmpeg /path/to/android-ndk
 module_dir="$(cd "$(dirname "$0")" && pwd)"
 ffmpeg_source="$(realpath "${1:?FFmpeg source directory required}")"
 ndk_dir="$(realpath "${2:?Android NDK directory required}")"
 jni_dir="$module_dir/src/main/jni"
 ffmpeg_link="$jni_dir/ffmpeg"
-expected_commit=573f2b81ebd97da81def2ba762e81b0328547004
+expected_commit=74e4393595cf2b5857f0da925c4e0dd74ea306e5
 
 if [[ "$(git -C "$ffmpeg_source" rev-parse HEAD)" != "$expected_commit" ]]; then
-    echo "Expected FFmpeg commit $expected_commit" >&2
+    echo "Expected FFmpeg 9.1 commit $expected_commit" >&2
     exit 1
 fi
 if [[ -e "$ffmpeg_link" || -L "$ffmpeg_link" ]]; then

@@ -54,8 +54,8 @@ import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
-import com.hippo.ehviewer.webdav.OPDS_MARKER
 import com.hippo.ehviewer.webdav.MediaServer
+import com.hippo.ehviewer.webdav.OPDS_MARKER
 
 /**
  * Access method when adding a library / folder source:
@@ -345,6 +345,10 @@ internal fun NetworkSourceChooser(
                 SourceAccessOption(EmbySourceIcon, stringResource(R.string.emby_add)) {
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Emby.marker))
+                }
+                SourceAccessOption(NavidromeSourceIcon, MediaServer.Navidrome.name) {
+                    onDismiss()
+                    onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Navidrome.marker))
                 }
             }
         },

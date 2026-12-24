@@ -88,7 +88,6 @@ highp vec3 skivMapXyz(highp vec3 xyz, highp float peakNits) {
 
 // The Media3 sampler provides PQ display light in 10000-nit units or
 // HLG scene light. Convert HLG using a 1000-nit reference display and gamma 1.2.
-#ifndef SKIV_AUTO_TONE
 highp vec3 skivToSdr(highp vec3 bt2020) {
     highp vec3 xyz = RGB_BT2020_TO_XYZ * bt2020;
     highp float peakNits = SKIV_PIECEWISE == 1 ? 2000.0 : 1000.0;
@@ -98,4 +97,3 @@ highp vec3 skivToSdr(highp vec3 bt2020) {
     }
     return skivMapXyz(xyz, peakNits);
 }
-#endif

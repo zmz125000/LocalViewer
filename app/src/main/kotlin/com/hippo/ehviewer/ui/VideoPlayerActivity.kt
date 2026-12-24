@@ -71,6 +71,7 @@ import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.hdr.StillExportTarget
+import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
@@ -96,6 +97,7 @@ import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.player.SiblingTrackChoice
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import com.hippo.ehviewer.ui.player.VideoChapter
+import com.hippo.ehviewer.ui.player.VideoHistoryEntry
 import com.hippo.ehviewer.ui.player.VideoHistoryRows
 import com.hippo.ehviewer.ui.player.VideoLevelAdjustment
 import com.hippo.ehviewer.ui.player.VideoLevelControl
@@ -104,6 +106,7 @@ import com.hippo.ehviewer.ui.player.VideoScrubTimeBar
 import com.hippo.ehviewer.ui.player.adjacentChapter
 import com.hippo.ehviewer.ui.player.applyVideoSubtitleDefault
 import com.hippo.ehviewer.ui.player.audioBoostFolder
+import com.hippo.ehviewer.ui.player.cachedSubtitleSource
 import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.folderPlaylist
 import com.hippo.ehviewer.ui.player.forTitle
@@ -133,12 +136,12 @@ import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.displayLabel
 import com.hippo.ehviewer.util.setReaderColorMode
 import com.hippo.ehviewer.util.supportsWideColorGamut
+import com.hippo.ehviewer.webdav.MediaSync
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
-import com.hippo.ehviewer.webdav.remoteCatalog
-import com.hippo.ehviewer.webdav.MediaSync
 import com.hippo.ehviewer.webdav.mediaSyncEnabled
+import com.hippo.ehviewer.webdav.remoteCatalog
 import com.hippo.ehviewer.webdav.serverResume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -201,6 +204,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val originalMediaVolumes = mutableMapOf<List<Int>, Int>()
     private var audioBoostProcessor: Media3AudioBoostProcessor? = null
     private var streamToken: String? = null
+    private var streamFactory = StreamDocDataSource.Factory()
     private var subtitleTokens: List<String> = emptyList()
     private var playerView: SeekPlayerView? = null
     private var playlistSessionId: String? = null
@@ -297,7 +301,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             snapshotFlow { music.keepMusicControlsDuringVideo }.collect { updateScreenOffService(player) }
         }
         subtitleHistory = Settings.media3SubtitleHistory.value
-        requestedHdrMode = Settings.media3HdrToneMapping.value
+        requestedHdrMode = when (val saved = Settings.media3HdrToneMapping.value) {
+            // Retired Auto Tone preferences used the corresponding piecewise curve.
+            7 -> Settings.MEDIA3_SKIV_PIECEWISE
+            8 -> Settings.MEDIA3_SKIV_PIECEWISE_WCG
+            else -> saved
+        }
         loopMode = VideoLoopMode.entries.getOrNull(Settings.media3VideoLoopMode.value) ?: VideoLoopMode.NEXT
         customMediaVolume = Settings.media3PlayerVolume.value.takeIf { it in 0f..1f }
         playerBrightness = Settings.media3PlayerBrightness.value.takeIf { it in 1..100 }
@@ -406,7 +415,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         val oldPlaylist = playlistSessionId
         val nextSession = intent.getStringExtra(EXTRA_PLAYLIST_SESSION)
         val nextIndex = intent.getIntExtra(EXTRA_PLAYLIST_INDEX, 0)
-        val nextItems = InternalVideoPlaylistRegistry.get(nextSession)?.items.orEmpty()
+        val session = InternalVideoPlaylistRegistry.get(nextSession)
+        val nextItems = session?.items.orEmpty()
         val nextSource = nextItems.getOrNull(nextIndex)
         val previousSource = currentSource()
         val nextSubtitleTokens = intent.getStringArrayExtra(EXTRA_SUBTITLE_TOKENS)?.toList().orEmpty()
@@ -435,6 +445,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         subtitleTokens = nextSubtitleTokens
         playlistSessionId = nextSession
         playlistIndex = nextIndex
+        if (session?.disc != null || session?.plexSeason != null) {
+            showBundleFilename(entry?.displayName ?: title ?: nextSource?.displayName)
+        }
         armResume(nextSource)
         if (oldToken != null && oldToken != token) StreamDocumentRegistry.remove(oldToken)
         oldSubtitleTokens.filterNot(nextSubtitleTokens::contains).forEach(StreamDocumentRegistry::remove)
@@ -1183,6 +1196,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun showBundleFilename(name: String?) {
+        if (!name.isNullOrBlank() && Settings.media3FilenameToastMinutes.value != 0) showPlayerToast(name)
+    }
+
     private fun showPlayerToast(message: String) {
         playerToastJob?.cancel()
         playerToastJob = lifecycleScope.launch { showBriefToast(message) }
@@ -1434,9 +1451,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         historyRequest?.cancel()
         val current = currentSource()
         historyRequest = playbackReads.launch {
-            val items = mutableListOf<InternalVideoSource>()
+            val items = mutableListOf<VideoHistoryEntry>()
             var append: ((List<String>, Int) -> Unit)? = null
-            fun publish(rows: List<InternalVideoSource>) {
+            fun publish(rows: List<VideoHistoryEntry>) {
                 if (changingItem || current != currentSource() || !anchor.isAttachedToWindow) return
                 if (rows.isEmpty()) {
                     showPlayerToast(getString(I18nR.string.library_empty_videos))
@@ -1445,19 +1462,20 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (rows.size <= items.size) return
                 val extra = rows.drop(items.size)
                 items.addAll(extra)
-                val selected = items.indexOf(InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason?.folder ?: current)
+                val selectedSource = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason?.folder ?: current
+                val selected = items.indexOfFirst { it.source == selectedSource }
                 append?.let {
-                    it(extra.map { source -> source.displayName }, selected)
+                    it(extra.map { row -> row.label }, selected)
                     return
                 }
-                showVideoList(anchor, items, selected, onListReady = { list, adapter ->
+                showVideoList(anchor, items.map { it.source }, selected, labels = items.map { it.label }, onListReady = { list, adapter ->
                     append = { labels, checked ->
                         adapter.addAll(labels)
                         if (checked >= 0) list.setItemChecked(checked, true)
                     }
                 }) { index ->
                     if (current != currentSource() || changingItem) return@showVideoList
-                    val source = items[index]
+                    val source = items[index].source
                     if (source == current) return@showVideoList
                     val sibling = InternalVideoPlaylistRegistry.get(playlistSessionId)?.items?.indexOf(source) ?: -1
                     if (sibling >= 0) openPlaylistItem(sibling, showFilename = false) else openVideo(source, null, false)
@@ -1627,7 +1645,11 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
                 val prepared = disc?.prepare(if (existing == null) disc.initialIndex else requireNotNull(target)) ?: OpenFileExternally.prepareInternalVideo(episode)
                 switchToPrepared(target, episode, prepared, disc.takeIf { existing == null }, season)
-                if (showFilename) showPlayerToast(prepared.displayName)
+                if (showFilename) {
+                    showPlayerToast(prepared.displayName)
+                } else if (target == null && (disc != null || season != null)) {
+                    showBundleFilename(prepared.displayName)
+                }
                 // Next/prev (and end-of-file auto-next) skips browse open — record here.
                 // Parent browse-dir pin is bumped inside putHistoryInfo.
                 if (season == null && (target == null || session?.plexSeason == null)) {
@@ -1721,6 +1743,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         trackSupportsHdrToneMapping = null
         fileColor = null
         hdrToneMappingFailed = false
+        val sidecars = mutableMapOf<String, () -> ArchiveByteSource>()
         val mediaItem = MediaItem.Builder()
             .setUri(uri)
             .apply {
@@ -1738,7 +1761,12 @@ class VideoPlayerActivity : AppCompatActivity() {
                     val entry = StreamDocumentRegistry.get(token) ?: return@mapNotNull null
                     if (entry.mimeType !in MEDIA3_SUBTITLE_MIMES) return@mapNotNull null
                     val subtitle = MediaItem.SubtitleConfiguration.Builder(
-                        StreamDocumentProvider.uriFor(token, entry.displayName),
+                        if (network && entry.mimeType == MimeTypes.TEXT_SSA && entry.openSource != null) {
+                            sidecars[token] = cachedSubtitleSource(entry.openSource)
+                            StreamDocDataSource.uriFor(token)
+                        } else {
+                            StreamDocumentProvider.uriFor(token, entry.displayName)
+                        },
                     )
                         .setMimeType(entry.mimeType)
                         .setId(entry.displayName)
@@ -1760,7 +1788,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val boostFolder = source?.audioBoostFolder()
         val boost = boostFolder?.let { sessionAudioBoostByFolder[it] } ?: 0
         playerView?.cancelSurfaceDrag()
-        startMediaItem(mediaItem, network, !holdForResume, Settings.MEDIA3_HDR, boostDb = boost, source = source)
+        startMediaItem(mediaItem, network, !holdForResume, Settings.MEDIA3_HDR, boostDb = boost, source = source, streams = StreamDocDataSource.Factory(sidecars = sidecars))
         audioBoostFolder = boostFolder
     }
 
@@ -1784,7 +1812,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun effectiveVideoColorMode(mode: Int): Int {
         // MEDIA3_HDR selects the unmodified renderer, without a tone-mapping shader.
         if (forceSdr || hdrToneMappingFailed || trackSupportsHdrToneMapping != true) return Settings.MEDIA3_HDR
-        if (mode !in Settings.MEDIA3_HDR..Settings.MEDIA3_SKIV_AUTO_WCG) return Settings.MEDIA3_HDR
+        if (mode !in Settings.MEDIA3_HDR..Settings.MEDIA3_MPCVR_WCG) return Settings.MEDIA3_HDR
         val sdrMode = Settings.media3SdrFallback(mode)
         return if (mode != sdrMode && (wideColorOutputFailed || !supportsWideColorGamut())) sdrMode else mode
     }
@@ -1835,6 +1863,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         audioOutputMode: Int = playerAudioMode,
         boostDb: Int = audioBoostDb,
         source: InternalVideoSource? = mediaControlSource,
+        streams: StreamDocDataSource.Factory = streamFactory,
     ) {
         val previous = player
         val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
@@ -1882,7 +1911,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setDeviceVolumeControlEnabled(true)
 
         val subtitles = Media3SubtitleParserFactory()
-        val sources = if (network) DefaultDataSource.Factory(this, StreamDocDataSource.Factory()) else DefaultDataSource.Factory(this)
+        val sources = if (network) DefaultDataSource.Factory(this, streams) else DefaultDataSource.Factory(this)
         fun factory(data: androidx.media3.datasource.DataSource.Factory) = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = data, softwareAvchdUri = softwareAvchdUri))
             .setDataSourceFactory(data)
             .setSubtitleParserFactory(subtitles)
@@ -1989,9 +2018,13 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (isPlaying) retry.reset()
                     if (player !== exo) return
                     updatePipParams()
-                    if (isPlaying) reportPlayback("playing")
-                    else if (exo.playbackState == Player.STATE_ENDED) reportPlayback("stopped")
-                    else if (!exo.playWhenReady) reportPlayback("paused")
+                    if (isPlaying) {
+                        reportPlayback("playing")
+                    } else if (exo.playbackState == Player.STATE_ENDED) {
+                        reportPlayback("stopped")
+                    } else if (!exo.playWhenReady) {
+                        reportPlayback("paused")
+                    }
                     if (isPlaying) {
                         // The subsequent onEvents callback can now check privacy and register controls.
                         if (!playbackStarted) {
@@ -2112,6 +2145,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 exo.setVideoEffects(effects)
             }
             releasePlayer(nextMode = hdrMode)
+            streamFactory = streams
             mediaControlSource = source
             player = exo
             if (playbackService != null && mediaControl != VideoMediaControl.OFF) updateScreenOffService(exo)
@@ -2206,15 +2240,20 @@ class VideoPlayerActivity : AppCompatActivity() {
                     } catch (_: Exception) {
                         null
                     }
-                } else null
-                if (offset != null) ProgressInfo(gid, offset, local?.audioTrack, local?.subtitleTrack)
-                else local ?: (source as? InternalVideoSource.WebDav)
+                } else {
+                    null
+                }
+                if (offset != null) {
+                    ProgressInfo(gid, offset, local?.audioTrack, local?.subtitleTrack)
+                } else {
+                    local ?: (source as? InternalVideoSource.WebDav)
                         ?.takeIf { it.remotePath.startsWith("$PLEX_CONTINUE_WATCHING/") }
                         ?.let { video ->
                             val catalog = WebDavRepository.load(video.sourceId) ?: return@let null
                             val offset = remoteCatalog.plexResumePosition(catalog, WebDavPasswordStore.get(video.sourceId), video.remotePath)
                             ProgressInfo(gid, offset)
                         }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
