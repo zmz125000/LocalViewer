@@ -854,7 +854,11 @@ internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourc
     }
     return buildString {
         if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.OPDS_MARKER)) append("OPDS · ")
-        if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.PLEX_MARKER)) append("Plex · ")
+        if (source.baseUrl.endsWith(com.hippo.ehviewer.webdav.PLEX_MARKER)) {
+            append("Plex")
+            if (source.username.isNotBlank()) append(" · ").append(source.username)
+            return@buildString
+        }
         append(source.baseUrl.substringBefore('#').trimEnd('/'))
         if (source.pathPrefix.isNotBlank()) {
             append('/')

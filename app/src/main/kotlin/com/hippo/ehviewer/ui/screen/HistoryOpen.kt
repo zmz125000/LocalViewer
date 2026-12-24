@@ -60,7 +60,9 @@ import com.hippo.ehviewer.ui.openWebDavBrowseDir
 import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG
 import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG
 import com.hippo.ehviewer.ui.player.folderPlaylist
+import com.hippo.ehviewer.ui.player.plexSeason
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -115,6 +117,17 @@ fun openHistoryRecord(
         // opens resolve the actual parent in the reader, independently of opening.
         ReaderGalleryPlaylist.clear()
         val target = LocalHistory.parse(info)
+        if (target is LocalHistoryTarget.WebDavFile && PLEX_SEASON_TAG in info.simpleTags.orEmpty()) {
+            try {
+                val season = InternalVideoSource.WebDav(target.sourceId, target.remotePath).plexSeason()
+                OpenFileExternally.launchPlexSeason(context, season)
+            } catch (error: java.util.concurrent.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                snackbar(string(R.string.history_unavailable))
+            }
+            return@launch
+        }
         if (DISC_FOLDER_TAG in info.simpleTags.orEmpty()) {
             val source = when (target) {
                 is LocalHistoryTarget.LocalFile -> InternalVideoSource.Local(target.path)

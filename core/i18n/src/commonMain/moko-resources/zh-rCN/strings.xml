@@ -1611,4 +1611,5 @@
     <string name="plex_seasons">季</string>
     <string name="plex_episodes">剧集</string>
     <string name="plex_collections">合集</string>
+    <string name="plex_movie_cover">电影封面</string>
 </resources>

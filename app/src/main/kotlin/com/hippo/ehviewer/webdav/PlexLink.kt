@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.webdav
 
+import android.content.Context
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,15 +11,26 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.FormBody
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 internal class PlexUser(val id: Long, val name: String, val locked: Boolean)
-internal class PlexServer(val name: String, val url: String, val token: String)
+internal class PlexAddress(val url: HttpUrl, val local: Boolean)
+internal class PlexServer(val id: String, val name: String, val token: String, val addresses: List<PlexAddress>)
+internal class PlexProfile(val name: String, val token: String, val servers: List<PlexServer>)
+
+internal fun plexLink(context: Context): PlexLink {
+    val prefs = context.getSharedPreferences("plex_link", Context.MODE_PRIVATE)
+    val id = prefs.getString("client", null) ?: UUID.randomUUID().toString().also {
+        prefs.edit().putString("client", it).apply()
+    }
+    return PlexLink(id)
+}
 internal class PlexCode(val id: Long, val code: String, val seconds: Int)
 
-internal class PlexLink(private val clientId: String) {
+internal class PlexLink(val clientId: String) {
     private companion object {
         val http by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build() }
     }
@@ -45,27 +58,35 @@ internal class PlexLink(private val clientId: String) {
 
     suspend fun users(token: String) = parseHomeUsers(request("api/home/users", token, xml = true))
 
-    suspend fun servers(token: String, user: PlexUser, pin: String): List<PlexServer> {
+    suspend fun profile(token: String, user: PlexUser, pin: String): PlexProfile {
         val form = FormBody.Builder()
         if (user.locked) form.add("pin", pin)
         val switched = catalogXml(request("api/home/users/${user.id}/switch", token, form.build(), xml = true))
         val access = switched.getAttribute("authenticationToken")
         require(access.isNotBlank())
-        return parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", access))
+        return PlexProfile(user.name, access, servers(access))
     }
+
+    suspend fun servers(token: String) = parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", token))
 }
 
 internal fun parseHomeUsers(xml: String) = catalogXml(xml).children("User").map {
     PlexUser(it.getAttribute("id").toLong(), it.getAttribute("title").ifBlank { it.getAttribute("username") }, it.getAttribute("protected") in listOf("1", "true"))
 }.toList()
 
-internal fun parseServers(json: String) = Json.parseToJsonElement(json).jsonArray.flatMap { item ->
+internal fun parseServers(json: String) = Json.parseToJsonElement(json).jsonArray.mapNotNull { item ->
     val server = item.jsonObject
-    if ("server" !in server["provides"]?.jsonPrimitive?.content.orEmpty().split(',')) return@flatMap emptyList()
-    val token = server["accessToken"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@flatMap emptyList()
-    server.getValue("connections").jsonArray.mapNotNull { connection ->
-        val url = connection.jsonObject["uri"]?.jsonPrimitive?.contentOrNull?.toHttpUrlOrNull() ?: return@mapNotNull null
-        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return@mapNotNull null
-        PlexServer(server.getValue("name").jsonPrimitive.content, url.toString().trimEnd('/'), token)
-    }.distinctBy { it.url }.sortedByDescending { it.url.startsWith("https:") }
+    if ("server" !in server["provides"]?.jsonPrimitive?.content.orEmpty().split(',')) return@mapNotNull null
+    val id = server["clientIdentifier"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+    val token = server["accessToken"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+    val addresses = server["connections"]?.jsonArray.orEmpty().mapNotNull address@{ connection ->
+        val fields = connection.jsonObject
+        if (fields["relay"]?.jsonPrimitive?.content == "true") return@address null
+        val url = fields["uri"]?.jsonPrimitive?.contentOrNull?.toHttpUrlOrNull() ?: return@address null
+        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return@address null
+        if (url.scheme != "https" && server["httpsRequired"]?.jsonPrimitive?.content == "true") return@address null
+        PlexAddress(url, fields["local"]?.jsonPrimitive?.content == "true")
+    }.distinctBy { it.url }
+    if (addresses.isEmpty()) return@mapNotNull null
+    PlexServer(id, server.getValue("name").jsonPrimitive.content, token, addresses)
 }

@@ -11,7 +11,7 @@ import org.junit.Test
 
 class PlexCatalogTest {
     private val server = "http://localhost:32400"
-    private val source = WebDavSourceEntity(baseUrl = "$server#plex", displayName = "Test", addedAt = 0)
+    private val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("server-id"), displayName = "Test", addedAt = 0)
 
     @Test
     fun coldHistoryResolvesMovieAndPoster() = runBlocking {
@@ -24,13 +24,48 @@ class PlexCatalogTest {
             parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
         }
         val path = "Films/Movie (1997).mkv"
-        assertEquals("$server/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
-        assertEquals("$server/poster", catalog.readUrl(source, "", "$path/$POSTER"))
+        assertEquals("https://plex.tv/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
+        assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
         assertEquals(1, catalog.list(source, "", "", false).size)
         val movie = catalog.list(source, "", "Films", false).single().entry() as BrowseEntryRemote.VideoFile
         assertEquals(PlexKind.Movie, movie.plexKind)
         assertEquals("1997", movie.caption?.details)
         assertEquals(123L, movie.size)
+    }
+
+    @Test
+    fun seriesLoadsAllEpisodesAndPreservesSeasonPaths() = runBlocking {
+        val calls = mutableListOf<String>()
+        val catalog = OpdsCatalog { _, _, url ->
+            calls += url.encodedPath
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="TV" type="show"/>"""
+                "/library/sections/2/all" -> """<Directory key="/library/metadata/10/children" title="Show" type="show" ratingKey="10"/>"""
+                "/library/metadata/10/children" ->
+                    """
+                    <Directory key="/library/metadata/11/children" title="Season 1" type="season"/>
+                    <Directory key="/library/metadata/12/children" title="Season 2" type="season"/>
+                """
+                "/library/metadata/10/allLeaves" ->
+                    """
+                    <Video type="episode" title="First" grandparentTitle="Show" parentIndex="1" index="1" parentRatingKey="11" originallyAvailableAt="2021-05-01" updatedAt="1700000000">
+                        <Media container="mp4"><Part key="/part/1"/></Media>
+                    </Video>
+                    <Video type="episode" title="Second" grandparentTitle="Show" parentIndex="2" index="1" parentRatingKey="12">
+                        <Media container="mp4"><Part key="/part/2"/></Media>
+                    </Video>
+                """
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val episodes = requireNotNull(catalog.seriesEpisodes(source, "", "TV/Show"))
+        assertEquals(listOf("Season 1/Show - S01E01 First.mp4", "Season 2/Show - S02E01 Second.mp4"), episodes.map { it.fileName })
+        val release = java.time.LocalDate.of(2021, 5, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals(release, episodes.first().lastModifiedMs)
+        assertEquals(0L, episodes.last().lastModifiedMs)
+        assertEquals("https://plex.tv/part/2", catalog.readUrl(source, "", "TV/Show/${episodes.last().fileName}"))
+        assertEquals(4, calls.size)
     }
 
     @Test
@@ -87,16 +122,20 @@ class PlexCatalogTest {
     }
 
     @Test
-    fun linkChoosesServerCredentialsAndPrefersHttps() {
+    fun discoveryKeepsDirectAddressesForOneServer() {
         val choices = parseServers(
             """[
               {"provides":"player"},
-              {"provides":"server","name":"Home","accessToken":"server-key","connections":[
-                {"uri":"http://localhost:32400"},{"uri":"https://example.org:32400"},{"uri":"http://user@localhost"}
+              {"provides":"server","clientIdentifier":"server-id","name":"Home","accessToken":"server-key","connections":[
+                {"uri":"http://localhost:32400","local":true},{"uri":"https://example.org:32400"},{"uri":"http://user@localhost"},{"uri":"https://relay.example","relay":true}
               ]}
             ]""",
         )
-        assertEquals(listOf("https://example.org:32400", "http://localhost:32400"), choices.map { it.url })
-        assertTrue(choices.all { it.token == "server-key" })
+        val server = choices.single()
+        assertEquals("server-id", server.id)
+        assertEquals("server-key", server.token)
+        assertEquals(listOf("http://localhost:32400/", "https://example.org:32400/"), server.addresses.map { it.url.toString() })
+        assertEquals(listOf(true, false), server.addresses.map { it.local })
+        assertEquals(server.id, linkedPlexUrl(server.id).linkedPlexId())
     }
 }

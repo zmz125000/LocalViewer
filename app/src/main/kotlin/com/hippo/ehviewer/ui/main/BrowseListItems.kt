@@ -638,6 +638,7 @@ internal fun BrowseFolderListItem(
     trailingContent: (@Composable () -> Unit)? = null,
     verticalAlignment: Alignment.Vertical,
     leadHeight: Dp = GalleryGridDefaults.listLeadWidth(),
+    captionModifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
@@ -652,7 +653,7 @@ internal fun BrowseFolderListItem(
         ) {
             leadingContent()
         }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).then(captionModifier)) {
             ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
                 headlineContent()
             }
@@ -1017,7 +1018,10 @@ fun BrowseVideoRow(
     thumbRetryKey: Any? = null,
     typeLabel: String = browseFileExtensionLabel(fileName),
     showFileName: Boolean = false,
+    onCaptionClick: (() -> Unit)? = null,
 ) {
+    val menu = if (onCaptionClick != null && overflow != null && folderSelectTap(overflow) == null) remember { mutableStateOf(false) } else null
+    val openMenu: (() -> Unit)? = menu?.let { { it.value = true } }
     val leadMod = GalleryGridDefaults.listLeadModifier(isGallery = false)
     val leadHeight = GalleryGridDefaults.listLeadHeight(isGallery = false)
     BrowseFolderListItem(
@@ -1045,14 +1049,24 @@ fun BrowseVideoRow(
         },
         trailingContent = overflow?.let { actions ->
             {
-                BrowseItemOverflowButton(actions, BrowseOverflowPlacement.ListTrailing)
+                BrowseItemOverflowButton(actions, BrowseOverflowPlacement.ListTrailing, expandedState = menu)
             }
         },
         verticalAlignment = Alignment.Top,
         leadHeight = leadHeight,
+        captionModifier = if (menu == null) {
+            Modifier
+        } else {
+            Modifier.fillMaxWidth().combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = requireNotNull(onCaptionClick),
+                onLongClick = openMenu,
+            )
+        },
         modifier = modifier
             .fillMaxWidth()
-            .folderSelectClicks(overflow, onClick, onLongClick),
+            .folderSelectClicks(overflow, onClick, openMenu ?: onLongClick),
     )
 }
 
@@ -1467,6 +1481,7 @@ fun BrowseVideoGridItem(
     overflow: BrowseOverflowActions? = null,
     folderCover: BrowseCover? = null,
     thumbRetryKey: Any? = null,
+    onCaptionClick: (() -> Unit)? = null,
     badge: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     BrowseGridCell(
@@ -1475,6 +1490,7 @@ fun BrowseVideoGridItem(
         onLongClick = onLongClick ?: onClick,
         modifier = modifier,
         overflow = overflow,
+        onCaptionClick = onCaptionClick,
         thumb = {
             BrowseVideoThumbnail(
                 thumbnailSource,
@@ -1639,13 +1655,15 @@ private fun BrowseGridCell(
     isGallery: Boolean = false,
     musicDetails: String? = null,
     onCaptionLongClick: (() -> Unit)? = null,
+    onCaptionClick: (() -> Unit)? = null,
 ) {
     if (Settings.gridCards.collectAsState().value) {
-        BrowseGridCellCard(name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails, onCaptionLongClick)
+        BrowseGridCellCard(name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails, onCaptionLongClick, onCaptionClick)
         return
     }
-    val longClick = onLongClick ?: onClick
     val tap = folderSelectTap(overflow)
+    val menu = if (overflow != null && onCaptionClick != null && tap == null) remember { mutableStateOf(false) } else null
+    val longClick = menu?.let { { it.value = true } } ?: onLongClick ?: onClick
     // Same caption metrics as Library grid (GalleryGridDefaults).
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
@@ -1680,7 +1698,18 @@ private fun BrowseGridCell(
                 .padding(horizontal = namePadH),
         ) {
             val libraryTap = LocalLibraryCaptionTap.current
-            if (overflow != null && tap == null && libraryTap != null) {
+            if (overflow != null && menu != null) {
+                BrowseItemOverflowButton(
+                    actions = overflow,
+                    placement = BrowseOverflowPlacement.GridBottomEnd,
+                    modifier = Modifier.fillMaxWidth(),
+                    triggerTapInsteadOfMenu = requireNotNull(onCaptionClick),
+                    expandedState = menu,
+                    triggerContent = { trigger ->
+                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth())
+                    },
+                )
+            } else if (overflow != null && tap == null && libraryTap != null) {
                 LibraryFileCaption(overflow, BrowseOverflowPlacement.GridBottomEnd, libraryTap, onClick) {
                     GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, it)
                 }
@@ -2614,9 +2643,11 @@ private fun BrowseGridCellCard(
     isGallery: Boolean = false,
     musicDetails: String? = null,
     onCaptionLongClick: (() -> Unit)? = null,
+    onCaptionClick: (() -> Unit)? = null,
 ) {
-    val longClick = onLongClick ?: onClick
     val tap = folderSelectTap(overflow)
+    val menu = if (overflow != null && onCaptionClick != null && tap == null) remember { mutableStateOf(false) } else null
+    val longClick = menu?.let { { it.value = true } } ?: onLongClick ?: onClick
     // Same caption metrics as Library grid (GalleryGridDefaults).
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
     val nameHeight = GalleryGridDefaults.nameHeight()
@@ -2652,6 +2683,19 @@ private fun BrowseGridCellCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val libraryTap = LocalLibraryCaptionTap.current
+                    if (overflow != null && menu != null) {
+                        BrowseItemOverflowButton(
+                            actions = overflow,
+                            placement = BrowseOverflowPlacement.GridBottomEnd,
+                            modifier = Modifier.weight(1f),
+                            triggerTapInsteadOfMenu = requireNotNull(onCaptionClick),
+                            expandedState = menu,
+                            triggerContent = { trigger ->
+                                GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Start, trigger.fillMaxWidth())
+                            },
+                        )
+                        return@Row
+                    }
                     if (overflow != null && tap == null && libraryTap != null) {
                         LibraryFileCaption(overflow, BrowseOverflowPlacement.GridBottomEnd, libraryTap, onClick) {
                             GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Start, it)
