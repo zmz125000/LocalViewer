@@ -56,8 +56,6 @@ import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.webdav.OPDS_MARKER
 import com.hippo.ehviewer.webdav.MediaServer
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Movie
 
 /**
  * Access method when adding a library / folder source:
@@ -340,11 +338,11 @@ internal fun NetworkSourceChooser(
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Plex.marker))
                 }
-                SourceAccessOption(Icons.Default.PlayCircle, stringResource(R.string.jellyfin_add)) {
+                SourceAccessOption(JellyfinSourceIcon, stringResource(R.string.jellyfin_add)) {
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Jellyfin.marker))
                 }
-                SourceAccessOption(Icons.Default.Movie, stringResource(R.string.emby_add)) {
+                SourceAccessOption(EmbySourceIcon, stringResource(R.string.emby_add)) {
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Emby.marker))
                 }

@@ -2,6 +2,8 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.PlexKind
+import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.FolderSearch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -15,9 +17,9 @@ class MediaServerTest {
     )
 
     private val episode = Json.parseToJsonElement(
-        """{"Id":"ab12","Name":"Pilot","Type":"Episode","SeriesName":"Series","SeasonId":"s2",
+        """{"Id":"ab12","Name":"Pilot","PremiereDate":"2022-03-04T00:00:00Z","Type":"Episode","SeriesName":"Series","SeasonId":"s2",
             "ParentIndexNumber":2,"IndexNumber":3,"ImageTags":{"Primary":"tag"},"RunTimeTicks":900000000,
-            "UserData":{"PlaybackPositionTicks":420000000},"MediaSources":[{"Id":"src","Container":"mkv","Size":12345,
+            "UserData":{"PlaybackPositionTicks":420000000},"MediaSources":[{"Id":"src","Path":"/library/Archive/Real.Pilot.mkv","Container":"mkv","Size":12345,
             "MediaStreams":[{"Type":"Video","Codec":"hevc","Height":1080},{"Type":"Audio","Codec":"aac"},
             {"Type":"Subtitle","IsExternal":true,"Codec":"srt","Index":2}]}]}""",
     ).jsonObject
@@ -36,6 +38,14 @@ class MediaServerTest {
             val file = catalog.list(src, "secret", PLEX_CONTINUE_WATCHING, true).single()
             assertEquals("ab12-0/S02E03 Pilot.mkv", file.fileName)
             assertEquals(PlexKind.Episode, file.plexKind)
+            assertEquals("2022-03-04", file.plexMetadata?.releaseDate)
+            val child = catalog.children(src, "secret", PLEX_CONTINUE_WATCHING).single()
+            assertTrue(FolderSearch.matchesChild(child, "real.*"))
+            assertTrue(FolderSearch.matchesChild(child, "archive/real"))
+            val hit = FolderSearch.hitFromChild(file.fileName, child, false) as BrowseEntryRemote.VideoFile
+            assertEquals(PlexKind.Episode, hit.plexKind)
+            assertEquals(file.plexMetadata, hit.plexMetadata)
+            assertEquals(file.fileName, hit.fileName)
             assertEquals("HEVC", file.plexMetadata?.videoCodec)
             assertEquals(90000L, file.plexMetadata?.durationMs)
             assertEquals(12345L, file.size)

@@ -93,6 +93,7 @@ import com.hippo.ehviewer.ui.music.isMusicHistoryItem
 import com.hippo.ehviewer.ui.music.musicDiscBadge
 import com.hippo.ehviewer.ui.screen.HistorySection
 import com.hippo.ehviewer.ui.screen.OpdsSourceIcon
+import com.hippo.ehviewer.ui.screen.PlexSourceIcon
 import okio.Path.Companion.toPath
 
 @Composable
@@ -110,7 +111,7 @@ internal fun historyIcon(
 ): ImageVector {
     when (catalog) {
         HistorySection.Opds -> return OpdsSourceIcon
-        HistorySection.Plex -> return Icons.Default.Movie
+        HistorySection.Plex -> return PlexSourceIcon
         else -> Unit
     }
     return when (kind) {
@@ -514,10 +515,11 @@ fun HistoryListItem(
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
+    catalogIcon: ImageVector? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val kind = LocalHistory.kindLabelKey(info)
-    val placeholderIcon = historyIcon(info, catalog, kind)
+    val placeholderIcon = catalogIcon ?: historyIcon(info, catalog, kind)
     val historyFileName = remember(info.uploader, info.title) { LocalHistory.fileNameOfHistory(info) }
     val typeLabel = when {
         LocalHistory.isBrowseDirectory(info) -> "Dir"
@@ -652,12 +654,13 @@ fun HistoryGridItem(
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
+    catalogIcon: ImageVector? = null,
 ) {
     if (Settings.gridCards.collectAsState().value) {
-        HistoryGridItemCard(info, onClick, onLongClick, onCaptionLongClick, showPages, showProgress, modifier, overflow, catalog)
+        HistoryGridItemCard(info, onClick, onLongClick, onCaptionLongClick, showPages, showProgress, modifier, overflow, catalog, catalogIcon)
         return
     }
-    val placeholderIcon = historyIcon(info, catalog)
+    val placeholderIcon = catalogIcon ?: historyIcon(info, catalog)
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
@@ -859,6 +862,7 @@ fun HistoryDirectoryGridItem(
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
+    catalogIcon: ImageVector? = null,
 ) {
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -877,7 +881,7 @@ fun HistoryDirectoryGridItem(
     val useThumbStyle = browseFolderThumbs && resolvedThumb != null
     val networkBadge = when (info.token) {
         SMB_BROWSE_TOKEN -> Icons.Default.Lan
-        WEBDAV_BROWSE_TOKEN -> historyIcon(info, catalog)
+        WEBDAV_BROWSE_TOKEN -> catalogIcon ?: historyIcon(info, catalog)
         else -> null
     }
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
@@ -918,6 +922,9 @@ fun HistoryDirectoryGridItem(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (catalogIcon != null) {
+                        Icon(catalogIcon, contentDescription = null, tint = Color.White, modifier = Modifier.padding(end = 4.dp).size(16.dp))
+                    }
                     Text(
                         text = info.title.orEmpty(),
                         color = Color.White,
@@ -1137,8 +1144,9 @@ private fun HistoryGridItemCard(
     modifier: Modifier = Modifier,
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
+    catalogIcon: ImageVector? = null,
 ) {
-    val placeholderIcon = historyIcon(info, catalog)
+    val placeholderIcon = catalogIcon ?: historyIcon(info, catalog)
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     val captionMaxLines = historyCaptionMaxLines(info, aspectRatio)
     val nameHeight = GalleryGridDefaults.nameHeight()
