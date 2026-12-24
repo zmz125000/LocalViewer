@@ -111,7 +111,7 @@ object WebDavGateway {
     ): List<BrowseEntryRemote> {
         if (source.isCatalog) {
             return withIOContext {
-                remoteCatalog.list(source, password, relativeDir, !useCache || (source.isPlex && relativeDir == PLEX_CONTINUE_WATCHING)).map { it.entry() }.also {
+                remoteCatalog.list(source, password, relativeDir, !useCache || (source.isMediaServer && relativeDir == PLEX_CONTINUE_WATCHING)).map { it.entry() }.also {
                     BrowseSession.putWebDavListing(source.id, relativeDir, it, sessionCurrent = true)
                 }
             }

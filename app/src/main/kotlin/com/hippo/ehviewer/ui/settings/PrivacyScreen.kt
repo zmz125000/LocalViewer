@@ -146,6 +146,11 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                         state = Settings.saveVideoHistory.asMutableState(),
                     )
                     SwitchPreference(
+                        title = stringResource(R.string.media_sync),
+                        state = Settings.syncMediaHistory.asMutableState(),
+                        enabled = Settings.saveVideoHistory.asMutableState().value,
+                    )
+                    SwitchPreference(
                         title = stringResource(id = R.string.settings_privacy_save_ebook_history),
                         state = Settings.saveEbookHistory.asMutableState(),
                     )

@@ -714,6 +714,7 @@ object Settings : DataStorePreferences(null) {
      * Master history switch. When false, nothing is written and Privacy toggle clears
      * existing rows + device search history. Nested file/gallery prefs only apply when on.
      */
+    val syncMediaHistory = boolPref("sync_media_history", false)
     val saveHistory = boolPref("save_history", true)
 
     /** Storage-specific history gates, applied in addition to master and file-type switches. */

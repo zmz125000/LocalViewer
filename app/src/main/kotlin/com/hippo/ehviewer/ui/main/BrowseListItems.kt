@@ -63,7 +63,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -1511,7 +1510,6 @@ fun BrowseVideoGridItem(
     folderCover: BrowseCover? = null,
     thumbRetryKey: Any? = null,
     onCaptionClick: (() -> Unit)? = null,
-    squareCoverCorners: Boolean = false,
     badge: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     BrowseGridCell(
@@ -1521,7 +1519,6 @@ fun BrowseVideoGridItem(
         modifier = modifier,
         overflow = overflow,
         onCaptionClick = onCaptionClick,
-        squareCoverCorners = squareCoverCorners,
         thumb = {
             BrowseVideoThumbnail(
                 thumbnailSource,
@@ -1687,12 +1684,10 @@ private fun BrowseGridCell(
     musicDetails: String? = null,
     onCaptionLongClick: (() -> Unit)? = null,
     onCaptionClick: (() -> Unit)? = null,
-    squareCoverCorners: Boolean = false,
 ) {
     if (Settings.gridCards.collectAsState().value) {
         BrowseGridCellCard(
             name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails, onCaptionLongClick, onCaptionClick,
-            squareCoverCorners = squareCoverCorners,
         )
         return
     }
@@ -1713,7 +1708,7 @@ private fun BrowseGridCell(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
-                .clip(if (squareCoverCorners) RectangleShape else captionBelowGridShape(aspectRatio))
+                .clip(captionBelowGridShape(aspectRatio))
                 .background(
                     if (highlighted) {
                         MaterialTheme.colorScheme.secondaryContainer
@@ -2679,7 +2674,6 @@ private fun BrowseGridCellCard(
     musicDetails: String? = null,
     onCaptionLongClick: (() -> Unit)? = null,
     onCaptionClick: (() -> Unit)? = null,
-    squareCoverCorners: Boolean = false,
 ) {
     val tap = folderSelectTap(overflow)
     val menu = if (overflow != null && onCaptionClick != null && tap == null) remember { mutableStateOf(false) } else null
@@ -2691,7 +2685,6 @@ private fun BrowseGridCellCard(
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
-        shape = if (squareCoverCorners) RectangleShape else CardDefaults.elevatedShape,
         onClick = tap?.toggle ?: onClick,
         onLongClick = tap?.toggle ?: longClick,
         colors = if (tap?.selected ?: highlighted) folderSelectedCardColors() else GalleryGridDefaults.cardColors(),
@@ -2701,7 +2694,7 @@ private fun BrowseGridCellCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(aspectRatio)
-                    .clip(if (squareCoverCorners) RectangleShape else ShapeDefaults.Medium),
+                    .clip(ShapeDefaults.Medium),
             ) {
                 thumb()
             }

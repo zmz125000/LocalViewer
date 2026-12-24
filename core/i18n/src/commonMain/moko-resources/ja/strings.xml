@@ -278,9 +278,12 @@
     <string name="smb_listing_error">ディレクトリの一覧取得に失敗しました: %s</string>
     <string name="webdav">WebDAV</string>
     <string name="webdav_add">WebDAV を追加</string>
-    <string name="catalog_add">OPDS / Plex を追加</string>
+    <string name="catalog_add">OPDS / Plex / Jellyfin / Emby を追加</string>
     <string name="opds_add">OPDS を追加</string>
     <string name="plex_add">Plex を追加</string>
+    <string name="jellyfin_add">Jellyfin を追加</string>
+    <string name="emby_add">Emby を追加</string>
+    <string name="media_sync">Plex、Jellyfin、Emby と視聴履歴と再生位置を同期</string>
     <string name="opds_edit">OPDS を編集</string>
     <string name="plex_edit">Plex を編集</string>
     <string name="webdav_edit">WebDAV を編集</string>
