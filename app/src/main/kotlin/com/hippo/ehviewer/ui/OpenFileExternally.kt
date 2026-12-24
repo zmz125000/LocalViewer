@@ -86,7 +86,7 @@ import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
-import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.remoteCatalog
 import java.io.File
 import java.io.IOException
@@ -148,7 +148,7 @@ object OpenFileExternally {
 
     internal suspend fun cachePlexHistoryPoster(video: InternalVideoSource.WebDav) = withIOContext {
         if (!Settings.downloadRemoteThumbs.value) return@withIOContext
-        val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isPlex } ?: return@withIOContext
+        val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isMediaServer } ?: return@withIOContext
         val poster = HistoryThumbKey.plexPosterPath(video.remotePath)
         if (WebDavCache.cachedThumbIfPresent(source.id, poster) != null) return@withIOContext
         val password = WebDavPasswordStore.get(source.id)
@@ -810,7 +810,7 @@ object OpenFileExternally {
         StreamDocumentRegistry.get(token)?.videoChapters = markers
         val subtitleTokens = ArrayList<String>()
         try {
-            val plex = source is InternalVideoSource.WebDav && davAccess?.first?.isPlex == true
+            val plex = source is InternalVideoSource.WebDav && davAccess?.first?.isMediaServer == true
             if (plex && source is InternalVideoSource.WebDav) {
                 val access = requireNotNull(davAccess)
                 try {
@@ -1498,7 +1498,7 @@ object OpenFileExternally {
                 {
                     val videoSource = InternalVideoSource.WebDav(source.id, remoteRelativeFile)
                     scheduleRecordVideoPlaybackHistory(videoSource)
-                    if (source.isPlex) historyScope.launch { cachePlexHistoryPoster(videoSource) }
+                    if (source.isMediaServer) historyScope.launch { cachePlexHistoryPoster(videoSource) }
                 }
             } else {
                 null

@@ -16,7 +16,7 @@ import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
-import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.remoteCatalog
 
 internal const val PLEX_SEASON_TAG = "video:plex-season"
@@ -45,7 +45,7 @@ internal class PlexSeason(
 
 internal suspend fun InternalVideoSource.WebDav.plexSeason(): PlexSeason = withIOContext {
     val source = requireNotNull(WebDavRepository.load(sourceId))
-    require(source.isPlex)
+    require(source.isMediaServer)
     val password = WebDavPasswordStore.get(sourceId)
     val parent = remotePath.substringBeforeLast('/', "")
     val season = remoteCatalog.list(source, password, parent, false)

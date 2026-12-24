@@ -12,6 +12,10 @@ import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.MediaServer
+import com.hippo.ehviewer.webdav.mediaServer
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Movie
 
 internal val PlexSourceIcon: ImageVector by lazy {
     ImageVector.Builder("Plex", 24.dp, 24.dp, 24f, 24f).apply {
@@ -50,6 +54,8 @@ internal val OpdsSourceIcon: ImageVector by lazy {
 }
 
 internal fun WebDavSourceEntity.sourceIcon(): ImageVector = when {
+    baseUrl.mediaServer == MediaServer.Jellyfin -> Icons.Default.PlayCircle
+    baseUrl.mediaServer == MediaServer.Emby -> Icons.Default.Movie
     isPlex -> PlexSourceIcon
     isOpds -> OpdsSourceIcon
     else -> Icons.Default.Cloud

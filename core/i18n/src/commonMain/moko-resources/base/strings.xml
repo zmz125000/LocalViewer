@@ -325,9 +325,12 @@
     <string name="webdav">WebDAV</string>
     <string name="webdav_add">Add WebDAV</string>
     <string name="network_add_source">Add network source</string>
-    <string name="catalog_add">Add OPDS / Plex</string>
+    <string name="catalog_add">Add OPDS / Plex / Jellyfin / Emby</string>
     <string name="opds_add">Add OPDS</string>
     <string name="plex_add">Add Plex</string>
+    <string name="jellyfin_add">Add Jellyfin</string>
+    <string name="emby_add">Add Emby</string>
+    <string name="media_sync">Sync viewing history and playback progress with Plex, Jellyfin and Emby</string>
     <string name="opds_edit">Edit OPDS</string>
     <string name="plex_edit">Edit Plex</string>
     <string name="webdav_edit">Edit WebDAV</string>

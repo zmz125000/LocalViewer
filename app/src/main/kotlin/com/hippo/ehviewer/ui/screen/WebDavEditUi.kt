@@ -43,6 +43,10 @@ import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.linkedPlexId
 import com.hippo.ehviewer.webdav.linkedPlexUrl
 import com.hippo.ehviewer.webdav.plexLink
+import com.hippo.ehviewer.webdav.mediaServer
+import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.webdav.finBase
+import com.hippo.ehviewer.webdav.finLogin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,6 +91,7 @@ internal fun RemoteSourceEditDialog(
 ) {
     when {
         state.baseUrl.endsWith(PLEX_MARKER) -> PlexEditDialog(state, onDismiss, onSave, onTest)
+        state.baseUrl.mediaServer != null -> FinEditDialog(state, onDismiss, onSave, onTest)
         state.baseUrl.endsWith(OPDS_MARKER) -> OpdsEditDialog(state, onDismiss, onSave, onTest)
         else -> WebDavEditDialog(state, onDismiss, onSave, onTest)
     }
@@ -450,4 +455,67 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
     }
     if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
     if (failed) Text(stringResource(R.string.plex_link_failed), color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+private fun FinEditDialog(
+    state: WebDavEditorState,
+    onDismiss: () -> Unit,
+    onSave: (WebDavEditorState, String) -> Unit,
+    onTest: (WebDavEditorState, String, SnackbarHostState) -> Unit,
+) {
+    val context = LocalContext.current
+    val server = requireNotNull(state.baseUrl.mediaServer)
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(state.displayName) }
+    var url by remember { mutableStateOf(state.baseUrl.substringBefore('#')) }
+    var user by remember { mutableStateOf(state.username) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf(false) }
+    val base = runCatching { finBase(url) }.getOrNull()
+    val error = stringResource(R.string.network_test_fail, server.name)
+    fun submit(messages: SnackbarHostState?) {
+        val root = base ?: return
+        if (busy) return
+        busy = true
+        failure = false
+        scope.launch {
+            try {
+                if (!with(context) { ensureLocalNetworkPermission() }) {
+                    failure = true
+                    return@launch
+                }
+                val address = root.toString() + server.marker
+                val (id, token) = if (address == state.baseUrl && user == state.username && password.isEmpty() && state.password.isNotBlank()) {
+                    state.pathPrefix to state.password
+                } else {
+                    finLogin(root, user.trim(), password)
+                }
+                val value = state.copy(displayName = name, baseUrl = address, pathPrefix = id, username = user.trim(), password = token)
+                if (messages == null) onSave(value, token) else onTest(value, token, messages)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failure = true
+            } finally {
+                busy = false
+            }
+        }
+    }
+    RemoteSourceForm(server.name, !busy && base != null && user.isNotBlank(), onDismiss, { submit(null) }, ::submit) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                label = { Text(stringResource(R.string.network_display_name_optional)) })
+            OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                isError = url.isNotBlank() && base == null, label = { Text("HTTPS URL") }, placeholder = { Text("https://server:8920/") })
+            OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                label = { Text(stringResource(R.string.network_username)) })
+            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                label = { Text(stringResource(R.string.network_password)) }, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (failure) Text(error, color = MaterialTheme.colorScheme.error)
+        }
+    }
 }

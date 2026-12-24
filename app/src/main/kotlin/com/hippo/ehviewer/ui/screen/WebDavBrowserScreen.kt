@@ -215,7 +215,7 @@ import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isCatalog
-import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.remoteCatalog
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -339,7 +339,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
     val contentMode = filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
-    val plexSource = source?.isPlex == true
+    val plexSource = source?.isMediaServer == true
     val plexRoot = relativeDirForMode.isEmpty()
     val movieCover by Settings.plexMovieCover.collectAsState()
     val usePlexMovieCovers = plexSource && !plexRoot && movieCover

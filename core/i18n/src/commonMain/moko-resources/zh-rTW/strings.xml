@@ -302,9 +302,12 @@
     <string name="webdav">WebDAV</string>
     <string name="webdav_add">新增 WebDAV</string>
     <string name="network_add_source">新增網路來源</string>
-    <string name="catalog_add">新增 OPDS / Plex</string>
+    <string name="catalog_add">新增 OPDS / Plex / Jellyfin / Emby</string>
     <string name="opds_add">新增 OPDS</string>
     <string name="plex_add">新增 Plex</string>
+    <string name="jellyfin_add">新增 Jellyfin</string>
+    <string name="emby_add">新增 Emby</string>
+    <string name="media_sync">與 Plex、Jellyfin 和 Emby 同步觀看紀錄和播放進度</string>
     <string name="opds_edit">編輯 OPDS</string>
     <string name="plex_edit">編輯 Plex</string>
     <string name="webdav_edit">編輯 WebDAV</string>

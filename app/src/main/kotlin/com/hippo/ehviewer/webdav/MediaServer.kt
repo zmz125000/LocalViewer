@@ -1,0 +1,193 @@
+package com.hippo.ehviewer.webdav
+
+import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.library.CatalogCaption
+import com.hippo.ehviewer.library.PlexKind
+import com.hippo.ehviewer.library.PlexMetadata
+import java.io.IOException
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import splitties.init.appCtx
+
+internal enum class MediaServer(val marker: String) {
+    Plex(PLEX_MARKER), Jellyfin("#jellyfin"), Emby("#emby"),
+}
+
+internal val String.mediaServer get() = MediaServer.entries.firstOrNull { endsWith(it.marker) }
+internal val WebDavSourceEntity.isMediaServer get() = baseUrl.mediaServer != null
+internal val WebDavSourceEntity.isFin get() = isMediaServer && !isPlex
+
+private val safeId = Regex("[a-zA-Z0-9_-]{1,128}")
+private val apiClient by lazy {
+    OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
+        .callTimeout(15, TimeUnit.SECONDS).build()
+}
+
+internal fun finBase(input: String): HttpUrl {
+    val url = input.trim().toHttpUrl()
+    require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
+    return url.newBuilder().encodedPath(url.encodedPath.trimEnd('/') + "/").build()
+}
+
+internal val WebDavSourceEntity.finRoot get() = finBase(baseUrl.substringBefore('#'))
+internal val WebDavSourceEntity.finUser get() = pathPrefix.also { require(it.matches(safeId)) }
+
+internal fun finAuthorization(token: String? = null): String {
+    val id = plexLink(appCtx).clientId
+    val client = """MediaBrowser Client="LocalViewer", Device="Android", DeviceId="$id", Version="1.0""""
+    if (token == null) return client
+    require(token.isNotBlank() && token.none { it == '"' || it == '\\' })
+    return """$client, Token="$token""""
+}
+
+internal suspend fun serverRequest(request: Request, readBody: Boolean = true) = suspendCancellableCoroutine<String> { result ->
+    val call = apiClient.newCall(request)
+    result.invokeOnCancellation { call.cancel() }
+    call.enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = result.resumeWithException(e)
+
+        override fun onResponse(call: Call, response: Response) {
+            val text = try {
+                response.use {
+                    if (!it.isSuccessful) throw IOException("Media server HTTP ${it.code}")
+                    if (!readBody) return@use ""
+                    if (it.body.source().request(8L * 1024 * 1024 + 1)) throw IOException("Media response too large")
+                    it.body.string()
+                }
+            } catch (e: Exception) {
+                result.resumeWithException(e)
+                return
+            }
+            result.resume(text)
+        }
+    })
+}
+
+internal fun finRequest(url: HttpUrl, token: String?, body: JsonObject? = null): Request {
+    require(url.isHttps)
+    return Request.Builder().url(url).header("Authorization", finAuthorization(token))
+        .header("Accept", "application/json").apply {
+            if (token != null) header("X-Emby-Token", token)
+            if (body != null) post(body.toString().toRequestBody("application/json".toMediaType()))
+        }.build()
+}
+
+private fun JsonObject.str(key: String) = get(key)?.jsonPrimitive?.contentOrNull.orEmpty()
+private fun JsonObject.num(key: String) = str(key).toLongOrNull() ?: 0L
+
+internal suspend fun finLogin(root: HttpUrl, user: String, password: String): Pair<String, String> {
+    val request = finRequest(root.resolve("Users/AuthenticateByName")!!, null, buildJsonObject {
+        put("Username", user)
+        put("Pw", password)
+    })
+    val result = Json.parseToJsonElement(serverRequest(request)).jsonObject
+    val id = result.getValue("User").jsonObject.str("Id")
+    val token = result.str("AccessToken")
+    require(id.matches(safeId) && token.isNotBlank())
+    return id to token
+}
+
+internal fun WebDavSourceEntity.finItems(parent: String, episodes: Boolean = false): HttpUrl {
+    require(parent.matches(safeId))
+    return finRoot.newBuilder().addPathSegments("Users/$finUser/Items")
+        .addQueryParameter("ParentId", parent)
+        .addQueryParameter("SortBy", if (episodes) "ParentIndexNumber,IndexNumber" else "SortName")
+        .apply {
+            if (episodes) {
+                addQueryParameter("Recursive", "true")
+                addQueryParameter("IncludeItemTypes", "Episode")
+            }
+        }.build()
+}
+
+internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: HttpUrl): Map<String, CatalogItem> {
+    val root = source.finRoot
+    require(url.resolve("/") == root.resolve("/") && url.encodedPath.startsWith(root.encodedPath))
+    val result = linkedMapOf<String, CatalogItem>()
+    var start = 0
+    do {
+        val page = url.newBuilder().addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams")
+            .addQueryParameter("EnableUserData", "true").addQueryParameter("StartIndex", start.toString())
+            .addQueryParameter("Limit", "100").build()
+        val json = Json.parseToJsonElement(serverRequest(finRequest(page, token))).jsonObject
+        val items = json["Items"]?.jsonArray ?: JsonArray(listOf(json))
+        for (item in items) result.appendFin(source, item.jsonObject)
+        start += items.size
+        if (items.isEmpty() || start >= json.num("TotalRecordCount") || json["Items"] == null) break
+        if (start >= 100_000) throw IOException("Media library too large")
+    } while (true)
+    return result
+}
+
+internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntity, item: JsonObject) {
+    val id = item.str("Id").takeIf { it.matches(safeId) } ?: return
+    val kind = when (item.str("Type")) {
+        "Series" -> PlexKind.Show
+        "Season" -> PlexKind.Season
+        "Episode" -> PlexKind.Episode
+        "Movie" -> PlexKind.Movie
+        "CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist" -> PlexKind.Collection
+        else -> if (item.str("MediaType") == "Video") PlexKind.Video else return
+    }
+    if (item.str("CollectionType") in listOf("music", "books", "photos", "livetv")) return
+    val folder = kind in listOf(PlexKind.Show, PlexKind.Season, PlexKind.Collection)
+    val media = (item["MediaSources"] as? JsonArray)?.firstOrNull() as? JsonObject
+    val streams = (media?.get("MediaStreams") as? JsonArray ?: item["MediaStreams"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    val video = streams.firstOrNull { it.str("Type") == "Video" }
+    val audio = streams.firstOrNull { it.str("Type") == "Audio" }
+    val root = source.finRoot
+    val mediaId = media?.str("Id").orEmpty().ifBlank { id }
+    val url = if (folder) source.finItems(id) else root.newBuilder().addPathSegments("Videos/$id/stream")
+        .addQueryParameter("Static", "true").addQueryParameter("MediaSourceId", mediaId).build()
+    val poster = (item["ImageTags"] as? JsonObject)?.get("Primary")?.let { root.resolve("Items/$id/Images/Primary?maxWidth=600") }
+    val episode = kind == PlexKind.Episode
+    val title = (if (episode) "S${item.str("ParentIndexNumber").padStart(2, '0')}E${item.str("IndexNumber").padStart(2, '0')} " else "") +
+        item.str("Name").replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { id }
+    val subtitle = if (episode) item.str("SeriesName") else item.str("ProductionYear")
+    val ext = if (folder) "" else "." + (media ?: item).str("Container").substringBefore(',').lowercase()
+        .takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }.orEmpty().ifBlank { "mp4" }
+    val label = if (!folder && !episode && subtitle.toIntOrNull() != null) "$title ($subtitle)" else title
+    var name = label + ext
+    if (name in this || name == PLEX_CONTINUE_WATCHING) name = "$label ($id)$ext"
+    fun date(key: String) = runCatching { Instant.parse(item.str(key)).toEpochMilli() }.getOrDefault(0L)
+    this[name] = CatalogItem(
+        name, url, folder, poster = poster, plexKind = kind, modified = date("PremiereDate"),
+        caption = if (folder) null else CatalogCaption(title, subtitle, movie = true, poster = poster != null),
+        plexKey = if (episode) item.str("SeasonId") else id, serverItemId = id, mediaSourceId = mediaId,
+        size = media?.num("Size") ?: 0L,
+        plexMetadata = PlexMetadata(
+            addedAtMs = date("DateCreated"), durationMs = item.num("RunTimeTicks") / 10000,
+            viewOffsetMs = ((item["UserData"] as? JsonObject)?.num("PlaybackPositionTicks") ?: 0L) / 10000,
+            resolution = video?.str("Height")?.takeIf { it.isNotEmpty() }?.plus("p").orEmpty(),
+            videoCodec = video?.str("Codec").orEmpty().uppercase(), audioCodec = audio?.str("Codec").orEmpty().uppercase(),
+        ),
+        plexSubtitles = streams.mapNotNull { stream ->
+            if (stream.str("Type") != "Subtitle" || stream.str("IsExternal") != "true") return@mapNotNull null
+            val index = stream.str("Index").toIntOrNull() ?: return@mapNotNull null
+            val format = stream.str("Codec").lowercase().takeIf { it in listOf("srt", "ass", "ssa", "vtt") } ?: return@mapNotNull null
+            if (!safeId.matches(mediaId)) return@mapNotNull null
+            PlexSubtitle(root.resolve("Videos/$id/$mediaId/Subtitles/$index/Stream.$format")!!, format, stream.str("Language"), stream.str("DisplayTitle"))
+        },
+    )
+}

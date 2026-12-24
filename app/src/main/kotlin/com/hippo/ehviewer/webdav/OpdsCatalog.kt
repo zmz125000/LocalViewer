@@ -44,11 +44,13 @@ internal data class CatalogItem(
     val plexKey: String = "",
     val plexMetadata: PlexMetadata? = null,
     val plexRatingKey: Long? = null,
+    val serverItemId: String? = null,
+    val mediaSourceId: String? = null,
     val plexPartIndex: Int = 0,
     val fileName: String = name,
     val plexSubtitles: List<PlexSubtitle>? = null,
 ) {
-    val plexPartKey: String? get() = plexRatingKey?.let { "$it-$plexPartIndex" }
+    val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-$plexPartIndex" }
 
     fun pages() = List(count) { "${(it + 1).toString().padStart(6, '0')}.$extension" }
     fun page(name: String): String {
@@ -191,12 +193,14 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         val episodesKey = config to (dir + Char.MIN_VALUE)
         val key = if (allEpisodesUrl == null) config to dir else episodesKey
         if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
-        val metadataId = if (source.isPlex) plexMetadataId(dir) else null
+        val metadataId = if (source.isMediaServer) metadataId(source, dir) else null
         val url = allEpisodesUrl ?: if (dir.isEmpty()) {
-            val base = if (source.isPlex) plexCatalogOrigin else source.opdsBaseUrl.toHttpUrl()
-            if (source.isPlex) base.newBuilder().addPathSegments("library/sections").build() else base
+            val base = if (source.isMediaServer) plexCatalogOrigin else source.opdsBaseUrl.toHttpUrl()
+            if (source.isFin) source.finRoot.resolve("Users/${source.finUser}/Views")!!
+            else if (source.isMediaServer) base.newBuilder().addPathSegments("library/sections").build() else base
         } else if (metadataId != null) {
-            plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$metadataId").build()
+            if (source.isFin) source.finRoot.resolve("Users/${source.finUser}/Items/$metadataId")!!
+            else plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$metadataId").build()
         } else {
             val parent = item(source, password, dir)
             require(parent.folder && parent.count == 0)
@@ -214,19 +218,21 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         }
     }
 
-    private fun plexMetadataId(dir: String): Long? {
+    private fun metadataId(source: WebDavSourceEntity, dir: String): String? {
         if (!dir.startsWith("$PLEX_CONTINUE_WATCHING/")) return null
         val key = dir.substringAfter('/')
-        if (key.substringAfter('-', "").toIntOrNull()?.let { it >= 0 } != true) return null
-        return key.substringBefore('-').toLongOrNull()?.takeIf { it > 0 }
+        if (key.substringAfterLast('-', "").toIntOrNull()?.let { it >= 0 } != true) return null
+        val id = key.substringBeforeLast('-')
+        return id.takeIf { if (source.isFin) it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) else (it.toLongOrNull() ?: 0) > 0 }
     }
 
-    private suspend fun item(source: WebDavSourceEntity, password: String, path: String): CatalogItem {
-        if (source.isPlex && path == PLEX_CONTINUE_WATCHING) {
-            return CatalogItem(path, plexContinueWatchingUrl, folder = true, plexKind = PlexKind.Video)
+    internal suspend fun item(source: WebDavSourceEntity, password: String, path: String): CatalogItem {
+        if (source.isMediaServer && path == PLEX_CONTINUE_WATCHING) {
+            val url = if (source.isFin) source.finRoot.resolve("Users/${source.finUser}/Items/Resume?MediaTypes=Video")!! else plexContinueWatchingUrl
+            return CatalogItem(path, url, folder = true, plexKind = PlexKind.Video)
         }
         val dir = path.substringBeforeLast('/', "")
-        if (source.isPlex && plexMetadataId(dir) != null) {
+        if (source.isMediaServer && metadataId(source, dir) != null) {
             // A history row must still open after its video leaves the hub.
             val key = dir.substringAfterLast('/')
             val cached = synchronized(cache) {
@@ -250,16 +256,16 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         val dir = path.substringBeforeLast('/', "")
         if (dir.isNotEmpty()) {
             val name = path.substringAfterLast('/')
-            if (source.isPlex && name.startsWith(PLEX_SUBTITLE_PREFIX)) {
+            if (source.isMediaServer && name.startsWith(PLEX_SUBTITLE_PREFIX)) {
                 val index = name.removePrefix(PLEX_SUBTITLE_PREFIX).toIntOrNull()
                     ?: throw IOException("Invalid Plex subtitle")
                 return plexSubtitles(source, password, dir).getOrNull(index)?.url?.toString()
                     ?: throw IOException("Missing Plex subtitle")
             }
-            if (source.isPlex && path.substringAfterLast('/') == POSTER) {
+            if (source.isMediaServer && path.substringAfterLast('/') == POSTER) {
                 return requireNotNull(item(source, password, dir).poster).toString()
             }
-            if (!source.isPlex) {
+            if (!source.isMediaServer) {
                 val parent = item(source, password, dir)
                 if (name == OPDS_COVER) return requireNotNull(parent.poster).toString()
                 if (parent.count > 0) return parent.page(name)
@@ -271,13 +277,13 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
     }
 
     suspend fun plexResumePosition(source: WebDavSourceEntity, password: String, path: String): Int {
-        if (!source.isPlex || !path.startsWith("$PLEX_CONTINUE_WATCHING/")) return 0
+        if (!source.isMediaServer || !path.startsWith("$PLEX_CONTINUE_WATCHING/")) return 0
         return item(source, password, path).plexMetadata?.viewOffsetMs?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt() ?: 0
     }
 
     suspend fun list(source: WebDavSourceEntity, password: String, dir: String, refresh: Boolean): List<CatalogItem> {
-        if (source.isPlex) {
-            val metadataId = plexMetadataId(dir)
+        if (source.isMediaServer) {
+            val metadataId = metadataId(source, dir)
             val items = feed(source, password, dir, refresh).values
             return when {
                 dir.isEmpty() -> listOf(item(source, password, PLEX_CONTINUE_WATCHING)) + items
@@ -298,13 +304,14 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
 
     /** The series feed and its episode feed share the server's season IDs. */
     suspend fun seriesEpisodes(source: WebDavSourceEntity, password: String, dir: String): List<BrowseEntryRemote.VideoFile>? {
-        if (!source.isPlex || dir.isEmpty()) return null
+        if (!source.isMediaServer || dir.isEmpty()) return null
         val series = item(source, password, dir).takeIf { it.plexKind == PlexKind.Show } ?: return null
-        val showId = series.plexKey.toLongOrNull() ?: return null
+        val showId = series.plexKey
+        if (!source.isFin && showId.toLongOrNull() == null) return null
         val seasons = feed(source, password, dir).values
             .filter { it.plexKind == PlexKind.Season && it.plexKey.isNotEmpty() }
             .associateBy { it.plexKey }
-        val url = plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$showId/allLeaves").build()
+        val url = if (source.isFin) source.finItems(showId, episodes = true) else plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$showId/allLeaves").build()
         val episodes = feed(source, password, dir, allEpisodesUrl = url).values
             .filter { it.plexKind == PlexKind.Episode }
             .groupBy { it.plexKey }

@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.hippo.ehviewer.webdav.mediaServer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1710,7 +1711,7 @@ private fun favoriteMetaLine(fav: FavoriteBrowseSource): String {
     val typeLabel = when (fav) {
         is FavoriteBrowseSource.Local -> "Dir"
         is FavoriteBrowseSource.Smb -> "SMB"
-        is FavoriteBrowseSource.WebDav -> if (fav.source.baseUrl.endsWith(com.hippo.ehviewer.webdav.PLEX_MARKER)) webDavSubtitle(fav.source) else "WebDAV"
+        is FavoriteBrowseSource.WebDav -> if (fav.source.baseUrl.mediaServer != null) webDavSubtitle(fav.source) else "WebDAV"
         is FavoriteBrowseSource.LocalFolder,
         is FavoriteBrowseSource.SmbFolder,
         is FavoriteBrowseSource.WebDavFolder,

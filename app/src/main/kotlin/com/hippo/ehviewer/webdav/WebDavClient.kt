@@ -780,7 +780,7 @@ object WebDavClient {
                 return block()
             }
             if (!isRetryableTransport(e)) throw e
-            if (source.isPlex) {
+            if (source.isMediaServer) {
                 // The send plugin already retries connection failures. Retry interrupted bodies
                 // without resetting an unrelated WebDAV client.
                 return block()
@@ -841,7 +841,7 @@ object WebDavClient {
         var s = normalizeOpdsScheme(raw.trim())
         if (s.isEmpty()) return s
         if (!s.contains("://")) s = "https://$s"
-        if (s.endsWith(OPDS_MARKER) || s.endsWith(PLEX_MARKER)) return s
+        if (s.endsWith(OPDS_MARKER) || s.mediaServer != null) return s
         if (!s.endsWith('/')) s += "/"
         return s
     }
@@ -917,13 +917,19 @@ object WebDavClient {
 
     // Never replay the Plex token across a redirect.
     private fun readClient(source: WebDavSourceEntity, sticky: Boolean = false) = when {
-        source.isPlex -> linkedPlexHttp
+        source.isMediaServer -> linkedPlexHttp
         source.isOpds -> noRedirectHttp(sticky)
         else -> http(sticky)
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.readCredentials(source: WebDavSourceEntity, password: String) {
-        if (source.isPlex) {
+        if (source.isFin) {
+            val target = url.buildString().toHttpUrl()
+            val base = source.finRoot
+            require(target.resolve("/") == base.resolve("/") && target.encodedPath.startsWith(base.encodedPath))
+            header("Authorization", finAuthorization(password))
+            header("X-Emby-Token", password)
+        } else if (source.isPlex) {
             val serverId = source.baseUrl.linkedPlexId() ?: error("Link this Plex source again")
             attributes.put(plexRequest, serverId to password)
             header("X-Plex-Product", "LocalViewer")
@@ -937,8 +943,19 @@ object WebDavClient {
 
     private suspend fun readUrl(source: WebDavSourceEntity, password: String, path: String): Url = if (source.isCatalog) Url(remoteCatalog.readUrl(source, password, path)) else absoluteUrl(source, path)
 
+    internal suspend fun reportPlex(source: WebDavSourceEntity, token: String, url: HttpUrl) {
+        require(source.isPlex)
+        linkedPlexHttp.prepareGet(url.toString()) {
+            timeout { requestTimeoutMillis = 8000 }
+            readCredentials(source, token)
+        }.execute { response ->
+            if (response.status.value !in 200..299) throw IOException("Plex timeline HTTP ${response.status.value}")
+        }
+    }
+
     internal suspend fun fetchCatalog(source: WebDavSourceEntity, password: String, url: okhttp3.HttpUrl): Map<String, CatalogItem> {
         require(url.username.isEmpty() && url.password.isEmpty())
+        if (source.isFin) return fetchFin(source, password, url)
         if (!source.isPlex) {
             val (resolved, bytes) = catalogPage(source, password, url, 0)
             return parseOpds(resolved, bytes)

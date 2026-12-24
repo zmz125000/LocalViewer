@@ -13,7 +13,7 @@ import org.w3c.dom.Element
 
 internal const val PLEX_MARKER = "#plex"
 internal val WebDavSourceEntity.isPlex get() = baseUrl.endsWith(PLEX_MARKER)
-internal val WebDavSourceEntity.isCatalog get() = isOpds || isPlex
+internal val WebDavSourceEntity.isCatalog get() = isOpds || isMediaServer
 internal val plexCatalogOrigin = "https://plex.tv/".toHttpUrl()
 
 internal fun linkedPlexUrl(serverId: String): String = plexCatalogOrigin.newBuilder().addPathSegment("devices").addPathSegment(serverId).build().toString() + PLEX_MARKER
