@@ -123,7 +123,8 @@ VIDEO(jint, receive)(JNIEnv *env, jclass, jlong handle, jlongArray info) {
   if (result == AVERROR_EOF) return 2;
   if (result < 0) return result;
   jlong values[] = {v.presentationTime(), v.frame->width, v.frame->height,
-                    v.frame->interlaced_frame ? (v.frame->top_field_first ? 1 : 2) : 0};
+                    (v.frame->flags & AV_FRAME_FLAG_INTERLACED)
+                        ? ((v.frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST) ? 1 : 2) : 0};
   env->SetLongArrayRegion(info, 0, 4, values);
   return 1;
 }

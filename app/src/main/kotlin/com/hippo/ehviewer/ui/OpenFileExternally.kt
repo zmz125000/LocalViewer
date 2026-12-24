@@ -811,7 +811,7 @@ object OpenFileExternally {
         val subtitleTokens = ArrayList<String>()
         try {
             val plex = source is InternalVideoSource.WebDav && davAccess?.first?.isMediaServer == true
-            if (plex && source is InternalVideoSource.WebDav) {
+            if (plex) {
                 val access = requireNotNull(davAccess)
                 try {
                     val subtitles = remoteCatalog.plexSubtitles(access.first, access.second, source.remotePath)

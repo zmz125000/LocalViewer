@@ -971,7 +971,11 @@ object WebDavClient {
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.readCredentials(source: WebDavSourceEntity, password: String) {
-        if (source.isFin) {
+        if (source.isNavidrome) {
+            val target = url.buildString().toHttpUrl()
+            requireNavidromeEndpoint(source.finRoot, target)
+            navidromeAuth(source.username, password).forEach { (key, value) -> url.parameters.append(key, value) }
+        } else if (source.isFin) {
             val target = url.buildString().toHttpUrl()
             val base = source.finRoot
             require(target.resolve("/") == base.resolve("/") && target.encodedPath.startsWith(base.encodedPath))
@@ -1003,6 +1007,7 @@ object WebDavClient {
 
     internal suspend fun fetchCatalog(source: WebDavSourceEntity, password: String, url: okhttp3.HttpUrl): Map<String, CatalogItem> {
         require(url.username.isEmpty() && url.password.isEmpty())
+        if (source.isNavidrome) return fetchNavidrome(source, password, url)
         if (source.isFin) return fetchFin(source, password, url)
         if (!source.isPlex) {
             val (resolved, bytes) = catalogPage(source, password, url, 0)
@@ -1032,18 +1037,17 @@ object WebDavClient {
         resolved to bytes
     }
 
-    private suspend fun io.ktor.client.statement.HttpResponse.limitedBody(limit: Int): ByteArray =
-        bodyAsChannel().toInputStream().use { input ->
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(16384)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (out.size() + n > limit) throw IOException("Response too large")
-                out.write(buffer, 0, n)
-            }
-            out.toByteArray()
+    private suspend fun io.ktor.client.statement.HttpResponse.limitedBody(limit: Int): ByteArray = bodyAsChannel().toInputStream().use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16384)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (out.size() + n > limit) throw IOException("Response too large")
+            out.write(buffer, 0, n)
         }
+        out.toByteArray()
+    }
 
     suspend fun testConnection(source: WebDavSourceEntity, password: String): Result<Unit> = withIOContext {
         runCatching {

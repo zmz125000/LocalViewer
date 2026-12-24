@@ -48,7 +48,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import com.hippo.ehviewer.webdav.mediaServer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -119,6 +118,7 @@ import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isOpds
+import com.hippo.ehviewer.webdav.mediaServer
 import com.hippo.ehviewer.webdav.opdsBaseUrl
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -163,7 +163,11 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     val webDavSources by rememberInVM {
         mutableStateOf(emptyList<WebDavSourceEntity>()).also { state ->
             viewModelScope.launch {
-                WebDavRepository.sourcesFlow().collect { state.value = it }
+                WebDavRepository.sourcesFlow().collect { sources ->
+                    state.value = sources.sortedBy { source ->
+                        if (source.isOpds) Int.MAX_VALUE else source.baseUrl.mediaServer?.ordinal ?: -1
+                    }
+                }
             }
         }
     }
