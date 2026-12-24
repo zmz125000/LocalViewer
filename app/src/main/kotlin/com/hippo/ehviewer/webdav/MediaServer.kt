@@ -128,10 +128,15 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
     val root = source.finRoot
     require(url.resolve("/") == root.resolve("/") && url.encodedPath.startsWith(root.encodedPath))
     val result = linkedMapOf<String, CatalogItem>()
+    val membership = url.queryParameter("IncludeItemTypes") in listOf("BoxSet", "Series")
     var start = 0
     do {
-        val page = url.newBuilder().addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path")
-            .addQueryParameter("EnableUserData", "true").addQueryParameter("StartIndex", start.toString())
+        val page = url.newBuilder()
+            .apply {
+                if (membership) addQueryParameter("EnableImages", "false")
+                else addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path")
+            }
+            .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
             .addQueryParameter("Limit", "100").build()
         val json = Json.parseToJsonElement(serverRequest(finRequest(root, page, token))).jsonObject
         val items = json["Items"]?.jsonArray ?: JsonArray(listOf(json))
@@ -175,7 +180,8 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     if (name in this || name == PLEX_CONTINUE_WATCHING) name = "$label ($id)$ext"
     fun date(key: String) = runCatching { Instant.parse(item.str(key)).toEpochMilli() }.getOrDefault(0L)
     this[name] = CatalogItem(
-        name, url, folder, poster = poster, plexKind = kind, modified = date("PremiereDate"),
+        name, url, folder, poster = poster,
+        boxSet = item.str("Type") == "BoxSet", tvLibrary = item.str("CollectionType") == "tvshows", plexKind = kind, modified = date("PremiereDate"),
         caption = if (folder) null else CatalogCaption(title, subtitle, movie = true, poster = poster != null),
         plexKey = if (episode) item.str("SeasonId") else id, serverItemId = id, mediaSourceId = mediaId,
         size = media?.num("Size") ?: 0L,

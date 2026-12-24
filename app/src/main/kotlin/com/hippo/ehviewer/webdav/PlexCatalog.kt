@@ -113,6 +113,10 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             poster = resolve(dir.getAttribute("thumb")),
             modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
             plexMetadata = dir.plexMetadata(),
+            collectionTags = dir.children("Collection").mapNotNull { tag ->
+                val name = tag.getAttribute("tag").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                name to tag.getAttribute("id").ifBlank { tag.getAttribute("filter").substringAfter("collection=", "") }
+            }.toMap(),
             plexKey = dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') },
         )
     }

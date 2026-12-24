@@ -96,6 +96,7 @@ import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.RemoteArchiveOpen
@@ -210,6 +211,7 @@ import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.OPDS_COVER
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
+import com.hippo.ehviewer.webdav.SeriesCollection
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -259,6 +261,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     // Deepest folder of the current descent. Each enter, including a sibling, replaces it.
     var deepestDepth by remember(sourceId, shortcutEpoch, explorerWindowId) {
         mutableIntStateOf(segments.size)
+    }
+
+    var collectionTrail by remember(sourceId, shortcutEpoch, explorerWindowId) {
+        mutableStateOf(emptyList<Pair<List<String>, List<String>>>())
     }
 
     /**
@@ -478,6 +484,19 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             loadingPlexEpisodes = false
         }
     }
+    var seriesCollections by remember(folderId) { mutableStateOf(emptyList<SeriesCollection>()) }
+    LaunchedEffect(source, folderId, listedDir, loading, refreshing, plexSeries, refreshToken) {
+        val src = source ?: return@LaunchedEffect
+        if (!plexSeries || listedDir != relativeDir || loading || refreshing) return@LaunchedEffect
+        seriesCollections = try {
+            withIOContext { remoteCatalog.seriesCollections(src, WebDavPasswordStore.get(src.id), relativeDir) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logcat(error)
+            emptyList()
+        }
+    }
     val showingPlexEpisodes = plexEpisodesView && plexSeries && plexEpisodes != null
     val activePlexFilter = when {
         plexEpisodesView && !plexSeries && plexKinds?.contains(PlexKind.Show) == true -> PlexKind.Show
@@ -604,7 +623,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             }.mapNotNull { entry ->
                 if (result.effectiveMode == BrowseContentMode.Music && entry is BrowseEntryRemote.RegularFile && !scannedDiscs.allowMusic(entry)) return@mapNotNull null
                 val origin = (entry as? BrowseEntryRemote.RegularFile)?.promotedMusic ?: return@mapNotNull entry
-                if (!com.hippo.ehviewer.library.BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)) {
+                if (!BrowseManualHidePersist.isHiddenUnderFolder(folderId, "${origin.folder}/${entry.name}", manualHiddenKeys)) {
                     entry
                 } else if (showHiddenFiles) {
                     entry.copy(manualHidden = true)
@@ -1122,6 +1141,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
+    fun switchSeries(target: List<String>) {
+        updateSegments(target)
+        if (!applyCachedListing(target.joinToString("/"))) {
+            entries = emptyList()
+            listedDir = null
+            loading = true
+        }
+    }
+
     fun goUp() {
         // Exit photo-grid: parent listing, leave browser (alwaysExitToDir off from
         // History/Library), or clear virtual layer only.
@@ -1144,6 +1172,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     return
                 }
             }
+        }
+        val previousSeries = collectionTrail.lastOrNull()
+        if (previousSeries != null && previousSeries.second == segments) {
+            collectionTrail = collectionTrail.dropLast(1)
+            switchSeries(previousSeries.first)
+            return
         }
         // Dir pin from History/Library/Fav with alwaysExitToDir off: leave immediately.
         if (BrowseSession.webDavExitToOrigin(sourceId) && searchReturnRel == null) {
@@ -1254,7 +1288,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             folderSelect.exitSelectMode()
             return
         }
-        if (hideBackToFab) jumpBackToOrigin() else goUp()
+        if (hideBackToFab && collectionTrail.isEmpty()) jumpBackToOrigin() else goUp()
     }
 
     BackHandler(enabled = searchReturnRel != null || search.active || segments.isNotEmpty() || photoGrid) {
@@ -3406,6 +3440,43 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val discDirs = remember(visibleEntries, discs.isEmpty()) {
                             if (discs.isEmpty()) emptyMap() else visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>().associateBy { it.relativeName }
                         }
+                        fun LazyGridScope.collectionSections(grid: Boolean) {
+                            if (!plexSeries || folderSelect.selecting || seriesCollections.isEmpty()) return
+                            seriesCollections.forEachIndexed { index, group ->
+                                val shows = group.shows.filterNot {
+                                    BrowseManualHidePersist.isHiddenUnderFolder(
+                                        BrowseFolderId.webDav(sourceId, ""), it.path, manualHiddenKeys,
+                                    ) || (!showHiddenFiles && BrowseManualHidePersist.hasDotHiddenSegment(it.path))
+                                }
+                                if (shows.isEmpty()) return@forEachIndexed
+                                item(key = "collection-header-$index", span = { GridItemSpan(maxLineSpan) }) {
+                                    BrowseSectionHeader("${stringResource(R.string.plex_collections)} · ${group.name}")
+                                }
+                                items(shows, key = { "collection-$index-${it.path}" }) { link ->
+                                    val show = link.entry
+                                    val path = link.path
+                                    val cover = show.coverFileName?.let { BrowseCover.WebDav(sourceId, WebDavGateway.joinRelative(path, it)) }
+                                    val open = {
+                                        val target = path.split('/')
+                                        collectionTrail = collectionTrail + (segments to target)
+                                        switchSeries(target)
+                                    }
+                                    if (grid) {
+                                        BrowseDirectoryGridItem(
+                                            show.name, open, cover = cover, showFolderThumb = browseFolderThumbs,
+                                            allowRemoteFetch = allowRemoteThumbs, thumbRetryKey = refreshToken,
+                                        )
+                                    } else {
+                                        BrowseDirectoryRow(
+                                            show.name, open, cover = cover, showFolderThumb = browseFolderThumbs,
+                                            allowRemoteFetch = allowRemoteThumbs, thumbRetryKey = refreshToken,
+                                            typeLabel = stringResource(R.string.plex_shows), plexMetadata = show.plexMetadata,
+                                            lastModifiedMs = show.lastModifiedMs,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
                             grid = grid,
                             music = music,
@@ -3554,6 +3625,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 searchSection(grid = true)
                                 recentSection(grid = true)
                                 val followsGrid = contentSections(grid = true)
+                                collectionSections(grid = true)
                                 if (visibleFiles.isNotEmpty()) {
                                     item(
                                         key = "hdr-files",
@@ -3606,6 +3678,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     searchSection(grid = false)
                                     recentSection(grid = false)
                                     contentSections(grid = false)
+                                    collectionSections(grid = false)
                                     if (visibleFiles.isNotEmpty()) {
                                         item(
                                             key = "hdr-files",

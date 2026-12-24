@@ -49,6 +49,9 @@ internal data class CatalogItem(
     val plexPartIndex: Int = 0,
     val fileName: String = name,
     val plexSubtitles: List<PlexSubtitle>? = null,
+    val collectionTags: Map<String, String> = emptyMap(),
+    val boxSet: Boolean = false,
+    val tvLibrary: Boolean = false,
 ) {
     val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-$plexPartIndex" }
 
@@ -174,10 +177,12 @@ internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
 internal val remoteCatalog = OpdsCatalog { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
 internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, String, HttpUrl) -> Map<String, CatalogItem>) {
+    private val collections = SeriesCollections(fetch)
     private val locks = Array(16) { Mutex() }
     private val cache = LinkedHashMap<Pair<String, String>, Map<String, CatalogItem>>(32, 0.75f, true)
 
     fun invalidate(source: WebDavSourceEntity) {
+        collections.invalidate(source)
         synchronized(cache) { cache.keys.removeAll { it.first.startsWith("${source.id}|") } }
     }
 
@@ -209,6 +214,9 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         return locks[key.hashCode() and 15].withLock {
             if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
             val result = fetch(source, password, url)
+            if (refresh && source.isFin && result.values.any { it.plexKind == PlexKind.Season }) {
+                collections.invalidate(source)
+            }
             synchronized(cache) {
                 cache[key] = result
                 if (refresh && allEpisodesUrl == null) cache.remove(episodesKey)
@@ -300,6 +308,28 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
             if (parent.count > 0) return parent.pages().map { CatalogItem(it, parent.url, false) }
         }
         return feed(source, password, dir, refresh).values.toList()
+    }
+
+    suspend fun seriesCollections(source: WebDavSourceEntity, password: String, dir: String): List<SeriesCollection> {
+        if (!source.isMediaServer || dir.isEmpty()) return emptyList()
+        val parent = dir.substringBeforeLast('/', "")
+        val siblings = feed(source, password, parent)
+        val current = siblings[dir.substringAfterLast('/')] ?: return emptyList()
+        if (current.plexKind != PlexKind.Show || current.plexKey.isBlank()) return emptyList()
+        val section = if (source.isPlex && parent.isNotEmpty()) item(source, password, parent).url.takeIf { it.encodedPath.endsWith("/all") } else null
+        return collections.related(source, password, current, siblings.values, section, parent) { missing ->
+            val found = mutableMapOf<String, SeriesLink>()
+            for (library in feed(source, password, "").values) {
+                if (!library.tvLibrary || library.name == parent) continue
+                for (show in feed(source, password, library.name).values) {
+                    if (show.plexKind == PlexKind.Show && show.plexKey in missing) {
+                        found[show.plexKey] = SeriesLink(library.name, show.entry() as BrowseEntryRemote.Directory)
+                    }
+                }
+                if (found.size == missing.size) break
+            }
+            found
+        }
     }
 
     /** The series feed and its episode feed share the server's season IDs. */
