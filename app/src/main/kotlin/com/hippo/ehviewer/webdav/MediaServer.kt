@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
+import com.hippo.ehviewer.library.mediaFilePath
 import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -129,7 +130,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
     val result = linkedMapOf<String, CatalogItem>()
     var start = 0
     do {
-        val page = url.newBuilder().addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams")
+        val page = url.newBuilder().addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path")
             .addQueryParameter("EnableUserData", "true").addQueryParameter("StartIndex", start.toString())
             .addQueryParameter("Limit", "100").build()
         val json = Json.parseToJsonElement(serverRequest(finRequest(root, page, token))).jsonObject
@@ -179,6 +180,8 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         plexKey = if (episode) item.str("SeasonId") else id, serverItemId = id, mediaSourceId = mediaId,
         size = media?.num("Size") ?: 0L,
         plexMetadata = PlexMetadata(
+            serverPath = media?.str("Path").orEmpty().mediaFilePath().ifBlank { item.str("Path").mediaFilePath() },
+            releaseDate = item.str("PremiereDate").substringBefore('T').ifBlank { item.str("ProductionYear") },
             addedAtMs = date("DateCreated"), durationMs = item.num("RunTimeTicks") / 10000,
             viewOffsetMs = ((item["UserData"] as? JsonObject)?.num("PlaybackPositionTicks") ?: 0L) / 10000,
             resolution = video?.str("Height")?.takeIf { it.isNotEmpty() }?.plus("p").orEmpty(),

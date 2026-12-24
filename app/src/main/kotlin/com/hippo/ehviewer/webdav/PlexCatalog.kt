@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
+import com.hippo.ehviewer.library.mediaFilePath
 import java.time.LocalDate
 import java.time.ZoneId
 import okhttp3.HttpUrl
@@ -34,6 +35,8 @@ internal val plexContinueWatchingUrl = plexCatalogOrigin.newBuilder().addPathSeg
 private fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
     val resolution = media?.getAttribute("videoResolution").orEmpty()
     return PlexMetadata(
+        serverPath = part?.getAttribute("file").orEmpty().mediaFilePath(),
+        releaseDate = getAttribute("originallyAvailableAt").ifBlank { getAttribute("year") },
         addedAtMs = getAttribute("addedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
         durationMs = part?.getAttribute("duration")?.toLongOrNull()
             ?: getAttribute("duration").toLongOrNull() ?: media?.getAttribute("duration")?.toLongOrNull() ?: 0L,

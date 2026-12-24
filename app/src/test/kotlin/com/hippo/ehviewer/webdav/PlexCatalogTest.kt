@@ -72,7 +72,7 @@ class PlexCatalogTest {
         val video = """
             <Video type="movie" title="Movie" ratingKey="42" addedAt="1730000000" viewOffset="23456" thumb="/poster">
                 <Media container="mkv" videoResolution="1080" videoCodec="h264" audioCodec="aac">
-                    <Part key="/library/parts/1/file.mkv" size="321" duration="123456"/>
+                    <Part file="D:\Movies\Actual.mkv" key="/library/parts/1/file.mkv" size="321" duration="123456"/>
                 </Media>
             </Video>
         """.trimIndent()
@@ -93,6 +93,7 @@ class PlexCatalogTest {
         assertEquals("42-0/Movie.mkv", entry.fileName)
         val metadata = requireNotNull(entry.plexMetadata)
         assertEquals(1730000000000L, metadata.addedAtMs)
+        assertEquals("Actual.mkv", metadata.serverFileName)
         assertEquals(123456L, metadata.durationMs)
         assertEquals("1080p", metadata.resolution)
         assertEquals("H264", metadata.videoCodec)
