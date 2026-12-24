@@ -22,6 +22,7 @@ import com.hippo.ehviewer.library.ZipMemberTooLargeException
 import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.naturalCompare
 import io.ktor.client.HttpClient
+import io.ktor.client.call.HttpClientCall
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -75,6 +76,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Protocol
 import org.xmlpull.v1.XmlPullParser
@@ -101,12 +103,54 @@ object WebDavClient {
     private val connections = WebDavConnectionState()
     val connectedSources = connections.sources
     private val connectionSource = AttributeKey<String>("WebDavConnectionSource")
+    private val plexRequest = AttributeKey<Pair<String, String>>("LinkedPlex")
+    private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false) }
+
     private val connectionSignal = createClientPlugin("WebDavConnectionSignal") {
         on(Send) { request ->
             val key = request.attributes.getOrNull(connectionSource)
             val signal = key?.let(connections::begin)
             try {
-                proceed(request).also { call ->
+                val plex = request.attributes.getOrNull(plexRequest)
+                val call = if (plex == null) {
+                    proceed(request)
+                } else {
+                    val path = request.url.buildString().toHttpUrl()
+                    require(path.scheme == plexCatalogOrigin.scheme && path.host == plexCatalogOrigin.host && path.port == plexCatalogOrigin.port)
+                    suspend fun send(): HttpClientCall {
+                        val route = PlexRoutes.resolve(plex.first, plex.second, playbackRoute.get(), ::probePlexRoute)
+                        val target = route.url.newBuilder()
+                            .encodedPath(route.url.encodedPath.trimEnd('/') + path.encodedPath)
+                            .encodedQuery(path.encodedQuery)
+                            .build()
+                        request.url.takeFrom(target.toString())
+                        request.headers["X-Plex-Token"] = route.token
+                        request.headers["X-Plex-Client-Identifier"] = route.clientId
+                        return try {
+                            proceed(request).also {
+                                if (it.response.status == HttpStatusCode.Unauthorized) PlexRoutes.invalidate(route)
+                            }
+                        } catch (error: Throwable) {
+                            if (isRetryableTransport(error)) PlexRoutes.invalidate(route)
+                            throw error
+                        }
+                    }
+                    // Resolve again if the server moved or refused a previously issued token.
+                    val first = try {
+                        send()
+                    } catch (error: Throwable) {
+                        coroutineContext.ensureActive()
+                        if (!isRetryableTransport(error)) throw error
+                        null
+                    }
+                    if (first == null || first.response.status == HttpStatusCode.Unauthorized) {
+                        first?.response?.bodyAsChannel()?.cancel(null)
+                        send()
+                    } else {
+                        first
+                    }
+                }
+                call.also {
                     signal?.let { connections.response(it, call.response.status.value) }
                 }
             } catch (error: Throwable) {
@@ -919,14 +963,34 @@ object WebDavClient {
         return "Basic $token"
     }
 
+    private suspend fun probePlexRoute(route: PlexRoutes.Route): Boolean {
+        val url = route.url.newBuilder().addPathSegment("identity").build()
+        return linkedPlexHttp.prepareGet(url.toString()) {
+            timeout {
+                connectTimeoutMillis = 1800
+                requestTimeoutMillis = 2500
+                socketTimeoutMillis = 1800
+            }
+            header(HttpHeaders.Accept, "application/xml")
+            header("X-Plex-Client-Identifier", route.clientId)
+        }.execute {
+            if (it.status != HttpStatusCode.OK) return@execute false
+            val identity = runCatching { catalogXml(it.bodyAsText()) }.getOrNull()
+            identity?.getAttribute("machineIdentifier") == route.serverId
+        }
+    }
+
     // Never replay the Plex token across a redirect.
-    private fun readClient(source: WebDavSourceEntity, sticky: Boolean = false) = if (source.isPlex) mutationHttp() else http(sticky)
+    private fun readClient(source: WebDavSourceEntity, sticky: Boolean = false) = when {
+        source.isPlex -> linkedPlexHttp
+        else -> http(sticky)
+    }
 
     private fun io.ktor.client.request.HttpRequestBuilder.readCredentials(source: WebDavSourceEntity, password: String) {
         if (source.isPlex) {
-            if (password.isNotBlank()) header("X-Plex-Token", password)
+            val serverId = source.baseUrl.linkedPlexId() ?: error("Link this Plex source again")
+            attributes.put(plexRequest, serverId to password)
             header("X-Plex-Product", "LocalViewer")
-            header("X-Plex-Client-Identifier", "LocalViewer-${source.id}")
         } else {
             basicAuthHeader(source, password)?.let { header(HttpHeaders.Authorization, it) }
         }
@@ -944,7 +1008,7 @@ object WebDavClient {
         var start = 0
         do {
             val (resolved, bytes) = catalogPage(source, password, url, start)
-            start = items.appendPlexPage(resolved, bytes, start) ?: break
+            start = items.appendPlexPage(resolved, bytes, start, catalogPath = url.encodedPath) ?: break
         } while (start < 1_000_000)
         return items
     }
@@ -972,7 +1036,7 @@ object WebDavClient {
             out.toByteArray()
         }
         val resolved = response.call.request.url.toString().toHttpUrl()
-        require(resolved.scheme == url.scheme && resolved.host == url.host && resolved.port == url.port)
+        if (!source.isPlex) require(resolved.scheme == url.scheme && resolved.host == url.host && resolved.port == url.port)
         resolved to bytes
     }
 

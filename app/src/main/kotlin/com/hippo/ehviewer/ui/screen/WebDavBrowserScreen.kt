@@ -68,6 +68,7 @@ import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.launchUI
+import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
@@ -173,6 +174,7 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.HttpSelectionListing
 import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.HttpShareItem
+import com.hippo.ehviewer.ui.main.LocalBrowseCoverAspectRatio
 import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.LocalSquareGridModeOverride
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
@@ -191,11 +193,13 @@ import com.hippo.ehviewer.ui.music.BindMusicScroll
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
+import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.navToWebDavFolderReader
 import com.hippo.ehviewer.ui.player.DiscBrowser
 import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.player.plexSeason
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.hippo.ehviewer.ui.reader.convertWebDavStill
 import com.hippo.ehviewer.ui.reader.exportStillToDirectory
@@ -209,6 +213,7 @@ import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.remoteCatalog
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -331,7 +336,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
     val contentMode = filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
-    val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
+    val plexSource = source?.isPlex == true
+    val plexRoot = relativeDirForMode.isEmpty()
+    val movieCover by Settings.plexMovieCover.collectAsState()
+    val plexCoverRatio = if (!plexSource) {
+        null
+    } else if (plexRoot || !movieCover) {
+        1f
+    } else {
+        2f / 3f
+    }
+    val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && !plexSource
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
     val removedFromFavourites = stringResource(id = R.string.remove_from_favourites)
@@ -433,14 +448,39 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
      * Disk-hydrated (old) listings stay false so UI withholds network thumbs.
      */
     var listingSessionCurrent by remember { mutableStateOf(false) }
+    var refreshToken by remember { mutableStateOf(0) }
     var plexFilter by remember(folderId) { mutableStateOf<PlexKind?>(null) }
-    val plexKinds = remember(source?.isPlex, displayEntries) {
-        if (source?.isPlex == true) displayEntries.mapNotNullTo(mutableSetOf()) { it.plexKind } else null
+    var plexEpisodesView by remember(sourceId) { mutableStateOf(false) }
+    var plexEpisodes by remember(folderId) { mutableStateOf<List<BrowseEntryRemote.VideoFile>?>(null) }
+    var loadingPlexEpisodes by remember(folderId) { mutableStateOf(false) }
+    val plexKinds = remember(plexSource, displayEntries) {
+        if (plexSource) displayEntries.mapNotNullTo(mutableSetOf()) { it.plexKind } else null
     }
-    val activePlexFilter = plexFilter?.takeIf { plexKinds?.contains(it) == true }
-    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys, activePlexFilter) {
-        displayEntries.withManualHidden(folderId, manualHiddenKeys).let { rows ->
-            if (activePlexFilter == null) rows else rows.filter { it.plexKind == activePlexFilter }
+    val plexSeries = plexKinds?.contains(PlexKind.Season) == true
+    LaunchedEffect(source, folderId, listedDir, loading, plexSeries, refreshToken) {
+        val src = source ?: return@LaunchedEffect
+        if (!plexSeries || listedDir != relativeDir || loading) return@LaunchedEffect
+        loadingPlexEpisodes = true
+        try {
+            plexEpisodes = withIOContext { remoteCatalog.seriesEpisodes(src, WebDavPasswordStore.get(src.id), relativeDir) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logcat(error)
+        } finally {
+            loadingPlexEpisodes = false
+        }
+    }
+    val showingPlexEpisodes = plexEpisodesView && plexSeries && plexEpisodes != null
+    val activePlexFilter = when {
+        plexEpisodesView && !plexSeries && plexKinds?.contains(PlexKind.Show) == true -> PlexKind.Show
+        plexEpisodesView -> null
+        else -> plexFilter?.takeIf { plexKinds?.contains(it) == true }
+    }
+    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys, activePlexFilter, showingPlexEpisodes, plexEpisodes) {
+        val rows = if (showingPlexEpisodes) plexEpisodes.orEmpty() else displayEntries
+        rows.withManualHidden(folderId, manualHiddenKeys).let {
+            if (activePlexFilter == null) it else it.filter { entry -> entry.plexKind == activePlexFilter }
         }
     }
     var scanningDiscs by remember(folderId) { mutableStateOf(false) }
@@ -697,7 +737,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
      * Path changes are driven solely by [relativeDir] in [LaunchedEffect] — no parallel
      * `launch { reload() }` that can race and leave [loading] stuck true.
      */
-    var refreshToken by remember { mutableStateOf(0) }
     var forceNextLoad by remember { mutableStateOf(false) }
 
     /**
@@ -1686,6 +1725,20 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
+    fun playPlexSeason(relativeName: String) {
+        search.recordOpenedResult()
+        val season = InternalVideoSource.WebDav(sourceId, WebDavGateway.joinRelative(relativeDir, relativeName))
+        launchIO {
+            try {
+                OpenFileExternally.launchPlexSeason(context, season.plexSeason())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                snackbar(context.getString(R.string.browse_open_failed))
+            }
+        }
+    }
+
     /** In-app Media3 player. */
     fun playVideo(fileName: String) {
         search.recordOpenedResult()
@@ -1704,7 +1757,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     remoteRelativeFile = remote,
                     displayName = actualName,
                     mimeType = mimeTypeForFileName(actualName),
-                    playlistRemoteFiles = entries
+                    playlistRemoteFiles = (if (showingPlexEpisodes) visibleEntries.filter { showHiddenFiles || !it.isHidden } else entries)
                         .filterIsInstance<BrowseEntryRemote.VideoFile>()
                         .map { WebDavGateway.joinRelative(relativeDir, it.fileName) },
                 )
@@ -2616,8 +2669,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
                             plexKinds = plexKinds,
-                            plexFilter = activePlexFilter,
-                            onPlexFilter = { plexFilter = it },
+                            plexRoot = plexRoot,
+                            plexFilter = if (plexEpisodesView) PlexKind.Episode else activePlexFilter,
+                            onPlexFilter = {
+                                plexEpisodesView = it == PlexKind.Episode
+                                plexFilter = it.takeUnless { kind -> kind == PlexKind.Episode }
+                            },
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
                             sortOrder = folderOrder,
                             ephemeralUseList = if (photoGrid) photoList else null,
@@ -2672,10 +2729,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             }
         },
     ) { padding ->
-        CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+        CompositionLocalProvider(
+            LocalSquareGridModeOverride provides effectiveSquareGridMode,
+            LocalBrowseCoverAspectRatio provides plexCoverRatio,
+        ) {
             var scanningMusic by remember(folderId) { mutableStateOf(false) }
             PullToRefreshBox(
-                isRefreshing = refreshing || loading || scanningMusic || scanningDiscs,
+                isRefreshing = refreshing || loading || scanningMusic || scanningDiscs || (plexEpisodesView && loadingPlexEpisodes),
                 onRefresh = {
                     refreshing = true
                     requestForceReload()
@@ -2687,7 +2747,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     .then(scrollToTop.fadeModifier()),
             ) {
                 when {
-                    !scannedDiscs.ready || (loading && (entries.isEmpty() || listedDir != relativeDir)) -> {
+                    !scannedDiscs.ready || (plexEpisodesView && loadingPlexEpisodes && plexEpisodes == null) ||
+                        (loading && (entries.isEmpty() || listedDir != relativeDir)) -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularWavyProgressIndicator()
                         }
@@ -2949,7 +3010,41 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val renderEntry: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
                             val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             when (entry) {
-                                is BrowseEntryRemote.Directory -> if (entry.relativeName in comics) {
+                                is BrowseEntryRemote.Directory -> if (entry.plexKind == PlexKind.Season) {
+                                    val play = { playPlexSeason(entry.relativeName) }
+                                    val browse = { enterDir(entry.relativeName, fromSearch = fromSearch) }
+                                    val cover = dirCoverFor(entry)
+                                    val actions = dirOverflow(entry.relativeName, entry.coverFileName).copy(
+                                        kind = BrowseOverflowKind.Video,
+                                        onPlay = play,
+                                        onOpenFolder = browse,
+                                    )
+                                    if (grid) {
+                                        BrowseVideoGridItem(
+                                            entry.name,
+                                            play,
+                                            itemMod,
+                                            onCaptionClick = browse,
+                                            overflow = actions,
+                                            folderCover = cover,
+                                            allowRemoteFetch = allowRemoteThumbs,
+                                            thumbRetryKey = refreshToken,
+                                        ) { MusicCoverBadge(disc = false) }
+                                    } else {
+                                        BrowseVideoRow(
+                                            entry.name,
+                                            play,
+                                            itemMod,
+                                            onCaptionClick = browse,
+                                            overflow = actions,
+                                            folderCover = cover,
+                                            allowRemoteFetch = allowRemoteThumbs,
+                                            thumbRetryKey = refreshToken,
+                                            typeLabel = stringResource(R.string.plex_seasons),
+                                            lastModifiedMs = entry.lastModifiedMs,
+                                        )
+                                    }
+                                } else if (entry.relativeName in comics) {
                                     ComicCell(
                                         comics.getValue(entry.relativeName),
                                         grid,

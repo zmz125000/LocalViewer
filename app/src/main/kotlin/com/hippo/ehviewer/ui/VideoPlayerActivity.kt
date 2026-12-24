@@ -79,6 +79,7 @@ import com.hippo.ehviewer.ui.music.usbAudioDevice
 import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
 import com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG
 import com.hippo.ehviewer.ui.player.DeinterlaceMode
+import com.hippo.ehviewer.ui.player.DiscMember
 import com.hippo.ehviewer.ui.player.DiscOpener
 import com.hippo.ehviewer.ui.player.DiscPlaylist
 import com.hippo.ehviewer.ui.player.FieldOrder
@@ -88,6 +89,8 @@ import com.hippo.ehviewer.ui.player.Media3AudioBoostProcessor
 import com.hippo.ehviewer.ui.player.Media3AudioRenderersFactory
 import com.hippo.ehviewer.ui.player.Media3SubtitleParserFactory
 import com.hippo.ehviewer.ui.player.NetworkPlaybackRetry
+import com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG
+import com.hippo.ehviewer.ui.player.PlexSeason
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.player.SiblingTrackChoice
@@ -108,6 +111,7 @@ import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.joinedSource
 import com.hippo.ehviewer.ui.player.member
 import com.hippo.ehviewer.ui.player.mergeTitle
+import com.hippo.ehviewer.ui.player.plexSeason
 import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.progressKey
 import com.hippo.ehviewer.ui.player.restoreSiblingTrack
@@ -1421,7 +1425,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (rows.size <= items.size) return
                 val extra = rows.drop(items.size)
                 items.addAll(extra)
-                val selected = items.indexOf(current)
+                val selected = items.indexOf(InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason?.folder ?: current)
                 append?.let {
                     it(extra.map { source -> source.displayName }, selected)
                     return
@@ -1489,7 +1493,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun showPlaylist(anchor: View) {
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
         val current = playlistIndex
-        val labels = session.disc?.titles?.map { it.label }
+        val labels = session.disc?.titles?.map { it.label } ?: session.plexSeason?.labels
         showVideoList(anchor, session.items, current, labels = labels) { row ->
             if (playlistSessionId != session.id || playlistIndex != current) return@showVideoList
             openPlaylistItem(row, showFilename = false)
@@ -1591,14 +1595,23 @@ class VideoPlayerActivity : AppCompatActivity() {
             try {
                 val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
                 val existing = if (target != null) session?.disc else null
-                val bundle = target == null && DISC_FOLDER_TAG in EhDB.loadGalleryInfo(source.progressGid())?.simpleTags.orEmpty()
-                val disc = existing ?: if (bundle) source.folderPlaylist() else source.discPlaylist()
-                val prepared = disc?.prepare(if (existing == null) disc.initialIndex else requireNotNull(target)) ?: OpenFileExternally.prepareInternalVideo(source)
-                switchToPrepared(target, source, prepared, disc.takeIf { existing == null })
+                val tags = if (target == null) EhDB.loadGalleryInfo(source.progressGid())?.simpleTags.orEmpty() else emptyList()
+                val season = if (source is InternalVideoSource.WebDav && PLEX_SEASON_TAG in tags) source.plexSeason() else null
+                val episode = season?.current ?: source
+                val disc = when {
+                    existing != null -> existing
+                    season != null || session?.plexSeason != null && target != null -> null
+                    DISC_FOLDER_TAG in tags -> source.folderPlaylist()
+                    else -> source.discPlaylist()
+                }
+                val prepared = disc?.prepare(if (existing == null) disc.initialIndex else requireNotNull(target)) ?: OpenFileExternally.prepareInternalVideo(episode)
+                switchToPrepared(target, episode, prepared, disc.takeIf { existing == null }, season)
                 if (showFilename) showPlayerToast(prepared.displayName)
                 // Next/prev (and end-of-file auto-next) skips browse open — record here.
                 // Parent browse-dir pin is bumped inside putHistoryInfo.
-                OpenFileExternally.scheduleRecordVideoPlaybackHistory(source, disc?.folderBundle == true)
+                if (season == null && (target == null || session?.plexSeason == null)) {
+                    OpenFileExternally.scheduleRecordVideoPlaybackHistory(source, disc?.folderBundle == true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1611,7 +1624,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun switchToPrepared(index: Int?, source: InternalVideoSource, prepared: PreparedInternalVideo, disc: DiscPlaylist?) {
+    private fun switchToPrepared(index: Int?, source: InternalVideoSource, prepared: PreparedInternalVideo, disc: DiscPlaylist?, season: PlexSeason?) {
         val oldToken = streamToken
         val oldSubtitleTokens = subtitleTokens
         val playUri = if (prepared.network) {
@@ -1640,7 +1653,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         subtitleTokens = prepared.subtitleTokens
         if (index == null || disc != null) {
             // History can leave the current playlist. Replace it only after playback preparation succeeded.
-            val created = if (disc == null) InternalVideoPlaylistRegistry.create(source, emptyList()) else InternalVideoPlaylistRegistry.createDisc(source, disc)
+            val created = when {
+                season != null -> InternalVideoPlaylistRegistry.createSeason(season)
+                disc != null -> InternalVideoPlaylistRegistry.createDisc(source, disc)
+                else -> InternalVideoPlaylistRegistry.create(source, emptyList())
+            }
             InternalVideoPlaylistRegistry.remove(playlistSessionId)
             playlistSessionId = created.session.id
             playlistIndex = created.initialIndex
@@ -1953,6 +1970,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     updatePipParams()
                     if (isPlaying) {
                         // The subsequent onEvents callback can now check privacy and register controls.
+                        if (!playbackStarted) markPlexEpisodePlaying()
                         playbackStarted = true
                         preloadHistory()
                         scheduleProgressSave()
@@ -2201,6 +2219,19 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun markPlexEpisodePlaying() {
+        val season = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason ?: return
+        val episode = currentSource() as? InternalVideoSource.WebDav ?: return
+        lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withNonCancellableContext {
+                progressIo.withLock {
+                    runCatching { season.markPlaying(episode) }
+                        .onFailure { Log.w("VideoPlayer", "Unable to save Plex season", it) }
+                }
+            }
+        }
+    }
+
     private fun scheduleProgressSave() {
         val view = playerView ?: return
         view.removeCallbacks(progressSaveRunnable)
@@ -2210,7 +2241,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun savePlaybackProgress() {
         val gid = progressGid
         val key = discProgressKey
-        val disc = InternalVideoPlaylistRegistry.get(playlistSessionId)?.disc
+        val session = InternalVideoPlaylistRegistry.get(playlistSessionId)
+        val disc = session?.disc
         if (gid == 0L || pendingResumeGid == gid) return
         val member = disc?.member(playlistIndex)
         val exo = player ?: return
@@ -2226,6 +2258,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             withNonCancellableContext {
                 progressIo.withLock {
                     runCatching {
+                        if (source != null && session?.plexSeason != null) {
+                            DiscMember(source, null).save(progress)
+                            return@runCatching
+                        }
                         if (source != null && EhDB.loadGalleryInfo(gid) == null) {
                             OpenFileExternally.recordVideoPlaybackHistory(source, disc?.folderBundle == true)
                         }

@@ -3,11 +3,29 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.PlexKind
+import java.time.LocalDate
+import java.time.ZoneId
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal const val PLEX_MARKER = "#plex"
 internal val WebDavSourceEntity.isPlex get() = baseUrl.endsWith(PLEX_MARKER)
 internal val WebDavSourceEntity.isCatalog get() = isOpds || isPlex
+internal val plexCatalogOrigin = "https://plex.tv/".toHttpUrl()
+
+internal fun linkedPlexUrl(serverId: String): String = plexCatalogOrigin.newBuilder().addPathSegment("devices").addPathSegment(serverId).build().toString() + PLEX_MARKER
+
+internal fun String.linkedPlexId(): String? {
+    if (!endsWith(PLEX_MARKER)) return null
+    val url = removeSuffix(PLEX_MARKER).toHttpUrlOrNull() ?: return null
+    val path = url.pathSegments
+    return path.lastOrNull()?.takeIf {
+        url.scheme == "https" && url.host == plexCatalogOrigin.host && url.port == 443 &&
+            path.size == 2 && path.first() == "devices" && it.isNotBlank()
+    }
+}
+
 internal const val POSTER = ".plex-poster.jpg"
 
 internal fun parsePlex(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem> = linkedMapOf<String, CatalogItem>().apply {
@@ -15,14 +33,33 @@ internal fun parsePlex(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
 }
 
 // Keep one namespace across pages so equal titles do not replace earlier movies.
-internal fun MutableMap<String, CatalogItem>.appendPlexPage(base: HttpUrl, bytes: ByteArray, start: Int): Int? {
+internal fun MutableMap<String, CatalogItem>.appendPlexPage(
+    base: HttpUrl,
+    bytes: ByteArray,
+    start: Int,
+    catalogPath: String? = null,
+): Int? {
     val root = catalogXml(bytes.decodeToString())
     require(root.localName == "MediaContainer")
     val items = this
+    fun releaseDate(value: String): Long = if (value.isBlank()) {
+        0L
+    } else {
+        runCatching { LocalDate.parse(value).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(0L)
+    }
     val sections = base.encodedPath.trimEnd('/').endsWith("/library/sections")
+    val prefix = catalogPath?.let { base.encodedPath.removeSuffix(it) }
     fun resolve(key: String): HttpUrl? {
         if (key.isBlank()) return null
-        return base.resolve(key)?.takeIf { it.scheme == base.scheme && it.host == base.host && it.port == base.port && it.username.isEmpty() && it.password.isEmpty() }
+        val url = base.resolve(key)?.takeIf {
+            it.scheme == base.scheme && it.host == base.host && it.port == base.port && it.username.isEmpty() && it.password.isEmpty()
+        } ?: return null
+        if (prefix == null) return url
+        val path = url.encodedPath.removePrefix("$prefix/")
+        return plexCatalogOrigin.newBuilder()
+            .encodedPath("/${path.removePrefix("/")}")
+            .encodedQuery(url.encodedQuery)
+            .build()
     }
     fun unique(title: String, extension: String = ""): String {
         val label = title.replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { "Plex" }
@@ -43,7 +80,15 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(base: HttpUrl, bytes
             "collection" -> PlexKind.Collection
             else -> PlexKind.Video
         }
-        items[name] = CatalogItem(name, url, true, plexKind = kind, poster = resolve(dir.getAttribute("thumb")))
+        items[name] = CatalogItem(
+            name,
+            url,
+            true,
+            plexKind = kind,
+            poster = resolve(dir.getAttribute("thumb")),
+            modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
+            plexKey = dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') },
+        )
     }
     for (video in root.children("Video")) {
         val media = video.children("Media").firstOrNull() ?: continue
@@ -77,7 +122,8 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(base: HttpUrl, bytes
                 },
                 caption = CatalogCaption(label, if (episode) series else year, movie = true, poster = resolve(video.getAttribute("thumb")) != null),
                 size = part.getAttribute("size").toLongOrNull() ?: 0L,
-                modified = (video.getAttribute("updatedAt").toLongOrNull() ?: 0L) * 1000,
+                modified = releaseDate(video.getAttribute("originallyAvailableAt")),
+                plexKey = video.getAttribute("parentRatingKey"),
                 poster = resolve(video.getAttribute("thumb")),
             )
         }

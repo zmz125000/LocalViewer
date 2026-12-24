@@ -689,6 +689,11 @@ object OpenFileExternally {
         }
     }
 
+    internal suspend fun launchPlexSeason(context: Context, season: com.hippo.ehviewer.ui.player.PlexSeason) {
+        val current = season.current
+        launchInternalVideo(context, current, emptyList(), current.displayName, current.mimeType, plexSeason = season)
+    }
+
     internal suspend fun launchInternalVideo(
         context: Context,
         current: InternalVideoSource,
@@ -696,9 +701,14 @@ object OpenFileExternally {
         displayName: String,
         mimeType: String,
         scannedDisc: com.hippo.ehviewer.ui.player.DiscPlaylist? = null,
+        plexSeason: com.hippo.ehviewer.ui.player.PlexSeason? = null,
     ) {
-        val disc = scannedDisc ?: current.discPlaylist()
-        val created = if (disc == null) InternalVideoPlaylistRegistry.create(current, candidates) else InternalVideoPlaylistRegistry.createDisc(current, disc)
+        val disc = scannedDisc ?: if (plexSeason == null) current.discPlaylist() else null
+        val created = when {
+            plexSeason != null -> InternalVideoPlaylistRegistry.createSeason(plexSeason)
+            disc != null -> InternalVideoPlaylistRegistry.createDisc(current, disc)
+            else -> InternalVideoPlaylistRegistry.create(current, candidates)
+        }
         try {
             if (current !is InternalVideoSource.Local) {
                 SmbGateway.beginVideoPlay("prepare:${current.javaClass.simpleName}")

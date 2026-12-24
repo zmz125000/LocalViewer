@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -157,8 +158,10 @@ fun BrowseItemOverflowButton(
     triggerLongClick: (() -> Unit)? = null,
     triggerTapInsteadOfMenu: (() -> Unit)? = null,
     triggerMenuOnLongClick: Boolean = false,
+    expandedState: MutableState<Boolean>? = null,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val menuState: MutableState<Boolean> = expandedState ?: remember { mutableStateOf(false) }
+    var expanded by menuState
     var convertMenu by remember { mutableStateOf(false) }
     var resolvedManualHidden by remember(actions.manualHidden, actions.resolveManualHidden) {
         mutableStateOf(actions.manualHidden)
