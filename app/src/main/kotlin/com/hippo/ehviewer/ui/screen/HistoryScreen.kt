@@ -110,6 +110,8 @@ import com.hippo.ehviewer.ui.openSmbFolderPhotoGrid
 import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isOpds
+import com.hippo.ehviewer.webdav.isMediaServer
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -216,7 +218,18 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
     }
-    val historySection = if (searching || omni) temporarySection else HistorySection.fromPref(historySectionPref)
+    val catalogs by remember {
+        com.hippo.ehviewer.webdav.WebDavRepository.sourcesFlow().map { sources ->
+            buildMap {
+                for (source in sources) {
+                    if (source.isOpds) put(source.id, HistorySection.Opds)
+                    if (source.isMediaServer) put(source.id, HistorySection.Plex)
+                }
+            }
+        }
+    }.collectAsState(initial = emptyMap())
+    val requestedSection = if (searching || omni) temporarySection else HistorySection.fromPref(historySectionPref)
+    val historySection = if (requestedSection in listOf(HistorySection.Opds, HistorySection.Plex) && requestedSection !in catalogs.values) HistorySection.Media else requestedSection
     val selectSection: (HistorySection) -> Unit = {
         if (searching || omni) temporarySection = it else Settings.historySection.value = it.prefValue
     }
@@ -244,6 +257,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val hiddenIndicators = rememberHiddenHistoryIndicators(historySource)
     val defaultMask by Settings.historyDefaultFilter.collectAsState()
     val historyKey = HistoryListKey(
+        catalogs = catalogs,
         defaultMask = defaultMask,
         keyword = filterQuery,
         section = historySection,
@@ -603,6 +617,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                         showPages = showPages,
                                         showProgress = showProgress,
                                         modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
+                                        catalog = catalogs[info.historyWebDavSourceId()],
                                         overflow = overflowFor(info),
                                     )
                                 }
@@ -615,6 +630,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                     onLongClick = { deleteEntry(info) },
                                     onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
+                                    catalog = catalogs[info.historyWebDavSourceId()],
                                     overflow = overflowFor(info),
                                 )
                             }
@@ -629,7 +645,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                         }
                     }
                 }
-                HistoryFilters(historySection, selectSection, filterScroll, folderToggle.padding(horizontal = GalleryGridDefaults.margin()))
+                HistoryFilters(historySection, catalogs.values, selectSection, filterScroll, folderToggle.padding(horizontal = GalleryGridDefaults.margin()))
             }
             if (filesReady) {
                 // Dispose outgoing item animations even when the new filter is empty.
@@ -678,6 +694,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                         showPages = showPages,
                                         showProgress = showProgress,
                                         modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
+                                        catalog = catalogs[info.historyWebDavSourceId()],
                                         overflow = overflowFor(info),
                                     )
                                 }
@@ -692,6 +709,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                     showPages = showPages,
                                     showProgress = showProgress,
                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
+                                    catalog = catalogs[info.historyWebDavSourceId()],
                                     overflow = overflowFor(info),
                                 )
                             }
@@ -728,12 +746,13 @@ private const val HISTORY_DIRECTORY_GRID_ROWS = 1
 private val HISTORY_DIRECTORY_SECTION_GAP = 6.dp
 
 @Composable
-private fun HistoryFilters(selected: HistorySection, select: (HistorySection) -> Unit, scroll: ScrollState, modifier: Modifier = Modifier) {
+private fun HistoryFilters(selected: HistorySection, catalogs: Collection<HistorySection>, select: (HistorySection) -> Unit, scroll: ScrollState, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (section in HistorySection.entries) {
+            if ((section == HistorySection.Opds || section == HistorySection.Plex) && section !in catalogs) continue
             val active = section == selected
             val colors = MaterialTheme.colorScheme
             TextButton(

@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.hippo.ehviewer.webdav.mediaServer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -563,7 +564,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val root = roots.firstOrNull { it.id == gallery.rootId }
         val rootPath = root?.let { LocalLibrary.rootPath(it) }
         if (root == null || rootPath == null) {
-            navToLocalFolderReader(gallery.contentPath, info)
+            navToLocalFolderReader(gallery.contentPath, info, dateOrdered = false)
         } else {
             openLocalFolderPhotoGrid(
                 rootId = root.id,
@@ -1632,7 +1633,7 @@ internal fun FavoriteSourceGridCell(
             // (same size as labelMedium).
             val networkBadge = when (fav) {
                 is FavoriteBrowseSource.SmbFolder -> Icons.Default.Lan
-                is FavoriteBrowseSource.WebDavFolder -> Icons.Default.Cloud
+                is FavoriteBrowseSource.WebDavFolder -> fav.source.sourceIcon()
                 else -> null
             }
             val labelIconSize = with(LocalDensity.current) {
@@ -1710,7 +1711,7 @@ private fun favoriteMetaLine(fav: FavoriteBrowseSource): String {
     val typeLabel = when (fav) {
         is FavoriteBrowseSource.Local -> "Dir"
         is FavoriteBrowseSource.Smb -> "SMB"
-        is FavoriteBrowseSource.WebDav -> "WebDAV"
+        is FavoriteBrowseSource.WebDav -> if (fav.source.baseUrl.mediaServer != null) webDavSubtitle(fav.source) else "WebDAV"
         is FavoriteBrowseSource.LocalFolder,
         is FavoriteBrowseSource.SmbFolder,
         is FavoriteBrowseSource.WebDavFolder,
@@ -1754,7 +1755,7 @@ internal fun favoriteIcon(fav: FavoriteBrowseSource): ImageVector = when (fav) {
     is FavoriteBrowseSource.Local ->
         if (fav.root.isLibraryRole) Icons.AutoMirrored.Filled.LibraryBooks else Icons.Default.Folder
     is FavoriteBrowseSource.Smb -> Icons.Default.Lan
-    is FavoriteBrowseSource.WebDav -> Icons.Default.Cloud
+    is FavoriteBrowseSource.WebDav -> fav.source.sourceIcon()
     is FavoriteBrowseSource.Gallery -> Icons.Default.Folder
     is FavoriteBrowseSource.LocalFolder -> Icons.Default.Folder
     // Network folders: Folder main glyph; grid cell adds Lan/Cloud badge.
@@ -1771,7 +1772,8 @@ private fun favoriteListTypeIcon(fav: FavoriteBrowseSource): ImageVector = when 
     is FavoriteBrowseSource.Local ->
         if (fav.root.isLibraryRole) Icons.AutoMirrored.Filled.LibraryBooks else Icons.Default.Folder
     is FavoriteBrowseSource.Smb, is FavoriteBrowseSource.SmbFolder -> Icons.Default.Lan
-    is FavoriteBrowseSource.WebDav, is FavoriteBrowseSource.WebDavFolder -> Icons.Default.Cloud
+    is FavoriteBrowseSource.WebDav -> fav.source.sourceIcon()
+    is FavoriteBrowseSource.WebDavFolder -> fav.source.sourceIcon()
     is FavoriteBrowseSource.LocalFolder -> Icons.Default.Folder
     is FavoriteBrowseSource.Usb -> storageKindIcon(fav.volume)
     is FavoriteBrowseSource.Gallery ->

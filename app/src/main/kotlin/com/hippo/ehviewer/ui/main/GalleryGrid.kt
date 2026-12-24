@@ -66,11 +66,13 @@ internal enum class MusicCaptionMode(val titleLines: Int, val artistLines: Int) 
     FullArtist(1, Int.MAX_VALUE),
     FullTitle(Int.MAX_VALUE, 1),
     FullText(Int.MAX_VALUE, Int.MAX_VALUE),
+    FourLines(3, 1),
     ;
 
     val lineLimit get() = when (this) {
         TwoLines -> 2
         ThreeLines -> 3
+        FourLines -> 4
         else -> Int.MAX_VALUE
     }
 
@@ -90,6 +92,7 @@ internal fun captionKind(isGallery: Boolean, aspectRatio: Float, book: Boolean, 
 internal fun captionLineLimit(mode: Int): Int = when (mode) {
     0 -> Int.MAX_VALUE
     3 -> 3
+    4 -> 4
     else -> 2
 }
 
@@ -209,6 +212,7 @@ enum class SquareGridMode(val prefValue: Int) {
  * without altering the global preference.
  */
 val LocalSquareGridModeOverride = compositionLocalOf<SquareGridMode?> { null }
+internal val LocalBrowseCoverAspectRatio = compositionLocalOf<Float?> { null }
 
 /**
  * Shared Library / Browse thumb-grid layout.
@@ -229,7 +233,7 @@ object GalleryGridDefaults {
     }
 
     @Composable
-    fun cellAspectRatio(isGallery: Boolean): Float = squareGridMode().aspectRatio(isGallery)
+    fun cellAspectRatio(isGallery: Boolean): Float = LocalBrowseCoverAspectRatio.current ?: squareGridMode().aspectRatio(isGallery)
 
     @Composable
     fun historyAspectRatio(): Float = squareGridMode().historyAspectRatio()
@@ -238,7 +242,7 @@ object GalleryGridDefaults {
     fun listLeadWidth(): Dp = CoverThumb.listDisplay()
 
     @Composable
-    fun listLeadHeight(isGallery: Boolean, width: Dp = listLeadWidth()): Dp = squareGridMode().listLeadHeight(isGallery, width)
+    fun listLeadHeight(isGallery: Boolean, width: Dp = listLeadWidth()): Dp = width / cellAspectRatio(isGallery)
 
     @Composable
     fun historyListLeadHeight(width: Dp = listLeadWidth()): Dp = squareGridMode().historyListLeadHeight(width)

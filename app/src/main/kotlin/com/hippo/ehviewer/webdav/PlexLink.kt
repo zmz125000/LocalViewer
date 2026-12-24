@@ -1,0 +1,103 @@
+package com.hippo.ehviewer.webdav
+
+import android.content.Context
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+internal class PlexUser(val id: Long, val name: String, val locked: Boolean)
+internal class PlexAddress(val url: HttpUrl, val local: Boolean)
+internal class PlexServer(val id: String, val name: String, val token: String, val addresses: List<PlexAddress>, val discovered: Boolean = false)
+internal class PlexProfile(val name: String, val token: String, val servers: List<PlexServer>)
+
+internal fun plexLink(context: Context): PlexLink {
+    val prefs = context.getSharedPreferences("plex_link", Context.MODE_PRIVATE)
+    val id = prefs.getString("client", null) ?: UUID.randomUUID().toString().also {
+        prefs.edit().putString("client", it).apply()
+    }
+    return PlexLink(id)
+}
+internal class PlexCode(val id: Long, val code: String, val seconds: Int)
+
+internal class PlexLink(val clientId: String) {
+    private companion object {
+        val http by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build() }
+    }
+
+    private suspend fun request(path: String, token: String? = null, form: FormBody? = null, xml: Boolean = false) = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("https://plex.tv/$path")
+            .header("X-Plex-Product", "LocalViewer")
+            .header("X-Plex-Platform", "Android")
+            .header("X-Plex-Client-Identifier", clientId)
+            .header("Accept", if (xml) "application/xml" else "application/json")
+        if (token != null) request.header("X-Plex-Token", token)
+        if (form != null) request.post(form)
+        http.newCall(request.build()).execute().use {
+            check(it.isSuccessful)
+            it.body.string()
+        }
+    }
+
+    suspend fun start(): PlexCode {
+        val result = Json.parseToJsonElement(request("api/v2/pins", form = FormBody.Builder().add("strong", "false").build())).jsonObject
+        return PlexCode(result.getValue("id").jsonPrimitive.content.toLong(), result.getValue("code").jsonPrimitive.content, result["expiresIn"]?.jsonPrimitive?.content?.toIntOrNull() ?: 300)
+    }
+
+    suspend fun poll(id: Long) = Json.parseToJsonElement(request("api/v2/pins/$id")).jsonObject["authToken"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+
+    suspend fun users(token: String) = parseHomeUsers(request("api/home/users", token, xml = true))
+
+    suspend fun profile(token: String, user: PlexUser, pin: String): PlexProfile {
+        val form = FormBody.Builder()
+        if (user.locked) form.add("pin", pin)
+        val switched = catalogXml(request("api/home/users/${user.id}/switch", token, form.build(), xml = true))
+        val access = switched.getAttribute("authenticationToken")
+        require(access.isNotBlank())
+        return PlexProfile(user.name, access, servers(access))
+    }
+
+    suspend fun servers(token: String) = coroutineScope {
+        val discovery = async { discoverPlex() }
+        val servers = parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", token))
+        val hints = discovery.await().associateBy { it.id }
+        servers.map { server ->
+            val hint = hints[server.id] ?: return@map server
+            val local = server.localUrl(hint)?.let { listOf(PlexAddress(it, true)) }.orEmpty()
+            PlexServer(server.id, server.name, server.token, (local + server.addresses).distinctBy { it.url }, discovered = true)
+        }.sortedByDescending { it.discovered }
+    }
+}
+
+internal fun parseHomeUsers(xml: String) = catalogXml(xml).children("User").map {
+    PlexUser(it.getAttribute("id").toLong(), it.getAttribute("title").ifBlank { it.getAttribute("username") }, it.getAttribute("protected") in listOf("1", "true"))
+}.toList()
+
+internal fun parseServers(json: String) = Json.parseToJsonElement(json).jsonArray.mapNotNull { item ->
+    val server = item.jsonObject
+    if ("server" !in server["provides"]?.jsonPrimitive?.content.orEmpty().split(',')) return@mapNotNull null
+    val id = server["clientIdentifier"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+    val token = server["accessToken"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+    val addresses = server["connections"]?.jsonArray.orEmpty().mapNotNull address@{ connection ->
+        val fields = connection.jsonObject
+        if (fields["relay"]?.jsonPrimitive?.content == "true") return@address null
+        val url = fields["uri"]?.jsonPrimitive?.contentOrNull?.toHttpUrlOrNull() ?: return@address null
+        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return@address null
+        if (!url.isHttps) return@address null
+        PlexAddress(url, fields["local"]?.jsonPrimitive?.content == "true")
+    }.distinctBy { it.url }
+    if (addresses.isEmpty()) return@mapNotNull null
+    PlexServer(id, server.getValue("name").jsonPrimitive.content, token, addresses)
+}

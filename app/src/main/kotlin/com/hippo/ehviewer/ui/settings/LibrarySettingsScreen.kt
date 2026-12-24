@@ -82,22 +82,28 @@ import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.NavigationIcon
 import com.hippo.ehviewer.ui.screen.AlistEditorState
 import com.hippo.ehviewer.ui.screen.AlistStorageEditDialog
+import com.hippo.ehviewer.ui.screen.BrowseSourceRow
+import com.hippo.ehviewer.ui.screen.NetworkSourceChooser
+import com.hippo.ehviewer.ui.screen.RemoteSourceEditDialog
 import com.hippo.ehviewer.ui.screen.SmbEditDialog
 import com.hippo.ehviewer.ui.screen.SmbEditorState
-import com.hippo.ehviewer.ui.screen.WebDavEditDialog
 import com.hippo.ehviewer.ui.screen.WebDavEditorState
 import com.hippo.ehviewer.ui.screen.adaptiveTopAppBarColors
 import com.hippo.ehviewer.ui.screen.rememberDeviceMusicRequest
 import com.hippo.ehviewer.ui.screen.rememberMediaFolderRequest
 import com.hippo.ehviewer.ui.screen.resolvedDisplayName
 import com.hippo.ehviewer.ui.screen.resolvedShareAndPath
+import com.hippo.ehviewer.ui.screen.smbSubtitle
+import com.hippo.ehviewer.ui.screen.sourceIcon
 import com.hippo.ehviewer.ui.screen.toDuplicateEditorState
 import com.hippo.ehviewer.ui.screen.toEditorState
+import com.hippo.ehviewer.ui.screen.webDavSubtitle
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.displayPath
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isCatalog
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -108,7 +114,7 @@ import moe.tarsin.string
 private const val URI_FLAGS = FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
 
 /**
- * Manage library (scanned), browse-only folders, and SMB network sources.
+ * Manage scanned library roots, browse-only folders, and network sources.
  * Each section has an “Add …” row; Browse top bar can also add sources.
  */
 @Destination<RootGraph>
@@ -129,6 +135,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
 
+    var showNetworkSourceChooser by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val cannotGetLocation = stringResource(id = R.string.settings_download_cant_get_download_location)
     val alreadyAdded = stringResource(id = R.string.library_root_already_added)
@@ -301,18 +308,12 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                 BrowseSectionHeader(stringResource(R.string.library))
             }
             items(libraryRoots, key = { "lib-${it.id}" }) { root ->
-                ListItem(
-                    headlineContent = { Text(root.displayName.safFolderLabel()) },
-                    supportingContent = {
-                        Text(
-                            text = if (root.treeUri == DEVICE_MUSIC_URI) {
-                                stringResource(R.string.source_device_music_name)
-                            } else if (isMediaStoreRootUri(root.treeUri)) {
-                                stringResource(R.string.source_access_device_media)
-                            } else {
-                                root.treeUri.toUri().displayPath ?: root.treeUri
-                            },
-                        )
+                BrowseSourceRow(
+                    name = root.displayName.safFolderLabel(),
+                    details = when {
+                        root.treeUri == DEVICE_MUSIC_URI -> stringResource(R.string.source_device_music_name)
+                        isMediaStoreRootUri(root.treeUri) -> stringResource(R.string.source_access_device_media)
+                        else -> root.treeUri.toUri().displayPath ?: root.treeUri
                     },
                     trailingContent = {
                         LocalRootTrailingActions(
@@ -334,18 +335,12 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                 BrowseSectionHeader(stringResource(R.string.folder))
             }
             items(folderRoots, key = { "fol-${it.id}" }) { root ->
-                ListItem(
-                    headlineContent = { Text(root.displayName.safFolderLabel()) },
-                    supportingContent = {
-                        Text(
-                            text = if (root.treeUri == DEVICE_MUSIC_URI) {
-                                stringResource(R.string.source_device_music_name)
-                            } else if (isMediaStoreRootUri(root.treeUri)) {
-                                stringResource(R.string.source_access_device_media)
-                            } else {
-                                root.treeUri.toUri().displayPath ?: root.treeUri
-                            },
-                        )
+                BrowseSourceRow(
+                    name = root.displayName.safFolderLabel(),
+                    details = when {
+                        root.treeUri == DEVICE_MUSIC_URI -> stringResource(R.string.source_device_music_name)
+                        isMediaStoreRootUri(root.treeUri) -> stringResource(R.string.source_access_device_media)
+                        else -> root.treeUri.toUri().displayPath ?: root.treeUri
                     },
                     trailingContent = {
                         LocalRootTrailingActions(
@@ -364,27 +359,12 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
             }
 
             item(key = "hdr-smb") {
-                BrowseSectionHeader(stringResource(R.string.network))
+                BrowseSectionHeader(stringResource(R.string.smb_shares))
             }
             items(smbSources, key = { "s-${it.id}" }) { source ->
-                ListItem(
-                    headlineContent = { Text(source.displayName) },
-                    supportingContent = {
-                        Text(
-                            buildString {
-                                append("\\\\")
-                                append(source.host)
-                                if (source.share.isNotBlank()) {
-                                    append("\\")
-                                    append(source.share)
-                                    if (source.pathPrefix.isNotBlank()) {
-                                        append("\\")
-                                        append(source.pathPrefix.replace('/', '\\'))
-                                    }
-                                }
-                            },
-                        )
-                    },
+                BrowseSourceRow(
+                    name = source.displayName,
+                    details = smbSubtitle(source),
                     trailingContent = {
                         Row {
                             IconButton(
@@ -428,57 +408,34 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
             item(key = "hdr-webdav") {
                 BrowseSectionHeader(stringResource(R.string.webdav))
             }
-            items(manualWebDavSources, key = { "w-${it.id}" }) { source ->
-                ListItem(
-                    headlineContent = { Text(source.displayName) },
-                    supportingContent = {
-                        Text(
-                            buildString {
-                                append(source.baseUrl.trimEnd('/'))
-                                if (source.pathPrefix.isNotBlank()) {
-                                    append('/')
-                                    append(source.pathPrefix.trim('/'))
-                                }
-                            },
-                        )
-                    },
-                    trailingContent = {
-                        Row {
-                            IconButton(
-                                onClick = { webDavEditor = source.toDuplicateEditorState() },
-                                shapes = IconButtonDefaults.shapes(),
-                            ) {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = stringResource(R.string.network_duplicate_smb),
-                                )
-                            }
-                            IconButton(
-                                onClick = { webDavEditor = source.toEditorState() },
-                                shapes = IconButtonDefaults.shapes(),
-                            ) {
-                                Icon(
-                                    Icons.Default.Edit,
-                                    contentDescription = stringResource(R.string.webdav_edit),
-                                )
-                            }
-                            IconButton(
-                                onClick = { launchIO { WebDavRepository.delete(source) } },
-                                shapes = IconButtonDefaults.shapes(),
-                            ) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.library_remove_root),
-                                )
-                            }
-                        }
-                    },
+            items(manualWebDavSources.filterNot { it.isCatalog }, key = { "w-${it.id}" }) { source ->
+                ManageWebDavSourceRow(
+                    source = source,
+                    onDuplicate = { webDavEditor = source.toDuplicateEditorState() },
+                    onEdit = { webDavEditor = source.toEditorState() },
+                    onDelete = { launchIO { WebDavRepository.delete(source) } },
                 )
             }
             item(key = "add-webdav") {
                 AddSourceRow(
                     title = stringResource(R.string.webdav_add),
                     onClick = { webDavEditor = WebDavEditorState() },
+                )
+            }
+            item(key = "hdr-catalog") {
+                BrowseSectionHeader(stringResource(R.string.network_services))
+            }
+            items(manualWebDavSources.filter { it.isCatalog }, key = { "w-${it.id}" }) { source ->
+                ManageWebDavSourceRow(
+                    source = source,
+                    onEdit = { webDavEditor = source.toEditorState() },
+                    onDelete = { launchIO { WebDavRepository.delete(source) } },
+                )
+            }
+            item(key = "add-catalog") {
+                AddSourceRow(
+                    title = stringResource(R.string.catalog_add),
+                    onClick = { showNetworkSourceChooser = true },
                 )
             }
 
@@ -621,6 +578,13 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
         }
     }
 
+    if (showNetworkSourceChooser) {
+        NetworkSourceChooser(
+            onDismiss = { showNetworkSourceChooser = false },
+            onChooseCatalog = { webDavEditor = it },
+        )
+    }
+
     smbEditor?.let { state ->
         SmbEditDialog(
             state = state,
@@ -704,7 +668,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     }
 
     webDavEditor?.let { state ->
-        WebDavEditDialog(
+        RemoteSourceEditDialog(
             state = state,
             onDismiss = { webDavEditor = null },
             onSave = { saved, password ->
@@ -765,12 +729,6 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                     }
                 }
             },
-            onDelete = {
-                launchIO {
-                    WebDavRepository.load(state.id)?.let { WebDavRepository.delete(it) }
-                }
-                webDavEditor = null
-            }.takeIf { state.id != 0L },
         )
     }
 
@@ -820,6 +778,39 @@ private fun LocalRootTrailingActions(
             )
         }
     }
+}
+
+@Composable
+private fun ManageWebDavSourceRow(
+    source: WebDavSourceEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onDuplicate: (() -> Unit)? = null,
+) {
+    BrowseSourceRow(
+        name = source.displayName,
+        details = webDavSubtitle(source, labelOpds = true),
+        leadingContent = if (source.isCatalog) {
+            { Icon(source.sourceIcon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+        } else {
+            null
+        },
+        trailingContent = {
+            Row {
+                if (onDuplicate != null) {
+                    IconButton(onClick = onDuplicate, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.network_duplicate_smb))
+                    }
+                }
+                IconButton(onClick = onEdit, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.webdav_edit))
+                }
+                IconButton(onClick = onDelete, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.library_remove_root))
+                }
+            }
+        },
+    )
 }
 
 @Composable

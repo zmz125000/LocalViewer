@@ -18,6 +18,8 @@
     <!-- LocalViewer / missing UI strings -->
     <string name="library">ライブラリ</string>
     <string name="network">ネットワーク</string>
+    <string name="smb_shares">SMB 共有</string>
+    <string name="network_services">ネットワークサービス</string>
     <string name="storage">ストレージ</string>
     <string name="storage_sd_card">SDカード</string>
     <string name="storage_usb_drive">USBドライブ</string>
@@ -218,9 +220,14 @@
     <string name="settings_folder_only_captions">フォルダのキャプションモード</string>
     <string name="settings_music_reuse_album_cover">音楽アルバムカバーを再利用</string>
     <string name="settings_music_caption_mode">音楽のキャプション</string>
-    <string name="settings_book_caption_mode">書籍のキャプション</string>
+    <string name="settings_book_caption_mode">書影のキャプション</string>
+    <string name="settings_ebook_caption_mode">電子書籍のキャプション</string>
+    <string name="settings_movie_caption_mode">動画のキャプション</string>
+    <string name="settings_caption_full_details">詳細を全文表示、タイトルをスクロール</string>
+    <string name="settings_caption_full_metadata_title">タイトルを全文表示、詳細をスクロール</string>
     <string name="settings_caption_two">2行</string>
     <string name="settings_caption_three">3行</string>
+    <string name="settings_caption_four">4行</string>
     <string name="settings_caption_full">全文表示</string>
     <string name="settings_caption_full_artist">アーティスト名を全文表示、タイトルをスクロール</string>
     <string name="settings_caption_full_title">タイトルを全文表示、アーティスト名をスクロール</string>
@@ -271,6 +278,14 @@
     <string name="smb_listing_error">ディレクトリの一覧取得に失敗しました: %s</string>
     <string name="webdav">WebDAV</string>
     <string name="webdav_add">WebDAV を追加</string>
+    <string name="catalog_add">OPDS / Plex / Jellyfin / Emby を追加</string>
+    <string name="opds_add">OPDS を追加</string>
+    <string name="plex_add">Plex を追加</string>
+    <string name="jellyfin_add">Jellyfin を追加</string>
+    <string name="emby_add">Emby を追加</string>
+    <string name="media_sync">Plex、Jellyfin、Emby と視聴履歴と再生位置を同期</string>
+    <string name="opds_edit">OPDS を編集</string>
+    <string name="plex_edit">Plex を編集</string>
     <string name="webdav_edit">WebDAV を編集</string>
     <string name="webdav_base_url">ベース URL</string>
     <string name="webdav_path_prefix">パス接頭辞（任意）</string>
@@ -1233,6 +1248,8 @@
     <string name="pref_reading_mode_quick_switch">クイック切替</string>
     <string name="quick_switch_menu">メニュー</string>
     <string name="quick_switch_last_use">前回使用</string>
+    <string name="pref_reader_sibling_sorting">同じ階層の並び替え</string>
+    <string name="pref_reader_current_gallery_sorting">ギャラリーの並び替え（現在）</string>
     <string name="pref_reader_gallery_sorting">ギャラリーの並び替え</string>
     <string name="pref_reader_gallery_sort_folder_listing">フォルダ一覧</string>
     <string name="pref_two_finger_double_tap">2本指ダブルタップ</string>
@@ -1439,4 +1456,16 @@
     <string name="easytier_proxy_starting">EasyTier をプロキシモードで起動中…</string>
     <string name="easytier_proxy_stopped">EasyTier のプロキシモードを停止しました</string>
     <string name="import_backup">バックアップをインポート</string>
+    <string name="plex_link">アカウントをリンク</string>
+    <string name="plex_user">Plex Home ユーザーを選択</string>
+    <string name="plex_servers">サーバーを検索</string>
+    <string name="plex_link_failed">Plex に接続できません。コード、PIN、サーバーへのアクセス権を確認してください。</string>
+    <string name="plex_movies">映画</string>
+    <string name="plex_shows">テレビシリーズ</string>
+    <string name="plex_seasons">シーズン</string>
+    <string name="plex_episodes">エピソード</string>
+    <string name="plex_collections">コレクション</string>
+    <string name="plex_continue_watching">視聴を続ける</string>
+    <string name="plex_added_date">追加日 %s</string>
+    <string name="plex_movie_cover">映画ポスター</string>
 </resources>

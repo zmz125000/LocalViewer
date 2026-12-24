@@ -1,0 +1,338 @@
+package com.hippo.ehviewer.webdav
+
+import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.CatalogCaption
+import com.hippo.ehviewer.library.DirPresence
+import com.hippo.ehviewer.library.PlexKind
+import com.hippo.ehviewer.library.PlexMetadata
+import com.hippo.ehviewer.library.RemoteChild
+import com.hippo.ehviewer.library.isDocumentFileName
+import java.io.IOException
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.w3c.dom.Element
+
+// A local URL fragment keeps the source type in existing backups. Never sent to the server.
+internal const val OPDS_MARKER = "#opds"
+internal val WebDavSourceEntity.isOpds get() = baseUrl.endsWith(OPDS_MARKER)
+internal val WebDavSourceEntity.opdsBaseUrl get() = normalizeOpdsScheme(baseUrl.substringBefore('#'))
+private const val PAGE = "LVOPDSPAGENUMBER"
+private const val PSE = "http://vaemendis.net/opds-pse/stream"
+internal const val OPDS_COVER = ".opds-cover.jpg"
+private const val OPDS_IMAGE = "http://opds-spec.org/image"
+private const val ACQUIRE = "http://opds-spec.org/acquisition"
+
+internal data class CatalogItem(
+    val name: String,
+    val url: HttpUrl,
+    val folder: Boolean,
+    val count: Int = 0,
+    val extension: String = "jpg",
+    val caption: CatalogCaption? = null,
+    val size: Long = 0L,
+    val modified: Long = 0L,
+    val poster: HttpUrl? = null,
+    val plexKind: PlexKind? = null,
+    val plexKey: String = "",
+    val plexMetadata: PlexMetadata? = null,
+    val plexRatingKey: Long? = null,
+    val serverItemId: String? = null,
+    val mediaSourceId: String? = null,
+    val plexPartIndex: Int = 0,
+    val fileName: String = name,
+    val plexSubtitles: List<PlexSubtitle>? = null,
+) {
+    val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-$plexPartIndex" }
+
+    fun pages() = List(count) { "${(it + 1).toString().padStart(6, '0')}.$extension" }
+    fun page(name: String): String {
+        val index = name.substringBefore('.').toIntOrNull() ?: throw IOException("Invalid page")
+        require(index in 1..count)
+        return url.toString().replace(PAGE, (index - 1).toString())
+    }
+
+    fun entry(): BrowseEntryRemote = when {
+        count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = if (poster != null) OPDS_COVER else "000001.$extension", imageFileNames = emptyList(), caption = caption)
+        folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
+        caption?.movie == true -> BrowseEntryRemote.VideoFile(name, fileName = fileName, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption, plexMetadata = plexMetadata)
+        name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") || isDocumentFileName(name) -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
+        else -> BrowseEntryRemote.RegularFile(name, caption = caption)
+    }
+}
+
+private data class Link(val href: String, val rel: String, val type: String, val count: Int = 0)
+
+internal fun Element.children(tag: String) = sequence {
+    var node = firstChild
+    while (node != null) {
+        if (node is Element && node.localName == tag) yield(node)
+        node = node.nextSibling
+    }
+}
+
+private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.content.orEmpty()
+private fun JsonObject.rows(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+
+internal fun catalogXml(text: String): Element {
+    require(!text.replace("\u0000", "").contains("<!DOCTYPE", true))
+    val builder = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
+    builder.setEntityResolver { _, _ -> throw IOException("External entity") }
+    return builder.parse(org.xml.sax.InputSource(text.reader())).documentElement
+}
+
+internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem> {
+    val items = linkedMapOf<String, CatalogItem>()
+    fun add(title: String, links: List<Link>, details: String = "", images: List<Link> = emptyList()) {
+        val options = links.mapNotNull { link ->
+            val streaming = link.rel == PSE && link.count in 1..100000 && "{pageNumber}" in link.href
+            val href = link.href.replace("{pageNumber}", PAGE).replace("{maxWidth}", "8192")
+            val url = base.resolveOpdsLink(href) ?: return@mapNotNull null
+            val type = link.type.substringBefore(';').trim().lowercase()
+            val ext = when (type) {
+                "application/vnd.comicbook+zip", "application/x-cbz" -> "cbz"
+                "application/vnd.comicbook-rar", "application/x-cbr" -> "cbr"
+                "application/epub+zip" -> "epub"
+                "application/pdf" -> "pdf"
+                "application/zip" -> "zip"
+                "text/plain" -> "txt"
+                else -> url.pathSegments.last().substringAfterLast('.', "").lowercase()
+            }
+            val label = title.replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').trim().take(180).ifEmpty { "OPDS" }
+            when {
+                streaming -> CatalogItem(label, url, true, link.count, type.substringAfter('/').takeIf { it in setOf("png", "webp", "avif") } ?: "jpg")
+                (link.rel == ACQUIRE || link.rel == "$ACQUIRE/open-access") && ext in setOf("cbz", "cbr", "zip", "pdf", "epub", "txt") ->
+                    CatalogItem(if (label.endsWith(".$ext", true)) label.dropLast(ext.length) + ext else "$label.$ext", url, false)
+                link.rel == "next" || (link.rel in listOf("", "subsection", "alternate", "collection") && type in listOf("application/atom+xml", "application/opds+json", "")) -> CatalogItem(label, url, true)
+                else -> null
+            }
+        }
+        val item = options.firstOrNull { it.count > 0 } ?: options.firstOrNull { !it.folder } ?: options.firstOrNull() ?: return
+        var name = item.name
+        var i = 1
+        while (name in items) {
+            i++
+            name = if (item.folder) "${item.name} ($i)" else "${item.name.substringBeforeLast('.')} ($i).${item.name.substringAfterLast('.')}"
+        }
+        val poster = links.asSequence()
+            .filter { it.rel == "$OPDS_IMAGE/thumbnail" || it.rel == "http://opds-spec.org/thumbnail" }
+            .firstNotNullOfOrNull { base.resolveOpdsLink(it.href) }
+            ?: images.firstNotNullOfOrNull { base.resolveOpdsLink(it.href) }
+            ?: links.asSequence().filter { it.rel == OPDS_IMAGE }.firstNotNullOfOrNull { base.resolveOpdsLink(it.href) }
+        items[name] = item.copy(
+            name = name,
+            fileName = name,
+            poster = poster,
+            caption = if (details.isBlank() && poster == null) null else CatalogCaption(title.trim(), details, poster = poster != null),
+        )
+    }
+    val text = bytes.decodeToString().removePrefix("\uFEFF").trimStart()
+    if (text.startsWith("{")) {
+        val root = Json.parseToJsonElement(text) as JsonObject
+        fun JsonObject.link(default: String = "") = Link(text("href"), text("rel").ifEmpty { default }, text("type"))
+        require(root.keys.any { it in listOf("navigation", "publications", "groups", "metadata") })
+        for (group in listOf(root) + root.rows("groups")) {
+            for (nav in group.rows("navigation")) add(nav.text("title"), listOf(nav.link("subsection")))
+            for (book in group.rows("publications")) {
+                val meta = book["metadata"] as? JsonObject ?: continue
+                val authors = when (val author = meta["author"]) {
+                    is JsonObject -> author.text("name")
+                    is JsonArray -> author.joinToString(", ") { (it as? JsonObject)?.text("name") ?: (it as? JsonPrimitive)?.content.orEmpty() }
+                    else -> meta.text("author")
+                }
+                val series = (meta["belongsTo"] as? JsonObject)?.get("series")
+                val groupInfo = (series as? JsonObject) ?: (series as? JsonArray)?.firstOrNull() as? JsonObject
+                val details = listOfNotNull(authors, groupInfo?.text("name"), groupInfo?.text("position")?.takeIf { it.isNotBlank() }?.let { "#$it" }).filter { it.isNotBlank() }.joinToString(" · ")
+                add(meta.text("title"), book.rows("links").map { it.link() }, details, book.rows("images").map { it.link() })
+            }
+        }
+        root.rows("links").filter { it.text("rel") == "next" }.forEach { add("Next →", listOf(it.link())) }
+    } else {
+        val root = catalogXml(text)
+        require(root.localName == "feed" || root.localName == "entry")
+        fun Element.link() = Link(getAttribute("href"), getAttribute("rel"), getAttribute("type"), getAttributeNS("http://vaemendis.net/opds-pse/ns", "count").toIntOrNull() ?: 0)
+        val books = if (root.localName == "entry") sequenceOf(root) else root.children("entry")
+        for (book in books) {
+            val authors = book.children("author").mapNotNull { it.children("name").firstOrNull()?.textContent?.trim() }.joinToString(", ")
+            val series = book.children("series").firstOrNull()?.textContent ?: book.children("Series").firstOrNull()?.textContent
+            val number = book.children("number").firstOrNull()?.textContent ?: book.children("Number").firstOrNull()?.textContent
+            val details = listOfNotNull(authors, series, number?.let { "#$it" }).filter { it.isNotBlank() }.joinToString(" · ")
+            add(book.children("title").firstOrNull()?.textContent.orEmpty(), book.children("link").map { it.link() }.toList(), details)
+        }
+        root.children("link").filter { it.getAttribute("rel") == "next" }.forEach { add("Next →", listOf(it.link())) }
+    }
+    return items
+}
+
+internal val remoteCatalog = OpdsCatalog { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
+
+internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, String, HttpUrl) -> Map<String, CatalogItem>) {
+    private val locks = Array(16) { Mutex() }
+    private val cache = LinkedHashMap<Pair<String, String>, Map<String, CatalogItem>>(32, 0.75f, true)
+
+    fun invalidate(source: WebDavSourceEntity) {
+        synchronized(cache) { cache.keys.removeAll { it.first.startsWith("${source.id}|") } }
+    }
+
+    private suspend fun feed(
+        source: WebDavSourceEntity,
+        password: String,
+        dir: String,
+        refresh: Boolean = false,
+        allEpisodesUrl: HttpUrl? = null,
+    ): Map<String, CatalogItem> {
+        require(dir.count { it == '/' } < 100)
+        val config = WebDavGateway.sourceConfigKey(source)
+        val episodesKey = config to (dir + Char.MIN_VALUE)
+        val key = if (allEpisodesUrl == null) config to dir else episodesKey
+        if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
+        val metadataId = if (source.isMediaServer) metadataId(source, dir) else null
+        val url = allEpisodesUrl ?: if (dir.isEmpty()) {
+            val base = if (source.isMediaServer) plexCatalogOrigin else source.opdsBaseUrl.toHttpUrl()
+            if (source.isFin) source.finRoot.resolve("Users/${source.finUser}/Views")!!
+            else if (source.isMediaServer) base.newBuilder().addPathSegments("library/sections").build() else base
+        } else if (metadataId != null) {
+            if (source.isFin) source.finRoot.resolve("Users/${source.finUser}/Items/$metadataId")!!
+            else plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$metadataId").build()
+        } else {
+            val parent = item(source, password, dir)
+            require(parent.folder && parent.count == 0)
+            parent.url
+        }
+        return locks[key.hashCode() and 15].withLock {
+            if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
+            val result = fetch(source, password, url)
+            synchronized(cache) {
+                cache[key] = result
+                if (refresh && allEpisodesUrl == null) cache.remove(episodesKey)
+                if (cache.size > 48) cache.remove(cache.keys.first())
+            }
+            result
+        }
+    }
+
+    private fun metadataId(source: WebDavSourceEntity, dir: String): String? {
+        if (!dir.startsWith("$PLEX_CONTINUE_WATCHING/")) return null
+        val key = dir.substringAfter('/')
+        if (key.substringAfterLast('-', "").toIntOrNull()?.let { it >= 0 } != true) return null
+        val id = key.substringBeforeLast('-')
+        return id.takeIf { if (source.isFin) it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) else (it.toLongOrNull() ?: 0) > 0 }
+    }
+
+    internal suspend fun item(source: WebDavSourceEntity, password: String, path: String): CatalogItem {
+        if (source.isMediaServer && path == PLEX_CONTINUE_WATCHING) {
+            val url = if (source.isFin) source.finRoot.resolve("Users/${source.finUser}/Items/Resume?MediaTypes=Video")!! else plexContinueWatchingUrl
+            return CatalogItem(path, url, folder = true, plexKind = PlexKind.Video)
+        }
+        val dir = path.substringBeforeLast('/', "")
+        if (source.isMediaServer && metadataId(source, dir) != null) {
+            // A history row must still open after its video leaves the hub.
+            val key = dir.substringAfterLast('/')
+            val cached = synchronized(cache) {
+                cache[WebDavGateway.sourceConfigKey(source) to PLEX_CONTINUE_WATCHING]?.values?.firstOrNull { it.plexPartKey == key }
+            }
+            return cached ?: feed(source, password, dir).values.firstOrNull { it.plexPartKey == key }
+                ?: throw IOException("Missing Plex video")
+        }
+        return feed(source, password, dir)[path.substringAfterLast('/')] ?: throw IOException("Missing catalog entry")
+    }
+
+    suspend fun plexSubtitles(source: WebDavSourceEntity, password: String, path: String): List<PlexSubtitle> {
+        val file = item(source, password, path)
+        file.plexSubtitles?.let { return it }
+        val key = file.plexPartKey ?: return emptyList()
+        return feed(source, password, "$PLEX_CONTINUE_WATCHING/$key").values
+            .firstOrNull { it.plexPartKey == key }?.plexSubtitles.orEmpty()
+    }
+
+    suspend fun readUrl(source: WebDavSourceEntity, password: String, path: String): String {
+        val dir = path.substringBeforeLast('/', "")
+        if (dir.isNotEmpty()) {
+            val name = path.substringAfterLast('/')
+            if (source.isMediaServer && name.startsWith(PLEX_SUBTITLE_PREFIX)) {
+                val index = name.removePrefix(PLEX_SUBTITLE_PREFIX).toIntOrNull()
+                    ?: throw IOException("Invalid Plex subtitle")
+                return plexSubtitles(source, password, dir).getOrNull(index)?.url?.toString()
+                    ?: throw IOException("Missing Plex subtitle")
+            }
+            if (source.isMediaServer && path.substringAfterLast('/') == POSTER) {
+                return requireNotNull(item(source, password, dir).poster).toString()
+            }
+            if (!source.isMediaServer) {
+                val parent = item(source, password, dir)
+                if (name == OPDS_COVER) return requireNotNull(parent.poster).toString()
+                if (parent.count > 0) return parent.page(name)
+            }
+        }
+        val file = item(source, password, path)
+        require(!file.folder)
+        return file.url.toString()
+    }
+
+    suspend fun plexResumePosition(source: WebDavSourceEntity, password: String, path: String): Int {
+        if (!source.isMediaServer || !path.startsWith("$PLEX_CONTINUE_WATCHING/")) return 0
+        return item(source, password, path).plexMetadata?.viewOffsetMs?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt() ?: 0
+    }
+
+    suspend fun list(source: WebDavSourceEntity, password: String, dir: String, refresh: Boolean): List<CatalogItem> {
+        if (source.isMediaServer) {
+            val metadataId = metadataId(source, dir)
+            val items = feed(source, password, dir, refresh).values
+            return when {
+                dir.isEmpty() -> listOf(item(source, password, PLEX_CONTINUE_WATCHING)) + items
+                dir == PLEX_CONTINUE_WATCHING -> items.map {
+                    val key = it.plexPartKey
+                    if (key == null) it else it.copy(fileName = "$key/${it.name}")
+                }
+                metadataId != null -> items.filter { it.plexPartKey == dir.substringAfterLast('/') }
+                else -> items.toList()
+            }
+        }
+        if (dir.isNotEmpty()) {
+            val parent = item(source, password, dir)
+            if (parent.count > 0) return parent.pages().map { CatalogItem(it, parent.url, false) }
+        }
+        return feed(source, password, dir, refresh).values.toList()
+    }
+
+    /** The series feed and its episode feed share the server's season IDs. */
+    suspend fun seriesEpisodes(source: WebDavSourceEntity, password: String, dir: String): List<BrowseEntryRemote.VideoFile>? {
+        if (!source.isMediaServer || dir.isEmpty()) return null
+        val series = item(source, password, dir).takeIf { it.plexKind == PlexKind.Show } ?: return null
+        val showId = series.plexKey
+        if (!source.isFin && showId.toLongOrNull() == null) return null
+        val seasons = feed(source, password, dir).values
+            .filter { it.plexKind == PlexKind.Season && it.plexKey.isNotEmpty() }
+            .associateBy { it.plexKey }
+        val url = if (source.isFin) source.finItems(showId, episodes = true) else plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$showId/allLeaves").build()
+        val episodes = feed(source, password, dir, allEpisodesUrl = url).values
+            .filter { it.plexKind == PlexKind.Episode }
+            .groupBy { it.plexKey }
+        val config = WebDavGateway.sourceConfigKey(source)
+        return buildList {
+            for ((id, season) in seasons) {
+                val items = episodes[id] ?: continue
+                val seasonPath = WebDavGateway.joinRelative(dir, season.name)
+                synchronized(cache) {
+                    cache[config to seasonPath] = items.associateBy { it.name }
+                    if (cache.size > 48) cache.remove(cache.keys.first())
+                }
+                for (episode in items) {
+                    val entry = episode.entry() as BrowseEntryRemote.VideoFile
+                    add(entry.copy(fileName = WebDavGateway.joinRelative(season.name, entry.fileName)))
+                }
+            }
+        }
+    }
+
+    suspend fun pages(source: WebDavSourceEntity, password: String, dir: String) = item(source, password, dir).pages()
+
+    suspend fun children(source: WebDavSourceEntity, password: String, dir: String) = list(source, password, dir, false).map { RemoteChild(it.fileName, it.folder, readOnly = true) }
+}

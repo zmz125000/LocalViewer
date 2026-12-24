@@ -11,6 +11,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.backup.musicAlbumKeyTag
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isMediaServer
 import kotlinx.coroutines.flow.first
 // LocalLibrary used for archive path → library row history
 
@@ -1034,6 +1035,7 @@ object LocalHistory {
         title: String? = null,
         thumbKey: String? = null,
         confirmedVideo: Boolean = false,
+        discFolder: Boolean = false,
     ) {
         val name = title?.ifBlank { null }
             ?: path.trimEnd('/').substringAfterLast('/').ifEmpty { "File" }
@@ -1047,6 +1049,7 @@ object LocalHistory {
             title = name,
             thumbKey = resolveThumbKey(gid, cover),
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+            simpleTags = if (discFolder) listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG) else emptyList(),
             uploader = path,
             rating = -1f,
             pages = 0,
@@ -1062,6 +1065,7 @@ object LocalHistory {
         title: String? = null,
         thumbKey: String? = null,
         confirmedVideo: Boolean = false,
+        discFolder: Boolean = false,
     ) {
         val rel = normalizeRel(remotePath)
         val name = title?.ifBlank { null }
@@ -1076,6 +1080,7 @@ object LocalHistory {
             title = name,
             thumbKey = resolveThumbKey(gid, cover),
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+            simpleTags = if (discFolder) listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG) else emptyList(),
             uploader = encodeSmbBrowse(sourceId, rel),
             rating = -1f,
             pages = 0,
@@ -1091,13 +1096,20 @@ object LocalHistory {
         title: String? = null,
         thumbKey: String? = null,
         confirmedVideo: Boolean = false,
+        discFolder: Boolean = false,
+        plexSeason: Boolean = false,
     ) {
         val rel = normalizeRel(remotePath)
         val name = title?.ifBlank { null }
             ?: rel.substringAfterLast('/').ifEmpty { "File" }
         val isVideo = confirmedVideo || isVideoFileName(name) || isVideoFileName(rel)
-        val cover = thumbKey
-            ?: if (isVideo) HistoryThumbKey.videoWebdav(sourceId, rel) else null
+        val cover = when {
+            thumbKey != null && !HistoryThumbKey.isVideoThumbKey(thumbKey) -> thumbKey
+            isVideo && WebDavRepository.load(sourceId)?.isMediaServer == true -> HistoryThumbKey.plexPoster(sourceId, rel)
+            thumbKey != null -> thumbKey
+            isVideo -> HistoryThumbKey.videoWebdav(sourceId, rel)
+            else -> null
+        }
         val gid = stableGalleryId(sourceId, "davf:$rel")
         val hist = BaseGalleryInfo(
             gid = gid,
@@ -1105,6 +1117,11 @@ object LocalHistory {
             title = name,
             thumbKey = resolveThumbKey(gid, cover),
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+            simpleTags = when {
+                plexSeason -> listOf(com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG)
+                discFolder -> listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG)
+                else -> emptyList()
+            },
             uploader = encodeWebDavBrowse(sourceId, rel),
             rating = -1f,
             pages = 0,

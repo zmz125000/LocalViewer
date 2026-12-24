@@ -426,10 +426,13 @@ object Settings : DataStorePreferences(null) {
      * 2 = All (square 1:1 for everything, default).
      */
     val squareGrid = intPref("square_grid", 2)
+    val plexMovieCover = boolPref("plex_movie_cover", true)
     val gridCaptionMode = intPref("grid_caption_mode", 2)
     val folderOnlyCaptions = boolPref("folder_only_captions", true)
     val musicReuseAlbumCover = boolPref("music_reuse_album_cover", true)
     val musicCaptionMode = intPref("music_caption_mode_2", 3)
+    val ebookCaptionMode = intPref("ebook_caption_mode", 1)
+    val movieCaptionMode = intPref("movie_caption_mode", 1)
     val bookCaptionMode = intPref("book_caption_mode", 3)
 
     val enableFileDeletion = boolPref("enable_file_deletion", true)
@@ -555,6 +558,9 @@ object Settings : DataStorePreferences(null) {
      * See [com.hippo.ehviewer.library.BrowseModePersist].
      */
     val persistBrowseModes = stringSetPref("persist_browse_modes", emptySet())
+
+    val persistBrowseSorts = stringSetPref("persist_browse_sorts", emptySet())
+    val gallerySorting = intPref("gallery_sorting", 0)
 
     /** Per-folder List (0) and Grid (1) locks, inherited by descendants. */
     val persistBrowseLayouts = stringSetPref("persist_browse_layouts", emptySet())
@@ -702,6 +708,7 @@ object Settings : DataStorePreferences(null) {
      * Master history switch. When false, nothing is written and Privacy toggle clears
      * existing rows + device search history. Nested file/gallery prefs only apply when on.
      */
+    val syncMediaHistory = boolPref("sync_media_history", false)
     val saveHistory = boolPref("save_history", true)
 
     /** Storage-specific history gates, applied in addition to master and file-type switches. */

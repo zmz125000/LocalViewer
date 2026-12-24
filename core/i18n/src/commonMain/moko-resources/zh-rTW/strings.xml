@@ -17,6 +17,8 @@
     <!-- LocalViewer / missing UI strings -->
     <string name="library">圖庫</string>
     <string name="network">網路</string>
+    <string name="smb_shares">SMB 共用</string>
+    <string name="network_services">網路服務</string>
     <string name="storage">儲存</string>
     <string name="storage_sd_card">SD卡</string>
     <string name="storage_usb_drive">USB 隨身碟</string>
@@ -242,9 +244,14 @@
     <string name="settings_folder_only_captions">資料夾標題模式</string>
     <string name="settings_music_reuse_album_cover">音樂重複使用專輯封面</string>
     <string name="settings_music_caption_mode">音樂標題模式</string>
-    <string name="settings_book_caption_mode">書籍標題模式</string>
+    <string name="settings_book_caption_mode">書封標題模式</string>
+    <string name="settings_ebook_caption_mode">電子書標題模式</string>
+    <string name="settings_movie_caption_mode">影片標題模式</string>
+    <string name="settings_caption_full_details">完整資訊，捲動標題</string>
+    <string name="settings_caption_full_metadata_title">完整標題，捲動資訊</string>
     <string name="settings_caption_two">2 行</string>
     <string name="settings_caption_three">3 行</string>
+    <string name="settings_caption_four">4 行</string>
     <string name="settings_caption_full">顯示全文</string>
     <string name="settings_caption_full_artist">完整顯示歌手，標題捲動</string>
     <string name="settings_caption_full_title">完整顯示標題，歌手捲動</string>
@@ -295,6 +302,14 @@
     <string name="smb_listing_error">列出目錄失敗：%s</string>
     <string name="webdav">WebDAV</string>
     <string name="webdav_add">新增 WebDAV</string>
+    <string name="catalog_add">新增 OPDS / Plex / Jellyfin / Emby</string>
+    <string name="opds_add">新增 OPDS</string>
+    <string name="plex_add">新增 Plex</string>
+    <string name="jellyfin_add">新增 Jellyfin</string>
+    <string name="emby_add">新增 Emby</string>
+    <string name="media_sync">與 Plex、Jellyfin 和 Emby 同步觀看紀錄和播放進度</string>
+    <string name="opds_edit">編輯 OPDS</string>
+    <string name="plex_edit">編輯 Plex</string>
     <string name="webdav_edit">編輯 WebDAV</string>
     <string name="webdav_base_url">基礎 URL</string>
     <string name="webdav_path_prefix">路徑前綴（選填）</string>
@@ -1270,6 +1285,8 @@
     <string name="pref_reading_mode_quick_switch">快速切換</string>
     <string name="quick_switch_menu">選單</string>
     <string name="quick_switch_last_use">上次使用</string>
+    <string name="pref_reader_sibling_sorting">前後相簿排序</string>
+    <string name="pref_reader_current_gallery_sorting">圖庫排序（目前）</string>
     <string name="pref_reader_gallery_sorting">圖庫排序</string>
     <string name="pref_reader_gallery_sort_folder_listing">資料夾列表</string>
     <string name="pref_two_finger_double_tap">雙指雙擊</string>
@@ -1473,4 +1490,16 @@
     <string name="easytier_proxy_starting">EasyTier 代理模式正在啟動…</string>
     <string name="easytier_proxy_stopped">EasyTier 代理模式已停止</string>
     <string name="import_backup">匯入備份</string>
+    <string name="plex_link">連結帳號</string>
+    <string name="plex_user">選擇 Plex Home 使用者</string>
+    <string name="plex_servers">尋找伺服器</string>
+    <string name="plex_link_failed">無法連結 Plex。請檢查驗證碼、PIN 和伺服器存取權後重試。</string>
+    <string name="plex_movies">電影</string>
+    <string name="plex_shows">電視影集</string>
+    <string name="plex_seasons">季</string>
+    <string name="plex_episodes">集</string>
+    <string name="plex_collections">合集</string>
+    <string name="plex_continue_watching">繼續觀看</string>
+    <string name="plex_added_date">新增於 %s</string>
+    <string name="plex_movie_cover">電影封面</string>
 </resources>

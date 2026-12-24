@@ -69,12 +69,13 @@ data class PreparedInternalVideo(
     val clip: LongRange? = null,
 )
 
-object InternalVideoPlaylistRegistry {
+internal object InternalVideoPlaylistRegistry {
     data class Session(
         val id: String,
         val items: List<InternalVideoSource>,
         val discoverSiblings: Boolean = false,
         internal val disc: DiscPlaylist? = null,
+        internal val plexSeason: PlexSeason? = null,
     )
 
     data class Created(
@@ -85,7 +86,7 @@ object InternalVideoPlaylistRegistry {
     private val sessions = ConcurrentHashMap<String, Session>()
 
     internal fun createDisc(current: InternalVideoSource, disc: DiscPlaylist): Created {
-        val session = Session(UUID.randomUUID().toString(), disc.streamSources ?: List(disc.titles.size) { current }, disc = disc)
+        val session = Session(UUID.randomUUID().toString(), disc.streamSources?.takeUnless { disc.folderBundle } ?: List(disc.titles.size) { current }, disc = disc)
         sessions[session.id] = session
         return Created(session, disc.initialIndex)
     }
@@ -108,6 +109,12 @@ object InternalVideoPlaylistRegistry {
             session = session,
             initialIndex = items.indexOfFirst { it.identity == current.identity }.coerceAtLeast(0),
         )
+    }
+
+    internal fun createSeason(season: PlexSeason): Created {
+        val session = Session(UUID.randomUUID().toString(), season.episodes, plexSeason = season)
+        sessions[session.id] = session
+        return Created(session, season.episodes.indexOf(season.current))
     }
 
     fun get(id: String?): Session? = id?.let(sessions::get)

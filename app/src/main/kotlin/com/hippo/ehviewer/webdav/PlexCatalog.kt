@@ -1,0 +1,190 @@
+package com.hippo.ehviewer.webdav
+
+import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.library.CatalogCaption
+import com.hippo.ehviewer.library.PlexKind
+import com.hippo.ehviewer.library.PlexMetadata
+import java.time.LocalDate
+import java.time.ZoneId
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.w3c.dom.Element
+
+internal const val PLEX_MARKER = "#plex"
+internal val WebDavSourceEntity.isPlex get() = baseUrl.endsWith(PLEX_MARKER)
+internal val WebDavSourceEntity.isCatalog get() = isOpds || isMediaServer
+internal val plexCatalogOrigin = "https://plex.tv/".toHttpUrl()
+
+internal fun linkedPlexUrl(serverId: String): String = plexCatalogOrigin.newBuilder().addPathSegment("devices").addPathSegment(serverId).build().toString() + PLEX_MARKER
+
+internal fun String.linkedPlexId(): String? {
+    if (!endsWith(PLEX_MARKER)) return null
+    val url = removeSuffix(PLEX_MARKER).toHttpUrlOrNull() ?: return null
+    val path = url.pathSegments
+    return path.lastOrNull()?.takeIf {
+        url.scheme == "https" && url.host == plexCatalogOrigin.host && url.port == 443 &&
+            path.size == 2 && path.first() == "devices" && it.isNotBlank()
+    }
+}
+
+internal const val PLEX_CONTINUE_WATCHING = "Continue Watching"
+internal val plexContinueWatchingUrl = plexCatalogOrigin.newBuilder().addPathSegments("hubs/continueWatching").build()
+
+private fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
+    val resolution = media?.getAttribute("videoResolution").orEmpty()
+    return PlexMetadata(
+        addedAtMs = getAttribute("addedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
+        durationMs = part?.getAttribute("duration")?.toLongOrNull()
+            ?: getAttribute("duration").toLongOrNull() ?: media?.getAttribute("duration")?.toLongOrNull() ?: 0L,
+        viewOffsetMs = getAttribute("viewOffset").toLongOrNull() ?: 0L,
+        resolution = if (resolution.isNotEmpty() && resolution.all(Char::isDigit)) "${resolution}p" else resolution.uppercase(),
+        videoCodec = media?.getAttribute("videoCodec").orEmpty().uppercase(),
+        audioCodec = media?.getAttribute("audioCodec").orEmpty().uppercase(),
+    )
+}
+
+internal data class PlexSubtitle(val url: HttpUrl, val extension: String, val language: String, val title: String)
+
+internal const val PLEX_SUBTITLE_PREFIX = ".plex-subtitle-"
+
+internal const val POSTER = ".plex-poster.jpg"
+
+internal fun parsePlex(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem> = linkedMapOf<String, CatalogItem>().apply {
+    appendPlexPage(base, bytes, 0)
+}
+
+// Keep one namespace across pages so equal titles do not replace earlier movies.
+internal fun MutableMap<String, CatalogItem>.appendPlexPage(
+    base: HttpUrl,
+    bytes: ByteArray,
+    start: Int,
+    catalogPath: String? = null,
+): Int? {
+    val root = catalogXml(bytes.decodeToString())
+    require(root.localName == "MediaContainer")
+    val items = this
+    fun releaseDate(value: String): Long = if (value.isBlank()) {
+        0L
+    } else {
+        runCatching { LocalDate.parse(value).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(0L)
+    }
+    val sections = base.encodedPath.trimEnd('/').endsWith("/library/sections")
+    val prefix = catalogPath?.let { base.encodedPath.removeSuffix(it) }
+    fun resolve(key: String): HttpUrl? {
+        if (key.isBlank()) return null
+        val url = base.resolve(key)?.takeIf {
+            it.scheme == base.scheme && it.host == base.host && it.port == base.port && it.username.isEmpty() && it.password.isEmpty()
+        } ?: return null
+        if (prefix == null) return url
+        val path = url.encodedPath.removePrefix("$prefix/")
+        return plexCatalogOrigin.newBuilder()
+            .encodedPath("/${path.removePrefix("/")}")
+            .encodedQuery(url.encodedQuery)
+            .build()
+    }
+    fun unique(title: String, extension: String = ""): String {
+        val label = title.replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { "Plex" }
+        var suffix = 1
+        var name = label + extension
+        while (name in items || (sections && name == PLEX_CONTINUE_WATCHING)) name = "$label (${++suffix})$extension"
+        return name
+    }
+    for (dir in root.children("Directory")) {
+        val key = dir.getAttribute("key")
+        if (sections && (dir.getAttribute("type") !in listOf("movie", "show") || key.toLongOrNull() == null)) continue
+        val url = resolve(if (sections) "${base.encodedPath.trimEnd('/')}/$key/all" else key) ?: continue
+        val name = unique(dir.getAttribute("title"))
+        val kind = when (dir.getAttribute("type")) {
+            "movie" -> PlexKind.Movie
+            "show" -> PlexKind.Show
+            "season" -> PlexKind.Season
+            "collection" -> PlexKind.Collection
+            else -> PlexKind.Video
+        }
+        items[name] = CatalogItem(
+            name,
+            url,
+            true,
+            plexKind = kind,
+            poster = resolve(dir.getAttribute("thumb")),
+            modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
+            plexMetadata = dir.plexMetadata(),
+            plexKey = dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') },
+        )
+    }
+    val continuing = base.encodedPath.endsWith(plexContinueWatchingUrl.encodedPath)
+    val videos = if (continuing) {
+        val hub = root.children("Hub").firstOrNull { it.getAttribute("hubIdentifier") == "home.continue" }
+        (hub ?: root).children("Video")
+    } else {
+        root.children("Video")
+    }
+    for (video in videos) {
+        val media = video.children("Media").firstOrNull() ?: continue
+        val title = video.getAttribute("title")
+        val series = video.getAttribute("grandparentTitle")
+        val episode = video.getAttribute("type") == "episode"
+        val year = video.getAttribute("year")
+        val code = if (episode) "S${video.getAttribute("parentIndex").padStart(2,'0')}E${video.getAttribute("index").padStart(2,'0')} " else ""
+        val parts = media.children("Part").toList()
+        for ((index, part) in parts.withIndex()) {
+            val url = resolve(part.getAttribute("key")) ?: continue
+            val extension = part.getAttribute("container").ifBlank { media.getAttribute("container") }
+                .ifBlank { url.pathSegments.last().substringAfterLast('.', "mp4") }.lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,10}")) } ?: "mp4"
+            val label = code + title + if (parts.size > 1) " (${index + 1})" else ""
+            val name = unique(
+                when {
+                    episode && series.isNotBlank() -> "$series - $label"
+                    year.isNotBlank() -> "$label ($year)"
+                    else -> label
+                },
+                ".$extension",
+            )
+            val streams = part.children("Stream").toList()
+            val subtitles = streams.mapNotNull { stream ->
+                if (stream.getAttribute("streamType") != "3") return@mapNotNull null
+                val key = resolve(stream.getAttribute("key")) ?: return@mapNotNull null
+                val extension = stream.getAttribute("codec").lowercase().let {
+                    when (it) {
+                        "subrip" -> "srt"
+                        "webvtt" -> "vtt"
+                        else -> it
+                    }
+                }
+                if (extension !in setOf("srt", "ass", "ssa", "vtt", "ttml")) return@mapNotNull null
+                PlexSubtitle(
+                    key,
+                    extension,
+                    stream.getAttribute("languageTag").ifBlank { stream.getAttribute("languageCode") },
+                    stream.getAttribute("title").ifBlank { stream.getAttribute("displayTitle") },
+                )
+            }
+            items[name] = CatalogItem(
+                name,
+                url,
+                false,
+                plexKind = when (video.getAttribute("type")) {
+                    "movie" -> PlexKind.Movie
+                    "episode" -> PlexKind.Episode
+                    else -> PlexKind.Video
+                },
+                caption = CatalogCaption(label, if (episode) series else year, movie = true, poster = resolve(video.getAttribute("thumb")) != null),
+                size = part.getAttribute("size").toLongOrNull() ?: 0L,
+                modified = releaseDate(video.getAttribute("originallyAvailableAt")),
+                plexKey = video.getAttribute("parentRatingKey"),
+                plexMetadata = video.plexMetadata(media, part),
+                plexRatingKey = video.getAttribute("ratingKey").toLongOrNull()?.takeIf { it > 0 },
+                plexPartIndex = index,
+                plexSubtitles = subtitles.takeIf { streams.isNotEmpty() },
+                poster = resolve(video.getAttribute("thumb")),
+            )
+        }
+    }
+    if (continuing) return null
+    val total = root.getAttribute("totalSize").toIntOrNull() ?: return null
+    val offset = root.getAttribute("offset").toIntOrNull() ?: 0
+    val size = root.getAttribute("size").toIntOrNull() ?: return null
+    require(offset == start && size >= 0 && total >= 0)
+    return (offset + size).takeIf { it > start && it < total }
+}

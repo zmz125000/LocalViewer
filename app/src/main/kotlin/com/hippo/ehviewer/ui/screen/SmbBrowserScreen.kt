@@ -477,16 +477,26 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         discEntries,
         com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
         contentMode,
-        virtual == BrowseVirtualKind.None && listedDir == relativeDir && (listingSessionCurrent || contentMode == BrowseContentMode.Video),
+        virtual == BrowseVirtualKind.None && listedDir == relativeDir && (listingSessionCurrent || contentMode == BrowseContentMode.Video || contentMode == BrowseContentMode.Auto),
         showHiddenFiles,
         cacheOnly = !listingSessionCurrent,
         onScanning = { scanningDiscs = it },
     ) { entry ->
         com.hippo.ehviewer.ui.player.InternalVideoSource.Smb(sourceId, joinRemoteArchivePath(relativeDir, "", requireNotNull(entry.pathInFolder())))
     }
+    val comics = rememberComicSeries(
+        visibleEntries,
+        folderId,
+        contentMode,
+        virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
+        showHiddenFiles,
+        manualHiddenKeys,
+    ).filter { (path, series) ->
+        path.contains(search.keyword.trim(), true) || series.name.contains(search.keyword.trim(), true)
+    }
     val discs = scannedDiscs.videos.filter { it.name.contains(search.keyword.trim(), ignoreCase = true) }
     val discNames = discs.mapTo(mutableSetOf()) { it.name }
-    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty() && scannedDiscs.ready
+    val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty() && comics.isEmpty() && scannedDiscs.ready
     val filteredResult = remember(
         visibleEntries,
         discNames,
@@ -588,10 +598,6 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
     val useGrid = browseUseGrid(listMode, effectiveContentMode, virtual, squareGridLockedOff)
     val scrollLayoutKey = browseScrollLayoutKey(listMode, effectiveContentMode, virtual, squareGridLockedOff)
 
-    /**
-     * Image RegularFiles in name order. Folder Name/Date does not change this.
-     * The photo grid applies its own visit-only Date override on top.
-     */
     val folderImages = remember(filteredEntries) {
         filteredEntries
             .filterIsInstance<BrowseEntryRemote.RegularFile>()
@@ -599,14 +605,15 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
             .sortedWith { a, b -> naturalCompare(a.name, b.name) }
     }
     val photoGridKey = if (photoGrid) "$sourceId|${photoGridDir.orEmpty()}" else null
-    val gridSort = rememberPhotoGridSort(photoGridKey)
-    val photoGridImages = remember(folderImages, photoGrid, gridSort.mode, gridSort.ascending) {
+    val folderOrder = rememberFolderOrder(folderId, photoGrid, effectiveContentMode == BrowseContentMode.Music, smbModeSkipAncestors, filterPreview.sort)
+    var photoList by remember(photoGridKey) { mutableStateOf(false) }
+    val photoGridImages = remember(folderImages, photoGrid, folderOrder.mode, folderOrder.ascending) {
         if (!photoGrid) {
             folderImages
         } else {
             folderImages.sortedPhotoGridPages(
-                gridSort.mode,
-                gridSort.ascending,
+                folderOrder.mode,
+                folderOrder.ascending,
                 nameOf = { it.name },
                 dateOf = { it.lastModifiedMs },
                 sizeOf = { it.size },
@@ -2707,11 +2714,9 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             skipAncestorKeys = smbModeSkipAncestors,
                             hideContentModes = virtual.hideContentModes,
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
-                            ephemeralSort = if (photoGrid) gridSort.mode else null,
-                            ephemeralAscending = gridSort.ascending,
-                            onEphemeralSort = if (photoGrid) gridSort.onSelect else null,
-                            ephemeralUseList = if (photoGrid) gridSort.useList else null,
-                            onEphemeralLayout = if (photoGrid) gridSort.onUseList else null,
+                            sortOrder = folderOrder,
+                            ephemeralUseList = if (photoGrid) photoList else null,
+                            onEphemeralLayout = if (photoGrid) ({ photoList = it }) else null,
                         )
                         IconButton(
                             enabled = refreshEnabled,
@@ -2790,7 +2795,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                     displayEntries.isEmpty() && searchHits.isEmpty() && !searching -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
-                    discs.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
+                    discs.isEmpty() && comics.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
                         search.submittedKeyword.isEmpty() -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
@@ -2800,13 +2805,12 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         val allowRemoteThumbs = listingSessionCurrent
                         val favoritesOnTop by Settings.browseFavoritesOnTop.collectAsState()
                         val virtualGalleryOnTop by Settings.browseVirtualGalleryOnTop.collectAsState()
-                        val browseSortModePref by Settings.browseSortMode.collectAsState()
-                        val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
-                        val browseSortAscending by Settings.browseSortAscending.collectAsState()
+                        val browseSortMode = folderOrder.mode
+                        val browseSortAscending = folderOrder.ascending
                         val autoMode = effectiveContentMode == BrowseContentMode.Auto
-                        val sections = remember(filteredEntries, effectiveContentMode, discNames) {
+                        val sections = remember(filteredEntries, effectiveContentMode, discNames, comics, visibleEntries) {
                             val rows = if (discNames.isEmpty()) filteredEntries else filteredEntries.filterNot { it.inDisc(discNames) }
-                            rows.toRemoteBrowseSections(effectiveContentMode)
+                            rows.toRemoteBrowseSections(effectiveContentMode).withComics(visibleEntries, comics)
                         }
                         // Folder listing follows the folder-view Name/Date/Size setting.
                         val dirsRaw = sections.directories
@@ -2826,9 +2830,10 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         } else {
                             dirsRaw
                         }
+                        val gallerySort = rememberFolderOrder(folderId, gallery = true, skip = smbModeSkipAncestors, preview = filterPreview.sort)
                         val galleries = sections.galleries.sortedForBrowseFolderUi(
-                            browseSortMode,
-                            browseSortAscending,
+                            gallerySort.mode,
+                            gallerySort.ascending,
                             nameOf = { it.name },
                             dateOf = { it.lastModifiedMs },
                             sizeOf = { it.size },
@@ -2900,6 +2905,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             )
                         }
                         val music = rememberMusicFolder(
+                            tagSort = folderOrder.tag,
                             onScanning = { scanningMusic = it },
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
                             files = files.filter { scannedDiscs.allowMusic(it) },
@@ -3038,10 +3044,19 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             is BrowseEntryRemote.VideoFile -> "v-${entry.fileName}"
                             is BrowseEntryRemote.RegularFile -> "f-${entry.fileName}"
                         }
-                        val renderBrowseRow: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
+                        val renderEntry: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
                             val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             when (entry) {
-                                is BrowseEntryRemote.Directory -> if (grid) {
+                                is BrowseEntryRemote.Directory -> if (entry.relativeName in comics) {
+                                    ComicCell(
+                                        comics.getValue(entry.relativeName),
+                                        grid,
+                                        itemMod,
+                                        dirCoverFor(entry),
+                                        entry.lastModifiedMs,
+                                        dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs),
+                                    ) { enterDir(entry.relativeName, fromSearch = fromSearch) }
+                                } else if (grid) {
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
@@ -3275,6 +3290,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 }
                             }
                         }
+                        val renderBrowseRow = withMetadataCaptions(folderId, renderEntry)
                         fun LazyGridScope.searchSection(grid: Boolean) {
                             if (search.submittedKeyword.isEmpty() && !searching) return
                             item(key = "hdr-search", span = { GridItemSpan(maxLineSpan) }) {
@@ -3382,7 +3398,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularWavyProgressIndicator()
                             }
-                        } else if (photoGrid && gridSort.useList) {
+                        } else if (photoGrid && photoList) {
                             val progressGid = stableGalleryId(sourceId, "smb:$relativeDir")
                             val listState = rememberSmbPhotoGridState(
                                 sourceId = sourceId,
@@ -3391,8 +3407,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 progressGid = progressGid,
                                 imageCount = photoGridImages.size,
                                 orderKey = photoGridProgressOrderKey(
-                                    gridSort.mode,
-                                    gridSort.ascending,
+                                    folderOrder.mode,
+                                    folderOrder.ascending,
                                     photoGridImages.map { it.name },
                                 ),
                             )
@@ -3433,8 +3449,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 progressGid = progressGid,
                                 imageCount = photoGridImages.size,
                                 orderKey = photoGridProgressOrderKey(
-                                    gridSort.mode,
-                                    gridSort.ascending,
+                                    folderOrder.mode,
+                                    folderOrder.ascending,
                                     photoGridImages.map { it.name },
                                 ),
                             )

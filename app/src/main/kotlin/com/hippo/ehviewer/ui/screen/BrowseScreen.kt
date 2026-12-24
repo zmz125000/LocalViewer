@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
@@ -40,7 +42,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -49,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import com.hippo.ehviewer.webdav.mediaServer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -118,6 +120,8 @@ import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isOpds
+import com.hippo.ehviewer.webdav.opdsBaseUrl
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -126,6 +130,7 @@ import kotlinx.coroutines.launch
 import moe.tarsin.navigate
 import moe.tarsin.snackbar
 import moe.tarsin.string
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val URI_FLAGS = FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
 
@@ -536,7 +541,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                                         contentDescription = null,
                                     )
                                 } else {
-                                    Icon(Icons.Default.Cloud, contentDescription = null)
+                                    Icon(source.sourceIcon(), contentDescription = null)
                                 }
                             },
                             onClick = { openWebDav(source) },
@@ -601,11 +606,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         items(storageVolumes, key = { "vol-${it.uuid}" }) { volume ->
                             val matched = matchUsbRoot(roots, volume.uuid)
                             val favorited = matched != null && BrowseFavorites.localKey(matched.id) in favoriteKeys
-                            ListItem(
-                                headlineContent = {
-                                    BrowseFavoriteTitle(name = volume.label, favorited = favorited)
-                                },
-                                supportingContent = { Text(storageKindLabel(volume)) },
+                            BrowseSourceRow(
+                                name = volume.label,
+                                details = storageKindLabel(volume),
+                                favorited = favorited,
                                 leadingContent = {
                                     Icon(
                                         storageKindIcon(volume),
@@ -635,11 +639,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         }
                         items(smbSources, key = { "s-${it.id}" }) { source ->
                             val favorited = BrowseFavorites.smbKey(source.id) in favoriteKeys
-                            ListItem(
-                                headlineContent = {
-                                    BrowseFavoriteTitle(name = source.displayName, favorited = favorited)
-                                },
-                                supportingContent = { Text(smbSubtitle(source)) },
+                            BrowseSourceRow(
+                                name = source.displayName,
+                                details = smbSubtitle(source),
+                                favorited = favorited,
                                 leadingContent = {
                                     Icon(Icons.Default.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
@@ -656,11 +659,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         items(webDavSources, key = { "w-${it.id}" }) { source ->
                             val favorited = BrowseFavorites.webDavKey(source.id) in favoriteKeys
                             val isAlist = AlistWebDavBridge.isAlistSource(source)
-                            ListItem(
-                                headlineContent = {
-                                    BrowseFavoriteTitle(name = source.displayName, favorited = favorited)
-                                },
-                                supportingContent = { Text(webDavSubtitle(source)) },
+                            BrowseSourceRow(
+                                name = source.displayName,
+                                details = webDavSubtitle(source),
+                                favorited = favorited,
                                 leadingContent = {
                                     if (isAlist) {
                                         Icon(
@@ -669,7 +671,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                                             tint = MaterialTheme.colorScheme.primary,
                                         )
                                     } else {
-                                        Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Icon(source.sourceIcon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     }
                                 },
                                 modifier = Modifier
@@ -692,17 +694,10 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         }
                         items(roots, key = { "r-${it.id}" }) { root ->
                             val favorited = BrowseFavorites.localKey(root.id) in favoriteKeys
-                            ListItem(
-                                headlineContent = {
-                                    BrowseFavoriteTitle(name = root.displayName.safFolderLabel(), favorited = favorited)
-                                },
-                                supportingContent = {
-                                    Text(
-                                        stringResource(
-                                            if (root.isLibraryRole) R.string.library else R.string.folder,
-                                        ),
-                                    )
-                                },
+                            BrowseSourceRow(
+                                name = root.displayName.safFolderLabel(),
+                                details = stringResource(if (root.isLibraryRole) R.string.library else R.string.folder),
+                                favorited = favorited,
                                 leadingContent = {
                                     Icon(
                                         when {
@@ -731,34 +726,11 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     if (showNetworkSourceChooser) {
-        AlertDialog(
-            onDismissRequest = { showNetworkSourceChooser = false },
-            title = { Text(stringResource(R.string.network_add_source)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SourceAccessOption(
-                        icon = Icons.Default.Lan,
-                        title = stringResource(R.string.network_add_smb),
-                        onClick = {
-                            showNetworkSourceChooser = false
-                            smbEditor = SmbEditorState()
-                        },
-                    )
-                    SourceAccessOption(
-                        icon = Icons.Default.Cloud,
-                        title = stringResource(R.string.webdav_add),
-                        onClick = {
-                            showNetworkSourceChooser = false
-                            webDavEditor = WebDavEditorState()
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showNetworkSourceChooser = false }) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
+        NetworkSourceChooser(
+            onDismiss = { showNetworkSourceChooser = false },
+            onChooseCatalog = { webDavEditor = it },
+            onChooseSmb = { smbEditor = SmbEditorState() },
+            onChooseWebDav = { webDavEditor = WebDavEditorState() },
         )
     }
 
@@ -778,7 +750,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     webDavEditor?.let { state ->
-        WebDavEditDialog(
+        RemoteSourceEditDialog(
             state = state,
             onDismiss = { webDavEditor = null },
             onSave = { saved, password ->
@@ -817,6 +789,46 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
 }
 
 @Composable
+internal fun BrowseSourceRow(
+    name: String,
+    details: String,
+    favorited: Boolean = false,
+    leadingContent: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    trailingContent: (@Composable () -> Unit)? = null,
+) {
+    var titleLines by remember { mutableIntStateOf(1) }
+    var detailLines by remember(details) { mutableIntStateOf(0) }
+    val iconAlignment = Alignment.Vertical { iconHeight, rowHeight ->
+        if (titleLines + detailLines > 2) 0 else (rowHeight - iconHeight) / 2
+    }
+    Row(
+        modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leadingContent != null) Box(Modifier.align(iconAlignment)) { leadingContent() }
+        Column(Modifier.weight(1f)) {
+            BrowseFavoriteTitle(
+                name = name,
+                favorited = favorited,
+                style = MaterialTheme.typography.bodyLarge,
+                onTextLayout = { titleLines = it.lineCount },
+            )
+            if (details.isNotBlank()) {
+                Text(
+                    details,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onTextLayout = { detailLines = it.lineCount },
+                )
+            }
+        }
+        if (trailingContent != null) Box(Modifier.align(iconAlignment)) { trailingContent() }
+    }
+}
+
+@Composable
 private fun storageKindLabel(volume: UsbVolume): String = stringResource(
     if (volume.kind == ExternalStorageKind.SdCard) {
         R.string.storage_sd_card
@@ -830,17 +842,26 @@ internal fun storageKindIcon(volume: UsbVolume) = when (volume.kind) {
     ExternalStorageKind.UsbDrive -> Icons.Default.Usb
 }
 
-internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourceEntity): String {
+internal fun webDavSubtitle(source: WebDavSourceEntity, labelOpds: Boolean = false): String = buildString {
     if (AlistWebDavBridge.isAlistSource(source)) {
         val mount = source.pathPrefix.trim().trim('/')
-        return if (mount.isEmpty()) "OpenList" else "OpenList · /$mount"
+        append(if (mount.isEmpty()) "OpenList" else "OpenList · /$mount")
+        return@buildString
     }
-    return buildString {
-        append(source.baseUrl.trimEnd('/'))
-        if (source.pathPrefix.isNotBlank()) {
-            append('/')
-            append(source.pathPrefix.trim('/'))
-        }
+    if (source.isOpds) {
+        if (labelOpds) append("OPDS · ")
+        append(source.opdsBaseUrl.toHttpUrlOrNull()?.host.orEmpty())
+        return@buildString
+    }
+    if (source.baseUrl.mediaServer != null) {
+        append(source.baseUrl.mediaServer?.name)
+        if (source.username.isNotBlank()) append(" · ").append(source.username)
+        return@buildString
+    }
+    append(source.baseUrl.substringBefore('#').trimEnd('/'))
+    if (source.pathPrefix.isNotBlank()) {
+        append('/')
+        append(source.pathPrefix.trim('/'))
     }
 }
 

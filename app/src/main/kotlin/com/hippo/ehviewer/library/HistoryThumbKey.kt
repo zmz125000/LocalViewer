@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.library
 
 import com.hippo.ehviewer.smb.SmbCache
+import com.hippo.ehviewer.webdav.POSTER
 import com.hippo.ehviewer.webdav.WebDavCache
 import okio.Path
 import okio.Path.Companion.toPath
@@ -41,6 +42,10 @@ object HistoryThumbKey {
         val remote = remoteRelativeFile.replace('\\', '/').trimStart('/')
         return "$DAV_PREFIX$sourceId:$remote"
     }
+
+    internal fun plexPosterPath(mediaPath: String): String = "${mediaPath.trim('/')}/$POSTER"
+
+    internal fun plexPoster(sourceId: Long, mediaPath: String): String = webdav(sourceId, plexPosterPath(mediaPath))
 
     /** Network archive cover identity (ZIP/RAR/… first page in [ArchiveCoverCache]). */
     fun smbArchive(sourceId: Long, remoteRelativeFile: String): String {
@@ -145,7 +150,10 @@ object HistoryThumbKey {
             }
             key.startsWith(DAV_PREFIX) -> {
                 val (sourceId, remote) = parseSourceRemote(key, DAV_PREFIX) ?: return null
-                return WebDavCache.cachedThumbIfPresent(sourceId, remote)?.toString()
+                WebDavCache.cachedThumbIfPresent(sourceId, remote)?.let { return it.toString() }
+                if (!remote.endsWith("/$POSTER")) return null
+                val video = VideoThumbnailSource.WebDav(sourceId, remote.removeSuffix("/$POSTER"))
+                return VideoThumbnail.cachedJpegIfPresent(video)?.absolutePath
             }
             key.startsWith(SMB_ARCH_PREFIX) || key.startsWith(DAV_ARCH_PREFIX) -> {
                 val cacheKey = archiveCacheKey(key) ?: return null

@@ -44,15 +44,22 @@ internal data class VideoDisc(
     }
 
     fun source(program: DiscProgram) = sources[program.name] ?: root
-    fun playlist(program: DiscProgram): DiscPlaylist {
+    fun playlist(program: DiscProgram, folderBundle: Boolean = false): DiscPlaylist {
         val programs = programs.playerPrograms(program)
         val titles = programs.map { it.title }
         val index = programs.indexOf(program)
         val files = if (root.displayName.endsWith(".iso", true)) null else programs.map(::source)
-        return DiscPlaylist(titles, index, files) { path ->
+        return DiscPlaylist(titles, index, files, folderBundle) { path ->
             (sources[path] ?: root).discTrack().open(sticky = true, readahead = false)
         }
     }
+}
+
+internal const val DISC_FOLDER_TAG = "video:disc-folder"
+
+internal suspend fun InternalVideoSource.folderPlaylist(): DiscPlaylist = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val loaded = requireNotNull(scanDisc {}).withPlaylists()
+    loaded.playlist(loaded.lastPlayedProgram(), folderBundle = true)
 }
 
 internal fun InternalVideoSource.child(name: String) = when (this) {

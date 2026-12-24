@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PermMedia
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -52,6 +53,10 @@ import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
+import com.hippo.ehviewer.webdav.OPDS_MARKER
+import com.hippo.ehviewer.webdav.MediaServer
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Movie
 
 /**
  * Access method when adding a library / folder source:
@@ -182,6 +187,7 @@ fun AddMediaSourceDialog(
     onChooseDeviceMusic: () -> Unit,
     onChooseSmb: () -> Unit,
     onChooseWebDav: () -> Unit,
+    onChooseCatalog: () -> Unit,
     onChooseAlist: () -> Unit,
     onChooseFolderMedia: () -> Unit,
     onChooseFolderFiles: () -> Unit,
@@ -223,6 +229,14 @@ fun AddMediaSourceDialog(
                         onClick = {
                             onDismiss()
                             onChooseWebDav()
+                        },
+                    )
+                    SourceAccessOption(
+                        icon = OpdsSourceIcon,
+                        title = stringResource(R.string.catalog_add),
+                        onClick = {
+                            onDismiss()
+                            onChooseCatalog()
                         },
                     )
                     SourceAccessOption(
@@ -289,6 +303,54 @@ fun AddMediaSourceDialog(
             }
         }
     }
+}
+
+@Composable
+internal fun NetworkSourceChooser(
+    onDismiss: () -> Unit,
+    onChooseCatalog: (WebDavEditorState) -> Unit,
+    onChooseSmb: (() -> Unit)? = null,
+    onChooseWebDav: (() -> Unit)? = null,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.network_add_source)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onChooseSmb != null) {
+                    SourceAccessOption(Icons.Default.Lan, stringResource(R.string.network_add_smb)) {
+                        onDismiss()
+                        onChooseSmb()
+                    }
+                }
+                if (onChooseWebDav != null) {
+                    SourceAccessOption(Icons.Default.Cloud, stringResource(R.string.webdav_add)) {
+                        onDismiss()
+                        onChooseWebDav()
+                    }
+                }
+                SourceAccessOption(OpdsSourceIcon, stringResource(R.string.opds_add)) {
+                    onDismiss()
+                    onChooseCatalog(WebDavEditorState(baseUrl = OPDS_MARKER))
+                }
+                SourceAccessOption(PlexSourceIcon, stringResource(R.string.plex_add)) {
+                    onDismiss()
+                    onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Plex.marker))
+                }
+                SourceAccessOption(Icons.Default.PlayCircle, stringResource(R.string.jellyfin_add)) {
+                    onDismiss()
+                    onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Jellyfin.marker))
+                }
+                SourceAccessOption(Icons.Default.Movie, stringResource(R.string.emby_add)) {
+                    onDismiss()
+                    onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Emby.marker))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
 }
 
 @Composable

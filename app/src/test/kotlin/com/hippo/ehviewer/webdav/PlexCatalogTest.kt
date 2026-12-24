@@ -1,0 +1,234 @@
+package com.hippo.ehviewer.webdav
+
+import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.PlexKind
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlexCatalogTest {
+    private val server = "http://localhost:32400"
+    private val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("server-id"), displayName = "Test", addedAt = 0)
+
+    @Test
+    fun externalSubtitlesResolveFromPlaybackMetadataForTheSelectedPart() = runBlocking {
+        val catalog = OpdsCatalog { _, _, url ->
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="Films" type="movie"/>"""
+                "/library/sections/2/all" -> """
+                    <Video type="movie" title="Movie" ratingKey="42"><Media container="mkv">
+                        <Part key="/first.mkv"/><Part key="/second.mkv"/>
+                    </Media></Video>
+                """
+                "/library/metadata/42" -> """
+                    <Video type="movie" title="Movie" ratingKey="42"><Media container="mkv">
+                        <Part key="/first.mkv"><Stream streamType="3" codec="srt" key="/stream/1"/></Part>
+                        <Part key="/second.mkv">
+                            <Stream streamType="3" codec="srt"/>
+                            <Stream streamType="3" codec="srt" key="https://other.example/sub.srt"/>
+                            <Stream streamType="3" codec="subrip" key="/stream/2" languageTag="en-US" title="English SDH"/>
+                        </Part>
+                    </Media></Video>
+                """
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val path = "Films/Movie (2).mkv"
+        val subtitle = catalog.plexSubtitles(source, "", path).single()
+        assertEquals("en-US", subtitle.language)
+        assertEquals("srt", subtitle.extension)
+        assertEquals("English SDH", subtitle.title)
+        assertEquals("https://plex.tv/stream/2", catalog.readUrl(source, "", "$path/${PLEX_SUBTITLE_PREFIX}0"))
+    }
+
+    @Test
+    fun coldHistoryResolvesMovieAndPoster() = runBlocking {
+        val catalog = OpdsCatalog { _, _, url ->
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="Films" type="movie"/><Directory key="3" title="Music" type="artist"/>"""
+                "/library/sections/2/all" -> """<Video type="movie" title="Movie" year="1997" thumb="/poster"><Media container="mkv"><Part size="123" key="/library/parts/4/file.mkv"/></Media></Video>"""
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val path = "Films/Movie (1997).mkv"
+        assertEquals("https://plex.tv/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
+        assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
+        assertEquals(listOf(PLEX_CONTINUE_WATCHING, "Films"), catalog.list(source, "", "", false).map { it.name })
+        val movie = catalog.list(source, "", "Films", false).single().entry() as BrowseEntryRemote.VideoFile
+        assertEquals(PlexKind.Movie, movie.plexKind)
+        assertEquals("1997", movie.caption?.details)
+        assertEquals(123L, movie.size)
+    }
+
+    @Test
+    fun continueWatchingResumesAndKeepsHistoryPathsAfterHubRefresh() = runBlocking {
+        val calls = mutableListOf<String>()
+        var inHub = true
+        val video = """
+            <Video type="movie" title="Movie" ratingKey="42" addedAt="1730000000" viewOffset="23456" thumb="/poster">
+                <Media container="mkv" videoResolution="1080" videoCodec="h264" audioCodec="aac">
+                    <Part key="/library/parts/1/file.mkv" size="321" duration="123456"/>
+                </Media>
+            </Video>
+        """.trimIndent()
+        val catalog = OpdsCatalog { _, _, url ->
+            calls += url.encodedPath
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="Films" type="movie"/>"""
+                "/hubs/continueWatching" -> """<Hub hubIdentifier="home.continue">${if (inHub) video else ""}</Hub><Hub hubIdentifier="home.ondeck">$video</Hub>"""
+                "/library/metadata/42" -> video.replace("Movie", "Renamed")
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        assertEquals(PLEX_CONTINUE_WATCHING, catalog.list(source, "", "", false).first().name)
+        assertEquals(listOf("/library/sections"), calls)
+        val entry = catalog.list(source, "", PLEX_CONTINUE_WATCHING, true).single().entry() as BrowseEntryRemote.VideoFile
+        val path = "$PLEX_CONTINUE_WATCHING/${entry.fileName}"
+        assertEquals("42-0/Movie.mkv", entry.fileName)
+        val metadata = requireNotNull(entry.plexMetadata)
+        assertEquals(1730000000000L, metadata.addedAtMs)
+        assertEquals(123456L, metadata.durationMs)
+        assertEquals("1080p", metadata.resolution)
+        assertEquals("H264", metadata.videoCodec)
+        assertEquals("AAC", metadata.audioCodec)
+        assertEquals(23456, catalog.plexResumePosition(source, "", path))
+        assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
+        inHub = false
+        assertTrue(catalog.list(source, "", PLEX_CONTINUE_WATCHING, true).isEmpty())
+        assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
+        assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
+        assertEquals("/library/metadata/42", calls.last())
+    }
+
+    @Test
+    fun seriesLoadsAllEpisodesAndPreservesSeasonPaths() = runBlocking {
+        val calls = mutableListOf<String>()
+        val catalog = OpdsCatalog { _, _, url ->
+            calls += url.encodedPath
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="TV" type="show"/>"""
+                "/library/sections/2/all" -> """<Directory key="/library/metadata/10/children" title="Show" type="show" ratingKey="10"/>"""
+                "/library/metadata/10/children" ->
+                    """
+                    <Directory key="/library/metadata/11/children" title="Season 1" type="season"/>
+                    <Directory key="/library/metadata/12/children" title="Season 2" type="season"/>
+                """
+                "/library/metadata/10/allLeaves" ->
+                    """
+                    <Video type="episode" title="First" grandparentTitle="Show" parentIndex="1" index="1" parentRatingKey="11" originallyAvailableAt="2021-05-01" updatedAt="1700000000">
+                        <Media container="mp4"><Part key="/part/1"/></Media>
+                    </Video>
+                    <Video type="episode" title="Second" grandparentTitle="Show" parentIndex="2" index="1" parentRatingKey="12">
+                        <Media container="mp4"><Part key="/part/2"/></Media>
+                    </Video>
+                """
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val episodes = requireNotNull(catalog.seriesEpisodes(source, "", "TV/Show"))
+        assertEquals(listOf("Season 1/Show - S01E01 First.mp4", "Season 2/Show - S02E01 Second.mp4"), episodes.map { it.fileName })
+        val release = java.time.LocalDate.of(2021, 5, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals(release, episodes.first().lastModifiedMs)
+        assertEquals(0L, episodes.last().lastModifiedMs)
+        assertEquals("https://plex.tv/part/2", catalog.readUrl(source, "", "TV/Show/${episodes.last().fileName}"))
+        assertEquals(4, calls.size)
+    }
+
+    @Test
+    fun filtersUsePlexTypesInsteadOfNames() {
+        val xml = """<MediaContainer>
+            <Directory title="One" key="/1" type="show"/>
+            <Directory title="Two" key="/2" type="season"/>
+            <Directory title="Three" key="/3" type="collection"/>
+            <Video title="Four" type="clip"><Media><Part key="/4.mp4"/></Media></Video>
+        </MediaContainer>"""
+        val rows = parsePlex(server.toHttpUrl(), xml.encodeToByteArray()).values.map { it.entry() }
+        assertEquals(listOf(PlexKind.Show, PlexKind.Season, PlexKind.Collection, PlexKind.Video), rows.map { it.plexKind })
+    }
+
+    @Test
+    fun containerPagesRetainDuplicateTitles() {
+        val items = linkedMapOf<String, CatalogItem>()
+        fun page(offset: Int) = items.appendPlexPage(server.toHttpUrl(), """<MediaContainer size="1" totalSize="2" offset="$offset"><Directory title="Test" key="/dir/$offset"/></MediaContainer>""".encodeToByteArray(), offset)
+        assertEquals(1, page(0))
+        assertEquals(null, page(1))
+        assertEquals(listOf("Test", "Test (2)"), items.keys.toList())
+    }
+
+    @Test
+    fun episodesAndUnsafeLinks() {
+        val body = """<MediaContainer>
+            <Video type="episode" title="First" grandparentTitle="Show" parentIndex="1" index="2">
+                <Media container="mp4"><Part key="/part/1"/></Media>
+            </Video>
+            <Video title="Rejected"><Media><Part key="https://other.example/file.mp4"/></Media></Video>
+            <Directory title="Rejected" key="//other.example/children"/>
+        </MediaContainer>"""
+        val row = parsePlex(server.toHttpUrl(), body.encodeToByteArray()).values.single()
+        assertEquals(PlexKind.Episode, row.entry().plexKind)
+        assertEquals("S01E02 First", row.caption?.title)
+        assertEquals("Show", row.caption?.details)
+        assertTrue(row.name.endsWith(".mp4"))
+    }
+
+    @Test
+    fun authorAndNumberFromAtom() {
+        val body = """<feed><entry><title>Chapter</title><author><name>Author</name></author><series>Series</series><number>4</number>
+            <link rel="http://opds-spec.org/acquisition" href="/file.epub"/>
+        </entry></feed>"""
+        val caption = parseOpds(server.toHttpUrl(), body.encodeToByteArray()).values.single().entry().caption
+        assertEquals("Author · Series · #4", caption?.details)
+    }
+
+    @Test
+    fun homeProfilesRespectPinProtection() {
+        val profiles = parseHomeUsers("""<MediaContainer><User id="1" title="Owner" protected="1"/><User id="2" title="Guest" protected="0"/></MediaContainer>""")
+        assertEquals(listOf("Owner", "Guest"), profiles.map { it.name })
+        assertEquals(listOf(true, false), profiles.map { it.locked })
+    }
+
+    @Test
+    fun discoveryKeepsDirectAddressesForOneServer() {
+        val choices = parseServers(
+            """[
+              {"provides":"player"},
+              {"provides":"server","clientIdentifier":"server-id","name":"Home","accessToken":"server-key","connections":[
+                {"uri":"http://localhost:32400","local":true},{"uri":"https://example.org:32400"},{"uri":"http://user@localhost"},{"uri":"https://relay.example","relay":true}
+              ]}
+            ]""",
+        )
+        val server = choices.single()
+        assertEquals("server-id", server.id)
+        assertEquals("server-key", server.token)
+        assertEquals(listOf("https://example.org:32400/"), server.addresses.map { it.url.toString() })
+        assertEquals(listOf(false), server.addresses.map { it.local })
+        assertEquals(server.id, linkedPlexUrl(server.id).linkedPlexId())
+    }
+
+    @Test
+    fun rejectsHttpOnlyServer() {
+        assertTrue(parseServers("""[{"provides":"server","clientIdentifier":"id","name":"Home","accessToken":"key","connections":[{"uri":"http://192.168.1.8:32400","local":true}]}]""").isEmpty())
+    }
+
+    @Test
+    fun discoveryUsesOnlyCloudCertificateDomainAndPrivateSender() {
+        val reply = "HTTP/1.0 200 OK\r\nResource-Identifier: abc\r\nPort: 32400\r\nHost: bad.example\r\n"
+        val sender = java.net.InetAddress.getByName("192.168.1.8")
+        val hint = requireNotNull(parseGdm(reply, sender))
+        val address = PlexAddress("https://1-2-3-4.cert.plex.direct:443/".toHttpUrl(), false)
+        val server = PlexServer("abc", "Home", "secret", listOf(address))
+        val url = requireNotNull(server.localUrl(hint))
+        assertEquals("https://192-168-1-8.cert.plex.direct:32400/", url.toString())
+        assertEquals(listOf(sender), PlexDns.lookup(url.host))
+        assertEquals(null, server.localUrl(hint.copy(id = "other")))
+        assertEquals(null, parseGdm(reply.replace("32400", "65536"), sender))
+        assertEquals(null, parseGdm(reply, java.net.InetAddress.getLoopbackAddress()))
+    }
+}

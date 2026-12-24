@@ -46,16 +46,19 @@ import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
 import com.hippo.ehviewer.library.BrowseLayoutPersist
 import com.hippo.ehviewer.library.BrowseModeMatch
 import com.hippo.ehviewer.library.BrowseModePersist
+import com.hippo.ehviewer.library.BrowseSortPersist
 import com.hippo.ehviewer.library.BrowseSquareGridPersist
 import com.hippo.ehviewer.library.BrowseTogglePersist
 import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
 import com.hippo.ehviewer.library.HistoryHideMode
 import com.hippo.ehviewer.library.HistoryHidePersist
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.showBriefToast
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /** Folder-view UI sort field ([Settings.browseSortMode]). Separate from [LibrarySortMode]. */
@@ -81,7 +84,7 @@ internal fun browseVirtualSortStart(
 ): Int = if (!virtualOnTop && virtual && name.startsWith('@')) 1 else 0
 
 /**
- * UI-only folder listing order. Listing / scan / thumbs / open-gallery keep name order.
+ * Sort displayed rows without changing the raw folder index.
  */
 fun <T> Iterable<T>.sortedForBrowseFolderUi(
     mode: BrowseSortMode,
@@ -118,10 +121,6 @@ fun <T> Iterable<T>.sortedForBrowseFolderUi(
     return if (pinned.isEmpty()) sorted else pinned + rest
 }
 
-/**
- * Photo-grid page order. Name is the open order. Date/Size are visit-only overrides:
- * it does not follow [Settings.browseSortMode]. No modified times keeps name order.
- */
 fun <T> Iterable<T>.sortedPhotoGridPages(
     mode: BrowseSortMode,
     ascending: Boolean,
@@ -151,38 +150,50 @@ fun photoGridProgressOrderKey(
     return hash
 }
 
-/** In-memory sort for the current photo grid. */
-class PhotoGridSortControls(
-    val mode: BrowseSortMode,
-    val ascending: Boolean,
-    val onSelect: (BrowseSortMode) -> Unit,
-    /** Visit-only. Photo grid still opens as a grid; List does not write [Settings.listMode]. */
-    val useList: Boolean,
-    val onUseList: (Boolean) -> Unit,
-)
+internal data class FolderOrder(val value: Int) {
+    val mode get() = BrowseSortMode.fromPref(abs(value) - 1)
+    val ascending get() = value > 0
+    val tag get() = if (abs(value) <= 3) {
+        0
+    } else if (ascending) {
+        value - 3
+    } else {
+        value + 3
+    }
+}
+
+internal fun galleryOrder(lock: Int?, setting: Int, fallback: Int): Int = lock?.takeIf { abs(it) in 1..3 } ?: when (setting) {
+    1 -> 1
+    2 -> -2
+    else -> fallback
+}
 
 @Composable
-fun rememberPhotoGridSort(folderKey: Any?, startWithDateSort: Boolean = false): PhotoGridSortControls {
-    var mode by remember(folderKey, startWithDateSort) {
-        mutableStateOf(if (startWithDateSort) BrowseSortMode.Date else BrowseSortMode.Name)
-    }
-    var ascending by remember(folderKey, startWithDateSort) {
-        mutableStateOf(!startWithDateSort)
-    }
-    var useList by remember(folderKey) { mutableStateOf(false) }
-    return PhotoGridSortControls(
-        mode = mode,
-        ascending = ascending,
-        onSelect = { selected ->
-            if (selected == mode) {
-                ascending = !ascending
-            } else {
-                mode = selected
-                ascending = selected != BrowseSortMode.Date
-            }
+internal fun rememberFolderOrder(
+    folder: BrowseFolderId?,
+    gallery: Boolean = false,
+    music: Boolean = false,
+    skip: Set<String> = emptySet(),
+    preview: Int? = null,
+    libraryDate: Boolean? = null,
+): FolderOrder {
+    val revision by BrowseSortPersist.revision.collectAsState()
+    val saved by Settings.persistBrowseSorts.collectAsState()
+    val mode by Settings.browseSortMode.collectAsState()
+    val ascending by Settings.browseSortAscending.collectAsState()
+    val tag by Settings.musicTagSort.collectAsState()
+    val setting by Settings.gallerySorting.collectAsState()
+    val lock = remember(folder, revision, saved, skip) { BrowseSortPersist.effective(folder, skip) }
+    val base = (BrowseSortMode.fromPref(mode).prefValue + 1) * if (ascending) 1 else -1
+    return FolderOrder(
+        when {
+            preview != null -> preview
+            gallery && libraryDate != null && lock == null -> if (libraryDate) -2 else 1
+            gallery -> galleryOrder(lock, setting, base)
+            lock != null && (music || abs(lock) <= 3) -> lock
+            music && abs(tag) in 1..2 -> if (tag > 0) tag + 3 else tag - 3
+            else -> base
         },
-        useList = useList,
-        onUseList = { useList = it },
     )
 }
 
@@ -258,6 +269,7 @@ fun rememberSquareGridLockedOff(
 }
 
 internal class BrowseFilterPreview {
+    var sort by mutableStateOf<Int?>(null)
     var explicitMode by mutableStateOf<BrowseContentMode?>(null)
     var mode by mutableStateOf<BrowseContentMode?>(null)
     var hiddenFiles by mutableStateOf<Boolean?>(null)
@@ -287,18 +299,16 @@ internal fun BrowseViewModeMenu(
     historyFolder: BrowseFolderId? = virtualGalleriesFolder,
     skipAncestorKeys: Set<String> = emptySet(),
     hideContentModes: Boolean = false,
+    plexKinds: Set<PlexKind>? = null,
+    plexRoot: Boolean = false,
+    plexFilter: PlexKind? = null,
+    onPlexFilter: (PlexKind?) -> Unit = {},
     /**
      * Temporary content-mode override for the current folder (e.g. auto-fallback to Folder
      * when the active filter hides every file). A clock identifies a temporary Folder fallback.
      */
     tempContentMode: BrowseContentMode? = null,
-    /**
-     * Photo-grid sort. When set, those rows do not write [Settings.browseSortMode].
-     * Leaving the grid drops the override, so the next open is name order again.
-     */
-    ephemeralSort: BrowseSortMode? = null,
-    ephemeralAscending: Boolean = true,
-    onEphemeralSort: ((BrowseSortMode) -> Unit)? = null,
+    sortOrder: FolderOrder,
     /** Photo-grid List/Grid. Null uses [Settings.listMode]. True shows list for this visit. */
     ephemeralUseList: Boolean? = null,
     onEphemeralLayout: ((Boolean) -> Unit)? = null,
@@ -315,12 +325,21 @@ internal fun BrowseViewModeMenu(
         folder?.let { BrowseModePersist.resolve(it, skipAncestorKeys) }
     }
     val realContentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
-    val selectedMode = filterPreview.mode ?: realContentMode
+    val selectedMode = if (plexKinds != null) BrowseContentMode.Auto else filterPreview.mode ?: realContentMode
     val contentMode = tempContentMode ?: selectedMode
     val folderFallback = tempContentMode == BrowseContentMode.Folder && selectedMode != BrowseContentMode.Folder
 
     // Preview an unlocked choice in this folder until the user locks it or closes the menu.
+    val sortFolder = virtualGalleriesFolder
     fun dismissMenu() {
+        filterPreview.sort?.let { order ->
+            if (sortFolder != null && (ephemeralUseList != null || BrowseSortPersist.resolve(sortFolder, skipAncestorKeys)?.ownedHere == true)) {
+                BrowseSortPersist.set(sortFolder, order)
+            } else {
+                BrowseSortPersist.tap(sortFolder, order, skipAncestorKeys)
+            }
+        }
+        filterPreview.sort = null
         filterPreview.mode?.let { BrowseModePersist.tap(folder, it, skipAncestorKeys) }
         filterPreview.mode = null
         filterPreview.virtualGalleries?.let { Settings.browseShowVirtualGalleries.value = it }
@@ -336,15 +355,12 @@ internal fun BrowseViewModeMenu(
     val squareGridMatch = remember(virtualGalleriesFolder, skipAncestorKeys, squareGridRevision, squareGridSaved, squareGridMode) {
         virtualGalleriesFolder?.let { BrowseSquareGridPersist.resolve(it, skipAncestorKeys) }
     }
-    val squareGridLockedOff = squareGridMatch?.effective == SquareGridMode.Off
+    val squareGridLockedOff = plexKinds == null && squareGridMatch?.effective == SquareGridMode.Off
     val useGrid = if (onEphemeralLayout != null) {
         ephemeralUseList != true
     } else {
         browseUseGrid(listMode, contentMode, BrowseVirtualKind.None, squareGridLockedOff)
     }
-    var browseSortModePref by Settings.browseSortMode.asMutableState()
-    var browseSortAscending by Settings.browseSortAscending.asMutableState()
-    val browseSortMode = BrowseSortMode.fromPref(browseSortModePref)
     var browseZipAsDir by Settings.browseZipAsDir.asMutableState()
     var showSmallGalleries by Settings.browseShowSmallGalleries.asMutableState()
     val showHiddenFiles = filterPreview.hiddenFiles ?: BrowseHiddenFilesPersist.rememberEffective(virtualGalleriesFolder, skipAncestorKeys)
@@ -362,22 +378,10 @@ internal fun BrowseViewModeMenu(
     }
     val haptic = LocalHapticFeedback.current
 
-    var tagSort by Settings.musicTagSort.asMutableState()
-    val musicSort = contentMode == BrowseContentMode.Music && !hideContentModes && onEphemeralSort == null
-    val sortMode = if (musicSort && tagSort != 0) null else ephemeralSort ?: browseSortMode
-    val sortAscending = if (onEphemeralSort != null) ephemeralAscending else browseSortAscending
-
-    fun selectBrowseSort(mode: BrowseSortMode) {
-        if (onEphemeralSort != null) {
-            onEphemeralSort(mode)
-            return
-        }
-        if (musicSort) tagSort = 0
-        if (sortMode == mode) {
-            browseSortAscending = !browseSortAscending
-        } else {
-            browseSortModePref = mode.prefValue
-        }
+    val musicSort = contentMode == BrowseContentMode.Music && !hideContentModes && ephemeralUseList == null
+    val sortRevision by BrowseSortPersist.revision.collectAsState()
+    val sortMatch = remember(sortFolder, sortRevision, skipAncestorKeys) {
+        sortFolder?.let { BrowseSortPersist.resolve(it, skipAncestorKeys) }
     }
 
     Box(modifier) {
@@ -411,7 +415,29 @@ internal fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
-            if (!hideContentModes) {
+            if (!hideContentModes && plexKinds != null) {
+                @Composable
+                fun PlexItem(kind: PlexKind?, label: Int) {
+                    val episodeView = kind == PlexKind.Episode && plexKinds.any { it == PlexKind.Show || it == PlexKind.Season }
+                    if (kind != null && kind !in plexKinds && !episodeView) return
+                    ContentModeItem(
+                        label = stringResource(label),
+                        mark = if (plexFilter == kind) ModeMark.Tick else ModeMark.None,
+                        onClick = {
+                            onPlexFilter(kind)
+                            dismissMenu()
+                        },
+                    )
+                }
+                PlexItem(null, R.string.settings_square_grid_all)
+                PlexItem(PlexKind.Movie, R.string.plex_movies)
+                PlexItem(PlexKind.Show, R.string.plex_shows)
+                PlexItem(PlexKind.Season, R.string.plex_seasons)
+                PlexItem(PlexKind.Episode, R.string.plex_episodes)
+                PlexItem(PlexKind.Collection, R.string.plex_collections)
+                PlexItem(PlexKind.Video, R.string.browse_mode_video)
+                HorizontalDivider()
+            } else if (!hideContentModes) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
                     ContentModeItem(
@@ -480,7 +506,16 @@ internal fun BrowseViewModeMenu(
             }
             LayoutItem(0, R.string.browse_layout_list)
             LayoutItem(1, R.string.browse_layout_grid)
-            if (virtualGalleriesFolder != null) {
+            if (plexKinds != null) {
+                if (!plexRoot) {
+                    var movieCover by Settings.plexMovieCover.asMutableState()
+                    ContentModeItem(
+                        label = stringResource(R.string.plex_movie_cover),
+                        mark = if (movieCover) ModeMark.Tick else ModeMark.None,
+                        onClick = { movieCover = !movieCover },
+                    )
+                }
+            } else if (virtualGalleriesFolder != null) {
                 ContentModeItem(
                     label = stringResource(R.string.browse_book_cover),
                     mark = when {
@@ -493,38 +528,41 @@ internal fun BrowseViewModeMenu(
                     onLongClick = { BrowseSquareGridPersist.toggleGlobal() },
                 )
             }
-            // Under List/Grid: folder sort with ↑↓ (separate from Library sort).
-            SortMenuItem(
-                label = stringResource(R.string.library_sort_name),
-                selected = sortMode == BrowseSortMode.Name,
-                ascending = sortAscending,
-                onClick = { selectBrowseSort(BrowseSortMode.Name) },
-            )
-            if (musicSort) {
-                @Composable
-                fun TagSortItem(label: Int, field: Int) {
-                    SortMenuItem(
-                        label = stringResource(label),
-                        selected = kotlin.math.abs(tagSort) == field,
-                        ascending = tagSort > 0,
-                        onClick = { tagSort = if (tagSort == field) -field else field },
-                    )
+            @Composable
+            fun sortItem(label: Int, field: Int) {
+                val selected = abs(sortOrder.value) == field
+                val order = if (selected) {
+                    sortOrder.value
+                } else if (field == 2) {
+                    -field
+                } else {
+                    field
                 }
-                TagSortItem(com.hippo.ehviewer.R.string.music_sort_artist, 1)
-                TagSortItem(com.hippo.ehviewer.R.string.music_sort_year, 2)
+                val mark = when {
+                    !selected -> ModeMark.None
+                    sortMatch?.showLock == true && sortMatch.saved == order -> ModeMark.Lock
+                    else -> ModeMark.OpenLock
+                }
+                ContentModeItem(
+                    stringResource(label),
+                    mark,
+                    onClick = { filterPreview.sort = if (selected) -order else order },
+                    onToggleLock = sortFolder?.let { id ->
+                        {
+                            BrowseSortPersist.longPress(id, order, skipAncestorKeys)
+                            filterPreview.sort = null
+                        }
+                    },
+                    ascending = if (selected) order > 0 else null,
+                )
             }
-            SortMenuItem(
-                label = stringResource(R.string.library_sort_date),
-                selected = sortMode == BrowseSortMode.Date,
-                ascending = sortAscending,
-                onClick = { selectBrowseSort(BrowseSortMode.Date) },
-            )
-            SortMenuItem(
-                label = stringResource(R.string.key_size),
-                selected = sortMode == BrowseSortMode.Size,
-                ascending = sortAscending,
-                onClick = { selectBrowseSort(BrowseSortMode.Size) },
-            )
+            sortItem(R.string.library_sort_name, 1)
+            if (musicSort) {
+                sortItem(com.hippo.ehviewer.R.string.music_sort_artist, 4)
+                sortItem(com.hippo.ehviewer.R.string.music_sort_year, 5)
+            }
+            sortItem(R.string.library_sort_date, 2)
+            sortItem(R.string.key_size, 3)
             // Tap shows or hides Recent and does not change the lock.
             // Long-press sets the default for a newly opened folder: lock = full list, tick = preview rows.
             LockableMenuItem(
@@ -673,6 +711,7 @@ private fun ContentModeItem(
     onClick: () -> Unit,
     onToggleLock: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = onToggleLock,
+    ascending: Boolean? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     // Do not use DropdownMenuItem — its clickable consumes the press and
@@ -700,6 +739,9 @@ private fun ContentModeItem(
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge,
         )
+        if (ascending != null) {
+            Icon(if (ascending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, null, Modifier.size(18.dp))
+        }
         if (onToggleLock != null && (mark == ModeMark.Lock || mark == ModeMark.OpenLock)) {
             val action = if (mark == ModeMark.Lock) R.string.browse_unlock else R.string.browse_lock
             Box(
@@ -715,41 +757,6 @@ private fun ContentModeItem(
             }
         } else {
             MenuMarkSlot(mark)
-        }
-    }
-}
-
-/** Name / Date row: selected shows ↑ (asc) or ↓ (desc); retap flips direction. */
-@Composable
-private fun SortMenuItem(
-    label: String,
-    selected: Boolean,
-    ascending: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .sizeIn(minWidth = 112.dp, minHeight = 48.dp)
-            .combinedClickable(onClick = onClick)
-            .padding(MenuDefaults.DropdownMenuItemContentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelLarge,
-        )
-        Box(
-            modifier = Modifier.size(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Icon(
-                    imageVector = if (ascending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                    contentDescription = null,
-                )
-            }
         }
     }
 }

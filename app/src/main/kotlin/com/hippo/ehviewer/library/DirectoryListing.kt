@@ -109,6 +109,7 @@ sealed interface BrowseEntry : BrowseVisibility {
         /** True when the folder contains only DVD video files (.vob/.ifo/.bup, with at least one .vob). */
         val isDvdFolder: Boolean = false,
         val music: IndexedAlbums? = null,
+        val comicCandidates: List<ComicCandidate> = emptyList(),
     ) : BrowseEntry
 
     data class FolderGallery(
@@ -327,7 +328,22 @@ internal fun List<RemoteChild>.remoteFileAttrs(fileName: String): Pair<Long, Lon
     return child.size to child.lastModifiedMs
 }
 
+data class CatalogCaption(val title: String, val details: String, val movie: Boolean = false, val poster: Boolean = false)
+
+data class PlexMetadata(
+    val addedAtMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val viewOffsetMs: Long = 0L,
+    val resolution: String = "",
+    val videoCodec: String = "",
+    val audioCodec: String = "",
+)
+
+enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
+
 sealed interface BrowseEntryRemote : BrowseVisibility {
+    val plexKind: PlexKind? get() = null
+    val caption: CatalogCaption? get() = null
     val name: String
 
     /**
@@ -387,6 +403,10 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         /** True when the folder contains only DVD video files (.vob/.ifo/.bup, with at least one .vob). */
         val isDvdFolder: Boolean = false,
         val music: IndexedAlbums? = null,
+        val comicCandidates: List<ComicCandidate> = emptyList(),
+        override val plexKind: PlexKind? = null,
+        override val caption: CatalogCaption? = null,
+        val plexMetadata: PlexMetadata? = null,
     ) : BrowseEntryRemote
 
     data class FolderGallery(
@@ -402,6 +422,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 
     data class ArchiveGallery(
@@ -415,6 +436,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 
     /**
@@ -430,6 +452,9 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        override val plexKind: PlexKind? = null,
+        override val caption: CatalogCaption? = null,
+        val plexMetadata: PlexMetadata? = null,
     ) : BrowseEntryRemote
 
     data class RegularFile(
@@ -441,6 +466,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
         val promotedMusic: PromotedMusic? = null,
+        override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 }
 
@@ -1919,7 +1945,10 @@ fun classifyRemoteListingWithPeeks(
         val directory = dirs[i]
         if (directory.virtual) continue
         val children = childPeeks[directory.relativeName] ?: continue
-        dirs[i] = directory.copy(music = indexAlbums(children, directory.relativeName, grandPeeks))
+        dirs[i] = directory.copy(
+            music = indexAlbums(children, directory.relativeName, grandPeeks),
+            comicCandidates = comicCandidates(children, directory.relativeName, grandPeeks),
+        )
     }
     markFullyPromotedFolders(dirs, leafGalleries, videos, childPeeks, grandPeeks)
     markDvdFolders(dirs, childPeeks, grandPeeks)
