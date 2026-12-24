@@ -269,7 +269,7 @@
     <string name="archive_large_message">このアーカイブは約 %1$d MiB（%2$d MiB 超）です。ダウンロードして開きますか？</string>
     <string name="smb_listing_error">ディレクトリの一覧取得に失敗しました: %s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add">WebDAV を追加</string>
+    <string name="webdav_add">WebDAV / OPDS を追加</string>
     <string name="webdav_edit">WebDAV を編集</string>
     <string name="webdav_base_url">ベース URL</string>
     <string name="webdav_path_prefix">パス接頭辞（任意）</string>

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
+import com.hippo.ehviewer.webdav.OPDS_MARKER
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 
@@ -73,7 +74,8 @@ fun WebDavEditDialog(
     onDelete: (() -> Unit)? = null,
 ) {
     var displayName by remember(state.id) { mutableStateOf(state.displayName) }
-    var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl) }
+    var opds by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(OPDS_MARKER)) }
+    var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER)) }
     var pathPrefix by remember(state.id) { mutableStateOf(state.pathPrefix) }
     var username by remember(state.id) { mutableStateOf(state.username) }
     var password by remember(state.id) { mutableStateOf(state.password) }
@@ -93,8 +95,8 @@ fun WebDavEditDialog(
     fun current() = WebDavEditorState(
         id = state.id,
         displayName = displayName,
-        baseUrl = baseUrl,
-        pathPrefix = pathPrefix,
+        baseUrl = if (opds) WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER) else baseUrl,
+        pathPrefix = if (opds) "" else pathPrefix,
         username = if (anonymous) "" else username,
         password = if (anonymous) "" else password,
     )
@@ -109,9 +111,13 @@ fun WebDavEditDialog(
     }
 
     NetworkSourceEditDialog(
-        title = stringResource(
-            if (state.id == 0L) R.string.webdav_add else R.string.webdav_edit,
-        ),
+        title = if (opds) {
+            "OPDS"
+        } else {
+            stringResource(
+                if (state.id == 0L) R.string.webdav_add else R.string.webdav_edit,
+            )
+        },
         onDismissRequest = onDismiss,
         snackbarHostState = snackbarHostState,
         confirmButton = {
@@ -141,6 +147,10 @@ fun WebDavEditDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("OPDS", Modifier.weight(1f))
+                Switch(checked = opds, onCheckedChange = { opds = it })
+            }
             OutlinedTextField(
                 value = displayName,
                 onValueChange = { displayName = it },
@@ -153,15 +163,23 @@ fun WebDavEditDialog(
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
-                label = { Text(stringResource(R.string.webdav_base_url)) },
-                placeholder = { Text(stringResource(R.string.webdav_base_url_hint)) },
+                label = { Text(if (opds) "OPDS URL" else stringResource(R.string.webdav_base_url)) },
+                placeholder = { Text(if (opds) "https://example.org/opds" else stringResource(R.string.webdav_base_url_hint)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(baseFocus),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Next,
                 ),
-                keyboardActions = KeyboardActions(onNext = { pathFocus.requestFocus() }),
+                keyboardActions = KeyboardActions(onNext = {
+                    if (!opds) {
+                        pathFocus.requestFocus()
+                    } else if (anonymous) {
+                        submit()
+                    } else {
+                        userFocus.requestFocus()
+                    }
+                }),
                 supportingText = if (WebDavClient.isExplicitHttp(baseUrl)) {
                     {
                         Text(
@@ -173,20 +191,22 @@ fun WebDavEditDialog(
                     null
                 },
             )
-            OutlinedTextField(
-                value = pathPrefix,
-                onValueChange = { pathPrefix = it },
-                label = { Text(stringResource(R.string.webdav_path_prefix)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().focusRequester(pathFocus),
-                keyboardOptions = KeyboardOptions(
-                    imeAction = if (anonymous) ImeAction.Done else ImeAction.Next,
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { userFocus.requestFocus() },
-                    onDone = { submit() },
-                ),
-            )
+            if (!opds) {
+                OutlinedTextField(
+                    value = pathPrefix,
+                    onValueChange = { pathPrefix = it },
+                    label = { Text(stringResource(R.string.webdav_path_prefix)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(pathFocus),
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = if (anonymous) ImeAction.Done else ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { userFocus.requestFocus() },
+                        onDone = { submit() },
+                    ),
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

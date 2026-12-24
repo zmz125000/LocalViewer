@@ -293,7 +293,7 @@
     <string name="archive_large_message">此压缩包约 %1$d MiB（超过 %2$d MiB）。是否下载并打开？</string>
     <string name="smb_listing_error">列出目录失败：%s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add">添加 WebDAV</string>
+    <string name="webdav_add">添加 WebDAV / OPDS</string>
     <string name="webdav_edit">编辑 WebDAV</string>
     <string name="webdav_base_url">基础 URL</string>
     <string name="webdav_path_prefix">路径前缀（可选）</string>
