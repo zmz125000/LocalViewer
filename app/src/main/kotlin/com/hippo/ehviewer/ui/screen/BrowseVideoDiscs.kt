@@ -129,9 +129,10 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
     }
     if (candidates.isEmpty()) return ScannedDiscs()
     val roots = remember(candidates, folder) { candidates.map(source) }
+    val batchListing = mode == BrowseContentMode.Video || mode == BrowseContentMode.Auto
     var discs by remember(roots, candidates, folder, mode) {
         val isos = candidates.mapNotNullTo(mutableSetOf()) { it.pathInFolder()?.takeIf { path -> path.endsWith(".iso", true) } }
-        mutableStateOf(ScannedDiscs(ready = mode != BrowseContentMode.Video, pendingIsos = isos))
+        mutableStateOf(ScannedDiscs(ready = !batchListing, pendingIsos = isos))
     }
     LaunchedEffect(roots, candidates, folder, mode, cacheOnly) {
         val parallelism = when (roots.first()) {
@@ -158,37 +159,11 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                 val disc = result.video ?: VideoDisc(roots[index], emptyList(), emptyMap())
                 return disc.copy(hidden = candidates[index].isHidden, name = lookup.path, lookup = lookup)
             }
-            // Show cached Auto sections immediately while workers classify the remaining images.
-            if (mode == BrowseContentMode.Auto && folder != null) {
-                discs = withContext(Dispatchers.IO) {
-                    val videos = mutableListOf<VideoDisc>()
-                    val sacds = mutableSetOf<String>()
-                    val iterator = pending.iterator()
-                    while (iterator.hasNext()) {
-                        ensureActive()
-                        val (path, index) = iterator.next()
-                        val lookup = lookupFor(path, index)
-                        val cached = lookup.cached(roots[index])
-                        when {
-                            cached == null -> {
-                                if (!path.endsWith(".iso", true)) continue
-                                val music = NetworkFolderIndexCache.musicTags(folder, path) ?: continue
-                                if (music.size != lookup.size || music.modified != lookup.modified || music.tags.cue.isNullOrEmpty()) continue
-                                sacds.add(path)
-                            }
-                            cached.sacd -> sacds.add(path)
-                            !cached.other -> videos.add(video(index, lookup, cached))
-                        }
-                        iterator.remove()
-                    }
-                    ScannedDiscs(videos, sacds, pendingIsos = pending.keys.filterTo(mutableSetOf()) { it.endsWith(".iso", true) })
-                }
-            }
-            // Publish Video as one listing so fallback mode and scroll restoration
-            // never run against a partially classified set of discs.
+            // Keep the raw folders out of the list until their bundle replacements are ready.
             val videoBatch = arrayOfNulls<VideoDisc>(roots.size)
+            val sacds = mutableSetOf<String>()
             val unresolved = mutableSetOf<String>()
-            val completed = AtomicInteger((roots.size - pending.size) * 100)
+            val completed = AtomicInteger()
             suspend fun classify(path: String) {
                 val index = pending[path] ?: return
                 val root = roots[index]
@@ -207,22 +182,22 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     else -> false
                 }
                 if (dvd && !path.equals("BDMV", true)) {
-                    val disc = VideoDisc(root, emptyList(), emptyMap(), candidates[index].isHidden, path, lookup = lookup)
-                    if (mode == BrowseContentMode.Auto) {
-                        discs = discs.copy(videos = discs.videos + disc, pendingIsos = discs.pendingIsos - path)
-                    } else {
-                        videoBatch[index] = disc
-                    }
+                    videoBatch[index] = VideoDisc(root, emptyList(), emptyMap(), candidates[index].isHidden, path, lookup = lookup)
                     report(100)
                     return
                 }
                 val result = withContext(Dispatchers.IO) {
                     var done = 0
                     try {
-                        if (cacheOnly) {
-                            lookup.cached(root)
-                        } else {
-                            lookup.read(root, false) { count ->
+                        val reuseMusicTags = mode == BrowseContentMode.Auto && folder != null && path.endsWith(".iso", true)
+                        val cached = if (cacheOnly || reuseMusicTags) lookup.cached(root) else null
+                        val music = if (cached == null && reuseMusicTags) NetworkFolderIndexCache.musicTags(requireNotNull(folder), path) else null
+                        when {
+                            cached != null -> cached
+                            music != null && music.size == lookup.size && music.modified == lookup.modified &&
+                                !music.tags.cue.isNullOrEmpty() -> IndexedDisc(root.identity, lookup.size, lookup.modified, sacd = true, video = null)
+                            cacheOnly -> null
+                            else -> lookup.read(root, false) { count ->
                                 ensureActive()
                                 report((++done * 100 / count).coerceAtMost(99))
                             }
@@ -233,20 +208,26 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                if (mode == BrowseContentMode.Video) {
-                    if (result == null && path.endsWith(".iso", true)) unresolved.add(path)
-                    if (result != null && !result.sacd && !result.other) videoBatch[index] = video(index, lookup, result)
-                } else if (result?.sacd == true) {
-                    if (mode == BrowseContentMode.Music || mode == BrowseContentMode.Auto) {
-                        val parent = path.substringBeforeLast('/', "")
-                        val key = if (parent.isEmpty()) folder else folder?.copy(dir = listOf(folder.dir, parent).filter(String::isNotEmpty).joinToString("/"))
-                        root.discTrack().copy(size = lookup.size, modified = lookup.modified, folderKey = key).readTags(ProbePriority.Grouping)
+                if (result == null) {
+                    if (batchListing && path.endsWith(".iso", true)) unresolved.add(path)
+                } else if (result.sacd) {
+                    if (mode != BrowseContentMode.Video) {
+                        if (!cacheOnly) {
+                            val parent = path.substringBeforeLast('/', "")
+                            val key = if (parent.isEmpty()) folder else folder?.copy(dir = listOf(folder.dir, parent).filter(String::isNotEmpty).joinToString("/"))
+                            root.discTrack().copy(size = lookup.size, modified = lookup.modified, folderKey = key).readTags(ProbePriority.Grouping)
+                            currentCoroutineContext().ensureActive()
+                        }
+                        if (mode == BrowseContentMode.Auto) {
+                            sacds.add(path)
+                        } else {
+                            discs = discs.copy(sacds = discs.sacds + path, pendingIsos = discs.pendingIsos - path)
+                        }
                     }
-                    currentCoroutineContext().ensureActive()
-                    discs = discs.copy(sacds = discs.sacds + path, pendingIsos = discs.pendingIsos - path)
-                } else if (result != null) {
-                    val videos = if (!result.other && mode != BrowseContentMode.Music) discs.videos + video(index, lookup, result) else discs.videos
-                    discs = discs.copy(videos = videos, pendingIsos = discs.pendingIsos - path)
+                } else if (batchListing) {
+                    if (!result.other) videoBatch[index] = video(index, lookup, result)
+                } else {
+                    discs = discs.copy(pendingIsos = discs.pendingIsos - path)
                 }
                 report(100)
             }
@@ -259,7 +240,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     }
                 }
             }
-            if (mode == BrowseContentMode.Video) discs = ScannedDiscs(videos = videoBatch.filterNotNull(), pendingIsos = unresolved)
+            if (batchListing) discs = ScannedDiscs(videos = videoBatch.filterNotNull(), sacds = sacds, pendingIsos = unresolved)
         } finally {
             indicator.cancel()
             onScanning(false)
