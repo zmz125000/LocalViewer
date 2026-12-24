@@ -814,12 +814,13 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
 }
 
 @Composable
-private fun BrowseSourceRow(
+internal fun BrowseSourceRow(
     name: String,
     details: String,
-    favorited: Boolean,
-    leadingContent: @Composable () -> Unit,
+    favorited: Boolean = false,
+    leadingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     var titleLines by remember { mutableIntStateOf(1) }
     var detailLines by remember(details) { mutableIntStateOf(0) }
@@ -829,8 +830,9 @@ private fun BrowseSourceRow(
     Row(
         modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.align(iconAlignment)) { leadingContent() }
+        if (leadingContent != null) Box(Modifier.align(iconAlignment)) { leadingContent() }
         Column(Modifier.weight(1f)) {
             BrowseFavoriteTitle(
                 name = name,
@@ -847,6 +849,7 @@ private fun BrowseSourceRow(
                 )
             }
         }
+        if (trailingContent != null) Box(Modifier.align(iconAlignment)) { trailingContent() }
     }
 }
 
@@ -864,8 +867,9 @@ internal fun storageKindIcon(volume: UsbVolume) = when (volume.kind) {
     ExternalStorageKind.UsbDrive -> Icons.Default.Usb
 }
 
-internal fun webDavSubtitle(source: com.ehviewer.core.database.model.WebDavSourceEntity): String = buildString {
+internal fun webDavSubtitle(source: WebDavSourceEntity, labelOpds: Boolean = false): String = buildString {
     if (source.isOpds) {
+        if (labelOpds) append("OPDS · ")
         append(source.opdsBaseUrl.toHttpUrlOrNull()?.host.orEmpty())
         return@buildString
     }
