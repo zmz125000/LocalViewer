@@ -1,4 +1,4 @@
-package com.hippo.ehviewer.ui.screen
+package com.hippo.ehviewer.ui.music
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -10,11 +10,11 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.HistoryThumbKey
+import com.hippo.ehviewer.library.IndexedMusic
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.ui.main.BrowseCover
-import com.hippo.ehviewer.ui.music.MusicTags
-import com.hippo.ehviewer.ui.music.MusicTrack
 import com.hippo.ehviewer.webdav.CatalogItem
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -56,6 +56,13 @@ internal fun serverAlbumTracks(sourceId: Long, dir: String, cover: BrowseCover?,
     )
 }
 
+internal suspend fun cacheServerAlbum(source: WebDavSourceEntity, dir: String, items: List<CatalogItem>) {
+    val rows = serverAlbumTracks(source.id, dir, null, items).associate {
+        it.name to IndexedMusic(it.size, it.modified, requireNotNull(it.indexedTags))
+    }
+    NetworkFolderIndexCache.serverAlbum(MusicFolderKey("webdav", source.id, dir), WebDavGateway.sourceConfigKey(source), rows)
+}
+
 private val albumLoads = Semaphore(3)
 
 // Only resolve visible albums. A failed or empty listing keeps the navigable folder.
@@ -65,6 +72,13 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
     LaunchedEffect(source, dir, cover, refresh) {
         if (source == null) return@LaunchedEffect
         try {
+            tracks = withIOContext {
+                val key = MusicFolderKey("webdav", source.id, dir)
+                NetworkFolderIndexCache.serverAlbum(key, WebDavGateway.sourceConfigKey(source)).orEmpty().map { (name, row) ->
+                    val path = WebDavGateway.joinRelative(dir, name)
+                    MusicTrack(name, BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags)
+                }
+            }
             tracks = albumLoads.withPermit {
                 withIOContext {
                     val items = remoteCatalog.list(source, WebDavPasswordStore.get(source.id), dir, false)

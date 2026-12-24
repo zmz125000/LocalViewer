@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.music
 
 import com.ehviewer.core.database.model.ProgressInfo
+import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
 import com.hippo.ehviewer.EhDB
@@ -24,9 +25,12 @@ import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.webdav.OpdsCatalog
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isMediaServer
+import com.hippo.ehviewer.webdav.remoteCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -252,11 +256,10 @@ internal object MusicHistory {
             }
             is BrowseCover.WebDav -> {
                 val dir = origin.remoteRelativeFile.substringBeforeLast('/', "")
-                WebDavGateway.listChildFiles(
-                    requireNotNull(WebDavRepository.load(origin.sourceId)),
-                    WebDavPasswordStore.get(origin.sourceId),
-                    dir,
-                ).associate {
+                val server = requireNotNull(WebDavRepository.load(origin.sourceId))
+                val password = WebDavPasswordStore.get(origin.sourceId)
+                if (server.isMediaServer) return reopenServerAlbum(info, server, password, dir, remoteCatalog)
+                WebDavGateway.listChildFiles(server, password, dir).associate {
                     val location = origin.copy(remoteRelativeFile = WebDavGateway.joinRelative(dir, it.name))
                     it.name to MusicTrack(it.name, location, it.size, it.lastModifiedMs)
                 }
@@ -272,6 +275,21 @@ internal object MusicHistory {
             return file.copy(cover = cover, preferEmbedded = mixed).loadPlaylist(songs).tracks
         }
         return reopenAlbum(info, audio)
+    }
+
+    internal suspend fun reopenServerAlbum(
+        info: GalleryInfo,
+        server: WebDavSourceEntity,
+        password: String,
+        dir: String,
+        catalog: OpdsCatalog,
+    ): List<MusicTrack> {
+        val parent = if (dir.isEmpty()) null else catalog.item(server, password, dir)
+        val cover = parent?.poster?.let { BrowseCover.WebDav(server.id, HistoryThumbKey.plexPosterPath(dir)) }
+        val tracks = serverAlbumTracks(server.id, dir, cover, catalog.list(server, password, dir, false))
+        // A server album already defines the queue, even when artists or file tags vary by track.
+        if (parent?.musicAlbum == true) return tracks
+        return reopenAlbum(info, tracks) { requireNotNull(it.indexedTags) }
     }
 
     // A history row points at the last played file. Other albums can be interleaved

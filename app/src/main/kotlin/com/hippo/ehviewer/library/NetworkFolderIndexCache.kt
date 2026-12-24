@@ -115,6 +115,38 @@ object NetworkFolderIndexCache {
         }
     }
 
+    // Catalog albums arrive as a complete, ordered set. Replace stale tracks together.
+    internal suspend fun serverAlbum(
+        folder: MusicFolderKey,
+        configKey: String,
+        update: Map<String, IndexedMusic>? = null,
+    ): Map<String, IndexedMusic>? {
+        if (!Settings.networkFolderIndexCache.value) return null
+        return lock.withLock {
+            val idx = if (update == null) {
+                existingMemory(folder.protocol, folder.sourceId, configKey)?.takeIf { it.configKey == configKey } ?: return@withLock null
+            } else {
+                writableMemory(folder.protocol, folder.sourceId, configKey)
+            }
+            val dir = FolderIndexDisk.normalizeDir(folder.dir)
+            val rows = idx.music.getOrPut(dir) { MusicRows(idx.disk.readMusic(dir)) }
+            val saved = rows.groups ?: idx.disk.readGroups(dir)?.also { rows.groups = it }
+            if (update == null) return@withLock saved?.orderedAlbum(rows.entries)
+            val files = update.map { (name, row) -> MusicStamp(name, row.size, row.modified) }
+            val groups = IndexedGroups(files, if (files.isEmpty()) emptyList() else listOf(files.indices.toList()))
+            if (rows.entries != update) {
+                rows.entries.clear()
+                rows.entries.putAll(update)
+                idx.disk.writeMusic(dir, rows.entries)
+            }
+            if (saved != groups) {
+                rows.groups = groups
+                idx.disk.writeGroups(dir, groups)
+            }
+            update
+        }
+    }
+
     // Called from the tag probe dispatcher. Coalesce the writes for tracks scanned together.
     internal suspend fun musicTags(folder: MusicFolderKey, name: String, update: IndexedMusic? = null): IndexedMusic? {
         if (!Settings.networkFolderIndexCache.value) return null
