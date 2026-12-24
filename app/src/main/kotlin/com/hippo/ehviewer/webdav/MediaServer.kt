@@ -2,6 +2,7 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
+import com.hippo.ehviewer.library.CatalogMusic
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.mediaFilePath
@@ -148,9 +149,33 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
     return result
 }
 
+internal fun CatalogMusic.trackLabel(title: String): String = buildString {
+    if (disc != null && disc > 0) append("$disc-")
+    if (number != null && number > 0) append(number.toString().padStart(2, '0')).append(" ")
+    append(title)
+}
+
+internal fun musicExtension(container: String, path: String, codec: String): String? =
+    sequenceOf(path.substringAfterLast('.', ""), container.substringBefore(','), codec)
+        .map { it.trim().lowercase() }
+        .map {
+            when (it) {
+                "mp4", "alac", "mov" -> "m4a"
+                "vorbis" -> "ogg"
+                "matroska", "mkv" -> "mka"
+                "webm" -> "weba"
+                else -> it
+            }
+        }.firstOrNull { com.hippo.ehviewer.ui.music.isMusic("track.$it") && it.all(Char::isLetterOrDigit) }
+
 internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntity, item: JsonObject) {
     val id = item.str("Id").takeIf { it.matches(safeId) } ?: return
-    val kind = when (item.str("Type")) {
+    val type = item.str("Type")
+    val musicLibrary = item.str("CollectionType") == "music"
+    val musicFolder = musicLibrary || type == "MusicAlbum" || type == "MusicArtist"
+    val song = type == "Audio"
+    val kind = when (type) {
+        "Audio", "MusicAlbum", "MusicArtist" -> null
         "Series" -> PlexKind.Show
         "Season" -> PlexKind.Season
         "Episode" -> PlexKind.Episode
@@ -158,20 +183,49 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         "CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist" -> PlexKind.Collection
         else -> if (item.str("MediaType") == "Video") PlexKind.Video else return
     }
-    if (item.str("CollectionType") in listOf("music", "books", "photos", "livetv")) return
-    val folder = kind in listOf(PlexKind.Show, PlexKind.Season, PlexKind.Collection)
+    if (item.str("CollectionType") in listOf("books", "photos", "livetv")) return
+    val folder = musicFolder || kind in listOf(PlexKind.Show, PlexKind.Season, PlexKind.Collection)
     val media = (item["MediaSources"] as? JsonArray)?.firstOrNull() as? JsonObject
     val streams = (media?.get("MediaStreams") as? JsonArray ?: item["MediaStreams"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     val video = streams.firstOrNull { it.str("Type") == "Video" }
     val audio = streams.firstOrNull { it.str("Type") == "Audio" }
     val root = source.finRoot
     val mediaId = media?.str("Id").orEmpty().ifBlank { id }
-    val url = if (folder) source.finItems(id) else root.newBuilder().addPathSegments("Videos/$id/stream")
-        .addQueryParameter("Static", "true").addQueryParameter("MediaSourceId", mediaId).build()
+    val url = when {
+        type == "MusicArtist" -> root.newBuilder().addPathSegments("Users/${source.finUser}/Items")
+            .addQueryParameter("Recursive", "true")
+            .addQueryParameter("IncludeItemTypes", "MusicAlbum")
+            .addQueryParameter("ArtistIds", id)
+            .addQueryParameter("SortBy", "SortName")
+            .build()
+        folder -> source.finItems(id)
+        else -> root.newBuilder().addPathSegments(if (song) "Audio/$id/stream" else "Videos/$id/stream")
+            .addQueryParameter("Static", "true").addQueryParameter("MediaSourceId", mediaId).build()
+    }
     val poster = (item["ImageTags"] as? JsonObject)?.get("Primary")?.let { root.resolve("Items/$id/Images/Primary?maxWidth=600") }
     val episode = kind == PlexKind.Episode
     val title = (if (episode) "S${item.str("ParentIndexNumber").padStart(2, '0')}E${item.str("IndexNumber").padStart(2, '0')} " else "") +
         item.str("Name").replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { id }
+    if (song) {
+        val albumArtist = item.str("AlbumArtist")
+        val tags = CatalogMusic(
+            artist = (item["Artists"] as? JsonArray).orEmpty().joinToString { it.jsonPrimitive.content }.ifBlank { albumArtist },
+            album = item.str("Album"), albumArtist = albumArtist,
+            number = item.str("IndexNumber").toIntOrNull(), disc = item.str("ParentIndexNumber").toIntOrNull(),
+            year = item.str("ProductionYear"), durationMs = item.num("RunTimeTicks") / 10000,
+            path = media?.str("Path").orEmpty().ifBlank { item.str("Path") }.mediaFilePath(),
+        )
+        val container = media?.str("Container").orEmpty().ifBlank { item.str("Container") }
+        val extension = musicExtension(container, tags.path, audio?.str("Codec").orEmpty()) ?: return
+        val label = tags.trackLabel(title)
+        val name = if ("$label.$extension" in this) "$label ($id).$extension" else "$label.$extension"
+        val art = poster ?: item.str("AlbumId").takeIf { safeId.matches(it) }?.let { root.resolve("Items/$it/Images/Primary?maxWidth=600") }
+        this[name] = CatalogItem(
+            name, url, false, poster = art, size = media?.num("Size") ?: item.num("Size"),
+            caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
+        )
+        return
+    }
     val subtitle = if (episode) item.str("SeriesName") else item.str("ProductionYear")
     val ext = if (folder) "" else "." + (media ?: item).str("Container").substringBefore(',').lowercase()
         .takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }.orEmpty().ifBlank { "mp4" }
@@ -181,6 +235,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     fun date(key: String) = runCatching { Instant.parse(item.str(key)).toEpochMilli() }.getOrDefault(0L)
     this[name] = CatalogItem(
         name, url, folder, poster = poster,
+        musicFolder = musicFolder,
         boxSet = item.str("Type") == "BoxSet", tvLibrary = item.str("CollectionType") == "tvshows", plexKind = kind, modified = date("PremiereDate"),
         caption = if (folder) null else CatalogCaption(title, subtitle, movie = true, poster = poster != null),
         plexKey = if (episode) item.str("SeasonId") else id, serverItemId = id, mediaSourceId = mediaId,

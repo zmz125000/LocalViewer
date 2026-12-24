@@ -58,7 +58,7 @@ class PlexCatalogTest {
         val path = "Films/Movie (1997).mkv"
         assertEquals("https://plex.tv/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
         assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
-        assertEquals(listOf(PLEX_CONTINUE_WATCHING, "Films"), catalog.list(source, "", "", false).map { it.name })
+        assertEquals(listOf(PLEX_CONTINUE_WATCHING, "Films", "Music"), catalog.list(source, "", "", false).map { it.name })
         val movie = catalog.list(source, "", "Films", false).single().entry() as BrowseEntryRemote.VideoFile
         assertEquals(PlexKind.Movie, movie.plexKind)
         assertEquals("1997", movie.caption?.details)

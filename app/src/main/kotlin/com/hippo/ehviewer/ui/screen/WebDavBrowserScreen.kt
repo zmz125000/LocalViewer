@@ -196,6 +196,7 @@ import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
+import com.hippo.ehviewer.ui.music.MusicTags
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.navToWebDavFolderReader
@@ -348,7 +349,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val plexSource = source?.isMediaServer == true
     val plexRoot = relativeDirForMode.isEmpty()
     val movieCover by Settings.plexMovieCover.collectAsState()
-    val usePlexMovieCovers = plexSource && !plexRoot && movieCover
+    val musicListing = remember(entries, plexSource) {
+        plexSource && entries.any { it.caption?.music != null || it is BrowseEntryRemote.Directory && it.caption != null }
+    }
+    val usePlexMovieCovers = plexSource && !plexRoot && movieCover && !musicListing
     val plexCoverRatio = when {
         usePlexMovieCovers -> 2f / 3f
         plexSource -> 1f
@@ -2925,6 +2929,22 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             name = { it.name },
                             source = { imageCoverFor(it) },
                             size = { it.size },
+                            indexedTags = { file ->
+                                file.caption?.music?.let { tags ->
+                                    MusicTags(
+                                        title = file.caption.title, artist = tags.artist, album = tags.album,
+                                        albumArtist = tags.albumArtist, number = tags.number, disc = tags.disc,
+                                        year = tags.year, durationMs = tags.durationMs,
+                                    )
+                                }
+                            },
+                            trackCover = { file ->
+                                if (file.caption?.music != null && file.caption.poster) {
+                                    BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(file.fileName)))
+                                } else {
+                                    null
+                                }
+                            },
                             modified = { it.lastModifiedMs },
                         )
                         fun picksFor(entries: List<BrowseEntryRemote>): List<FolderPick> = entries.mapNotNull { entry ->

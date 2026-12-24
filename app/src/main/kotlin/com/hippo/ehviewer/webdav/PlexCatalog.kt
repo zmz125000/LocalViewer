@@ -2,6 +2,7 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
+import com.hippo.ehviewer.library.CatalogMusic
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.mediaFilePath
@@ -95,7 +96,7 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
     }
     for (dir in root.children("Directory")) {
         val key = dir.getAttribute("key")
-        if (sections && (dir.getAttribute("type") !in listOf("movie", "show") || key.toLongOrNull() == null)) continue
+        if (sections && (dir.getAttribute("type") !in listOf("movie", "show", "artist") || key.toLongOrNull() == null)) continue
         val url = resolve(if (sections) "${base.encodedPath.trimEnd('/')}/$key/all" else key) ?: continue
         val name = unique(dir.getAttribute("title"))
         val kind = when (dir.getAttribute("type")) {
@@ -109,6 +110,7 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             name,
             url,
             true,
+            musicFolder = dir.getAttribute("type") in listOf("artist", "album"),
             plexKind = kind,
             poster = resolve(dir.getAttribute("thumb")),
             modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
@@ -118,6 +120,31 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
                 name to tag.getAttribute("id").ifBlank { tag.getAttribute("filter").substringAfter("collection=", "") }
             }.toMap(),
             plexKey = dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') },
+        )
+    }
+    for (track in root.children("Track")) {
+        val media = track.children("Media").firstOrNull() ?: continue
+        val part = media.children("Part").firstOrNull() ?: continue
+        val url = resolve(part.getAttribute("key")) ?: continue
+        val albumArtist = track.getAttribute("grandparentTitle")
+        val tags = CatalogMusic(
+            artist = track.getAttribute("originalTitle").ifBlank { albumArtist },
+            album = track.getAttribute("parentTitle"),
+            albumArtist = albumArtist,
+            number = track.getAttribute("index").toIntOrNull(),
+            disc = track.getAttribute("parentIndex").toIntOrNull(),
+            year = track.getAttribute("year").ifBlank { track.getAttribute("parentYear") },
+            durationMs = track.getAttribute("duration").toLongOrNull() ?: 0L,
+            path = part.getAttribute("file").mediaFilePath(),
+        )
+        val title = track.getAttribute("title")
+        val container = part.getAttribute("container").ifBlank { media.getAttribute("container") }
+        val extension = musicExtension(container, tags.path.ifBlank { url.encodedPath }, media.getAttribute("audioCodec")) ?: continue
+        val name = unique(tags.trackLabel(title), ".$extension")
+        val art = resolve(track.getAttribute("thumb")) ?: resolve(track.getAttribute("parentThumb"))
+        items[name] = CatalogItem(
+            name, url, false, poster = art, size = part.getAttribute("size").toLongOrNull() ?: 0L,
+            caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
         )
     }
     val continuing = base.encodedPath.endsWith(plexContinueWatchingUrl.encodedPath)

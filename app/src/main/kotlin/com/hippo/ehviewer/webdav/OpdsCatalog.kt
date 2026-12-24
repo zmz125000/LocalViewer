@@ -50,6 +50,7 @@ internal data class CatalogItem(
     val fileName: String = name,
     val plexSubtitles: List<PlexSubtitle>? = null,
     val collectionTags: Map<String, String> = emptyMap(),
+    val musicFolder: Boolean = false,
     val boxSet: Boolean = false,
     val tvLibrary: Boolean = false,
 ) {
@@ -64,6 +65,11 @@ internal data class CatalogItem(
 
     fun entry(): BrowseEntryRemote = when {
         count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = if (poster != null) OPDS_COVER else "000001.$extension", imageFileNames = emptyList(), caption = caption)
+        musicFolder -> BrowseEntryRemote.Directory(
+            name, hasVideo = false, hasGallery = false, presence = DirPresence.Navigable,
+            coverFileName = poster?.let { POSTER }, lastModifiedMs = modified, caption = CatalogCaption(name, "", poster = poster != null),
+        )
+        caption?.music != null -> BrowseEntryRemote.RegularFile(name, size = size, lastModifiedMs = modified, caption = caption)
         folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
         caption?.movie == true -> BrowseEntryRemote.VideoFile(name, fileName = fileName, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption, plexMetadata = plexMetadata)
         name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") || isDocumentFileName(name) -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
@@ -366,6 +372,6 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
 
     suspend fun children(source: WebDavSourceEntity, password: String, dir: String) =
         list(source, password, dir, false).map {
-            RemoteChild(it.fileName, it.folder, readOnly = true, mediaEntry = if (source.isMediaServer) it.entry() else null)
+            RemoteChild(it.fileName, it.folder, size = it.size, lastModifiedMs = it.modified, readOnly = true, mediaEntry = if (source.isMediaServer) it.entry() else null)
         }
 }

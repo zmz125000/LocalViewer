@@ -329,7 +329,24 @@ internal fun List<RemoteChild>.remoteFileAttrs(fileName: String): Pair<Long, Lon
     return child.size to child.lastModifiedMs
 }
 
-data class CatalogCaption(val title: String, val details: String, val movie: Boolean = false, val poster: Boolean = false)
+data class CatalogCaption(
+    val title: String,
+    val details: String,
+    val movie: Boolean = false,
+    val poster: Boolean = false,
+    val music: CatalogMusic? = null,
+)
+
+data class CatalogMusic(
+    val artist: String,
+    val album: String,
+    val albumArtist: String,
+    val number: Int?,
+    val disc: Int?,
+    val year: String,
+    val durationMs: Long,
+    val path: String,
+)
 
 data class PlexMetadata(
     val addedAtMs: Long = 0L,
