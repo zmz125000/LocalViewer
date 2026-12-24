@@ -18,12 +18,14 @@ class PlexCatalogTest {
         val catalog = OpdsCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="Films" type="movie"/>"""
-                "/library/sections/2/all" -> """
+                "/library/sections/2/all" ->
+                    """
                     <Video type="movie" title="Movie" ratingKey="42"><Media container="mkv">
                         <Part key="/first.mkv"/><Part key="/second.mkv"/>
                     </Media></Video>
                 """
-                "/library/metadata/42" -> """
+                "/library/metadata/42" ->
+                    """
                     <Video type="movie" title="Movie" ratingKey="42"><Media container="mkv">
                         <Part key="/first.mkv"><Stream streamType="3" codec="srt" key="/stream/1"/></Part>
                         <Part key="/second.mkv">

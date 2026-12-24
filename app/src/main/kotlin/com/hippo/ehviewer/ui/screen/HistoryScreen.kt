@@ -110,8 +110,8 @@ import com.hippo.ehviewer.ui.openSmbFolderPhotoGrid
 import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.webdav.WebDavRepository
-import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.isMediaServer
+import com.hippo.ehviewer.webdav.isOpds
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator

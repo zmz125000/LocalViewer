@@ -143,7 +143,11 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
         val name = unique(tags.trackLabel(title), ".$extension")
         val art = resolve(track.getAttribute("thumb")) ?: resolve(track.getAttribute("parentThumb"))
         items[name] = CatalogItem(
-            name, url, false, poster = art, size = part.getAttribute("size").toLongOrNull() ?: 0L,
+            name,
+            url,
+            false,
+            poster = art,
+            size = part.getAttribute("size").toLongOrNull() ?: 0L,
             caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
         )
     }

@@ -11,9 +11,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.webdav.MediaServer
 import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.isPlex
-import com.hippo.ehviewer.webdav.MediaServer
 import com.hippo.ehviewer.webdav.mediaServer
 
 internal val PlexSourceIcon: ImageVector by lazy {

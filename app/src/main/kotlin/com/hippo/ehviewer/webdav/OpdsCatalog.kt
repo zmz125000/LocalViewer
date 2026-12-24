@@ -66,8 +66,13 @@ internal data class CatalogItem(
     fun entry(): BrowseEntryRemote = when {
         count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = if (poster != null) OPDS_COVER else "000001.$extension", imageFileNames = emptyList(), caption = caption)
         musicFolder -> BrowseEntryRemote.Directory(
-            name, hasVideo = false, hasGallery = false, presence = DirPresence.Navigable,
-            coverFileName = poster?.let { POSTER }, lastModifiedMs = modified, caption = CatalogCaption(name, "", poster = poster != null),
+            name,
+            hasVideo = false,
+            hasGallery = false,
+            presence = DirPresence.Navigable,
+            coverFileName = poster?.let { POSTER },
+            lastModifiedMs = modified,
+            caption = CatalogCaption(name, "", poster = poster != null),
         )
         caption?.music != null -> BrowseEntryRemote.RegularFile(name, size = size, lastModifiedMs = modified, caption = caption)
         folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
@@ -207,11 +212,19 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
         val metadataId = if (source.isMediaServer) metadataId(source, dir) else null
         val url = allEpisodesUrl ?: if (dir.isEmpty()) {
             val base = if (source.isMediaServer) plexCatalogOrigin else source.opdsBaseUrl.toHttpUrl()
-            if (source.isFin) source.finRoot.resolve("Users/${source.finUser}/Views")!!
-            else if (source.isMediaServer) base.newBuilder().addPathSegments("library/sections").build() else base
+            if (source.isFin) {
+                source.finRoot.resolve("Users/${source.finUser}/Views")!!
+            } else if (source.isMediaServer) {
+                base.newBuilder().addPathSegments("library/sections").build()
+            } else {
+                base
+            }
         } else if (metadataId != null) {
-            if (source.isFin) source.finRoot.resolve("Users/${source.finUser}/Items/$metadataId")!!
-            else plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$metadataId").build()
+            if (source.isFin) {
+                source.finRoot.resolve("Users/${source.finUser}/Items/$metadataId")!!
+            } else {
+                plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/$metadataId").build()
+            }
         } else {
             val parent = item(source, password, dir)
             require(parent.folder && parent.count == 0)
@@ -370,8 +383,7 @@ internal class OpdsCatalog(private val fetch: suspend (WebDavSourceEntity, Strin
 
     suspend fun pages(source: WebDavSourceEntity, password: String, dir: String) = item(source, password, dir).pages()
 
-    suspend fun children(source: WebDavSourceEntity, password: String, dir: String) =
-        list(source, password, dir, false).map {
-            RemoteChild(it.fileName, it.folder, size = it.size, lastModifiedMs = it.modified, readOnly = true, mediaEntry = if (source.isMediaServer) it.entry() else null)
-        }
+    suspend fun children(source: WebDavSourceEntity, password: String, dir: String) = list(source, password, dir, false).map {
+        RemoteChild(it.fileName, it.folder, size = it.size, lastModifiedMs = it.modified, readOnly = true, mediaEntry = if (source.isMediaServer) it.entry() else null)
+    }
 }

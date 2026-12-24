@@ -12,9 +12,6 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.Response
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -24,16 +21,21 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import splitties.init.appCtx
 
 internal enum class MediaServer(val marker: String) {
-    Plex(PLEX_MARKER), Jellyfin("#jellyfin"), Emby("#emby"),
+    Plex(PLEX_MARKER),
+    Jellyfin("#jellyfin"),
+    Emby("#emby"),
 }
 
 internal val String.mediaServer get() = MediaServer.entries.firstOrNull { endsWith(it.marker) }
@@ -101,10 +103,15 @@ private fun JsonObject.str(key: String) = get(key)?.jsonPrimitive?.contentOrNull
 private fun JsonObject.num(key: String) = str(key).toLongOrNull() ?: 0L
 
 internal suspend fun finLogin(root: HttpUrl, user: String, password: String): Pair<String, String> {
-    val request = finRequest(root, root.resolve("Users/AuthenticateByName")!!, null, buildJsonObject {
-        put("Username", user)
-        put("Pw", password)
-    })
+    val request = finRequest(
+        root,
+        root.resolve("Users/AuthenticateByName")!!,
+        null,
+        buildJsonObject {
+            put("Username", user)
+            put("Pw", password)
+        },
+    )
     val result = Json.parseToJsonElement(serverRequest(request)).jsonObject
     val id = result.getValue("User").jsonObject.str("Id")
     val token = result.str("AccessToken")
@@ -134,8 +141,11 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
     do {
         val page = url.newBuilder()
             .apply {
-                if (membership) addQueryParameter("EnableImages", "false")
-                else addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path")
+                if (membership) {
+                    addQueryParameter("EnableImages", "false")
+                } else {
+                    addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path")
+                }
             }
             .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
             .addQueryParameter("Limit", "100").build()
@@ -155,18 +165,17 @@ internal fun CatalogMusic.trackLabel(title: String): String = buildString {
     append(title)
 }
 
-internal fun musicExtension(container: String, path: String, codec: String): String? =
-    sequenceOf(path.substringAfterLast('.', ""), container.substringBefore(','), codec)
-        .map { it.trim().lowercase() }
-        .map {
-            when (it) {
-                "mp4", "alac", "mov" -> "m4a"
-                "vorbis" -> "ogg"
-                "matroska", "mkv" -> "mka"
-                "webm" -> "weba"
-                else -> it
-            }
-        }.firstOrNull { com.hippo.ehviewer.ui.music.isMusic("track.$it") && it.all(Char::isLetterOrDigit) }
+internal fun musicExtension(container: String, path: String, codec: String): String? = sequenceOf(path.substringAfterLast('.', ""), container.substringBefore(','), codec)
+    .map { it.trim().lowercase() }
+    .map {
+        when (it) {
+            "mp4", "alac", "mov" -> "m4a"
+            "vorbis" -> "ogg"
+            "matroska", "mkv" -> "mka"
+            "webm" -> "weba"
+            else -> it
+        }
+    }.firstOrNull { com.hippo.ehviewer.ui.music.isMusic("track.$it") && it.all(Char::isLetterOrDigit) }
 
 internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntity, item: JsonObject) {
     val id = item.str("Id").takeIf { it.matches(safeId) } ?: return
@@ -210,9 +219,12 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         val albumArtist = item.str("AlbumArtist")
         val tags = CatalogMusic(
             artist = (item["Artists"] as? JsonArray).orEmpty().joinToString { it.jsonPrimitive.content }.ifBlank { albumArtist },
-            album = item.str("Album"), albumArtist = albumArtist,
-            number = item.str("IndexNumber").toIntOrNull(), disc = item.str("ParentIndexNumber").toIntOrNull(),
-            year = item.str("ProductionYear"), durationMs = item.num("RunTimeTicks") / 10000,
+            album = item.str("Album"),
+            albumArtist = albumArtist,
+            number = item.str("IndexNumber").toIntOrNull(),
+            disc = item.str("ParentIndexNumber").toIntOrNull(),
+            year = item.str("ProductionYear"),
+            durationMs = item.num("RunTimeTicks") / 10000,
             path = media?.str("Path").orEmpty().ifBlank { item.str("Path") }.mediaFilePath(),
         )
         val container = media?.str("Container").orEmpty().ifBlank { item.str("Container") }
@@ -221,14 +233,22 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         val name = if ("$label.$extension" in this) "$label ($id).$extension" else "$label.$extension"
         val art = poster ?: item.str("AlbumId").takeIf { safeId.matches(it) }?.let { root.resolve("Items/$it/Images/Primary?maxWidth=600") }
         this[name] = CatalogItem(
-            name, url, false, poster = art, size = media?.num("Size") ?: item.num("Size"),
+            name,
+            url,
+            false,
+            poster = art,
+            size = media?.num("Size") ?: item.num("Size"),
             caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
         )
         return
     }
     val subtitle = if (episode) item.str("SeriesName") else item.str("ProductionYear")
-    val ext = if (folder) "" else "." + (media ?: item).str("Container").substringBefore(',').lowercase()
-        .takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }.orEmpty().ifBlank { "mp4" }
+    val ext = if (folder) {
+        ""
+    } else {
+        "." + (media ?: item).str("Container").substringBefore(',').lowercase()
+            .takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }.orEmpty().ifBlank { "mp4" }
+    }
     val label = if (!folder && !episode && subtitle.toIntOrNull() != null) "$title ($subtitle)" else title
     var name = label + ext
     if (name in this || name == PLEX_CONTINUE_WATCHING) name = "$label ($id)$ext"
@@ -243,10 +263,12 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         plexMetadata = PlexMetadata(
             serverPath = media?.str("Path").orEmpty().mediaFilePath().ifBlank { item.str("Path").mediaFilePath() },
             releaseDate = item.str("PremiereDate").substringBefore('T').ifBlank { item.str("ProductionYear") },
-            addedAtMs = date("DateCreated"), durationMs = item.num("RunTimeTicks") / 10000,
+            addedAtMs = date("DateCreated"),
+            durationMs = item.num("RunTimeTicks") / 10000,
             viewOffsetMs = ((item["UserData"] as? JsonObject)?.num("PlaybackPositionTicks") ?: 0L) / 10000,
             resolution = video?.str("Height")?.takeIf { it.isNotEmpty() }?.plus("p").orEmpty(),
-            videoCodec = video?.str("Codec").orEmpty().uppercase(), audioCodec = audio?.str("Codec").orEmpty().uppercase(),
+            videoCodec = video?.str("Codec").orEmpty().uppercase(),
+            audioCodec = audio?.str("Codec").orEmpty().uppercase(),
         ),
         plexSubtitles = streams.mapNotNull { stream ->
             if (stream.str("Type") != "Subtitle" || stream.str("IsExternal") != "true") return@mapNotNull null

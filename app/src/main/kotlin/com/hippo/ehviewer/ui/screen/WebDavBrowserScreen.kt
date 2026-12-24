@@ -85,6 +85,7 @@ import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseFilteredEntries
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
+import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
@@ -96,7 +97,6 @@ import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
-import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.RemoteArchiveOpen
@@ -2932,9 +2932,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             indexedTags = { file ->
                                 file.caption?.music?.let { tags ->
                                     MusicTags(
-                                        title = file.caption.title, artist = tags.artist, album = tags.album,
-                                        albumArtist = tags.albumArtist, number = tags.number, disc = tags.disc,
-                                        year = tags.year, durationMs = tags.durationMs,
+                                        title = file.caption.title,
+                                        artist = tags.artist,
+                                        album = tags.album,
+                                        albumArtist = tags.albumArtist,
+                                        number = tags.number,
+                                        disc = tags.disc,
+                                        year = tags.year,
+                                        durationMs = tags.durationMs,
                                     )
                                 }
                             },
@@ -3465,7 +3470,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             seriesCollections.forEachIndexed { index, group ->
                                 val shows = group.shows.filterNot {
                                     BrowseManualHidePersist.isHiddenUnderFolder(
-                                        BrowseFolderId.webDav(sourceId, ""), it.path, manualHiddenKeys,
+                                        BrowseFolderId.webDav(sourceId, ""),
+                                        it.path,
+                                        manualHiddenKeys,
                                     ) || (!showHiddenFiles && BrowseManualHidePersist.hasDotHiddenSegment(it.path))
                                 }
                                 if (shows.isEmpty()) return@forEachIndexed
@@ -3483,8 +3490,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     }
                                     if (grid) {
                                         BrowseDirectoryGridItem(
-                                            show.name, open, cover = cover, showFolderThumb = browseFolderThumbs,
-                                            allowRemoteFetch = allowRemoteThumbs, thumbRetryKey = refreshToken,
+                                            show.name,
+                                            open,
+                                            cover = cover,
+                                            showFolderThumb = browseFolderThumbs,
+                                            allowRemoteFetch = allowRemoteThumbs,
+                                            thumbRetryKey = refreshToken,
                                         )
                                     } else {
                                         BrowseDirectoryRow(

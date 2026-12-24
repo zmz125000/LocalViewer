@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
+import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.OPDS_MARKER
 import com.hippo.ehviewer.webdav.PLEX_MARKER
 import com.hippo.ehviewer.webdav.PlexProfile
@@ -40,13 +41,12 @@ import com.hippo.ehviewer.webdav.PlexServer
 import com.hippo.ehviewer.webdav.PlexUser
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
-import com.hippo.ehviewer.webdav.linkedPlexId
-import com.hippo.ehviewer.webdav.linkedPlexUrl
-import com.hippo.ehviewer.webdav.plexLink
-import com.hippo.ehviewer.webdav.mediaServer
-import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.finBase
 import com.hippo.ehviewer.webdav.finLogin
+import com.hippo.ehviewer.webdav.linkedPlexId
+import com.hippo.ehviewer.webdav.linkedPlexUrl
+import com.hippo.ehviewer.webdav.mediaServer
+import com.hippo.ehviewer.webdav.plexLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -193,7 +193,10 @@ private fun UrlSourceEditDialog(
                 keyboardActions = KeyboardActions(onNext = { baseFocus.requestFocus() }),
             )
             SourceUrlField(
-                baseUrl, { baseUrl = it }, urlLabel, urlHint,
+                baseUrl,
+                { baseUrl = it },
+                urlLabel,
+                urlHint,
                 modifier = Modifier.focusRequester(baseFocus),
                 done = opds && anonymous,
                 actions = KeyboardActions(
@@ -488,17 +491,40 @@ private fun FinEditDialog(
     }
     RemoteSourceForm(server.name, !busy && base != null && user.isNotBlank(), onDismiss, { submit(null) }, ::submit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
-                label = { Text(stringResource(R.string.network_display_name_optional)) })
-            SourceUrlField(
-                url, { url = it }, stringResource(R.string.webdav_base_url), "https://server:8920/",
-                enabled = !busy, isError = url.isNotBlank() && base == null,
+            OutlinedTextField(
+                name,
+                { name = it },
+                Modifier.fillMaxWidth(),
+                enabled = !busy,
+                singleLine = true,
+                label = { Text(stringResource(R.string.network_display_name_optional)) },
             )
-            OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
-                label = { Text(stringResource(R.string.network_username)) })
-            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
-                label = { Text(stringResource(R.string.network_password)) }, visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            SourceUrlField(
+                url,
+                { url = it },
+                stringResource(R.string.webdav_base_url),
+                "https://server:8920/",
+                enabled = !busy,
+                isError = url.isNotBlank() && base == null,
+            )
+            OutlinedTextField(
+                user,
+                { user = it },
+                Modifier.fillMaxWidth(),
+                enabled = !busy,
+                singleLine = true,
+                label = { Text(stringResource(R.string.network_username)) },
+            )
+            OutlinedTextField(
+                password,
+                { password = it },
+                Modifier.fillMaxWidth(),
+                enabled = !busy,
+                singleLine = true,
+                label = { Text(stringResource(R.string.network_password)) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
             if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
             if (failure) Text(error, color = MaterialTheme.colorScheme.error)
         }

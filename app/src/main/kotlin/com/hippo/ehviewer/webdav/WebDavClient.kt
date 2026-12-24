@@ -984,18 +984,17 @@ object WebDavClient {
         resolved to bytes
     }
 
-    private suspend fun io.ktor.client.statement.HttpResponse.limitedBody(limit: Int): ByteArray =
-        bodyAsChannel().toInputStream().use { input ->
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(16384)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (out.size() + n > limit) throw IOException("Response too large")
-                out.write(buffer, 0, n)
-            }
-            out.toByteArray()
+    private suspend fun io.ktor.client.statement.HttpResponse.limitedBody(limit: Int): ByteArray = bodyAsChannel().toInputStream().use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16384)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (out.size() + n > limit) throw IOException("Response too large")
+            out.write(buffer, 0, n)
         }
+        out.toByteArray()
+    }
 
     suspend fun testConnection(source: WebDavSourceEntity, password: String): Result<Unit> = withIOContext {
         runCatching {

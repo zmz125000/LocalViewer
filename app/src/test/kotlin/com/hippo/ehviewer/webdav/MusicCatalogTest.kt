@@ -19,7 +19,8 @@ class MusicCatalogTest {
                 "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
                 "/library/sections/4/all" -> """<Directory key="/artist" title="Band" type="artist"/>"""
                 "/artist" -> """<Directory key="/album" title="Record" type="album"/>"""
-                "/album" -> """<Track title="Song" index="3" parentIndex="1" grandparentTitle="Band" parentTitle="Record"
+                "/album" ->
+                    """<Track title="Song" index="3" parentIndex="1" grandparentTitle="Band" parentTitle="Record"
                     duration="123000" parentThumb="/cover"><Media container="flac">
                     <Part key="/library/parts/7/file.flac" file="/music/original.flac" size="98765"/></Media></Track>"""
                 else -> error(url.toString())
@@ -45,7 +46,8 @@ class MusicCatalogTest {
                 val json = when (url.queryParameter("ParentId")) {
                     null -> """{"Type":"CollectionFolder","CollectionType":"music","Name":"Music","Id":"1"}"""
                     "1" -> """{"Type":"MusicAlbum","Name":"Record","Id":"2"}"""
-                    "2" -> """{"Type":"Audio","Name":"Song","Id":"3","AlbumId":"2","Album":"Record","Artists":["Band"],
+                    "2" ->
+                        """{"Type":"Audio","Name":"Song","Id":"3","AlbumId":"2","Album":"Record","Artists":["Band"],
                         "IndexNumber":4,"RunTimeTicks":1230000000,"MediaSources":[{"Id":"source","Size":123,"Container":"mp4"}]}"""
                     else -> error(url.toString())
                 }

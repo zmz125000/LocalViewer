@@ -15,7 +15,8 @@ class SeriesCollectionsTest {
         val catalog = OpdsCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="TV" type="show"/>"""
-                "/library/sections/2/all" -> """
+                "/library/sections/2/all" ->
+                    """
                     <Directory type="show" title="A" ratingKey="1" key="/library/metadata/1/children">
                         <Collection tag="Saga" id="23"/>
                     </Directory>
@@ -45,12 +46,15 @@ class SeriesCollectionsTest {
             val b = """<Directory type="show" title="B" ratingKey="2" key="/library/metadata/2/children"/>"""
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="TV" type="show"/>"""
-                "/library/sections/2/all" -> if (url.queryParameter("collection") == null) a + b else {
+                "/library/sections/2/all" -> if (url.queryParameter("collection") == null) {
+                    a + b
+                } else {
                     assertEquals("23", url.queryParameter("collection"))
                     assertEquals("2", url.queryParameter("type"))
                     a + b
                 }
-                "/library/metadata/1" -> """<Directory type="show" ratingKey="1" key="/library/metadata/1/children">
+                "/library/metadata/1" ->
+                    """<Directory type="show" ratingKey="1" key="/library/metadata/1/children">
                     <Collection tag="Saga" filter="collection=23"/></Directory>"""
                 else -> error(url.toString())
             }
@@ -76,7 +80,11 @@ class SeriesCollectionsTest {
                             appendFin(src, Json.parseToJsonElement("""{"Id":"Other","Name":"Other","Type":"UserView","CollectionType":"tvshows"}""").jsonObject)
                         }
                         url.queryParameter("ParentId") == "Other" -> add("D")
-                        url.queryParameter("ParentId") == "TV" -> { add("A"); add("B"); add("C") }
+                        url.queryParameter("ParentId") == "TV" -> {
+                            add("A")
+                            add("B")
+                            add("C")
+                        }
                         url.queryParameter("IncludeItemTypes") == "BoxSet" -> {
                             assertEquals("true", url.queryParameter("Recursive"))
                             assertEquals(type == MediaServer.Emby, url.queryParameter("ListItemIds") != null)

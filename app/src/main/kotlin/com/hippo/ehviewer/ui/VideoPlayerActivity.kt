@@ -136,12 +136,12 @@ import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.displayLabel
 import com.hippo.ehviewer.util.setReaderColorMode
 import com.hippo.ehviewer.util.supportsWideColorGamut
+import com.hippo.ehviewer.webdav.MediaSync
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
-import com.hippo.ehviewer.webdav.remoteCatalog
-import com.hippo.ehviewer.webdav.MediaSync
 import com.hippo.ehviewer.webdav.mediaSyncEnabled
+import com.hippo.ehviewer.webdav.remoteCatalog
 import com.hippo.ehviewer.webdav.serverResume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -2018,9 +2018,13 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (isPlaying) retry.reset()
                     if (player !== exo) return
                     updatePipParams()
-                    if (isPlaying) reportPlayback("playing")
-                    else if (exo.playbackState == Player.STATE_ENDED) reportPlayback("stopped")
-                    else if (!exo.playWhenReady) reportPlayback("paused")
+                    if (isPlaying) {
+                        reportPlayback("playing")
+                    } else if (exo.playbackState == Player.STATE_ENDED) {
+                        reportPlayback("stopped")
+                    } else if (!exo.playWhenReady) {
+                        reportPlayback("paused")
+                    }
                     if (isPlaying) {
                         // The subsequent onEvents callback can now check privacy and register controls.
                         if (!playbackStarted) {
@@ -2236,15 +2240,20 @@ class VideoPlayerActivity : AppCompatActivity() {
                     } catch (_: Exception) {
                         null
                     }
-                } else null
-                if (offset != null) ProgressInfo(gid, offset, local?.audioTrack, local?.subtitleTrack)
-                else local ?: (source as? InternalVideoSource.WebDav)
+                } else {
+                    null
+                }
+                if (offset != null) {
+                    ProgressInfo(gid, offset, local?.audioTrack, local?.subtitleTrack)
+                } else {
+                    local ?: (source as? InternalVideoSource.WebDav)
                         ?.takeIf { it.remotePath.startsWith("$PLEX_CONTINUE_WATCHING/") }
                         ?.let { video ->
                             val catalog = WebDavRepository.load(video.sourceId) ?: return@let null
                             val offset = remoteCatalog.plexResumePosition(catalog, WebDavPasswordStore.get(video.sourceId), video.remotePath)
                             ProgressInfo(gid, offset)
                         }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
