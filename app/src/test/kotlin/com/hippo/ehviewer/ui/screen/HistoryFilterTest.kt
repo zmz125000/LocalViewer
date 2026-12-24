@@ -30,6 +30,19 @@ import org.junit.Test
 
 class HistoryFilterTest {
     @Test
+    fun catalogsAlsoKeepTheirRegularHistoryCategories() {
+        val plex = item(WEBDAV_FILE_TOKEN, "Movie", "7\u0000film.mkv", HISTORY_FILE_CATEGORY_VIDEO)
+        val opds = item(WEBDAV_FOLDER_TOKEN, "Book", "8\u0000book")
+        val smb = item(SMB_FILE_TOKEN, "Other", "7\u0000film.mkv", HISTORY_FILE_CATEGORY_VIDEO)
+        val rows = listOf(plex, opds, smb)
+        val sources = mapOf(7L to HistorySection.Plex, 8L to HistorySection.Opds)
+        fun filtered(section: HistorySection) = buildHistoryList(rows, HistoryListKey("", section, HistoryListingMode.Pdf, catalogs = sources)).shownFiles
+        assertEquals(listOf(plex), filtered(HistorySection.Plex))
+        assertEquals(listOf(opds), filtered(HistorySection.Opds))
+        assertEquals(listOf(plex, smb), filtered(HistorySection.Video))
+    }
+
+    @Test
     fun taggedPlaybackUsesCategoryEvenWithAmbiguousNames() {
         for (token in listOf(LOCAL_FILE_TOKEN, SMB_FILE_TOKEN, WEBDAV_FILE_TOKEN)) {
             val video = item(token, "Clip", "123", HISTORY_FILE_CATEGORY_VIDEO)

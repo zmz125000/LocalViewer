@@ -95,6 +95,7 @@ import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.RemoteArchiveOpen
 import com.hippo.ehviewer.library.TransferLocation
@@ -206,7 +207,8 @@ import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
-import com.hippo.ehviewer.webdav.isOpds
+import com.hippo.ehviewer.webdav.isCatalog
+import com.hippo.ehviewer.webdav.isPlex
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -328,7 +330,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val folderId = BrowseFolderId.webDav(sourceId, relativeDirForMode)
     val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
-    val contentMode = filterPreview.mode ?: if (source?.isOpds == true) BrowseContentMode.Auto else savedContentMode
+    val contentMode = filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
     val squareGridLockedOff = rememberSquareGridLockedOff(folderId)
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
@@ -431,8 +433,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
      * Disk-hydrated (old) listings stay false so UI withholds network thumbs.
      */
     var listingSessionCurrent by remember { mutableStateOf(false) }
-    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys) {
-        displayEntries.withManualHidden(folderId, manualHiddenKeys)
+    var plexFilter by remember(folderId) { mutableStateOf<PlexKind?>(null) }
+    val plexKinds = remember(source?.isPlex, displayEntries) {
+        if (source?.isPlex == true) displayEntries.mapNotNullTo(mutableSetOf()) { it.plexKind } else null
+    }
+    val activePlexFilter = plexFilter?.takeIf { plexKinds?.contains(it) == true }
+    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys, activePlexFilter) {
+        displayEntries.withManualHidden(folderId, manualHiddenKeys).let { rows ->
+            if (activePlexFilter == null) rows else rows.filter { it.plexKind == activePlexFilter }
+        }
     }
     var scanningDiscs by remember(folderId) { mutableStateOf(false) }
     val discEntries = remember(visibleEntries, contentMode, showHiddenFiles, showVirtualGalleries) {
@@ -976,7 +985,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, sourceConnectionKey) {
         val src = source ?: return@LaunchedEffect
-        if (src.isOpds) return@LaunchedEffect
+        if (src.isCatalog) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!ensureLocalNetworkPermission()) return@repeatOnLifecycle
             // Cache hits need a real HTTP check too. Retry sequentially only while unreachable.
@@ -2606,6 +2615,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
+                            plexKinds = plexKinds,
+                            plexFilter = activePlexFilter,
+                            onPlexFilter = { plexFilter = it },
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
                             sortOrder = folderOrder,
                             ephemeralUseList = if (photoGrid) photoList else null,
@@ -2934,7 +2946,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             is BrowseEntryRemote.VideoFile -> "v-${entry.fileName}"
                             is BrowseEntryRemote.RegularFile -> "f-${entry.fileName}"
                         }
-                        val renderBrowseRow: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
+                        val renderEntry: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
                             val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> if (entry.relativeName in comics) {
@@ -3062,6 +3074,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
+                                        folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, dirRelative(entry.fileName) + "/" + com.hippo.ehviewer.webdav.POSTER) else null,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,
                                             remoteRelativeFile = joinRemoteArchivePath(
@@ -3085,6 +3098,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoRow(
                                         modifier = itemMod,
                                         name = entry.name,
+                                        folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, dirRelative(entry.fileName) + "/" + com.hippo.ehviewer.webdav.POSTER) else null,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,
                                             remoteRelativeFile = joinRemoteArchivePath(
@@ -3180,6 +3194,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                             }
                         }
+                        val renderBrowseRow = withMetadataCaptions(folderId, renderEntry)
                         fun LazyGridScope.searchSection(grid: Boolean) {
                             if (search.submittedKeyword.isEmpty() && !searching) return
                             item(key = "hdr-search", span = { GridItemSpan(maxLineSpan) }) {

@@ -218,7 +218,11 @@
     <string name="settings_folder_only_captions">フォルダのキャプションモード</string>
     <string name="settings_music_reuse_album_cover">音楽アルバムカバーを再利用</string>
     <string name="settings_music_caption_mode">音楽のキャプション</string>
-    <string name="settings_book_caption_mode">書籍のキャプション</string>
+    <string name="settings_book_caption_mode">書影のキャプション</string>
+    <string name="settings_ebook_caption_mode">電子書籍のキャプション</string>
+    <string name="settings_movie_caption_mode">動画のキャプション</string>
+    <string name="settings_caption_full_details">詳細を全文表示、タイトルをスクロール</string>
+    <string name="settings_caption_full_metadata_title">タイトルを全文表示、詳細をスクロール</string>
     <string name="settings_caption_two">2行</string>
     <string name="settings_caption_three">3行</string>
     <string name="settings_caption_full">全文表示</string>
@@ -270,7 +274,7 @@
     <string name="archive_large_message">このアーカイブは約 %1$d MiB（%2$d MiB 超）です。ダウンロードして開きますか？</string>
     <string name="smb_listing_error">ディレクトリの一覧取得に失敗しました: %s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add">WebDAV / OPDS を追加</string>
+    <string name="webdav_add">WebDAV / OPDS / Plex を追加</string>
     <string name="webdav_edit">WebDAV を編集</string>
     <string name="webdav_base_url">ベース URL</string>
     <string name="webdav_path_prefix">パス接頭辞（任意）</string>
@@ -1441,4 +1445,13 @@
     <string name="easytier_proxy_starting">EasyTier をプロキシモードで起動中…</string>
     <string name="easytier_proxy_stopped">EasyTier のプロキシモードを停止しました</string>
     <string name="import_backup">バックアップをインポート</string>
+    <string name="plex_link">アカウントをリンク</string>
+    <string name="plex_user">Plex Home ユーザーを選択</string>
+    <string name="plex_servers">サーバーを検索</string>
+    <string name="plex_link_failed">Plex に接続できません。コード、PIN、サーバーへのアクセス権を確認してください。</string>
+    <string name="plex_movies">映画</string>
+    <string name="plex_shows">テレビシリーズ</string>
+    <string name="plex_seasons">シーズン</string>
+    <string name="plex_episodes">エピソード</string>
+    <string name="plex_collections">コレクション</string>
 </resources>

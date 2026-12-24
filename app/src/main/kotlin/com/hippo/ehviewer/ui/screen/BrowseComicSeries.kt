@@ -17,6 +17,7 @@ import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseFolderSections
 import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.BrowseVisibility
+import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.ComicCandidate
 import com.hippo.ehviewer.library.ComicInfo
 import com.hippo.ehviewer.library.LOCAL_FOLDER_TOKEN
@@ -47,7 +48,45 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class ComicSeries(val name: String, val chapters: List<Pair<Long, Item>>)
+internal data class ComicSeries(val name: String, val chapters: List<Pair<Long, Item>>, val details: String = "")
+
+private val chapterCaptionCache = java.util.Collections.synchronizedMap(
+    object : LinkedHashMap<Pair<BrowseFolderId, String>, Pair<Long, CatalogCaption>>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<BrowseFolderId, String>, Pair<Long, CatalogCaption>>) = size > 2048
+    },
+)
+
+internal fun <T : BrowseVisibility> withMetadataCaptions(
+    folder: BrowseFolderId?,
+    render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
+): @Composable (T, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, modifier ->
+    val caption = if (grid) (entry as? BrowseEntryRemote)?.caption ?: chapterCaption(folder, entry) else null
+    if (caption != null) {
+        androidx.compose.runtime.CompositionLocalProvider(com.hippo.ehviewer.ui.main.LocalCatalogCaption provides caption) {
+            render(entry, grid, fromSearch, modifier)
+        }
+    } else {
+        render(entry, grid, fromSearch, modifier)
+    }
+}
+
+private fun chapterCaption(folder: BrowseFolderId?, entry: BrowseVisibility): CatalogCaption? {
+    if (folder == null) return null
+    val modified = when (entry) {
+        is BrowseEntryRemote -> entry.lastModifiedMs
+        is BrowseEntry -> entry.lastModifiedMs
+        else -> return null
+    }
+    val path = when (entry) {
+        is BrowseEntry.FolderGallery -> entry.relativeName
+        is BrowseEntry.ArchiveGallery -> entry.path.name
+        is BrowseEntryRemote.FolderGallery -> entry.relativeName
+        is BrowseEntryRemote.ArchiveGallery -> entry.fileName
+        else -> return null
+    }
+    val (stamp, caption) = chapterCaptionCache[folder to path] ?: return null
+    return caption.takeIf { stamp == modified || modified == 0L }
+}
 
 private val comicMetadata = java.util.Collections.synchronizedMap(
     object : LinkedHashMap<Pair<String, ComicCandidate>, ComicInfo>(128, 0.75f, true) {
@@ -117,10 +156,12 @@ private fun chapter(
 
 private suspend fun scanSeries(folder: BrowseFolderId, path: String, root: InternalVideoSource, candidates: List<ComicCandidate>): ComicSeries? {
     var series = ""
+    val metadata = linkedMapOf<ComicCandidate, ComicInfo>()
     val chapters = candidates.map { candidate ->
         currentCoroutineContext().ensureActive()
         val source = root.child(candidate.name)
         val info = source.readComicInfo(candidate) ?: return null
+        metadata[candidate] = info
         if (info.series.isNotBlank()) {
             if (series.isNotEmpty() && !series.equals(info.series, true)) return null
             series = info.series
@@ -128,7 +169,16 @@ private suspend fun scanSeries(folder: BrowseFolderId, path: String, root: Inter
         val relative = listOf(folder.relativePath, path, candidate.name).filter { it.isNotBlank() && it != "." }.joinToString("/")
         chapter(folder, source, relative, candidate, info)
     }.sortedWith { a, b -> naturalCompare(a.second.sortName, b.second.sortName) }
-    return ComicSeries(series.ifBlank { path }, chapters)
+    val title = series.ifBlank { path }
+    val parent = folder.copy(relativePath = listOf(folder.relativePath, path).filter { it.isNotBlank() && it != "." }.joinToString("/"))
+    for ((file, info) in metadata) {
+        val details = listOf(info.writer, title, info.number.takeIf(String::isNotBlank)?.let { "#$it" }.orEmpty()).filter(String::isNotBlank).joinToString(" · ")
+        chapterCaptionCache[parent to file.name] = file.modified to CatalogCaption(info.title.ifBlank { file.name }, details)
+    }
+    val writers = metadata.values.map { it.writer }.filter(String::isNotBlank).distinct().joinToString(", ")
+    val numbers = metadata.values.map { it.number }.filter(String::isNotBlank).sortedWith(::naturalCompare)
+    val range = listOfNotNull(numbers.firstOrNull(), numbers.lastOrNull()).distinct().joinToString("–") { "#$it" }
+    return ComicSeries(title, chapters, listOf(writers, range).filter(String::isNotBlank).joinToString(" · "))
 }
 
 @Composable
@@ -209,7 +259,9 @@ internal fun ComicCell(
         }
     }
     if (grid) {
-        BrowseFolderGalleryGridItem(series.name, series.chapters.size, open, modifier, cover, onLongClick = enter, overflow = overflow)
+        androidx.compose.runtime.CompositionLocalProvider(com.hippo.ehviewer.ui.main.LocalCatalogCaption provides CatalogCaption(series.name, series.details)) {
+            BrowseFolderGalleryGridItem(series.name, series.chapters.size, open, modifier, cover, onLongClick = enter, overflow = overflow)
+        }
     } else {
         BrowseFolderGalleryRow(series.name, series.chapters.size, open, modifier, cover, onLongClick = enter, overflow = overflow, lastModifiedMs = modified, typeLabel = "Comic", showPages = false)
     }
