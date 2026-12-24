@@ -207,8 +207,28 @@ class PlexCatalogTest {
         val server = choices.single()
         assertEquals("server-id", server.id)
         assertEquals("server-key", server.token)
-        assertEquals(listOf("http://localhost:32400/", "https://example.org:32400/"), server.addresses.map { it.url.toString() })
-        assertEquals(listOf(true, false), server.addresses.map { it.local })
+        assertEquals(listOf("https://example.org:32400/"), server.addresses.map { it.url.toString() })
+        assertEquals(listOf(false), server.addresses.map { it.local })
         assertEquals(server.id, linkedPlexUrl(server.id).linkedPlexId())
+    }
+
+    @Test
+    fun rejectsHttpOnlyServer() {
+        assertTrue(parseServers("""[{"provides":"server","clientIdentifier":"id","name":"Home","accessToken":"key","connections":[{"uri":"http://192.168.1.8:32400","local":true}]}]""").isEmpty())
+    }
+
+    @Test
+    fun discoveryUsesOnlyCloudCertificateDomainAndPrivateSender() {
+        val reply = "HTTP/1.0 200 OK\r\nResource-Identifier: abc\r\nPort: 32400\r\nHost: bad.example\r\n"
+        val sender = java.net.InetAddress.getByName("192.168.1.8")
+        val hint = requireNotNull(parseGdm(reply, sender))
+        val address = PlexAddress("https://1-2-3-4.cert.plex.direct:443/".toHttpUrl(), false)
+        val server = PlexServer("abc", "Home", "secret", listOf(address))
+        val url = requireNotNull(server.localUrl(hint))
+        assertEquals("https://192-168-1-8.cert.plex.direct:32400/", url.toString())
+        assertEquals(listOf(sender), PlexDns.lookup(url.host))
+        assertEquals(null, server.localUrl(hint.copy(id = "other")))
+        assertEquals(null, parseGdm(reply.replace("32400", "65536"), sender))
+        assertEquals(null, parseGdm(reply, java.net.InetAddress.getLoopbackAddress()))
     }
 }

@@ -37,7 +37,7 @@ internal object PlexRoutes {
             val candidates = server.addresses.map { address ->
                 Candidate(
                     Route(address.url, server.token, link.clientId, serverId),
-                    priority = (if (address.local) 0 else 2) + if (address.url.isHttps) 0 else 1,
+                    priority = if (address.local) 0 else 1,
                 )
             }
             val route = raceAddresses(candidates, reachable)
@@ -79,7 +79,7 @@ internal object PlexRoutes {
             var first: Candidate? = null
             while (pending.isNotEmpty() && first == null) first = nextResult()
             var best = first ?: return@coroutineScope null
-            // Let a working LAN or HTTPS address win a close race without waiting out a dead route.
+            // Let a working LAN address win a close race without waiting out a dead route.
             withTimeoutOrNull(200L) {
                 while (pending.keys.any { it < best.priority }) {
                     val candidate = nextResult()

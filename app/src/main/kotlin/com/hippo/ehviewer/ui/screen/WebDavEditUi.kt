@@ -441,7 +441,7 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
                 profileResult?.let { result ->
                     result.servers.forEach { server ->
                         TextButton(onClick = { select(result, server) }) {
-                            Text((if (selected == server) "✓ " else "") + server.name)
+                            Text((if (selected == server) "✓ " else "") + server.name + if (server.discovered) " · LAN" else "")
                         }
                     }
                 }
