@@ -1,0 +1,66 @@
+package com.hippo.ehviewer.webdav
+
+import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.library.BrowseEntryRemote
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlexCatalogTest {
+    private val server = "http://localhost:32400"
+    private val source = WebDavSourceEntity(baseUrl = "$server#plex", displayName = "Test", addedAt = 0)
+
+    @Test
+    fun coldHistoryResolvesMovieAndPoster() = runBlocking {
+        val catalog = OpdsCatalog { _, _, url ->
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="Films" type="movie"/><Directory key="3" title="Music" type="artist"/>"""
+                "/library/sections/2/all" -> """<Video type="movie" title="Movie" year="1997" thumb="/poster"><Media container="mkv"><Part size="123" key="/library/parts/4/file.mkv"/></Media></Video>"""
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val path = "Films/Movie (1997).mkv"
+        assertEquals("$server/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
+        assertEquals("$server/poster", catalog.readUrl(source, "", "$path/$POSTER"))
+        assertEquals(1, catalog.list(source, "", "", false).size)
+        val movie = catalog.list(source, "", "Films", false).single().entry() as BrowseEntryRemote.VideoFile
+        assertEquals("1997", movie.caption?.details)
+        assertEquals(123L, movie.size)
+    }
+
+    @Test
+    fun containerPagesRetainDuplicateTitles() {
+        val items = linkedMapOf<String, CatalogItem>()
+        fun page(offset: Int) = items.appendPlexPage(server.toHttpUrl(), """<MediaContainer size="1" totalSize="2" offset="$offset"><Directory title="Test" key="/dir/$offset"/></MediaContainer>""".encodeToByteArray(), offset)
+        assertEquals(1, page(0))
+        assertEquals(null, page(1))
+        assertEquals(listOf("Test", "Test (2)"), items.keys.toList())
+    }
+
+    @Test
+    fun episodesAndUnsafeLinks() {
+        val body = """<MediaContainer>
+            <Video type="episode" title="First" grandparentTitle="Show" parentIndex="1" index="2">
+                <Media container="mp4"><Part key="/part/1"/></Media>
+            </Video>
+            <Video title="Rejected"><Media><Part key="https://other.example/file.mp4"/></Media></Video>
+            <Directory title="Rejected" key="//other.example/children"/>
+        </MediaContainer>"""
+        val row = parsePlex(server.toHttpUrl(), body.encodeToByteArray()).values.single()
+        assertEquals("S01E02 First", row.caption?.title)
+        assertEquals("Show", row.caption?.details)
+        assertTrue(row.name.endsWith(".mp4"))
+    }
+
+    @Test
+    fun authorAndNumberFromAtom() {
+        val body = """<feed><entry><title>Chapter</title><author><name>Author</name></author><series>Series</series><number>4</number>
+            <link rel="http://opds-spec.org/acquisition" href="/file.epub"/>
+        </entry></feed>"""
+        val caption = parseOpds(server.toHttpUrl(), body.encodeToByteArray()).values.single().entry().caption
+        assertEquals("Author · Series · #4", caption?.details)
+    }
+}

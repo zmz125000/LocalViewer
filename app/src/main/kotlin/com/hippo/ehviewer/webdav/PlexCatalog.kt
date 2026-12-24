@@ -1,0 +1,77 @@
+package com.hippo.ehviewer.webdav
+
+import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.library.CatalogCaption
+import okhttp3.HttpUrl
+
+internal const val PLEX_MARKER = "#plex"
+internal val WebDavSourceEntity.isPlex get() = baseUrl.endsWith(PLEX_MARKER)
+internal val WebDavSourceEntity.isCatalog get() = isOpds || isPlex
+internal const val POSTER = ".plex-poster.jpg"
+
+internal fun parsePlex(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem> = linkedMapOf<String, CatalogItem>().apply {
+    appendPlexPage(base, bytes, 0)
+}
+
+// Keep one namespace across pages so equal titles do not replace earlier movies.
+internal fun MutableMap<String, CatalogItem>.appendPlexPage(base: HttpUrl, bytes: ByteArray, start: Int): Int? {
+    val root = catalogXml(bytes.decodeToString())
+    require(root.localName == "MediaContainer")
+    val items = this
+    val sections = base.encodedPath.trimEnd('/').endsWith("/library/sections")
+    fun resolve(key: String): HttpUrl? {
+        if (key.isBlank()) return null
+        return base.resolve(key)?.takeIf { it.scheme == base.scheme && it.host == base.host && it.port == base.port && it.username.isEmpty() && it.password.isEmpty() }
+    }
+    fun unique(title: String, extension: String = ""): String {
+        val label = title.replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { "Plex" }
+        var suffix = 1
+        var name = label + extension
+        while (name in items) name = "$label (${++suffix})$extension"
+        return name
+    }
+    for (dir in root.children("Directory")) {
+        val key = dir.getAttribute("key")
+        if (sections && (dir.getAttribute("type") !in listOf("movie", "show") || key.toLongOrNull() == null)) continue
+        val url = resolve(if (sections) "${base.encodedPath.trimEnd('/')}/$key/all" else key) ?: continue
+        val name = unique(dir.getAttribute("title"))
+        items[name] = CatalogItem(name, url, true, poster = resolve(dir.getAttribute("thumb")))
+    }
+    for (video in root.children("Video")) {
+        val media = video.children("Media").firstOrNull() ?: continue
+        val title = video.getAttribute("title")
+        val series = video.getAttribute("grandparentTitle")
+        val episode = video.getAttribute("type") == "episode"
+        val year = video.getAttribute("year")
+        val code = if (episode) "S${video.getAttribute("parentIndex").padStart(2,'0')}E${video.getAttribute("index").padStart(2,'0')} " else ""
+        val parts = media.children("Part").toList()
+        for ((index, part) in parts.withIndex()) {
+            val url = resolve(part.getAttribute("key")) ?: continue
+            val extension = part.getAttribute("container").ifBlank { media.getAttribute("container") }
+                .ifBlank { url.pathSegments.last().substringAfterLast('.', "mp4") }.lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,10}")) } ?: "mp4"
+            val label = code + title + if (parts.size > 1) " (${index + 1})" else ""
+            val name = unique(
+                when {
+                    episode && series.isNotBlank() -> "$series - $label"
+                    year.isNotBlank() -> "$label ($year)"
+                    else -> label
+                },
+                ".$extension",
+            )
+            items[name] = CatalogItem(
+                name,
+                url,
+                false,
+                caption = CatalogCaption(label, if (episode) series else year, movie = true, poster = resolve(video.getAttribute("thumb")) != null),
+                size = part.getAttribute("size").toLongOrNull() ?: 0L,
+                modified = (video.getAttribute("updatedAt").toLongOrNull() ?: 0L) * 1000,
+                poster = resolve(video.getAttribute("thumb")),
+            )
+        }
+    }
+    val total = root.getAttribute("totalSize").toIntOrNull() ?: return null
+    val offset = root.getAttribute("offset").toIntOrNull() ?: 0
+    val size = root.getAttribute("size").toIntOrNull() ?: return null
+    require(offset == start && size >= 0 && total >= 0)
+    return (offset + size).takeIf { it > start && it < total }
+}

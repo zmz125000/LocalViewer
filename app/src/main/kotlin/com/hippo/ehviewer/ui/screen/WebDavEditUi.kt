@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.webdav.OPDS_MARKER
+import com.hippo.ehviewer.webdav.PLEX_MARKER
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 
@@ -74,8 +75,9 @@ fun WebDavEditDialog(
     onDelete: (() -> Unit)? = null,
 ) {
     var displayName by remember(state.id) { mutableStateOf(state.displayName) }
+    var plex by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(PLEX_MARKER)) }
     var opds by remember(state.id) { mutableStateOf(state.baseUrl.endsWith(OPDS_MARKER)) }
-    var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER)) }
+    var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER).removeSuffix(PLEX_MARKER)) }
     var pathPrefix by remember(state.id) { mutableStateOf(state.pathPrefix) }
     var username by remember(state.id) { mutableStateOf(state.username) }
     var password by remember(state.id) { mutableStateOf(state.password) }
@@ -95,13 +97,22 @@ fun WebDavEditDialog(
     fun current() = WebDavEditorState(
         id = state.id,
         displayName = displayName,
-        baseUrl = if (opds) WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER) else baseUrl,
-        pathPrefix = if (opds) "" else pathPrefix,
-        username = if (anonymous) "" else username,
+        baseUrl = when {
+            plex -> WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#').substringBefore('?').trimEnd('/') + PLEX_MARKER)
+            opds -> WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER)
+            else -> baseUrl
+        },
+        pathPrefix = if (opds || plex) "" else pathPrefix,
+        username = if (anonymous || plex) "" else username,
         password = if (anonymous) "" else password,
     )
 
-    val canSave = baseUrl.trim().isNotEmpty()
+    val canSave = baseUrl.trim().isNotEmpty() && (
+        !plex || runCatching {
+            val parsed = java.net.URI(WebDavClient.normalizeBaseUrl(baseUrl))
+            parsed.scheme in listOf("http", "https") && parsed.host != null && parsed.userInfo == null && parsed.query == null && parsed.fragment == null
+        }.getOrDefault(false)
+        )
 
     fun submit() {
         if (!canSave) return
@@ -111,7 +122,9 @@ fun WebDavEditDialog(
     }
 
     NetworkSourceEditDialog(
-        title = if (opds) {
+        title = if (plex) {
+            "Plex"
+        } else if (opds) {
             "OPDS"
         } else {
             stringResource(
@@ -149,7 +162,19 @@ fun WebDavEditDialog(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("OPDS", Modifier.weight(1f))
-                Switch(checked = opds, onCheckedChange = { opds = it })
+                Switch(checked = opds, onCheckedChange = {
+                    opds = it
+                    plex = false
+                    password = ""
+                })
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Plex", Modifier.weight(1f))
+                Switch(checked = plex, onCheckedChange = {
+                    plex = it
+                    opds = false
+                    password = ""
+                })
             }
             OutlinedTextField(
                 value = displayName,
@@ -163,8 +188,28 @@ fun WebDavEditDialog(
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
-                label = { Text(if (opds) "OPDS URL" else stringResource(R.string.webdav_base_url)) },
-                placeholder = { Text(if (opds) "https://example.org/opds" else stringResource(R.string.webdav_base_url_hint)) },
+                label = {
+                    Text(
+                        if (plex) {
+                            "Plex URL"
+                        } else if (opds) {
+                            "OPDS URL"
+                        } else {
+                            stringResource(R.string.webdav_base_url)
+                        },
+                    )
+                },
+                placeholder = {
+                    Text(
+                        if (plex) {
+                            "http://192.168.1.2:32400"
+                        } else if (opds) {
+                            "https://example.org/opds"
+                        } else {
+                            stringResource(R.string.webdav_base_url_hint)
+                        },
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(baseFocus),
                 keyboardOptions = KeyboardOptions(
@@ -172,12 +217,12 @@ fun WebDavEditDialog(
                     imeAction = ImeAction.Next,
                 ),
                 keyboardActions = KeyboardActions(onNext = {
-                    if (!opds) {
+                    if (!opds && !plex) {
                         pathFocus.requestFocus()
                     } else if (anonymous) {
                         submit()
                     } else {
-                        userFocus.requestFocus()
+                        if (plex) passFocus.requestFocus() else userFocus.requestFocus()
                     }
                 }),
                 supportingText = if (WebDavClient.isExplicitHttp(baseUrl)) {
@@ -191,7 +236,7 @@ fun WebDavEditDialog(
                     null
                 },
             )
-            if (!opds) {
+            if (!opds && !plex) {
                 OutlinedTextField(
                     value = pathPrefix,
                     onValueChange = { pathPrefix = it },
@@ -220,19 +265,21 @@ fun WebDavEditDialog(
                 Switch(checked = anonymous, onCheckedChange = { anonymous = it })
             }
             if (!anonymous) {
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text(stringResource(R.string.network_username)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { passFocus.requestFocus() }),
-                )
+                if (!plex) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text(stringResource(R.string.network_username)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { passFocus.requestFocus() }),
+                    )
+                }
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.network_password)) },
+                    label = { Text(if (plex) "X-Plex-Token" else stringResource(R.string.network_password)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().focusRequester(passFocus),

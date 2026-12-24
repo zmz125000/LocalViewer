@@ -328,7 +328,10 @@ internal fun List<RemoteChild>.remoteFileAttrs(fileName: String): Pair<Long, Lon
     return child.size to child.lastModifiedMs
 }
 
+data class CatalogCaption(val title: String, val details: String, val movie: Boolean = false, val poster: Boolean = false)
+
 sealed interface BrowseEntryRemote : BrowseVisibility {
+    val caption: CatalogCaption? get() = null
     val name: String
 
     /**
@@ -389,6 +392,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         val isDvdFolder: Boolean = false,
         val music: IndexedAlbums? = null,
         val comicCandidates: List<ComicCandidate> = emptyList(),
+        override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 
     data class FolderGallery(
@@ -404,6 +408,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 
     data class ArchiveGallery(
@@ -417,6 +422,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 
     /**
@@ -432,6 +438,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val hidden: Boolean = false,
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
+        override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 
     data class RegularFile(
@@ -443,6 +450,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
         val promotedMusic: PromotedMusic? = null,
+        override val caption: CatalogCaption? = null,
     ) : BrowseEntryRemote
 }
 

@@ -242,7 +242,11 @@
     <string name="settings_folder_only_captions">文件夹标题模式</string>
     <string name="settings_music_reuse_album_cover">音乐复用专辑封面</string>
     <string name="settings_music_caption_mode">音乐标题模式</string>
-    <string name="settings_book_caption_mode">书籍标题模式</string>
+    <string name="settings_book_caption_mode">书封标题模式</string>
+    <string name="settings_ebook_caption_mode">电子书标题模式</string>
+    <string name="settings_movie_caption_mode">影片标题模式</string>
+    <string name="settings_caption_full_details">完整信息，滚动标题</string>
+    <string name="settings_caption_full_metadata_title">完整标题，滚动信息</string>
     <string name="settings_caption_two">2 行</string>
     <string name="settings_caption_three">3 行</string>
     <string name="settings_caption_full">显示全文</string>
@@ -293,7 +297,7 @@
     <string name="archive_large_message">此压缩包约 %1$d MiB（超过 %2$d MiB）。是否下载并打开？</string>
     <string name="smb_listing_error">列出目录失败：%s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add">添加 WebDAV / OPDS</string>
+    <string name="webdav_add">添加 WebDAV / OPDS / Plex</string>
     <string name="webdav_edit">编辑 WebDAV</string>
     <string name="webdav_base_url">基础 URL</string>
     <string name="webdav_path_prefix">路径前缀（可选）</string>
