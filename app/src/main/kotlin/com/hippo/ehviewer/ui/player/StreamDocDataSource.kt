@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicLong
 @UnstableApi
 class StreamDocDataSource(
     private val fixedToken: String? = null,
+    private val sidecars: Map<String, () -> ArchiveByteSource> = emptyMap(),
     private val openIndependentSource: (() -> ArchiveByteSource)? = null,
 ) : BaseDataSource(true) { // isNetwork
     private var source: ArchiveByteSource? = null
@@ -40,7 +41,7 @@ class StreamDocDataSource(
     private var bytesRemaining = 0L
     private var opened = false
     private var retainedToken: String? = null
-    private val independent get() = openIndependentSource != null
+    private var independent = false
 
     /** Latest long open. Short probes must not move this or arm the seek window. */
     private val playhead = AtomicLong(Long.MIN_VALUE)
@@ -60,8 +61,10 @@ class StreamDocDataSource(
     override fun open(dataSpec: DataSpec): Long {
         if (opened || retainedToken != null) close()
         val token = fixedToken ?: tokenFrom(dataSpec.uri)
+        val open = openIndependentSource ?: sidecars[token]
+        independent = open != null
         val video = try {
-            openIndependentSource?.invoke() ?: networkSource(token)
+            open?.invoke() ?: networkSource(token)
         } catch (e: Throwable) {
             throw IOException("open network video failed: ${e.message}", e)
         }
@@ -173,9 +176,10 @@ class StreamDocDataSource(
 
     class Factory(
         private val fixedToken: String? = null,
+        private val sidecars: Map<String, () -> ArchiveByteSource> = emptyMap(),
         private val openIndependentSource: (() -> ArchiveByteSource)? = null,
     ) : DataSource.Factory {
-        override fun createDataSource(): DataSource = StreamDocDataSource(fixedToken, openIndependentSource)
+        override fun createDataSource(): DataSource = StreamDocDataSource(fixedToken, sidecars, openIndependentSource)
     }
 
     companion object {

@@ -329,7 +329,25 @@ internal fun List<RemoteChild>.remoteFileAttrs(fileName: String): Pair<Long, Lon
     return child.size to child.lastModifiedMs
 }
 
-data class CatalogCaption(val title: String, val details: String, val movie: Boolean = false, val poster: Boolean = false)
+data class CatalogCaption(
+    val title: String,
+    val details: String,
+    val movie: Boolean = false,
+    val poster: Boolean = false,
+    val music: CatalogMusic? = null,
+    val musicAlbum: Boolean = false,
+)
+
+data class CatalogMusic(
+    val artist: String,
+    val album: String,
+    val albumArtist: String,
+    val number: Int?,
+    val disc: Int?,
+    val year: String,
+    val durationMs: Long,
+    val path: String,
+)
 
 data class PlexMetadata(
     val addedAtMs: Long = 0L,
@@ -346,7 +364,6 @@ data class PlexMetadata(
 
 // Server paths are searchable metadata only. Never use them to construct playback URLs.
 internal fun String.mediaFilePath(): String = takeUnless { "://" in it }.orEmpty()
-
 
 enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
 

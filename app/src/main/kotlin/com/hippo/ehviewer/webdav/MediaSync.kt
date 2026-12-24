@@ -7,8 +7,14 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.progressGid
 import java.util.UUID
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -18,7 +24,7 @@ internal val mediaSyncEnabled get() = allowMediaSync(Settings.syncMediaHistory.v
 
 private suspend fun InternalVideoSource.WebDav.syncSource(): WebDavSourceEntity? {
     if (!mediaSyncEnabled) return null
-    val source = WebDavRepository.load(sourceId)?.takeIf { it.isMediaServer } ?: return null
+    val source = WebDavRepository.load(sourceId)?.takeIf { it.isVideoServer } ?: return null
     if (isHiddenForFrameGrab() || EhDB.isHistoryHidden(progressGid())) return null
     return source
 }
@@ -36,12 +42,11 @@ internal suspend fun InternalVideoSource.WebDav.serverResume(): Int? = withConte
     fresh?.plexMetadata?.viewOffsetMs?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt()
 }
 
-internal fun plexTimeline(id: Long, position: Long, duration: Long, state: String) =
-    plexCatalogOrigin.newBuilder().addPathSegments(":/timeline")
-        .addQueryParameter("ratingKey", id.toString()).addQueryParameter("key", "/library/metadata/$id")
-        .addQueryParameter("identifier", "com.plexapp.plugins.library")
-        .addQueryParameter("state", state).addQueryParameter("time", position.toString())
-        .addQueryParameter("duration", duration.toString()).build()
+internal fun plexTimeline(id: Long, position: Long, duration: Long, state: String) = plexCatalogOrigin.newBuilder().addPathSegments(":/timeline")
+    .addQueryParameter("ratingKey", id.toString()).addQueryParameter("key", "/library/metadata/$id")
+    .addQueryParameter("identifier", "com.plexapp.plugins.library")
+    .addQueryParameter("state", state).addQueryParameter("time", position.toString())
+    .addQueryParameter("duration", duration.toString()).build()
 
 internal fun finProgress(item: CatalogItem, session: String, position: Long, paused: Boolean) = buildJsonObject {
     put("ItemId", requireNotNull(item.serverItemId))
@@ -104,5 +109,7 @@ internal class MediaSync {
         events.trySend(Event(video, position.coerceAtLeast(0), duration, state))
     }
 
-    fun close() { events.close() }
+    fun close() {
+        events.close()
+    }
 }

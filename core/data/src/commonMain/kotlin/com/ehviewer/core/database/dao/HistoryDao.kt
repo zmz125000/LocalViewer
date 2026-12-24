@@ -6,17 +6,22 @@ import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.TypeConverters
 import androidx.room.Upsert
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.HistoryInfo
+import com.ehviewer.core.database.util.SimpleTagsConverter
 import kotlinx.coroutines.flow.Flow
 
+@TypeConverters(SimpleTagsConverter::class)
 data class FileHistoryRow(
     val gid: Long,
     val time: Long,
     val hidden: Boolean,
     val token: String,
     val uploader: String?,
+    val title: String?,
+    val simpleTags: List<String>?,
 )
 
 data class TaggedHistoryRow(@Embedded val gallery: GalleryEntity, val hidden: Boolean)
@@ -45,7 +50,8 @@ interface HistoryDao {
     fun joinListLazy(): PagingSource<Int, GalleryEntity>
 
     @Query(
-        """SELECT h.GID AS gid, h.TIME AS time, h.HIDDEN AS hidden, g.TOKEN AS token, g.UPLOADER AS uploader
+        """SELECT h.GID AS gid, h.TIME AS time, h.HIDDEN AS hidden, g.TOKEN AS token, g.UPLOADER AS uploader,
+                  g.TITLE AS title, g.SIMPLE_TAGS AS simpleTags
            FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
            WHERE g.CATEGORY = :category AND g.TOKEN IN (:tokens)
              AND (:includeHidden OR h.HIDDEN = 0)
