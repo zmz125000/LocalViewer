@@ -1096,6 +1096,7 @@ object LocalHistory {
         thumbKey: String? = null,
         confirmedVideo: Boolean = false,
         discFolder: Boolean = false,
+        plexSeason: Boolean = false,
     ) {
         val rel = normalizeRel(remotePath)
         val name = title?.ifBlank { null }
@@ -1110,7 +1111,11 @@ object LocalHistory {
             title = name,
             thumbKey = resolveThumbKey(gid, cover),
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
-            simpleTags = if (discFolder) listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG) else emptyList(),
+            simpleTags = when {
+                plexSeason -> listOf(com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG)
+                discFolder -> listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG)
+                else -> emptyList()
+            },
             uploader = encodeWebDavBrowse(sourceId, rel),
             rating = -1f,
             pages = 0,

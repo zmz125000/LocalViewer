@@ -69,12 +69,13 @@ data class PreparedInternalVideo(
     val clip: LongRange? = null,
 )
 
-object InternalVideoPlaylistRegistry {
+internal object InternalVideoPlaylistRegistry {
     data class Session(
         val id: String,
         val items: List<InternalVideoSource>,
         val discoverSiblings: Boolean = false,
         internal val disc: DiscPlaylist? = null,
+        internal val plexSeason: PlexSeason? = null,
     )
 
     data class Created(
@@ -108,6 +109,12 @@ object InternalVideoPlaylistRegistry {
             session = session,
             initialIndex = items.indexOfFirst { it.identity == current.identity }.coerceAtLeast(0),
         )
+    }
+
+    internal fun createSeason(season: PlexSeason): Created {
+        val session = Session(UUID.randomUUID().toString(), season.episodes, plexSeason = season)
+        sessions[session.id] = session
+        return Created(session, season.episodes.indexOf(season.current))
     }
 
     fun get(id: String?): Session? = id?.let(sessions::get)

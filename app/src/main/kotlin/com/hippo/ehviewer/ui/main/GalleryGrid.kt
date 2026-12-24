@@ -209,6 +209,7 @@ enum class SquareGridMode(val prefValue: Int) {
  * without altering the global preference.
  */
 val LocalSquareGridModeOverride = compositionLocalOf<SquareGridMode?> { null }
+internal val LocalBrowseCoverAspectRatio = compositionLocalOf<Float?> { null }
 
 /**
  * Shared Library / Browse thumb-grid layout.
@@ -229,7 +230,7 @@ object GalleryGridDefaults {
     }
 
     @Composable
-    fun cellAspectRatio(isGallery: Boolean): Float = squareGridMode().aspectRatio(isGallery)
+    fun cellAspectRatio(isGallery: Boolean): Float = LocalBrowseCoverAspectRatio.current ?: squareGridMode().aspectRatio(isGallery)
 
     @Composable
     fun historyAspectRatio(): Float = squareGridMode().historyAspectRatio()
@@ -238,7 +239,7 @@ object GalleryGridDefaults {
     fun listLeadWidth(): Dp = CoverThumb.listDisplay()
 
     @Composable
-    fun listLeadHeight(isGallery: Boolean, width: Dp = listLeadWidth()): Dp = squareGridMode().listLeadHeight(isGallery, width)
+    fun listLeadHeight(isGallery: Boolean, width: Dp = listLeadWidth()): Dp = width / cellAspectRatio(isGallery)
 
     @Composable
     fun historyListLeadHeight(width: Dp = listLeadWidth()): Dp = squareGridMode().historyListLeadHeight(width)

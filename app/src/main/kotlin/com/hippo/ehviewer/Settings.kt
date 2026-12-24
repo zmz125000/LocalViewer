@@ -426,6 +426,7 @@ object Settings : DataStorePreferences(null) {
      * 2 = All (square 1:1 for everything, default).
      */
     val squareGrid = intPref("square_grid", 2)
+    val plexMovieCover = boolPref("plex_movie_cover", true)
     val gridCaptionMode = intPref("grid_caption_mode", 2)
     val folderOnlyCaptions = boolPref("folder_only_captions", true)
     val musicReuseAlbumCover = boolPref("music_reuse_album_cover", true)
