@@ -617,6 +617,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                         showPages = showPages,
                                         showProgress = showProgress,
                                         modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
+                                        catalog = catalogs[info.historyWebDavSourceId()],
                                         overflow = overflowFor(info),
                                     )
                                 }
@@ -629,6 +630,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                     onLongClick = { deleteEntry(info) },
                                     onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
+                                    catalog = catalogs[info.historyWebDavSourceId()],
                                     overflow = overflowFor(info),
                                 )
                             }
@@ -692,6 +694,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                         showPages = showPages,
                                         showProgress = showProgress,
                                         modifier = Modifier.fillMaxWidth().hiddenBadge(info.gid in hiddenIndicators, grid = false),
+                                        catalog = catalogs[info.historyWebDavSourceId()],
                                         overflow = overflowFor(info),
                                     )
                                 }
@@ -706,6 +709,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                     showPages = showPages,
                                     showProgress = showProgress,
                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
+                                    catalog = catalogs[info.historyWebDavSourceId()],
                                     overflow = overflowFor(info),
                                 )
                             }

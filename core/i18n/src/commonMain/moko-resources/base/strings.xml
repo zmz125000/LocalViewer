@@ -272,6 +272,7 @@
     <string name="settings_caption_full_metadata_title">Full title, scrolling details</string>
     <string name="settings_caption_two">2 lines</string>
     <string name="settings_caption_three">3 lines</string>
+    <string name="settings_caption_four">4 lines</string>
     <string name="settings_caption_full">Full text</string>
     <string name="settings_caption_full_artist">Full artist, scrolling title</string>
     <string name="settings_caption_full_title">Full title, scrolling artist</string>
@@ -323,8 +324,12 @@
     <string name="archive_large_message">This archive is about %1$d MiB (over %2$d MiB). Download and open it?</string>
     <string name="smb_listing_error">Failed to list directory: %s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add_only">Add WebDAV</string>
-    <string name="webdav_add">Add WebDAV / OPDS / Plex</string>
+    <string name="webdav_add">Add WebDAV</string>
+    <string name="catalog_add">Add OPDS / Plex</string>
+    <string name="opds_add">Add OPDS</string>
+    <string name="plex_add">Add Plex</string>
+    <string name="opds_edit">Edit OPDS</string>
+    <string name="plex_edit">Edit Plex</string>
     <string name="webdav_edit">Edit WebDAV</string>
     <string name="webdav_base_url">Base URL</string>
     <string name="webdav_base_url_hint">https://host/remote.php/dav/files/user/</string>
@@ -1647,5 +1652,7 @@
     <string name="plex_seasons">Seasons</string>
     <string name="plex_episodes">Episodes</string>
     <string name="plex_collections">Collections</string>
+    <string name="plex_continue_watching">Continue Watching</string>
+    <string name="plex_added_date">Added %s</string>
     <string name="plex_movie_cover">Movie cover</string>
 </resources>

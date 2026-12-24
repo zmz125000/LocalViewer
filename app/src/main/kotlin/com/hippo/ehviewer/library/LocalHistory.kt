@@ -11,6 +11,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.backup.musicAlbumKeyTag
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isPlex
 import kotlinx.coroutines.flow.first
 // LocalLibrary used for archive path → library row history
 
@@ -1102,8 +1103,13 @@ object LocalHistory {
         val name = title?.ifBlank { null }
             ?: rel.substringAfterLast('/').ifEmpty { "File" }
         val isVideo = confirmedVideo || isVideoFileName(name) || isVideoFileName(rel)
-        val cover = thumbKey
-            ?: if (isVideo) HistoryThumbKey.videoWebdav(sourceId, rel) else null
+        val cover = when {
+            thumbKey != null && !HistoryThumbKey.isVideoThumbKey(thumbKey) -> thumbKey
+            isVideo && WebDavRepository.load(sourceId)?.isPlex == true -> HistoryThumbKey.plexPoster(sourceId, rel)
+            thumbKey != null -> thumbKey
+            isVideo -> HistoryThumbKey.videoWebdav(sourceId, rel)
+            else -> null
+        }
         val gid = stableGalleryId(sourceId, "davf:$rel")
         val hist = BaseGalleryInfo(
             gid = gid,

@@ -25,8 +25,8 @@ enum class HistorySection(val prefValue: Int, val label: Int) {
     val bit get() = 1 shl prefValue
 
     companion object {
-        val categories = entries.filter { it != Media && it != All && it != Opds && it != Plex }
-        val defaultMask = Gallery.bit or Video.bit or Music.bit or File.bit
+        val categories = entries.filter { it != Media && it != All }
+        val defaultMask = Gallery.bit or Video.bit or Music.bit or File.bit or Opds.bit or Plex.bit
         val allMask = categories.fold(0) { mask, section -> mask or section.bit }
 
         fun fromPref(value: Int): HistorySection = entries.firstOrNull { it.prefValue == value } ?: Media
@@ -108,6 +108,8 @@ fun <T : GalleryInfo> filterHistoryFileItems(
     if (mask == HistorySection.allMask) return items
     return items.filter { historyFileType(it, listingMode).bit and mask != 0 }
 }
+
+internal fun GalleryInfo.historyWebDavSourceId(): Long? = if (token.startsWith("webdav_")) uploader?.substringBefore(Char.MIN_VALUE)?.toLongOrNull() else null
 
 internal fun historyFileType(info: GalleryInfo, mode: HistoryListingMode): HistorySection = when {
     info.isMusicHistoryItem() -> HistorySection.Music

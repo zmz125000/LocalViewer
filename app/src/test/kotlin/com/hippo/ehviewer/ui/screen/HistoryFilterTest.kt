@@ -40,6 +40,10 @@ class HistoryFilterTest {
         assertEquals(listOf(plex), filtered(HistorySection.Plex))
         assertEquals(listOf(opds), filtered(HistorySection.Opds))
         assertEquals(listOf(plex, smb), filtered(HistorySection.Video))
+        assertEquals(rows, filtered(HistorySection.Media))
+        val defaults = HistoryListKey("", HistorySection.Media, HistoryListingMode.Pdf, catalogs = sources)
+        assertEquals(listOf(smb), buildHistoryList(rows, defaults.copy(defaultMask = HistorySection.Video.bit)).shownFiles)
+        assertEquals(listOf(plex, opds), buildHistoryList(rows, defaults.copy(defaultMask = HistorySection.Plex.bit or HistorySection.Opds.bit)).shownFiles)
     }
 
     @Test

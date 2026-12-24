@@ -249,6 +249,7 @@
     <string name="settings_caption_full_metadata_title">完整标题，滚动信息</string>
     <string name="settings_caption_two">2 行</string>
     <string name="settings_caption_three">3 行</string>
+    <string name="settings_caption_four">4 行</string>
     <string name="settings_caption_full">显示全文</string>
     <string name="settings_caption_full_artist">完整显示歌手，标题滚动</string>
     <string name="settings_caption_full_title">完整显示标题，歌手滚动</string>
@@ -298,8 +299,12 @@
     <string name="archive_large_message">此压缩包约 %1$d MiB（超过 %2$d MiB）。是否下载并打开？</string>
     <string name="smb_listing_error">列出目录失败：%s</string>
     <string name="webdav">WebDAV</string>
-    <string name="webdav_add_only">添加 WebDAV</string>
-    <string name="webdav_add">添加 WebDAV / OPDS / Plex</string>
+    <string name="webdav_add">添加 WebDAV</string>
+    <string name="catalog_add">添加 OPDS / Plex</string>
+    <string name="opds_add">添加 OPDS</string>
+    <string name="plex_add">添加 Plex</string>
+    <string name="opds_edit">编辑 OPDS</string>
+    <string name="plex_edit">编辑 Plex</string>
     <string name="webdav_edit">编辑 WebDAV</string>
     <string name="webdav_base_url">基础 URL</string>
     <string name="webdav_path_prefix">路径前缀（可选）</string>
@@ -1611,5 +1616,7 @@
     <string name="plex_seasons">季</string>
     <string name="plex_episodes">剧集</string>
     <string name="plex_collections">合集</string>
+    <string name="plex_continue_watching">继续观看</string>
+    <string name="plex_added_date">添加于 %s</string>
     <string name="plex_movie_cover">电影封面</string>
 </resources>

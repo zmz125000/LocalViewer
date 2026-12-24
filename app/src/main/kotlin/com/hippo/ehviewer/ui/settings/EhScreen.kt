@@ -171,20 +171,20 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
             )
             SimpleMenuPreferenceInt(
                 title = stringResource(R.string.settings_book_caption_mode),
-                entry = com.hippo.ehviewer.R.array.caption_mode_entries,
-                entryValueRes = com.hippo.ehviewer.R.array.caption_mode_values,
+                entry = com.hippo.ehviewer.R.array.book_caption_mode_entries,
+                entryValueRes = com.hippo.ehviewer.R.array.book_caption_mode_values,
                 state = Settings.bookCaptionMode.asMutableState(),
             )
             SimpleMenuPreferenceInt(
                 title = stringResource(R.string.settings_ebook_caption_mode),
                 entry = com.hippo.ehviewer.R.array.metadata_caption_mode_entries,
-                entryValueRes = com.hippo.ehviewer.R.array.music_caption_mode_values,
+                entryValueRes = com.hippo.ehviewer.R.array.metadata_caption_mode_values,
                 state = Settings.ebookCaptionMode.asMutableState(),
             )
             SimpleMenuPreferenceInt(
                 title = stringResource(R.string.settings_movie_caption_mode),
                 entry = com.hippo.ehviewer.R.array.metadata_caption_mode_entries,
-                entryValueRes = com.hippo.ehviewer.R.array.music_caption_mode_values,
+                entryValueRes = com.hippo.ehviewer.R.array.metadata_caption_mode_values,
                 state = Settings.movieCaptionMode.asMutableState(),
             )
             SwitchPreference(
