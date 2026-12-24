@@ -1493,11 +1493,6 @@ private fun FavoriteSourceListRow(
             BrowseListSupportingContent(
                 text = favoriteMetaLine(fav),
                 typeIcon = favoriteListTypeIcon(fav),
-                logo = when (fav) {
-                    is FavoriteBrowseSource.WebDav -> fav.source.sourceLogo
-                    is FavoriteBrowseSource.WebDavFolder -> fav.source.sourceLogo
-                    else -> null
-                },
             )
         },
         leadingContent = {
@@ -1525,9 +1520,9 @@ private fun FavoriteSourceListRow(
                     modifier = leadMod,
                     contentAlignment = Alignment.Center,
                 ) {
-                    SourceIcon(
+                    Icon(
                         favoriteIcon(fav),
-                        (fav as? FavoriteBrowseSource.WebDav)?.source?.sourceLogo,
+                        contentDescription = null,
                         modifier = Modifier.size(BrowseListLeadingIconSize),
                         tint = MaterialTheme.colorScheme.primary,
                     )
@@ -1652,9 +1647,9 @@ internal fun FavoriteSourceGridCell(
                     .clip(ShapeDefaults.Medium),
                 contentAlignment = Alignment.Center,
             ) {
-                SourceIcon(
+                Icon(
                     favoriteIcon(fav),
-                    (fav as? FavoriteBrowseSource.WebDav)?.source?.sourceLogo,
+                    contentDescription = null,
                     modifier = Modifier.size(iconSize),
                     tint = MaterialTheme.colorScheme.primary,
                 )
@@ -1667,9 +1662,9 @@ internal fun FavoriteSourceGridCell(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (networkBadge != null) {
-                    SourceIcon(
+                    Icon(
                         networkBadge,
-                        (fav as? FavoriteBrowseSource.WebDavFolder)?.source?.sourceLogo,
+                        contentDescription = null,
                         modifier = Modifier
                             .padding(end = 4.dp)
                             .size(labelIconSize),

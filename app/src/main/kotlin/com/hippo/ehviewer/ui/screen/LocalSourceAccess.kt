@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -54,8 +55,6 @@ import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
 import com.hippo.ehviewer.webdav.OPDS_MARKER
 import com.hippo.ehviewer.webdav.MediaServer
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Movie
 
 /**
  * Access method when adding a library / folder source:
@@ -329,11 +328,11 @@ internal fun NetworkSourceChooser(
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Plex.marker))
                 }
-                SourceAccessOption(Icons.Default.PlayCircle, stringResource(R.string.jellyfin_add), logo = com.hippo.ehviewer.R.drawable.ic_jellyfin) {
+                SourceAccessOption(JellyfinSourceIcon, stringResource(R.string.jellyfin_add)) {
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Jellyfin.marker))
                 }
-                SourceAccessOption(Icons.Default.Movie, stringResource(R.string.emby_add), logo = com.hippo.ehviewer.R.drawable.ic_emby) {
+                SourceAccessOption(EmbySourceIcon, stringResource(R.string.emby_add)) {
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Emby.marker))
                 }
@@ -351,7 +350,6 @@ internal fun SourceAccessOption(
     title: String,
     summary: String? = null,
     iconBackground: Boolean = true,
-    logo: Int? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
@@ -378,15 +376,17 @@ internal fun SourceAccessOption(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {
-                    SourceIcon(
-                        icon, logo,
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
                         modifier = Modifier.padding(7.dp),
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
             } else {
-                SourceIcon(
-                    icon, logo,
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
                     modifier = Modifier.size(36.dp).padding(7.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -558,7 +558,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                             title = source.displayName,
                             subtitle = webDavSubtitle(source),
                             favorited = favorited,
-                            icon = { SourceIcon(source.sourceIcon(), source.sourceLogo) },
+                            icon = { Icon(source.sourceIcon(), contentDescription = null) },
                             onClick = { openWebDav(source) },
                             onLongClick = {
                                 notifyFavoriteToggle(BrowseFavorites.toggleWebDav(source.id))
@@ -678,7 +678,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                                 details = webDavSubtitle(source),
                                 favorited = favorited,
                                 leadingContent = {
-                                    SourceIcon(source.sourceIcon(), source.sourceLogo, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(source.sourceIcon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()

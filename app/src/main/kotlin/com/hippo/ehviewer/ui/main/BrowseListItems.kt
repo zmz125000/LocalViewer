@@ -111,7 +111,6 @@ import com.hippo.ehviewer.library.LandscapeCoverMarks
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.PdfPageCounts
 import com.hippo.ehviewer.library.PlexMetadata
-import com.hippo.ehviewer.ui.screen.SourceIcon
 import com.hippo.ehviewer.library.ReaderPageThumb
 import com.hippo.ehviewer.library.VideoThumbnail
 import com.hippo.ehviewer.library.VideoThumbnailSource
@@ -451,7 +450,6 @@ internal fun GridCountBadge(text: String, modifier: Modifier = Modifier) {
 fun BrowseListSupportingContent(
     text: String,
     typeIcon: ImageVector? = null,
-    logo: Int? = null,
     maxLines: Int = Int.MAX_VALUE,
 ) {
     if (typeIcon == null) {
@@ -462,8 +460,9 @@ fun BrowseListSupportingContent(
         MaterialTheme.typography.bodyMedium.fontSize.toDp()
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SourceIcon(
-            typeIcon, logo,
+        Icon(
+            imageVector = typeIcon,
+            contentDescription = null,
             modifier = Modifier
                 .padding(end = 4.dp)
                 .size(iconSize),
