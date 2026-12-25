@@ -8,5 +8,7 @@ object WebDavPasswordStore {
 
     fun get(sourceId: Long): String = store.get(sourceId)
     fun set(sourceId: Long, password: String) = store.set(sourceId, password)
+    internal fun getForBackup(sourceId: Long): String = store.getForBackup(sourceId)
+    internal fun restore(sourceId: Long, password: String): () -> Unit = store.restoreKey(sourceId, password)
     fun remove(sourceId: Long) = store.remove(sourceId)
 }
