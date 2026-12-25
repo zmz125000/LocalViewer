@@ -16,6 +16,8 @@ import com.hippo.ehviewer.library.localLibraryDb
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.util.KeystoreSecretStore
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
+import com.hippo.ehviewer.webdav.isCatalog
+import com.hippo.ehviewer.webdav.validatedSourceUrl
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -105,8 +107,10 @@ internal object PortableBackup {
 
     private suspend fun davData(cloud: Boolean): JSONArray {
         val rows = JSONArray()
-        (if (cloud) db.webDavSourceDao().listCloudSources() else db.webDavSourceDao().list()).forEach {
-            rows.put(JSONArray(listOf(it.id, it.displayName, it.baseUrl, it.easytierHost, it.pathPrefix, it.username, it.addedAt, it.alistStorageId ?: 0L, it.alistDisabled, if (cloud) "" else WebDavPasswordStore.get(it.id))))
+        val dao = db.webDavSourceDao()
+        val sources = if (cloud) dao.listCloudSources() else dao.list().filter { it.alistStorageId == null }
+        sources.forEach {
+            rows.put(JSONArray(listOf(it.id, it.displayName, it.baseUrl, it.easytierHost, it.pathPrefix, it.username, it.addedAt, it.alistStorageId ?: 0L, it.alistDisabled, if (cloud) "" else WebDavPasswordStore.getForBackup(it.id))))
         }
         return rows
     }
@@ -132,14 +136,15 @@ internal object PortableBackup {
         val order = listOf("sources", "openlist", "alist", "history", "settings", "easytier")
         val failures = restoreSelected(order.filter { it in selected }.toSet()) { name ->
             val file = File(dir, name)
+            val overlapping = sources.dav.keys intersect cloud.dav.keys
+            val sourceMap = HistorySourceMap(sources.local, sources.smb, (sources.dav + cloud.dav) - overlapping)
             when (name) {
                 "sources" -> sources = withContext(NonCancellable) { restoreSources(JSONObject(file.readText())) }
-                "history" -> {
-                    val overlapping = sources.dav.keys intersect cloud.dav.keys
-                    val sourceMap = HistorySourceMap(sources.local, sources.smb, (sources.dav + cloud.dav) - overlapping)
-                    skippedHistory = EhDB.importDB(file.toOkioPath(), sourceMap::remap)
+                "history" -> skippedHistory = EhDB.importDB(file.toOkioPath(), sourceMap::remap)
+                "settings" -> {
+                    val preferences = file.inputStream().use { PreferencesFileSerializer.readFrom(it) }
+                    Settings.restorePreferences(sourceMap.remapSettings(preferences))
                 }
-                "settings" -> Settings.restorePreferences(file.inputStream().use { PreferencesFileSerializer.readFrom(it) })
                 "easytier" -> check(proxy.edit().putString(TOML, file.readText()).commit())
                 "openlist", "alist" -> cloud = restoreCloud(dir, file)
             }
@@ -216,7 +221,9 @@ internal object PortableBackup {
         val smb = data?.getJSONArray("smb")?.rows().orEmpty().map {
             SmbSourceEntity(it.getLong(0), it.getString(1), it.getString(2), it.getInt(3), it.getString(4), it.getString(5), it.getString(6), it.getString(7), it.getString(8), it.getLong(9)) to it.getString(10)
         }
-        val dav = (data?.getJSONArray("dav")?.rows().orEmpty() + cloudRows).map {
+        // Older cloud builds could also include managed mounts in the regular sources part.
+        val regularRows = data?.getJSONArray("dav")?.rows().orEmpty().filter { it.getLong(7) == 0L }
+        val dav = (regularRows + cloudRows).map {
             WebDavSourceEntity(it.getLong(0), it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5), it.getLong(6), alistStorageId = it.getLong(7).takeIf { id -> id != 0L }, alistDisabled = it.getBoolean(8)) to it.getString(9)
         }
         require(roots.map { it.id }.toSet().size == roots.size)
@@ -229,6 +236,7 @@ internal object PortableBackup {
         val localIds = mutableMapOf<Long, Long>()
         val smbIds = mutableMapOf<Long, Long>()
         val davIds = mutableMapOf<Long, Long>()
+        val undoDavCredentials = mutableListOf<() -> Unit>()
         try {
             db.useWriterConnection { connection ->
                 connection.immediateTransaction<Unit> {
@@ -244,21 +252,35 @@ internal object PortableBackup {
                         smbIds[item.id] = id
                         SmbPasswordStore.set(id, password)
                     }
+                    val davDao = db.webDavSourceDao()
+                    val existingCatalogs = if (dav.any { (item, _) -> item.isCatalog }) {
+                        davDao.list().filter { it.alistStorageId == null && it.isCatalog }.groupBy { it.catalogBinding() }
+                    } else {
+                        emptyMap()
+                    }
                     dav.forEach { (item, password) ->
-                        val id = db.webDavSourceDao().insert(item.copy(id = 0))
+                        if (item.isCatalog) validatedSourceUrl(item.baseUrl)
+                        val existing = existingCatalogs[item.catalogBinding()]?.firstOrNull {
+                            it.easytierHost == item.easytierHost &&
+                                runCatching { WebDavPasswordStore.getForBackup(it.id) }.getOrNull() == password
+                        }
+                        val id = existing?.id ?: davDao.insert(item.copy(id = 0)).also {
+                            if (item.alistStorageId == null) undoDavCredentials.add(WebDavPasswordStore.restore(it, password))
+                        }
                         davIds[item.id] = id
-                        if (item.alistStorageId == null) WebDavPasswordStore.set(id, password)
                     }
                     finish()
                 }
             }
         } catch (error: Exception) {
             smbIds.values.forEach { id -> runCatching { SmbPasswordStore.remove(id) }.onFailure(error::addSuppressed) }
-            if (data != null) davIds.values.forEach { id -> runCatching { WebDavPasswordStore.remove(id) }.onFailure(error::addSuppressed) }
+            undoDavCredentials.asReversed().forEach { undo -> runCatching(undo).onFailure(error::addSuppressed) }
             throw error
         }
         return RestoredSources(restoredRoots.distinctBy { it.id }, localIds, smbIds, davIds)
     }
+
+    private fun WebDavSourceEntity.catalogBinding() = Triple(baseUrl, pathPrefix, username)
 
     class HistoryExportFailed(cause: Exception) : Exception(cause)
     class UnsupportedCloudDatabase : Exception()

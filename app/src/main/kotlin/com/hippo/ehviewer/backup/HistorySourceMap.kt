@@ -1,5 +1,8 @@
 package com.hippo.ehviewer.backup
 
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.LocalGalleryEntity
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
@@ -27,6 +30,65 @@ internal class HistorySourceMap(
     private val smb: Map<Long, Long>,
     private val dav: Map<Long, Long>,
 ) {
+    fun remapSettings(values: Preferences): Preferences {
+        val restored = values.toMutablePreferences()
+        for (name in FOLDER_PREFERENCES) {
+            val key = stringSetPreferencesKey(name)
+            val entries = restored[key] ?: continue
+            val mapped = entries.mapNotNullTo(linkedSetOf()) { entry ->
+                if (name == "favorite_browse_thumbs") {
+                    val folder = remapSourceKey(entry.substringBefore('\u0001'))
+                    val thumb = rewriteThumbSource(entry.substringAfter('\u0001', ""))
+                    if (folder != null && !thumb.isNullOrEmpty()) "$folder\u0001$thumb" else null
+                } else {
+                    remapSourceKey(entry)
+                }
+            }
+            if (mapped.isEmpty()) restored.remove(key) else restored[key] = mapped
+        }
+
+        val paths = stringPreferencesKey("saved_explorer_paths")
+        restored[paths]?.let { entries ->
+            val mapped = entries.lineSequence().filter(String::isNotBlank).mapNotNull(::remapSourceKey).distinct().toList()
+            if (mapped.isEmpty()) restored.remove(paths) else restored[paths] = mapped.joinToString("\n")
+        }
+        val sorts = stringSetPreferencesKey("server_library_sorts")
+        restored[sorts]?.let { entries ->
+            val mapped = entries.mapNotNullTo(linkedSetOf()) { entry ->
+                val oldId = entry.substringBefore('/').toLongOrNull() ?: return@mapNotNullTo null
+                val id = dav[oldId] ?: return@mapNotNullTo null
+                "$id/${entry.substringAfter('/')}"
+            }
+            if (mapped.isEmpty()) restored.remove(sorts) else restored[sorts] = mapped
+        }
+        return restored
+    }
+
+    private fun remapSourceKey(entry: String): String? {
+        val prefix = entry.substringBefore(':')
+        val ids = when (prefix) {
+            "local", "lf" -> local
+            "smb", "sf" -> smb
+            "webdav", "wf" -> dav
+            else -> return entry
+        }
+        return replaceSourceId(entry, ids)
+    }
+
+    private fun rewriteThumbSource(entry: String): String? {
+        val prefix = entry.substringBefore(':')
+        if (prefix !in REMOTE_THUMBS) return entry
+        return replaceSourceId(entry, if (prefix in SMB_THUMBS) smb else dav)
+    }
+
+    private fun replaceSourceId(entry: String, ids: Map<Long, Long>): String? {
+        val tail = entry.substringAfter(':')
+        val oldId = tail.substringBefore(':').toLongOrNull() ?: return null
+        val id = ids[oldId] ?: return null
+        val suffix = tail.substringAfter(':', "")
+        return entry.substringBefore(':') + ":" + id + if (':' in tail) ":$suffix" else ""
+    }
+
     fun remap(row: GalleryEntity): Boolean {
         val location = row.uploader
         if (location?.startsWith(LIBRARY_LOCATION) == true) {
@@ -65,11 +127,7 @@ internal class HistorySourceMap(
         if (id == null) return false
         token = newToken
         uploader = "$id\u0000$path"
-        thumbKey = thumbKey?.let { key ->
-            val thumbPrefix = key.substringBefore(':')
-            val tail = key.substringAfter(':')
-            if (thumbPrefix in REMOTE_THUMBS) "$thumbPrefix:$id:${tail.substringAfter(':')}" else key
-        }
+        thumbKey = thumbKey?.let(::rewriteThumbSource)
         gid = when {
             category == HISTORY_FILE_CATEGORY_MUSIC -> {
                 val albumKey = simpleTags.orEmpty().firstOrNull { it.startsWith(MUSIC_ALBUM_KEY_PREFIX) }
@@ -95,6 +153,12 @@ internal class HistorySourceMap(
             "smb_browse", "smb_folder", "smb_archive", "smb_file",
             "webdav_browse", "webdav_folder", "webdav_archive", "webdav_file",
         )
-        val REMOTE_THUMBS = setOf("smb-thumb", "dav-thumb", "smb-arch", "dav-arch", "smb-zip", "dav-zip", "vid-smb", "vid-dav")
+        val SMB_THUMBS = setOf("smb-thumb", "smb-arch", "smb-zip", "vid-smb")
+        val REMOTE_THUMBS = SMB_THUMBS + setOf("dav-thumb", "dav-arch", "dav-zip", "vid-dav")
+        val FOLDER_PREFERENCES = setOf(
+            "favorite_browse_sources", "favorite_browse_thumbs", "browse_manual_hidden_items", "history_hide_folders",
+            "persist_browse_modes", "persist_browse_sorts", "persist_browse_layouts", "persist_hidden_files",
+            "persist_virtual_galleries", "persist_square_grid",
+        )
     }
 }

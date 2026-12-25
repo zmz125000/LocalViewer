@@ -149,12 +149,22 @@ class ServerIdentityTest {
     @Test
     fun sourceIdentityChangesOnlyWhenServerOrAccountChanges() {
         val account = plex.copy(pathPrefix = "1", username = "User")
-        assertFalse(changedVideoServerBinding(account, account.copy(username = "New name", displayName = "Upstairs")))
-        assertTrue(changedVideoServerBinding(account, account.copy(pathPrefix = "2")))
-        assertTrue(changedVideoServerBinding(account, account.copy(baseUrl = linkedPlexUrl("another-server"))))
+        assertFalse(changedCatalogBinding(account, account.copy(username = "New name", displayName = "Upstairs")))
+        assertTrue(changedCatalogBinding(account, account.copy(pathPrefix = "2")))
+        assertTrue(changedCatalogBinding(account, account.copy(baseUrl = linkedPlexUrl("another-server"))))
         val fin = plex.copy(baseUrl = "https://home.example/${MediaServer.Jellyfin.marker}", pathPrefix = "abc")
-        assertTrue(changedVideoServerBinding(fin, fin.copy(pathPrefix = "def")))
-        assertTrue(changedVideoServerBinding(fin, fin.copy(baseUrl = "https://other.example/${MediaServer.Jellyfin.marker}")))
+        assertTrue(changedCatalogBinding(fin, fin.copy(pathPrefix = "def")))
+        assertTrue(changedCatalogBinding(fin, fin.copy(baseUrl = "https://other.example/${MediaServer.Jellyfin.marker}")))
+    }
+
+    @Test
+    fun catalogPasswordEditsKeepTheSourceAndAccountEditsCreateANewSource() {
+        for (suffix in listOf(OPDS_MARKER, MediaServer.Navidrome.marker)) {
+            val source = plex.copy(baseUrl = "https://home.example/$suffix", pathPrefix = "", username = "reader")
+            assertFalse(changedCatalogBinding(source, source.copy(displayName = "Upstairs")))
+            assertTrue(changedCatalogBinding(source, source.copy(username = "guest")))
+            assertTrue(changedCatalogBinding(source, source.copy(baseUrl = "https://other.example/$suffix")))
+        }
     }
 
     @Test
