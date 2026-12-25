@@ -1480,4 +1480,8 @@
     <string name="plex_continue_watching">繼續觀看</string>
     <string name="plex_added_date">新增於 %s</string>
     <string name="plex_movie_cover">電影封面</string>
+    <string name="plex_go_to_show">前往影集</string>
+    <string name="plex_go_to_season">前往季度</string>
+    <string name="plex_go_to_artist">前往藝人</string>
+    <string name="plex_go_to_album">前往專輯</string>
 </resources>

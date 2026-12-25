@@ -108,6 +108,8 @@ import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.ReaderGalleryPlaylist
 import com.hippo.ehviewer.library.RemoteArchiveOpen
+import com.hippo.ehviewer.library.ServerItemRelations
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.library.VideoThumbnail
 import com.hippo.ehviewer.library.VideoThumbnailSource
@@ -2442,12 +2444,55 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
+    fun BrowseOverflowActions.forServerItem(path: String, relations: ServerItemRelations?): BrowseOverflowActions {
+        if (source?.isVideoServer != true) return this
+        val location = ServerLocation.parse(path)
+        fun String.linkLabel() = replace('/', ' ').replace('\\', ' ').filterNot(Char::isISOControl).trim()
+        val related = buildMap {
+            fun link(label: Int, id: String, name: String, parent: String? = null) {
+                val ref = ServerLocation.create(location?.service.orEmpty(), id) ?: return
+                val target = listOfNotNull(parent, ref.segment(name.linkLabel().ifBlank { context.getString(label) }))
+                if (ServerLocation.parse(relativeDir)?.id == id) return
+                put(label) {
+                    searchReturnRel = null
+                    search.close()
+                    musicAlbum = null
+                    collectionTrail = collectionTrail + (segments to target)
+                    recordServerFolder(target.joinToString("/"), target.last().serverLabel())
+                    switchSeries(target)
+                }
+            }
+            if (relations != null) {
+                val show = ServerLocation.create(location?.service.orEmpty(), relations.showId)
+                    ?.segment(relations.showName.linkLabel())
+                val artistId = relations.artistIds.firstOrNull().orEmpty()
+                val artist = ServerLocation.create(location?.service.orEmpty(), artistId)
+                    ?.segment(relations.artistName.linkLabel())
+                link(R.string.plex_go_to_show, relations.showId, relations.showName)
+                link(R.string.plex_go_to_season, relations.seasonId, relations.seasonName, show)
+                link(R.string.plex_go_to_album, relations.albumId, relations.albumName, artist)
+                link(R.string.plex_go_to_artist, artistId, relations.artistName)
+            }
+        }
+        return copy(
+            serverItem = true,
+            relatedFolders = related,
+            onShare = null,
+            onShareViaHttp = null,
+            shareHttp = null,
+            shortcut = null,
+            onOpenWith = null,
+            onExternalPlayer = null,
+        )
+    }
+
     fun dirOverflow(
         name: String,
         coverFileName: String? = null,
         virtual: Boolean = false,
         sizeBytes: Long = 0L,
         lastModifiedMs: Long = 0L,
+        relations: ServerItemRelations? = null,
     ) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Common,
         favorited = isDirFavorite(name),
@@ -2474,7 +2519,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             sizeBytes = sizeBytes,
             lastModifiedMs = lastModifiedMs,
         ),
-    ).manualHideable(folderId, name, manualHiddenKeys)
+    ).manualHideable(folderId, name, manualHiddenKeys).forServerItem(name, relations)
 
     fun folderGalleryOverflow(entry: BrowseEntryRemote.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
@@ -2627,6 +2672,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         virtual: Boolean = false,
         sizeBytes: Long = 0L,
         lastModifiedMs: Long = 0L,
+        relations: ServerItemRelations? = null,
     ) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Video,
         onPlay = { playVideo(fileName) },
@@ -2654,7 +2700,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             sizeBytes = sizeBytes,
             lastModifiedMs = lastModifiedMs,
         ),
-    ).manualHideable(folderId, fileName, manualHiddenKeys)
+    ).manualHideable(folderId, fileName, manualHiddenKeys).forServerItem(fileName, relations)
 
     /** Regular-file MOBI/AZW/AZW3 image reader. Gallery extract, not the text ebook. */
     fun openMobiImageReader(fileName: String) {
@@ -2697,6 +2743,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         fileName: String,
         sizeBytes: Long = 0L,
         lastModifiedMs: Long = 0L,
+        relations: ServerItemRelations? = null,
     ) = (
         if (isHtmlFileName(fileName)) {
             BrowseOverflowActions(
@@ -2796,7 +2843,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             sizeBytes = sizeBytes,
             lastModifiedMs = lastModifiedMs,
         ),
-    ).manualHideable(folderId, fileName, manualHiddenKeys).copy(recordOpen = { recordFileOpened(fileName) })
+    ).manualHideable(folderId, fileName, manualHiddenKeys).copy(recordOpen = { recordFileOpened(fileName) }).forServerItem(fileName, relations)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -2830,6 +2877,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             plexKinds = plexKinds,
                             plexRoot = plexRoot,
                             serverSort = source?.isVideoServer == true,
+                            serverRecents = plexSource,
                             musicView = musicView,
                             onMusicView = ::selectMusicView,
                             plexFilter = if (plexEpisodesView) PlexKind.Episode else activePlexFilter,
@@ -3056,12 +3104,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                             }
                         } else {
-                            recency.order(baseDirs)
+                            val sorted = baseDirs.groupBy { it.folderSection }.mapValues { (_, rows) -> recency.order(rows).iterator() }
+                            baseDirs.map { sorted.getValue(it.folderSection).next() }
                         }
                         val galleries = recency.order(baseGalleries)
-                        val videos = recency.order(baseVideos)
+                        val videos = recency.order(baseVideos, baseVideos.size + discs.size)
                         val documents = recency.order(baseDocuments)
-                        val files = recency.order(baseFiles)
                         val folderSections = dirs.groupBy { it.folderSection }
                         val music = rememberMusicFolder(
                             lastOpened = recency.times,
@@ -3115,7 +3163,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val album = musicAlbum
                         BackHandler(enabled = disc != null) { openedDisc = disc?.parent }
                         BackHandler(enabled = album != null) { musicAlbum = null }
-                        val visibleFiles = files.filterNot { it in music.tracks }
+                        val visibleFiles = recency.order(baseFiles.filterNot { it in music.tracks })
                         val musicFiles = music.musicFiles
                         SideEffect {
                             folderSelect.sectionKeys = folderSections.mapValues { (_, rows) -> rows.map { webDavKey("d:${it.relativeName}") } } + mapOf(
@@ -3231,7 +3279,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         browser = music,
                                         open = { musicAlbum = it },
                                         albumFallback = entry.name,
-                                        overflow = dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs),
+                                        overflow = dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption?.relations),
                                     )
                                 } else if (entry.plexKind == PlexKind.Season) {
                                     val play = { playPlexSeason(entry.relativeName) }
@@ -3275,7 +3323,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         itemMod,
                                         dirCoverFor(entry),
                                         entry.lastModifiedMs,
-                                        dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs),
+                                        dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption?.relations),
                                     ) { enterDir(entry.relativeName, fromSearch = fromSearch) }
                                 } else if (grid) {
                                     BrowseDirectoryGridItem(
@@ -3297,6 +3345,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             entry.virtual,
                                             entry.size,
                                             entry.lastModifiedMs,
+                                            entry.caption?.relations,
                                         ),
                                     )
                                 } else {
@@ -3325,6 +3374,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             entry.virtual,
                                             entry.size,
                                             entry.lastModifiedMs,
+                                            entry.caption?.relations,
                                         ),
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
                                     )
@@ -3412,12 +3462,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         ),
                                         allowRemoteFetch = allowRemoteThumbs,
                                         onClick = { openVideoPrimary(entry.fileName) },
-                                        onLongClick = { openVideoSecondary(entry.fileName) },
+                                        onLongClick = if (source?.isVideoServer == true) {
+                                            null
+                                        } else {
+                                            { openVideoSecondary(entry.fileName) }
+                                        },
                                         overflow = videoOverflow(
                                             entry.fileName,
                                             entry.virtual,
                                             entry.size,
                                             entry.lastModifiedMs,
+                                            entry.caption?.relations,
                                         ),
                                     )
                                 } else {
@@ -3436,7 +3491,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         ),
                                         allowRemoteFetch = allowRemoteThumbs,
                                         onClick = { openVideoPrimary(entry.fileName) },
-                                        onLongClick = { openVideoSecondary(entry.fileName) },
+                                        onLongClick = if (source?.isVideoServer == true) {
+                                            null
+                                        } else {
+                                            { openVideoSecondary(entry.fileName) }
+                                        },
                                         fileName = if (plexRoot && plexSource) entry.name else entry.fileName.serverDisplayPath(),
                                         sizeBytes = entry.size,
                                         plexMetadata = entry.plexMetadata,
@@ -3446,6 +3505,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             entry.virtual,
                                             entry.size,
                                             entry.lastModifiedMs,
+                                            entry.caption?.relations,
                                         ),
                                     )
                                 }
@@ -3473,7 +3533,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             useFileName = music.fileListing,
                                             playlistTitle = music.playlistTitle(entry),
                                             openPlaylist = { musicAlbum = it },
-                                            overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
+                                            overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs, entry.caption?.relations),
                                         )
                                     } else if (grid) {
                                         if (isImage) {
@@ -3485,8 +3545,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                                 thumbRetryKey = refreshToken,
                                                 allowRemoteFetch = allowRemoteThumbs,
                                                 onClick = { openFolderImage(entry) },
-                                                onLongClick = browseIso ?: { openExternalFile(entry.fileName) },
-                                                overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
+                                                onLongClick = if (source?.isVideoServer == true) {
+                                                    { openFolderImage(entry) }
+                                                } else {
+                                                    browseIso ?: { openExternalFile(entry.fileName) }
+                                                },
+                                                overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs, entry.caption?.relations),
                                             )
                                         } else {
                                             BrowseFileGridItem(
@@ -3504,7 +3568,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                                 },
                                                 onClick = { openListedFile(entry.fileName) },
                                                 onLongClick = browseIso ?: { openExternalFile(entry.fileName) },
-                                                overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
+                                                overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs, entry.caption?.relations),
                                             )
                                         }
                                     } else {
@@ -3526,7 +3590,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             fileName = entry.fileName.serverDisplayPath(),
                                             sizeBytes = entry.size,
                                             lastModifiedMs = entry.lastModifiedMs,
-                                            overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs),
+                                            overflow = fileOverflow(entry.fileName, entry.size, entry.lastModifiedMs, entry.caption?.relations),
                                         )
                                     }
                                 }
@@ -3622,7 +3686,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 if (strip == null) return
                                 strip.header(this, label)
                                 items(rows.take(strip.visibleCount), key = { "$label-${serverHistoryKey(it.fileName)}" }) { entry ->
-                                    renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
+                                    val ratio = if (movieCover && entry.plexKind != PlexKind.Episode) 2f / 3f else 1f
+                                    CompositionLocalProvider(LocalBrowseCoverAspectRatio provides ratio) {
+                                        renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
+                                    }
                                 }
                             }
                             section(watching, R.string.plex_continue_watching, watchingRows)
@@ -3733,8 +3800,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             discs = discs,
-                            videoTimes = recency.times,
-                            discHistory = if (lastOpened == LastOpenedMode.Top) historyTimeByGid.orEmpty() else emptyMap(),
+                            videoTimes = if (videos.size + discs.size > RECENT_TOP_MIN_SIZE) recency.times else emptyMap(),
+                            discHistory = if (lastOpened == LastOpenedMode.Top && videos.size + discs.size > RECENT_TOP_MIN_SIZE) historyTimeByGid.orEmpty() else emptyMap(),
                             discCover = { name ->
                                 if (browseFolderThumbs) discDirs[name]?.let { dir -> DiscCover(dirCoverFor(dir), allowRemoteThumbs, refreshToken) } else null
                             },

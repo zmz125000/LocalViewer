@@ -62,6 +62,7 @@ import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.main.toPick
 import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.screen.RECENT_TOP_MIN_SIZE
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -237,7 +238,7 @@ internal class MusicFolder<T>(
     }
     val discAlbums = tracks.filter { (file, track) -> track.isDisc || file in cueAlbums }.keys
     val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in discAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList().let { files ->
-        if (lastOpened.isEmpty()) files else files.sortedByDescending { lastOpened[it] ?: 0L }
+        if (files.size <= RECENT_TOP_MIN_SIZE || lastOpened.isEmpty()) files else files.sortedByDescending { lastOpened[it] ?: 0L }
     }
     val musicFiles = tracks.filter { (file, track) -> file in discAlbums || (!isPlaylist(track.name) && track.source !in ripSources) }.keys.toList()
     fun playlistSource(file: T): PlaylistSource? {
@@ -275,7 +276,7 @@ internal class MusicFolder<T>(
             }
         }
     }.let { rows ->
-        if (lastOpened.isEmpty()) rows else rows.sortedByDescending { group -> group.maxOfOrNull { lastOpened[it] ?: 0L } ?: 0L }
+        if (rows.size <= RECENT_TOP_MIN_SIZE || lastOpened.isEmpty()) rows else rows.sortedByDescending { group -> group.maxOfOrNull { lastOpened[it] ?: 0L } ?: 0L }
     }
 
     val queue = rows.flatten().filterNot { it in discAlbums }.map { tracks.getValue(it) }

@@ -81,6 +81,8 @@ enum class BrowseOverflowPlacement {
  */
 data class BrowseOverflowActions(
     val kind: BrowseOverflowKind = BrowseOverflowKind.Common,
+    val serverItem: Boolean = false,
+    val relatedFolders: Map<Int, () -> Unit> = emptyMap(),
     val favorited: Boolean = false,
     val onFavorite: (() -> Unit)? = null,
     val manualHidden: Boolean = false,
@@ -391,6 +393,9 @@ fun BrowseItemOverflowButton(
                     DropdownMenuItem(text = { Text(stringResource(R.string.browse_copy_url)) }, onClick = { externalIso(true) })
                 }
             }
+            for ((label, open) in actions.relatedFolders) {
+                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { run(open) })
+            }
             if (actions.onAddAlbum != null) {
                 if (iso == null) {
                     DropdownMenuItem(
@@ -453,10 +458,12 @@ fun BrowseItemOverflowButton(
                             onClick = { run(actions.onPlay) },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.browse_external_player)) },
-                        onClick = { run(actions.onExternalPlayer) },
-                    )
+                    if (!actions.serverItem) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.browse_external_player)) },
+                            onClick = { run(actions.onExternalPlayer) },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.browse_copy_url)) },
                         onClick = { run(actions.onCopyUrl) },
@@ -560,7 +567,7 @@ fun BrowseItemOverflowButton(
                     onClick = { beginUpload(saveQuick = false) },
                 )
             }
-            if (enableFileDeletion && removalSource?.let {
+            if (!actions.serverItem && enableFileDeletion && removalSource?.let {
                     com.hippo.ehviewer.library.canRemoveItem(it, removalAction)
                 } == true
             ) {
@@ -645,7 +652,7 @@ fun BrowseItemOverflowButton(
                     onClick = { run(actions.onSaveToPaths) },
                 )
             }
-            if (actions.uploadSource != null || actions.resolveUpload != null) {
+            if (!actions.serverItem && (actions.uploadSource != null || actions.resolveUpload != null)) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.browse_save_to_upload)) },
                     onClick = { beginUpload(saveQuick = true) },

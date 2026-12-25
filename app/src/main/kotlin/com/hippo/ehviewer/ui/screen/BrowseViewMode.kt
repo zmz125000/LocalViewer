@@ -329,6 +329,7 @@ internal fun BrowseViewModeMenu(
     plexKinds: Set<PlexKind>? = null,
     plexRoot: Boolean = false,
     serverSort: Boolean = false,
+    serverRecents: Boolean = false,
     musicView: ServerMusicView? = null,
     onMusicView: (ServerMusicView) -> Unit = {},
     plexFilter: PlexKind? = null,
@@ -401,9 +402,8 @@ internal fun BrowseViewModeMenu(
     var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
-    val server = plexKinds != null
-    val lastOpened = rememberLastOpened(server)
-    val globalMode = lastOpenedPreference(server)
+    val lastOpened = rememberLastOpened(server = serverRecents)
+    val globalMode = lastOpenedPreference(serverRecents)
     val historyHideFolders by Settings.historyHideFolders.collectAsState()
     val historyHideMode = remember(historyFolder, historyHideFolders) {
         historyFolder?.let { HistoryHidePersist.effective(it) } ?: HistoryHideMode.Off

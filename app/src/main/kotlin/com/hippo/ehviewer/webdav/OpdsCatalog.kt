@@ -8,6 +8,7 @@ import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.RemoteChild
+import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.isDocumentFileName
 import com.hippo.ehviewer.library.serverLabel
@@ -59,6 +60,7 @@ internal data class CatalogItem(
     val boxSet: Boolean = false,
     val library: MediaLibrary? = null,
     val location: ServerLocation? = null,
+    val relations: ServerItemRelations? = null,
 ) {
     val address: String = location?.segment(name) ?: fileName
     val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-${location?.partToken ?: plexPartIndex}" }
@@ -91,7 +93,7 @@ internal data class CatalogItem(
             coverFileName = poster?.let { POSTER },
             lastModifiedMs = modified,
             addedAtMs = plexMetadata?.addedAtMs ?: 0L,
-            caption = CatalogCaption(name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum),
+            caption = CatalogCaption(name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum, relations = relations),
         )
         caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, lastModifiedMs = modified, caption = caption)
         folder -> BrowseEntryRemote.Directory(name, relativeName = address, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
@@ -387,9 +389,10 @@ internal class OpdsCatalog(
             val config = WebDavGateway.sourceConfigKey(source)
             val cached = synchronized(cache) { cache[config to dir] }
             cached?.findLocation(name)?.let { return it }
-            if (ref.service == "pl" || (dir.isEmpty() && source.isFin)) {
+            if (ref.service == "pl") {
                 return feed(source, password, "").findLocation(name) ?: throw IOException("Missing media library")
             }
+            if (dir.isEmpty() && source.isFin) feed(source, password, "").findLocation(name)?.let { return it }
             val direct = "$PLEX_CONTINUE_WATCHING/${ref.id}-${ref.partToken}"
             return feed(source, password, direct).findLocation(name) ?: throw IOException("Missing server item")
         }

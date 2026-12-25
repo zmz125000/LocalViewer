@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.library
 
 import java.util.Locale
+import kotlinx.serialization.Serializable
 import okio.Path
 
 /**
@@ -329,6 +330,7 @@ internal fun List<RemoteChild>.remoteFileAttrs(fileName: String): Pair<Long, Lon
     return child.size to child.lastModifiedMs
 }
 
+@Serializable
 data class CatalogCaption(
     val title: String,
     val details: String,
@@ -337,8 +339,22 @@ data class CatalogCaption(
     val music: CatalogMusic? = null,
     val musicAlbum: Boolean = false,
     val musicArtist: Boolean = false,
+    val relations: ServerItemRelations? = null,
 )
 
+@Serializable
+data class ServerItemRelations(
+    val showId: String = "",
+    val showName: String = "",
+    val seasonId: String = "",
+    val seasonName: String = "",
+    val albumId: String = "",
+    val albumName: String = "",
+    val artistIds: List<String> = emptyList(),
+    val artistName: String = "",
+)
+
+@Serializable
 data class CatalogMusic(
     val artist: String,
     val album: String,
@@ -350,6 +366,7 @@ data class CatalogMusic(
     val path: String,
 )
 
+@Serializable
 data class PlexMetadata(
     val lastViewedAtMs: Long = 0L,
     val addedAtMs: Long = 0L,

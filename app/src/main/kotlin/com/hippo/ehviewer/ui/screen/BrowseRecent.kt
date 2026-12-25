@@ -61,9 +61,11 @@ fun <T> recentBrowseEntries(
     nameOf: (T) -> String,
 ): List<T> = browseRecency(LastOpenedMode.Recents, entries, historyTimeByGid, gidsOf, nameOf).recent
 
+internal const val RECENT_TOP_MIN_SIZE = 10
+
 internal class BrowseRecency<T>(val recent: List<T> = emptyList(), val times: Map<T, Long> = emptyMap()) {
     // A stable second pass preserves the folder sort for equal or missing timestamps.
-    fun <E : T> order(rows: List<E>): List<E> = if (times.isEmpty()) rows else rows.sortedByDescending { times[it] ?: 0L }
+    fun <E : T> order(rows: List<E>, sectionSize: Int = rows.size): List<E> = if (sectionSize <= RECENT_TOP_MIN_SIZE || times.isEmpty()) rows else rows.sortedByDescending { times[it] ?: 0L }
 }
 
 internal fun <T> browseRecency(

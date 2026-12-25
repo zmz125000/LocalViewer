@@ -6,6 +6,7 @@ import com.hippo.ehviewer.library.CatalogMusic
 import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
+import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.mediaFilePath
 import java.io.IOException
@@ -223,6 +224,14 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             location = if (sections) ServerLocation.create("pl", key) else ServerLocation.create("p", dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') }),
             library = library,
             musicAlbum = dir.getAttribute("type") == "album",
+            relations = if (dir.getAttribute("type") == "album") {
+                ServerItemRelations(
+                    artistIds = listOfNotNull(dir.getAttribute("parentRatingKey").takeIf(String::isNotBlank)),
+                    artistName = dir.getAttribute("parentTitle"),
+                )
+            } else {
+                null
+            },
             musicFolder = dir.getAttribute("type") in listOf("artist", "album"),
             plexKind = kind,
             poster = resolve(dir.getAttribute("thumb")),
@@ -273,7 +282,18 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             plexRatingKey = track.getAttribute("ratingKey").toLongOrNull(),
             poster = art,
             size = part.getAttribute("size").toLongOrNull() ?: 0L,
-            caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
+            caption = CatalogCaption(
+                title,
+                tags.artist,
+                poster = art != null,
+                music = tags,
+                relations = ServerItemRelations(
+                    albumId = track.getAttribute("parentRatingKey"),
+                    albumName = tags.album,
+                    artistIds = listOfNotNull(track.getAttribute("grandparentRatingKey").takeIf(String::isNotBlank)),
+                    artistName = tags.albumArtist,
+                ),
+            ),
         )
     }
     val continuing = (catalogPath ?: base.encodedPath).trimEnd('/').endsWith(plexContinueWatchingUrl.encodedPath)
@@ -332,7 +352,22 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                     "episode" -> PlexKind.Episode
                     else -> PlexKind.Video
                 },
-                caption = CatalogCaption(label, if (episode) series else year, movie = true, poster = resolve(video.getAttribute("thumb")) != null),
+                caption = CatalogCaption(
+                    label,
+                    if (episode) series else year,
+                    movie = true,
+                    poster = resolve(video.getAttribute("thumb")) != null,
+                    relations = if (episode) {
+                        ServerItemRelations(
+                            showId = video.getAttribute("grandparentRatingKey"),
+                            showName = series,
+                            seasonId = video.getAttribute("parentRatingKey"),
+                            seasonName = video.getAttribute("parentTitle"),
+                        )
+                    } else {
+                        null
+                    },
+                ),
                 size = part.getAttribute("size").toLongOrNull() ?: 0L,
                 modified = releaseDate(video.getAttribute("originallyAvailableAt")),
                 plexKey = video.getAttribute("parentRatingKey"),

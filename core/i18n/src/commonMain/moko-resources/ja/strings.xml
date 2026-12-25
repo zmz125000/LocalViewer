@@ -1446,4 +1446,8 @@
     <string name="plex_continue_watching">視聴を続ける</string>
     <string name="plex_added_date">追加日 %s</string>
     <string name="plex_movie_cover">映画ポスター</string>
+    <string name="plex_go_to_show">シリーズへ移動</string>
+    <string name="plex_go_to_season">シーズンへ移動</string>
+    <string name="plex_go_to_artist">アーティストへ移動</string>
+    <string name="plex_go_to_album">アルバムへ移動</string>
 </resources>
