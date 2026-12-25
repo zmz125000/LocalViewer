@@ -1272,8 +1272,9 @@ object Settings : DataStorePreferences(null) {
     internal val media3MediaControl = intPref("media3_media_control", 0)
     internal val media3PlaybackMode = intPref("media3_playback_mode", 0)
     internal val media3RotateMode = intPref("media3_rotate_mode", 0)
-    internal val media3AspectRatio = intPref("media3_aspect_ratio", 0)
     internal val media3VideoLoopMode = intPref("media3_video_end_mode", 3)
+
+    internal fun media3VideoAspectRatio(videoId: Long, clipStart: Long?) = intPref("media3_video_aspect_ratio_${videoId}_${clipStart ?: "full"}", 0)
 
     internal fun resetReaderGeneral(isDocument: Boolean, isPdfReader: Boolean) = edit { prefs ->
         prefs.remove(if (isDocument) ebookTheme else readerTheme)
