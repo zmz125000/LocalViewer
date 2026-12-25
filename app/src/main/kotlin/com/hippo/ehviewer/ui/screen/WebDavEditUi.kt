@@ -50,6 +50,7 @@ import com.hippo.ehviewer.webdav.linkedPlexUrl
 import com.hippo.ehviewer.webdav.mediaServer
 import com.hippo.ehviewer.webdav.pingNavidrome
 import com.hippo.ehviewer.webdav.plexLink
+import com.hippo.ehviewer.webdav.validatedSourceUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -170,7 +171,8 @@ private fun UrlSourceEditDialog(
         password = if (anonymous) "" else password,
     )
 
-    val canSave = baseUrl.isNotBlank()
+    val validUrl = !opds || runCatching { validatedSourceUrl(current().baseUrl) }.isSuccess
+    val canSave = baseUrl.isNotBlank() && validUrl
     fun submit() {
         if (!canSave) return
         focusManager.clearFocus()
@@ -178,10 +180,13 @@ private fun UrlSourceEditDialog(
         onSave(value, value.password)
     }
 
+    val saveAsNew = opds && state.id != 0L && current().let {
+        it.baseUrl != state.baseUrl || it.username != state.username
+    }
     RemoteSourceForm(title, canSave, onDismiss, ::submit, { messages ->
         val value = current()
         onTest(value, value.password, messages)
-    }) {
+    }, saveAsNew = saveAsNew) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -505,8 +510,9 @@ private fun FinEditDialog(
             }
         }
     }
-    val saveAsNew = state.id != 0L && server != MediaServer.Navidrome &&
-        (base?.let { it.toString() + server.marker } != state.baseUrl || !user.trim().equals(state.username, ignoreCase = true))
+    val userChanged = if (server == MediaServer.Navidrome) user.trim() != state.username else !user.trim().equals(state.username, ignoreCase = true)
+    val saveAsNew = state.id != 0L &&
+        (base?.let { it.toString() + server.marker } != state.baseUrl || userChanged)
     RemoteSourceForm(server.name, !busy && base != null && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(

@@ -9,6 +9,7 @@ import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.localLibraryDb
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 object WebDavRepository {
     private val dao get() = localLibraryDb.webDavSourceDao()
@@ -27,7 +28,7 @@ object WebDavRepository {
         username: String,
         password: String,
     ): Long = withIOContext {
-        val normalized = WebDavClient.normalizeBaseUrl(baseUrl)
+        val normalized = validatedSourceUrl(baseUrl)
         val id = dao.insert(
             WebDavSourceEntity(
                 displayName = displayName.ifBlank {
@@ -46,11 +47,11 @@ object WebDavRepository {
     /** Returns true when a different media server or account was added as a separate source. */
     suspend fun update(source: WebDavSourceEntity, password: String?): Boolean = withIOContext {
         val normalized = source.copy(
-            baseUrl = WebDavClient.normalizeBaseUrl(source.baseUrl),
+            baseUrl = validatedSourceUrl(source.baseUrl),
             pathPrefix = source.pathPrefix.trim().trim('/'),
         )
         val previous = load(source.id) ?: return@withIOContext false
-        if (changedVideoServerBinding(previous, normalized)) {
+        if (changedCatalogBinding(previous, normalized)) {
             add(normalized.displayName, normalized.baseUrl, normalized.pathPrefix, normalized.username, requireNotNull(password))
             return@withIOContext true
         }
@@ -90,10 +91,20 @@ object WebDavRepository {
     }
 }
 
-internal fun changedVideoServerBinding(previous: WebDavSourceEntity, next: WebDavSourceEntity): Boolean {
-    if (!previous.isVideoServer && !next.isVideoServer) return false
+internal fun changedCatalogBinding(previous: WebDavSourceEntity, next: WebDavSourceEntity): Boolean {
+    if (!previous.isCatalog && !next.isCatalog) return false
     if (previous.isPlex && next.isPlex) {
         return previous.baseUrl.linkedPlexId() != next.baseUrl.linkedPlexId() || previous.pathPrefix != next.pathPrefix
     }
-    return previous.baseUrl != next.baseUrl || previous.pathPrefix != next.pathPrefix
+    if (previous.baseUrl != next.baseUrl || previous.pathPrefix != next.pathPrefix) return true
+    return (previous.isNavidrome || previous.isOpds) && previous.username != next.username
+}
+
+internal fun validatedSourceUrl(input: String): String {
+    val normalized = WebDavClient.normalizeBaseUrl(input)
+    if (normalized.endsWith(OPDS_MARKER)) {
+        val url = normalized.removeSuffix(OPDS_MARKER).toHttpUrl()
+        require(url.username.isEmpty() && url.password.isEmpty()) { "Use the separate OPDS credential fields" }
+    }
+    return normalized
 }
