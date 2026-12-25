@@ -160,7 +160,7 @@ object Settings : DataStorePreferences(null) {
     // Use the legacy toggle until a global Browse mode is selected.
     val browseRecentOpen = boolPref("browse_recent_open", true)
     val browseLastOpened = intPref("browse_last_opened", -1)
-    val serverLastOpened = intPref("server_last_opened", 2)
+    val serverLastOpened = intPref("server_last_opened", 1)
 
     // Default expansion for Recents and server previews.
     val browseRecentExpanded = boolPref("browse_recent_expanded", false)
