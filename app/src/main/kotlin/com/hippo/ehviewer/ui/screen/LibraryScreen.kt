@@ -1261,9 +1261,12 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     videos = video,
                     preview = true,
                     tap = {
-                        Settings.librarySection.value = if (video) LibrarySection.Videos.prefValue else LibrarySection.Galleries.prefValue
-                        showMusic = false
-                        previewArtist = null
+                        if (showMusic) {
+                            expand()
+                        } else {
+                            Settings.librarySection.value = if (video) LibrarySection.Videos.prefValue else LibrarySection.Galleries.prefValue
+                            previewArtist = null
+                        }
                     },
                     hold = expand,
                 )

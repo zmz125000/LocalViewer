@@ -9,6 +9,7 @@ import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.music.MusicHistory
 import com.hippo.ehviewer.ui.music.serverAlbumTracks
+import com.hippo.ehviewer.ui.music.serverMusicQueue
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -22,6 +23,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicCatalogTest {
+    @Test
+    fun musicHeadersShareViewsAndGroupTracksByAlbumId() = runBlocking {
+        val src = WebDavSourceEntity(id = 7, baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
+        fun song(id: Int, album: Int, number: Int) = """<Track ratingKey="$id" parentRatingKey="$album" title="Song$id" index="$number" parentTitle="Same">
+            <Media container="flac"><Part key="/$id.flac"/></Media></Track>"""
+        val catalog = OpdsCatalog { _, _, url ->
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
+                "/library/sections/4/all" -> {
+                    assertEquals("10", url.queryParameter("type"))
+                    song(1, 11, 2) + song(2, 12, 1) + song(3, 11, 1)
+                }
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val library = catalog.list(src, "", "", false).single().address
+        ServerMusicView.entries.forEach { assertEquals(it, ServerMusicView.forPath(it.path(library))) }
+        suspend fun titles(group: Boolean, albums: List<String>? = null) = serverMusicQueue(src, library, albums, group, catalog, "").map { it.indexedTags?.title }
+        assertEquals(listOf("Song1", "Song2", "Song3"), titles(false))
+        assertEquals(listOf("Song3", "Song1", "Song2"), titles(true))
+        assertEquals(listOf("Song2"), titles(true, listOf("$library/@albums/~lv1~p~12~0~~Same")))
+    }
+
     @Test
     fun plexAlbumUsesOriginalPartAndParentArtwork() = runBlocking {
         val src = WebDavSourceEntity(baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)

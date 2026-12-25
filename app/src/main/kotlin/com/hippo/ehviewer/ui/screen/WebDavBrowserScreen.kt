@@ -202,6 +202,7 @@ import com.hippo.ehviewer.ui.main.rememberRecentStripExpanded
 import com.hippo.ehviewer.ui.main.selectable
 import com.hippo.ehviewer.ui.main.toPick
 import com.hippo.ehviewer.ui.music.BindMusicScroll
+import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicAlbumList
 import com.hippo.ehviewer.ui.music.MusicCell
@@ -209,6 +210,7 @@ import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.musicTags
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.music.rememberServerAlbum
+import com.hippo.ehviewer.ui.music.serverMusicQueue
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.navToWebDavFolderReader
 import com.hippo.ehviewer.ui.player.DiscBrowser
@@ -1186,10 +1188,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             // Deeper navigation owns the stack; do not jump back to History/Library on goUp.
             BrowseSession.setWebDavExitToOrigin(sourceId, false)
         }
-        val next = segments + parts
+        val openAlbums = plexRoot && parts.size == 1 && source?.isVideoServer == true &&
+            entries.any { it is BrowseEntryRemote.Directory && it.relativeName == relativeName && it.library == MediaLibrary.Music }
+        val next = if (openAlbums) ServerMusicView.Albums.path(relativeName) else segments + parts
         val nextDir = next.joinToString("/")
-        recordServerFolder(nextDir, if (nextDir == PLEX_CONTINUE_WATCHING) continueWatching else parts.last().serverLabel())
-        enterHopStack = enterHopStack + parts.size
+        val label = when {
+            openAlbums -> "${relativeName.serverLabel()} · ${context.getString(ServerMusicView.Albums.label)}"
+            nextDir == PLEX_CONTINUE_WATCHING -> continueWatching
+            else -> parts.last().serverLabel()
+        }
+        recordServerFolder(nextDir, label)
+        enterHopStack = enterHopStack + (next.size - segments.size)
         updateSegments(next)
         if (!applyCachedListing(nextDir)) {
             // Show spinner for uncached child; effect will load.
@@ -1237,6 +1246,25 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             listedDir = null
             loading = true
         }
+    }
+
+    fun selectMusicView(view: ServerMusicView) {
+        val library = segments.firstOrNull() ?: return
+        val target = view.path(library)
+        val dir = target.joinToString("/")
+        val label = if (view == ServerMusicView.Artists) library.serverLabel() else "${library.serverLabel()} · ${context.getString(view.label)}"
+        recordServerFolder(dir, label)
+        enterHopStack = listOf(target.size)
+        search.close()
+        val section = when (view) {
+            ServerMusicView.Artists -> BrowseFolderSection.Artists
+            ServerMusicView.Albums -> BrowseFolderSection.Albums
+            ServerMusicView.Tracks -> BrowseFolderSection.Music
+        }
+        val key = BrowseSession.webDavListingKey(sourceId, dir)
+        BrowseSession.setCollapsedBrowseSections(key, BrowseSession.collapsedBrowseSections(key) - section.name)
+        BrowseSession.saveSmbScroll(sourceId, "dav|$dir", 0, 0, scrollLayoutKey)
+        switchSeries(target)
     }
 
     fun goUp() {
@@ -1322,7 +1350,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
         if (segments.isNotEmpty()) {
             val depthBefore = segments.size
-            val hop = (enterHopStack.lastOrNull() ?: 1).coerceIn(1, segments.size)
+            val hop = if (musicView != null) segments.size else (enterHopStack.lastOrNull() ?: 1).coerceIn(1, segments.size)
             enterHopStack = if (enterHopStack.isNotEmpty()) enterHopStack.dropLast(1) else enterHopStack
             val next = segments.dropLast(hop)
             val nextDir = next.joinToString("/")
@@ -2807,14 +2835,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             plexRoot = plexRoot,
                             serverSort = source?.isVideoServer == true,
                             musicView = musicView,
-                            onMusicView = { view ->
-                                val target = view.path(segments.first())
-                                val label = if (view == ServerMusicView.Artists) target.first().serverLabel() else "${target.first().serverLabel()} · ${context.getString(view.label)}"
-                                recordServerFolder(target.joinToString("/"), label)
-                                enterHopStack = listOf(target.size)
-                                search.close()
-                                switchSeries(target)
-                            },
+                            onMusicView = ::selectMusicView,
                             plexFilter = if (plexEpisodesView) PlexKind.Episode else activePlexFilter,
                             onPlexFilter = {
                                 plexEpisodesView = it == PlexKind.Episode
@@ -2898,13 +2919,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             CircularWavyProgressIndicator()
                         }
                     }
-                    error != null && displayEntries.isEmpty() -> {
+                    musicView == null && error != null && displayEntries.isEmpty() -> {
                         BrowseEmptyHint(string(R.string.webdav_listing_error, error!!))
                     }
-                    displayEntries.isEmpty() && searchHits.isEmpty() && !searching -> {
+                    musicView == null && displayEntries.isEmpty() && searchHits.isEmpty() && !searching -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
-                    discs.isEmpty() && comics.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
+                    musicView == null && discs.isEmpty() && comics.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
                         search.submittedKeyword.isEmpty() -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
@@ -3546,7 +3567,30 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             watching = watching,
                             added = newlyAdded,
                         )
+                        val musicPlayer = LocalMusicPlayer.current
+                        val musicSource = source?.takeIf { it.isVideoServer && libraryType == MediaLibrary.Music }
+                        val albumRows = folderSections[BrowseFolderSection.Albums]
+                        fun playServerMusic(view: ServerMusicView, shuffle: Boolean) {
+                            val server = musicSource ?: return
+                            val library = segments.firstOrNull() ?: return
+                            val byAlbum = view != ServerMusicView.Tracks
+                            val albums = if (byAlbum) albumRows?.map { dirRelative(it.relativeName) } else null
+                            musicPlayer.playServerSection(shuffle) {
+                                serverMusicQueue(server, library, albums, byAlbum)
+                            }
+                        }
                         fun LazyGridScope.serverSections(grid: Boolean) {
+                            if (musicView != null && !folderSelect.selecting && search.keyword.isBlank() && searchHits.isEmpty()) {
+                                serverMusicPreviews(musicView, ::selectMusicView, ::playServerMusic)
+                                if (filteredEntries.isEmpty()) {
+                                    item(key = "music-empty", span = { GridItemSpan(maxLineSpan) }) {
+                                        Column {
+                                            BrowseSectionHeader(stringResource(musicView.label))
+                                            BrowseEmptyHint(error?.let { string(R.string.webdav_listing_error, it) } ?: stringResource(R.string.folder_empty))
+                                        }
+                                    }
+                                }
+                            }
                             if (!plexRoot || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
                             fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote.VideoFile>) {
                                 if (strip == null) return
@@ -3679,6 +3723,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             albumPicks = ::picksFor,
                             directories = folderSections[BrowseFolderSection.Directories].orEmpty(),
                             serverFolders = folderSections,
+                            playAlbums = if (musicSource == null) null else { shuffle -> playServerMusic(ServerMusicView.Albums, shuffle) },
                             serverTracks = plexSource && musicFiles.any { it.caption?.music != null },
                             galleries = galleries,
                             videos = videos,
