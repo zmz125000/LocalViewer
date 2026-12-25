@@ -424,7 +424,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     var expandedGenre by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf<String?>(null) }
     val musicFilterFade = remember(sourceId, segments.firstOrNull()) { Animatable(1f) }
     var lastMusicView by remember(sourceId, segments.firstOrNull()) { mutableStateOf<ServerMusicView?>(null) }
-    LaunchedEffect(musicView) {
+    LaunchedEffect(musicView, listedDir) {
+        if (musicView != null && listedDir != relativeDirForMode) return@LaunchedEffect
         val previous = lastMusicView
         lastMusicView = musicView
         if (previous != null && musicView != null && Settings.animateItems.value) {
@@ -434,14 +435,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             musicFilterFade.snapTo(1f)
         }
     }
-    val movieCover by Settings.plexMovieCover.collectAsState()
+    val squareCover = remember(folderId.key) { Settings.serverSquareCover(folderId.key) }
+    val useSquareCover by squareCover.collectAsState()
     val musicListing = remember(entries, plexSource) {
         plexSource && entries.any { it.caption?.music != null || it is BrowseEntryRemote.Directory && it.caption != null }
     }
     val showMovieCover = plexSource && !plexRoot && (
         videoLibrary != null || !musicListing && libraryType != MediaLibrary.Music && libraryType != MediaLibrary.Photo
         )
-    val usePlexMovieCovers = showMovieCover && movieCover
+    val usePlexMovieCovers = showMovieCover && !useSquareCover
     val plexCoverRatio = when {
         usePlexMovieCovers -> 2f / 3f
         plexSource -> 1f
@@ -1012,7 +1014,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     // and leave History→up→up stuck on an empty infinite spinner (manual refresh worked).
     val thumbFolderKey = "dav:$sourceId:$relativeDir"
     val thumbFolderKeyNow = rememberUpdatedState(thumbFolderKey)
-    LaunchedEffect(explorerWindowId, sourceId, relativeDir, photoGrid, refreshToken, showLibraryCategories) {
+    LaunchedEffect(explorerWindowId, sourceId, relativeDir, photoGrid, refreshToken) {
         val request = Any()
         activeListingRequest = request
         VideoThumbnail.onBrowseFolderChanged(thumbFolderKey)
@@ -1120,7 +1122,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         // races and could leave a superseded load stuck spinning forever.
         try {
             // Process-scoped list job inside gateway; effect cancel only drops this await.
-            val result = if (videoLibrary == MediaLibrary.TV && !force && !configChanged && !mutationRefresh && !showLibraryCategories) {
+            val result = if (videoLibrary == MediaLibrary.TV && !force && !configChanged && !mutationRefresh) {
                 val cached = BrowseSession.getWebDavListing(sourceId, loadDir)
                 WebDavGateway.refreshColdLibrarySeries(src, password, loadDir, cached)
             } else {
@@ -1128,7 +1130,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     src,
                     password,
                     loadDir,
-                    useCache = !force && !configChanged && !showLibraryCategories,
+                    useCache = !force && !configChanged,
                     onCached = { cached ->
                         if (activeListingRequest === request) {
                             entries = cached
@@ -1481,10 +1483,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         if (view == musicView) return
         val library = segments.firstOrNull() ?: return
         val target = view.path(library)
-        val dir = target.joinToString("/")
         enterHopStack = listOf(target.size)
         search.close()
-        BrowseSession.saveSmbScroll(sourceId, "dav|$dir", 0, 0, scrollLayoutKey)
         switchSeries(target)
     }
 
@@ -3130,7 +3130,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
                             mediaServer = plexSource,
-                            showMovieCover = showMovieCover,
+                            movieCover = usePlexMovieCovers,
+                            onToggleMovieCover = if (showMovieCover) ({ squareCover.value = !useSquareCover }) else null,
                             serverSort = source?.isVideoServer == true,
                             serverMusicFolder = libraryType == MediaLibrary.Music,
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
@@ -3194,7 +3195,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         ) {
             var scanningMusic by remember(folderId) { mutableStateOf(false) }
             PullToRefreshBox(
-                isRefreshing = refreshing || loading || scanningMusic || scanningDiscs || refreshingEpisodes,
+                isRefreshing = if (showLibraryEpisodes) refreshingEpisodes else refreshing || loading || scanningMusic || scanningDiscs,
                 onRefresh = {
                     refreshing = true
                     requestForceReload(manual = true)
@@ -3203,8 +3204,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     .padding(padding)
                     .fillMaxSize()
                     .browseSearchClearFocusOnInteract(search)
-                    .then(scrollToTop.fadeModifier())
-                    .thenIf(musicView != null) { graphicsLayer { alpha = musicFilterFade.value } },
+                    .then(scrollToTop.fadeModifier()),
             ) {
                 when {
                     musicView == null && (!scannedDiscs.ready || loading && (entries.isEmpty() || listedDir != relativeDir)) -> {
@@ -3224,6 +3224,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     }
                     else -> {
                         val dirKey = listedDir ?: relativeDir
+                        val scrollDir = recentAlbumDir ?: dirKey
                         val allowRemoteThumbs = listingSessionCurrent
                         val favoritesOnTop by Settings.browseFavoritesOnTop.collectAsState()
                         val virtualGalleryOnTop by Settings.browseVirtualGalleryOnTop.collectAsState()
@@ -3651,6 +3652,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             entry.name,
                                             play,
                                             itemMod,
+                                            onLongClick = browse,
                                             onCaptionClick = browse,
                                             overflow = actions,
                                             folderCover = cover,
@@ -3662,6 +3664,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             entry.name,
                                             play,
                                             itemMod,
+                                            onLongClick = browse,
                                             onCaptionClick = browse,
                                             overflow = actions,
                                             folderCover = cover,
@@ -4036,6 +4039,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     label = ServerVideoFilter::label,
                                     select = {
                                         if (it == ServerVideoFilter.Episodes && showLibraryEpisodes) episodeTabRefresh++
+                                        if (it == ServerVideoFilter.Categories && showLibraryCategories && expandedGenre != null) {
+                                            expandedGenre = null
+                                            scrollToTop.scroll()
+                                        }
                                         videoFilter = it
                                     },
                                     modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
@@ -4099,9 +4106,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             grid: Boolean,
                             modifier: Modifier,
                             photoGridThumb: Boolean = false,
+                            onLongClick: (() -> Unit)? = null,
                         ) {
                             val menu = remember { mutableStateOf(false) }
-                            val hold = { menu.value = true }
+                            val hold = onLongClick ?: { menu.value = true }
                             if (grid) {
                                 HistorySquareGridItem(
                                     info, onClick, hold, showPages = false, showProgress = false, modifier = modifier,
@@ -4161,6 +4169,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 onClick = open,
                                 grid = grid,
                                 modifier = modifier,
+                                onLongClick = actions.onOpenFolder.takeIf { season },
                             )
                         }
 
@@ -4259,7 +4268,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         fromAlbumTab -> openAlbumFolder to baseActions
                                         else -> ({ openDirectory(entry, false) }) to baseActions
                                     }
-                                    ServerPreviewCard(info, cover, icon, actions, open, grid, modifier)
+                                    ServerPreviewCard(info, cover, icon, actions, open, grid, modifier, onLongClick = actions.onOpenFolder.takeIf { season })
                                 }
                                 is BrowseEntryRemote.RegularFile -> {
                                     val path = dirRelative(entry.fileName)
@@ -4554,7 +4563,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 toggle = toggleSection,
                                 animateItems = animateItems,
                                 key = ::browseEntryKey,
-                                render = renderBrowseRow,
+                                render = { entry, isGrid, fromSearch, modifier ->
+                                    renderBrowseRow(
+                                        entry,
+                                        isGrid,
+                                        fromSearch,
+                                        modifier.thenIf(musicView != null) { graphicsLayer { alpha = musicFilterFade.value } },
+                                    )
+                                },
                             )
                         }
                         if (!photoGrid && (
@@ -4665,7 +4681,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 fileOverflow = { song -> music.fileFor(song)?.let { fileOverflow(it.fileName, it.size, it.lastModifiedMs) } },
                             )
                         } else if (useGrid) {
-                            val gridState = rememberSmbBrowseGridState(sourceId, "dav|$dirKey", scrollLayoutKey)
+                            val gridState = rememberSmbBrowseGridState(sourceId, "dav|$scrollDir", scrollLayoutKey)
                             scrollToTop.Attach(gridState)
                             val gridSpacing = GalleryGridDefaults.spacedBy()
                             FastScrollLazyVerticalGrid(
@@ -4725,7 +4741,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                             }
                         } else {
-                            val listState = rememberSmbBrowseGridState(sourceId, "dav|$dirKey", scrollLayoutKey)
+                            val listState = rememberSmbBrowseGridState(sourceId, "dav|$scrollDir", scrollLayoutKey)
                             scrollToTop.Attach(listState)
                             CompositionLocalProvider(LocalBrowseListHeaderInset provides GalleryGridDefaults.margin()) {
                                 FastScrollLazyVerticalGrid(

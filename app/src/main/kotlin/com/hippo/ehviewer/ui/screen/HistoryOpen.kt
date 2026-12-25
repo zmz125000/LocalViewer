@@ -87,6 +87,14 @@ internal suspend fun readableHistorySource(context: Context, path: String?): Str
     return path.takeIf { available }
 }
 
+private fun historyFileMimeType(info: GalleryEntity, name: String, isVideo: Boolean): String {
+    val displayMime = mimeTypeForFileName(name)
+    if (!isVideo) return displayMime
+    return mimeTypeForFileName(LocalHistory.fileNameOfHistory(info)).takeIf { it.startsWith("video/") }
+        ?: displayMime.takeIf { it.startsWith("video/") }
+        ?: "video/*"
+}
+
 /**
  * Open one history row the same way History does.
  * [filterQuery] records a device search when the list was filtered.
@@ -611,8 +619,8 @@ fun openHistoryRecord(
                     }
                     return@launch
                 }
-                val mime = mimeTypeForFileName(name)
                 val isVideo = LocalHistory.isHistoryVideo(info)
+                val mime = historyFileMimeType(info, name, isVideo)
                 val inApp = isVideo && localFolderVideoUsesMedia3(
                     media3 = Settings.useMedia3Player.value,
                     media3ForLocalFiles = Settings.useMedia3PlayerForLocalFiles.value,
@@ -721,8 +729,8 @@ fun openHistoryRecord(
                     }
                     return@launch
                 }
-                val mime = mimeTypeForFileName(name)
                 val isVideo = LocalHistory.isHistoryVideo(info)
+                val mime = historyFileMimeType(info, name, isVideo)
                 launchIO {
                     LocalHistory.recordSmbFile(
                         source.id,
@@ -849,8 +857,8 @@ fun openHistoryRecord(
                     }
                     return@launch
                 }
-                val mime = mimeTypeForFileName(name)
                 val isVideo = LocalHistory.isHistoryVideo(info)
+                val mime = historyFileMimeType(info, name, isVideo)
                 launchIO {
                     LocalHistory.recordWebDavFile(
                         source.id,

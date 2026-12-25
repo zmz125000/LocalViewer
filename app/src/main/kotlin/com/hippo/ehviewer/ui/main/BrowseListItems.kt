@@ -1097,7 +1097,7 @@ fun BrowseVideoRow(
         },
         modifier = modifier
             .fillMaxWidth()
-            .folderSelectClicks(overflow, onClick, openMenu ?: onLongClick),
+            .folderSelectClicks(overflow, onClick, onLongClick ?: openMenu),
     )
 }
 
@@ -1547,7 +1547,7 @@ fun BrowseVideoGridItem(
     BrowseGridCell(
         name = name,
         onClick = onClick,
-        onLongClick = onLongClick ?: onClick,
+        onLongClick = onLongClick,
         modifier = modifier,
         overflow = overflow,
         onCaptionClick = onCaptionClick,
@@ -1725,7 +1725,7 @@ private fun BrowseGridCell(
     }
     val tap = folderSelectTap(overflow)
     val menu = if (overflow != null && onCaptionClick != null && tap == null) remember { mutableStateOf(false) } else null
-    val longClick = menu?.let { { it.value = true } } ?: onLongClick ?: onClick
+    val longClick = onLongClick ?: menu?.let { { it.value = true } } ?: onClick
     // Same caption metrics as Library grid (GalleryGridDefaults).
     val namePadH = GalleryGridDefaults.namePaddingH()
     val captionGap = 6.dp
@@ -2712,7 +2712,7 @@ private fun BrowseGridCellCard(
 ) {
     val tap = folderSelectTap(overflow)
     val menu = if (overflow != null && onCaptionClick != null && tap == null) remember { mutableStateOf(false) } else null
-    val longClick = menu?.let { { it.value = true } } ?: onLongClick ?: onClick
+    val longClick = onLongClick ?: menu?.let { { it.value = true } } ?: onClick
     // Same caption metrics as Library grid (GalleryGridDefaults).
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = isGallery)
     val nameHeight = GalleryGridDefaults.nameHeight()
