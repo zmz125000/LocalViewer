@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.SmbSourceEntity
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.smb.SmbPasswordStore
+import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 
 data class SmbEditorState(
     val id: Long = 0,
@@ -267,16 +268,18 @@ fun SmbEditDialog(
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(stringResource(R.string.network_anonymous_login))
                 }
-                Switch(
-                    checked = anonymous,
-                    onCheckedChange = { checked ->
-                        anonymous = checked
-                        if (checked) {
-                            // Keep previous values in state only while toggled off; clear focus.
-                            clearFocus()
-                        }
-                    },
-                )
+                DarkSwitchTheme {
+                    Switch(
+                        checked = anonymous,
+                        onCheckedChange = { checked ->
+                            anonymous = checked
+                            if (checked) {
+                                // Keep previous values in state only while toggled off; clear focus.
+                                clearFocus()
+                            }
+                        },
+                    )
+                }
             }
             if (!anonymous) {
                 OutlinedTextField(

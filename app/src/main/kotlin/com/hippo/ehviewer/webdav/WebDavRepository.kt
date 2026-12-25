@@ -50,19 +50,33 @@ object WebDavRepository {
         id
     }
 
-    suspend fun update(source: WebDavSourceEntity, password: String?) = withIOContext {
+    /** Returns true when a different media server or account was added as a separate source. */
+    suspend fun update(source: WebDavSourceEntity, password: String?): Boolean = withIOContext {
         val normalized = source.copy(
             baseUrl = WebDavClient.normalizeBaseUrl(source.baseUrl),
             easytierHost = source.easytierHost.trim(),
             pathPrefix = source.pathPrefix.trim().trim('/'),
         )
-        WebDavClient.invalidateConnection(source)
+        val previous = load(source.id) ?: return@withIOContext false
+        if (changedVideoServerBinding(previous, normalized)) {
+            add(
+                displayName = normalized.displayName,
+                baseUrl = normalized.baseUrl,
+                pathPrefix = normalized.pathPrefix,
+                username = normalized.username,
+                password = requireNotNull(password),
+                easytierHost = normalized.easytierHost,
+            )
+            return@withIOContext true
+        }
+        WebDavClient.invalidateConnection(previous)
         dao.update(normalized)
         if (password != null) {
             WebDavPasswordStore.set(source.id, password)
         }
         BrowseSession.invalidateWebDavListing(source.id)
         BrowseSession.clearWebDavSegments(source.id)
+        false
     }
 
     suspend fun delete(source: WebDavSourceEntity) = withIOContext {
@@ -82,4 +96,12 @@ object WebDavRepository {
     suspend fun markError(id: Long, message: String) = withIOContext {
         dao.markError(id, message.take(500))
     }
+}
+
+internal fun changedVideoServerBinding(previous: WebDavSourceEntity, next: WebDavSourceEntity): Boolean {
+    if (!previous.isVideoServer && !next.isVideoServer) return false
+    if (previous.isPlex && next.isPlex) {
+        return previous.baseUrl.linkedPlexId() != next.baseUrl.linkedPlexId() || previous.pathPrefix != next.pathPrefix
+    }
+    return previous.baseUrl != next.baseUrl || previous.pathPrefix != next.pathPrefix
 }

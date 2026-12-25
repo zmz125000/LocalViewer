@@ -369,6 +369,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
     val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
+    val showMediaStrip by Settings.libraryShowMedia.collectAsState()
+    val mediaLocked by Settings.libraryMediaExpanded.collectAsState()
     val showVideoStrip by Settings.libraryShowVideo.collectAsState()
     val videoLocked by Settings.libraryVideoExpanded.collectAsState()
     val showPhotoStrip by Settings.libraryShowPhoto.collectAsState()
@@ -466,7 +468,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         videoMode = libraryVideoMode,
         photoMode = libraryPhotoMode,
         historyEpoch = if (libraryRecentOpen) historyEpoch else 0,
-        includeBoth = keyword.isBlank() && if (librarySection == LibrarySection.Videos) showPhotoStrip else showVideoStrip,
+        includeBoth = keyword.isBlank() && when {
+            !showMusic -> showMediaStrip
+            librarySection == LibrarySection.Videos -> showPhotoStrip
+            else -> showVideoStrip
+        },
     )
     var listing by remember { mutableStateOf(LibraryListMemory.display(rawForList, listKey)) }
     val galleries = listing?.items.orEmpty()
@@ -543,7 +549,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val libraryShowFavorites by Settings.libraryShowFavorites.collectAsState()
     // Hide favourites section while filtering, or when the menu toggle is off.
     val showFavorites = libraryShowFavorites && keyword.isBlank() && favorites.isNotEmpty()
-    val showSectionHeader = showFavorites || hasGalleries || hasVideos || previewIndex?.entries?.isNotEmpty() == true
+    val showSectionHeader = hasGalleries || hasVideos
     val listMode by Settings.listMode.collectAsState()
     val musicByArtist by Settings.libraryMusicByArtist.collectAsState()
     LaunchedEffect(showMusic, listMode, librarySection, libraryPhotoMode, libraryVideoMode, groupByAlbum, musicByArtist, previewArtist, previewAlbum) {
@@ -1245,14 +1251,33 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
-        val photoStrip = rememberLibraryStrip("photo", photoLocked, photos.size, stripPreviewLimit)
-        val videoStrip = rememberLibraryStrip("video", videoLocked, videos.size, stripPreviewLimit)
+        val photoStrip = rememberLibraryStrip(if (showMusic) "photo" else "media-photo", if (showMusic) photoLocked else mediaLocked, photos.size, stripPreviewLimit)
+        val videoStrip = rememberLibraryStrip(if (showMusic) "video" else "media-video", if (showMusic) videoLocked else mediaLocked, videos.size, stripPreviewLimit)
         val showPhotos = keyword.isBlank() && showPhotoStrip && !photoStrip.empty
         val showVideos = keyword.isBlank() && showVideoStrip && !videoStrip.empty
         fun LazyGridScope.mediaSection(strip: LibraryStrip, rows: List<LocalGalleryEntity>, video: Boolean) {
-            strip.header(this) { tap, hold -> MediaHeader(videos = video, preview = true, tap = tap, hold = hold) }
+            strip.header(this) { expand, _ ->
+                MediaHeader(
+                    videos = video,
+                    preview = true,
+                    tap = {
+                        if (showMusic) {
+                            expand()
+                        } else {
+                            Settings.librarySection.value = if (video) LibrarySection.Videos.prefValue else LibrarySection.Galleries.prefValue
+                            previewArtist = null
+                        }
+                    },
+                    hold = expand,
+                )
+            }
             mediaItems(listMode != 0, rows, strip.visibleCount)
         }
+
+        // The selected section already has a full listing below the previews.
+        val previewVideos = listing?.key?.section != LibrarySection.Videos
+        val otherMedia = if (previewVideos) videoStrip else photoStrip
+        val showOtherMedia = showMediaStrip && keyword.isBlank() && !otherMedia.empty
         val mediaPreview: (LazyGridScope.() -> Unit)? = if (showPhotos || showVideos) {
             {
                 if (showPhotos) mediaSection(photoStrip, photos, video = false)
@@ -1272,10 +1297,22 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             showPhotos && photoStrip.canCollapse -> photoStrip::collapse
             else -> null
         }
-        val isEmpty = displayedGalleries.isEmpty() &&
-            strips.all { it.empty } &&
-            !hasGalleries &&
-            !hasVideos
+        val isEmpty = displayedGalleries.isEmpty() && strips.all { it.empty } && !showSectionHeader
+        fun LazyGridScope.mediaListing(grid: Boolean) {
+            if (showOtherMedia) mediaSection(otherMedia, if (previewVideos) videos else photos, video = previewVideos)
+            if (showSectionHeader) {
+                item(key = "gal-hdr", span = { GridItemSpan(maxLineSpan) }) {
+                    MediaHeader(Modifier.thenIf(animateItems) { animateItem() })
+                }
+            } else if (!isEmpty && keyword.isBlank()) {
+                item(key = "add-source", span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                        LibraryAddSourceButton { showAddMediaSource = true }
+                    }
+                }
+            }
+            mediaItems(grid)
+        }
         val listPadding = PaddingValues(
             top = paddingValues.calculateTopPadding() + gridMargin,
             bottom = paddingValues.calculateBottomPadding() + gridMargin,
@@ -1289,6 +1326,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 MusicAlbumList(album, rememberLazyGridState(), Modifier.padding(listPadding), previewIndex.music, { false }, { null })
                 return
             }
+            BackHandler(enabled = !showMusic && showOtherMedia && otherMedia.canCollapse) { otherMedia.collapse() }
             Box(Modifier.fillMaxSize()) {
                 // Always keep the Lazy list/grid mounted so scroll state is not recreated when
                 // empty ↔ non-empty briefly flips (e.g. re-subscribe after pop back).
@@ -1305,15 +1343,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             recentSection(grid = false)
                             favoritesSection(grid = false)
                             musicSections(grid = false)
-                            if (showSectionHeader) {
-                                item(
-                                    key = "gal-hdr",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                ) {
-                                    MediaHeader(Modifier.thenIf(animateItems) { animateItem() })
-                                }
-                            }
-                            mediaItems(grid = false)
+                            mediaListing(grid = false)
                         }
                     }
                 } else {
@@ -1329,15 +1359,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         recentSection(grid = true)
                         favoritesSection(grid = true)
                         musicSections(grid = true)
-                        if (showSectionHeader) {
-                            item(
-                                key = "gal-hdr",
-                                span = { GridItemSpan(maxLineSpan) },
-                            ) {
-                                MediaHeader(Modifier.thenIf(animateItems) { animateItem() })
-                            }
-                        }
-                        mediaItems(grid = true)
+                        mediaListing(grid = true)
                     }
                 }
 

@@ -5,6 +5,8 @@
     <string name="music_added_to_playlist">已加入「%1$s」</string>
     <string name="music_already_in_playlist">已在「%1$s」中</string>
     <string name="music_saved">已儲存至音樂</string>
+    <string name="music_view_albums">專輯</string>
+    <string name="music_view_tracks">曲目</string>
     <string name="music_artists">演出者</string>
     <string name="video_scanning_discs">正在掃描影片光碟 · %1$d%%</string>
     <string name="iso_play_dsd">播放 (DSD)</string>

@@ -7,6 +7,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.ArchiveCoverCache
 import com.hippo.ehviewer.library.ReadAheadArchiveByteSource
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.SidecarAudioTracks
 import com.hippo.ehviewer.library.openLocalArchiveByteSource
 import com.hippo.ehviewer.smb.SmbArchiveByteSource
@@ -229,6 +230,11 @@ internal fun <T> groupMusicTags(tags: Map<T, MusicTags>, folders: Map<T, String>
 
 private suspend fun MusicTrack.queueAlbumKey(): Any {
     val disc = playlist ?: this
+    val remote = source as? BrowseCover.WebDav
+    if (remote != null) {
+        val ref = ServerLocation.parse(remote.remoteRelativeFile)
+        if (ref != null && ref.album.isNotEmpty()) return Triple(remote.sourceId, ref.service, ref.album)
+    }
     if (disc.isDisc || disc.name.endsWith(".cue", true)) return disc.source
     val tags = if (entry == null && indexedTags != null) indexedTags else displayTags(ProbePriority.Grouping)
     if (!tags.cue.isNullOrEmpty() && playlist == null) return source

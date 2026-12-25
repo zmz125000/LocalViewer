@@ -114,12 +114,12 @@ object Settings : DataStorePreferences(null) {
     val theme = intPref("theme_2", -1).observed(::updateWhenThemeChanges)
 
     /** 0 = Android dynamic colors; positive values select built-in palettes. */
-    val colorPalette = intPref("color_palette", 0)
+    val colorPalette = intPref("color_palette", 22) // Charcoal Mint
 
     /** -1 follows [colorPalette]; 0 uses dynamic dark colors; positive values select a dark palette. */
-    val darkColorPalette = intPref("dark_color_palette", -1)
+    val darkColorPalette = intPref("dark_color_palette", 21) // Glacier Mist
     val defaultBackgroundColor = boolPref("default_background_color", false)
-    val colorfulDarkTheme = boolPref("colorful_dark_theme", false).observed(::updateWhenColorfulDarkThemeChanges)
+    val colorfulDarkTheme = boolPref("colorful_dark_theme", true).observed(::updateWhenColorfulDarkThemeChanges)
     val gridCards = boolPref("grid_cards", false)
     val blackDarkTheme = boolPref("black_dark_theme", false)
     val harmonizeCategoryColor = boolPref("harmonize_category_color", true)
@@ -147,19 +147,15 @@ object Settings : DataStorePreferences(null) {
      * Default ascending (A→Z / oldest→newest / smallest→largest).
      */
     val browseSortAscending = boolPref("browse_sort_ascending", true)
+    val browseSortDirections = stringSetPref("browse_sort_directions", emptySet())
+    val serverFolderSort = intPref("server_folder_sort", 0)
 
-    /**
-     * Folder-view Recent section. On (default): show items in the current directory
-     * that have a history row, one grid row or two list rows until the header is tapped.
-     * Off: hide that section. Empty history also hides it.
-     */
+    // Use the legacy toggle until a global Browse mode is selected.
     val browseRecentOpen = boolPref("browse_recent_open", true)
+    val browseLastOpened = intPref("browse_last_opened", -1)
+    val serverLastOpened = intPref("server_last_opened", 2)
 
-    /**
-     * Long-press of the folder Last opened toggle. Default for a folder you just opened.
-     * On (lock): Recent starts with every item. Off (default, tick): Recent starts at one grid row or two list rows.
-     * Tapping the header changes only the folder you are in.
-     */
+    // Default expansion for Recents and server previews.
     val browseRecentExpanded = boolPref("browse_recent_expanded", false)
 
     /**
@@ -708,6 +704,8 @@ object Settings : DataStorePreferences(null) {
      * Master history switch. When false, nothing is written and Privacy toggle clears
      * existing rows + device search history. Nested file/gallery prefs only apply when on.
      */
+    val syncMusicHistory = boolPref("sync_music_history", false)
+    val fetchHistoryPosters = boolPref("fetch_history_posters", false)
     val syncMediaHistory = boolPref("sync_media_history", false)
     val saveHistory = boolPref("save_history", true)
 
@@ -820,6 +818,8 @@ object Settings : DataStorePreferences(null) {
     val librarySortMode = intPref("library_sort_mode", 1)
     internal val libraryStartupMode = intPref("library_startup_mode", 0)
     internal val libraryLastMusic = boolPref("library_last_music", false)
+    internal val libraryShowMedia = boolPref("library_show_media", false)
+    internal val libraryMediaExpanded = boolPref("library_media_expanded", false)
     internal val libraryShowPhoto = boolPref("library_show_photo", false)
     internal val libraryPhotoExpanded = boolPref("library_photo_expanded", false)
     internal val libraryShowVideo = boolPref("library_show_video", false)

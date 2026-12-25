@@ -70,6 +70,7 @@
     <string name="library_gallery_archive">アーカイブ</string>
     <string name="library_sort_name">名前</string>
     <string name="library_sort_date">日付</string>
+    <string name="browse_last_opened_top">最近開いた順に表示</string>
     <string name="library_sort_last_open">最近開いた</string>
     <string name="library_photo_sort_by_date">写真を日付で並べる</string>
     <string name="library_view_mode">ライブラリ表示</string>
@@ -270,6 +271,8 @@
     <string name="network_delete">削除</string>
     <string name="network_browse">ブラウズ</string>
     <string name="network_save">保存</string>
+    <string name="media_server_save_as_new">新しいソースとして保存</string>
+    <string name="media_server_saved_as_new">新しいソースとして保存しました。既存の履歴は元のソースに残ります。</string>
     <string name="smb_archive_not_supported">SMB 経由でのアーカイブの開封は未対応です</string>
     <string name="archive_downloading">アーカイブをダウンロード中…</string>
     <string name="archive_download_failed">アーカイブのダウンロードに失敗しました: %s</string>
@@ -283,6 +286,10 @@
     <string name="plex_add">Plex を追加</string>
     <string name="jellyfin_add">Jellyfin を追加</string>
     <string name="emby_add">Emby を追加</string>
+    <string name="music_server_sync">Plex、Jellyfin、Emby に音楽の再生状況を送信</string>
+    <string name="history_server_covers">履歴で不足している Plex、Jellyfin、Emby のカバーを取得</string>
+    <string name="history_server_refresh">メディアサーバーから視聴中の項目を更新</string>
+    <string name="history_server_error">%s から履歴を更新できませんでした</string>
     <string name="media_sync">Plex、Jellyfin、Emby と視聴履歴と再生位置を同期</string>
     <string name="opds_edit">OPDS を編集</string>
     <string name="plex_edit">Plex を編集</string>
@@ -1465,6 +1472,8 @@
     <string name="plex_seasons">シーズン</string>
     <string name="plex_episodes">エピソード</string>
     <string name="plex_collections">コレクション</string>
+    <string name="plex_newly_added">最近追加された作品</string>
+    <string name="plex_sort_added">追加日</string>
     <string name="plex_continue_watching">視聴を続ける</string>
     <string name="plex_added_date">追加日 %s</string>
     <string name="plex_movie_cover">映画ポスター</string>

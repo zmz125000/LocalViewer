@@ -9,6 +9,22 @@ import org.junit.Test
 
 class LegacyVideoExtractorTest {
     @Test
+    fun cookExpandsRepeatedGroupTimestampsAndResetsOnSeek() {
+        val extra = ByteArray(24).apply { this[12] = 8 } // 2048 samples across two channels
+        val clock = requireNotNull(CookPacketClock.create(44100, 2, extra))
+        repeat(80) { i ->
+            assertEquals(100_000L + i * 1_024_000_000L / 44100, clock.timestamp(100_000))
+        }
+        assertEquals(1_958_000L, clock.timestamp(1_958_000))
+        assertEquals(1_981_000L, clock.timestamp(1_981_000))
+        clock.reset()
+        assertEquals(1_981_000L, clock.timestamp(1_981_000))
+        assertEquals(2_004_219L, clock.timestamp(1_981_000))
+        assertEquals(null, CookPacketClock.create(44100, 2, ByteArray(13)))
+        assertEquals(null, CookPacketClock.create(44100, 2, ByteArray(24)))
+    }
+
+    @Test
     fun dtsMasterAudioResyncsOnlyDuringSeekPreroll() {
         val sync = DtsHdSeekSync()
         val core = "7ffe800100000000".hexToByteArray()

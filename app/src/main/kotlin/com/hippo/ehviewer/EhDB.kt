@@ -347,6 +347,36 @@ object EhDB {
         return true
     }
 
+    // Import a source atomically without promoting its synthetic Continue Watching
+    // folder or replacing an existing local path with a hub path.
+    internal suspend fun importServerHistory(sourceId: Long, rows: List<com.hippo.ehviewer.library.BrowseEntryRemote.VideoFile>) {
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        db.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                val history = db.historyDao()
+                for ((index, row) in rows.withIndex()) {
+                    val poster = com.hippo.ehviewer.library.HistoryThumbKey.plexPoster(sourceId, row.fileName)
+                    val info = LocalHistory.webDavFileInfo(sourceId, row.fileName, row.name, poster, isVideo = true)
+                    val gid = info.gid
+                    val previous = history.lastOpened(listOf(gid))
+                    val viewed = row.plexMetadata?.lastViewedAtMs ?: 0L
+                    if (previous != null && (previous.hidden || previous.time >= viewed)) continue
+                    val existing = db.galleryDao().load(gid)
+                    val target = existing?.takeIf { it.token == WEBDAV_FILE_TOKEN } ?: info
+                    if (!LocalHistory.isHistoryWriteAllowed(target) || HistoryHidePersist.blocksWrite(target)) continue
+                    if (com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(target)) continue
+                    if (target === info) putGalleryInfo(info.asEntity())
+                    val time = if (viewed > 0) minOf(viewed, now) else now - index
+                    history.upsert(HistoryInfo(gid, time))
+                    val offset = row.plexMetadata?.viewOffsetMs ?: 0L
+                    if (offset > 0 && (viewed > 0 || getVideoProgress(gid) == null)) {
+                        db.progressDao().upsertPage(PageProgress(gid, offset.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
+                    }
+                }
+            }
+        }
+    }
+
     /** Existing GALLERIES row, if any (used to preserve thumbKey on re-record). */
     suspend fun loadGalleryInfo(gid: Long): GalleryEntity? = db.galleryDao().load(gid)
 

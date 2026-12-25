@@ -128,7 +128,7 @@ object NetworkFolderIndexCache {
             } else {
                 writableMemory(folder.protocol, folder.sourceId, configKey)
             }
-            val dir = FolderIndexDisk.normalizeDir(folder.dir)
+            val dir = FolderIndexDisk.normalizeDir(serverHistoryKey(folder.dir))
             val rows = idx.music.getOrPut(dir) { MusicRows(idx.disk.readMusic(dir)) }
             val saved = rows.groups ?: idx.disk.readGroups(dir)?.also { rows.groups = it }
             if (update == null) return@withLock saved?.orderedAlbum(rows.entries)

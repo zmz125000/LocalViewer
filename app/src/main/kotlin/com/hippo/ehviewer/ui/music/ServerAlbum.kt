@@ -13,9 +13,13 @@ import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.IndexedMusic
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.webdav.CatalogItem
+import com.hippo.ehviewer.webdav.OpdsCatalog
+import com.hippo.ehviewer.webdav.ServerMusicView
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.remoteCatalog
@@ -36,11 +40,11 @@ internal fun CatalogCaption.musicTags() = music?.let {
     )
 }
 
-internal fun serverAlbumTracks(sourceId: Long, dir: String, cover: BrowseCover?, items: List<CatalogItem>): List<MusicTrack> {
+private fun serverTracks(sourceId: Long, dir: String, cover: BrowseCover?, items: List<CatalogItem>): List<MusicTrack> {
     val key = MusicFolderKey("webdav", sourceId, dir)
     return items.mapNotNull { item ->
         val tags = item.caption?.musicTags() ?: return@mapNotNull null
-        val path = WebDavGateway.joinRelative(dir, item.fileName)
+        val path = WebDavGateway.joinRelative(dir, item.address)
         MusicTrack(
             item.name,
             BrowseCover.WebDav(sourceId, path),
@@ -50,15 +54,17 @@ internal fun serverAlbumTracks(sourceId: Long, dir: String, cover: BrowseCover?,
             folderKey = key,
             indexedTags = tags,
         )
-    }.sortedWith(
-        compareBy<MusicTrack>({ it.indexedTags?.disc ?: 1 }, { it.indexedTags?.number ?: Int.MAX_VALUE })
-            .thenComparator { a, b -> naturalCompare(a.name, b.name) },
-    )
+    }
 }
+
+internal fun serverAlbumTracks(sourceId: Long, dir: String, cover: BrowseCover?, items: List<CatalogItem>): List<MusicTrack> = serverTracks(sourceId, dir, cover, items).sortedWith(
+    compareBy<MusicTrack>({ it.indexedTags?.disc ?: 1 }, { it.indexedTags?.number ?: Int.MAX_VALUE })
+        .thenComparator { a, b -> naturalCompare(a.name, b.name) },
+)
 
 internal suspend fun cacheServerAlbum(source: WebDavSourceEntity, dir: String, items: List<CatalogItem>) {
     val rows = serverAlbumTracks(source.id, dir, null, items).associate {
-        it.name to IndexedMusic(it.size, it.modified, requireNotNull(it.indexedTags))
+        (it.source as BrowseCover.WebDav).remoteRelativeFile.substringAfterLast('/') to IndexedMusic(it.size, it.modified, requireNotNull(it.indexedTags))
     }
     NetworkFolderIndexCache.serverAlbum(MusicFolderKey("webdav", source.id, dir), WebDavGateway.sourceConfigKey(source), rows)
 }
@@ -76,7 +82,7 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
                 val key = MusicFolderKey("webdav", source.id, dir)
                 NetworkFolderIndexCache.serverAlbum(key, WebDavGateway.sourceConfigKey(source)).orEmpty().map { (name, row) ->
                     val path = WebDavGateway.joinRelative(dir, name)
-                    MusicTrack(name, BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags)
+                    MusicTrack(name.serverLabel(), BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags)
                 }
             }
             tracks = albumLoads.withPermit {
@@ -92,4 +98,33 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
         }
     }
     return tracks
+}
+
+// A library-wide track feed avoids fetching every album separately. Artist and
+// album headers use the same grouping, with the displayed album order when available.
+internal suspend fun serverMusicQueue(
+    source: WebDavSourceEntity,
+    library: String,
+    albums: List<String>?,
+    byAlbum: Boolean,
+    catalog: OpdsCatalog = remoteCatalog,
+    password: String = WebDavPasswordStore.get(source.id),
+): List<MusicTrack> {
+    val dir = ServerMusicView.Tracks.path(library).joinToString("/")
+    val items = catalog.list(source, password, dir, false)
+    if (!byAlbum) return serverTracks(source.id, dir, null, items)
+    if (albums != null) {
+        val grouped = items.groupBy { it.location?.album.orEmpty() }
+        return albums.flatMap { path ->
+            val id = ServerLocation.parse(path)?.id
+            val songs = id?.let { grouped[it] }
+            if (songs != null) {
+                serverAlbumTracks(source.id, dir, null, songs)
+            } else {
+                serverAlbumTracks(source.id, path, null, catalog.list(source, password, path, false))
+            }
+        }
+    }
+    return items.groupBy { it.location?.album?.ifEmpty { null } ?: it.caption?.music?.let { tags -> tags.albumArtist to tags.album } }
+        .values.flatMap { serverAlbumTracks(source.id, dir, null, it) }
 }

@@ -34,6 +34,8 @@
     <string name="music_added_to_playlist">「%1$s」に追加しました</string>
     <string name="music_already_in_playlist">「%1$s」に追加済みです</string>
     <string name="music_saved">音楽に保存しました</string>
+    <string name="music_view_albums">アルバム</string>
+    <string name="music_view_tracks">曲</string>
     <string name="music_artists">アーティスト</string>
     <string name="video_scanning_discs">ディスクをスキャン中 · %1$d%%</string>
     <string name="iso_play_dsd">再生 (DSD)</string>

@@ -206,6 +206,9 @@ object WebDavClient {
                 socketTimeoutMillis = DL_SOCKET_MS
             }
         }.execute { response ->
+            if (source.isPlex && relative.substringAfterLast('/').startsWith(PLEX_SUBTITLE_PREFIX) && response.status.value != 200) {
+                throw IOException("Expected full Plex subtitle, got HTTP ${response.status.value}")
+            }
             check(response.status.value in 200..299) { "WebDAV GET: ${response.status}" }
             response.bodyAsChannel().toInputStream().use { block(it) }
         }
@@ -1036,12 +1039,15 @@ object WebDavClient {
             val (resolved, bytes) = catalogPage(source, password, url, 0)
             return parseOpds(resolved, bytes)
         }
+        if (url.encodedPath == plexContinueWatchingUrl.encodedPath) {
+            return fetchPlexContinueWatching(url) { catalogPage(source, password, it, 0) }
+        }
         val items = linkedMapOf<String, CatalogItem>()
         var start = 0
         do {
             val (resolved, bytes) = catalogPage(source, password, url, start)
             start = items.appendPlexPage(resolved, bytes, start, catalogPath = url.encodedPath) ?: break
-        } while (start < 1_000_000)
+        } while (url.queryParameter("sort") != "addedAt:desc" && start < 1_000_000)
         return items
     }
 
@@ -1050,7 +1056,7 @@ object WebDavClient {
         readCredentials(source, password)
         if (source.isPlex) {
             header("X-Plex-Container-Start", start.toString())
-            header("X-Plex-Container-Size", "250")
+            header("X-Plex-Container-Size", if (url.queryParameter("sort") == "addedAt:desc") LATEST_VIDEO_LIMIT.toString() else "250")
         }
         header(HttpHeaders.Accept, if (source.isPlex) "application/xml" else "application/atom+xml, application/opds+json, application/xml, application/json")
     }.execute { response ->
@@ -1271,6 +1277,12 @@ object WebDavClient {
                 if (e is ZipMemberTooLargeException) throw e
                 null
             }
+        }
+        // Direct-play catalog sizes refer to the selected part. Avoid a separate HEAD
+        // for every chapter probe and playback lane on servers with slow HEAD support.
+        if (source.isVideoServer && com.hippo.ehviewer.library.ServerLocation.parse(relativeFilePath) != null) {
+            val item = remoteCatalog.item(source, password, relativeFilePath)
+            if (item.caption?.movie == true && item.size > 0L) return@withIOContext item.size
         }
         fileStatOrNull(source, password, relativeFilePath, sticky)?.size?.takeIf { it > 0L }
             ?.let { return@withIOContext it }

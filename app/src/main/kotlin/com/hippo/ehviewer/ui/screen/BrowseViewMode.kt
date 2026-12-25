@@ -56,8 +56,10 @@ import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.showBriefToast
+import com.hippo.ehviewer.webdav.ServerMusicView
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
@@ -66,12 +68,14 @@ enum class BrowseSortMode(val prefValue: Int) {
     Name(0),
     Date(1),
     Size(2),
+    Added(5), // Signed fields 4 and 5 are music artist and year.
     ;
 
     companion object {
         fun fromPref(value: Int): BrowseSortMode = when (value) {
             Date.prefValue -> Date
             Size.prefValue -> Size
+            Added.prefValue -> Added
             else -> Name
         }
     }
@@ -110,6 +114,16 @@ fun <T> Iterable<T>.sortedForBrowseFolderUi(
             val byDate = dateOf(a).compareTo(dateOf(b))
             if (byDate != 0) byDate else nameCmp.compare(a, b)
         }
+        BrowseSortMode.Added -> Comparator { a, b ->
+            val left = (a as? com.hippo.ehviewer.library.BrowseEntryRemote)?.addedAtMs ?: 0L
+            val right = (b as? com.hippo.ehviewer.library.BrowseEntryRemote)?.addedAtMs ?: 0L
+            when {
+                left == right -> nameCmp.compare(a, b)
+                left <= 0L -> if (ascending) 1 else -1
+                right <= 0L -> if (ascending) -1 else 1
+                else -> left.compareTo(right)
+            }
+        }
         BrowseSortMode.Size -> Comparator { a, b ->
             val bySize = sizeOf(a).compareTo(sizeOf(b))
             if (bySize != 0) bySize else nameCmp.compare(a, b)
@@ -129,7 +143,7 @@ fun <T> Iterable<T>.sortedPhotoGridPages(
     sizeOf: (T) -> Long = { 0L },
 ): List<T> {
     val named = sortedWith { a, b -> naturalCompare(nameOf(a), nameOf(b)) }
-    if (mode == BrowseSortMode.Size) {
+    if (mode == BrowseSortMode.Size || mode == BrowseSortMode.Added) {
         return named.sortedForBrowseFolderUi(mode, ascending, nameOf, dateOf, sizeOf)
     }
     if (mode != BrowseSortMode.Date) {
@@ -150,10 +164,19 @@ fun photoGridProgressOrderKey(
     return hash
 }
 
+internal fun preferredFolderSort(field: Int, saved: Set<String>): Int = when {
+    field.toString() in saved -> field
+    (-field).toString() in saved -> -field
+    field == 2 || field == 6 -> -field
+    else -> field
+}
+
+internal fun updatedSortDirections(saved: Set<String>, order: Int): Set<String> = saved - (-order).toString() + order.toString()
+
 internal data class FolderOrder(val value: Int) {
     val mode get() = BrowseSortMode.fromPref(abs(value) - 1)
     val ascending get() = value > 0
-    val tag get() = if (abs(value) <= 3) {
+    val tag get() = if (abs(value) !in 4..5) {
         0
     } else if (ascending) {
         value - 3
@@ -176,6 +199,7 @@ internal fun rememberFolderOrder(
     skip: Set<String> = emptySet(),
     preview: Int? = null,
     libraryDate: Boolean? = null,
+    server: Boolean = false,
 ): FolderOrder {
     val revision by BrowseSortPersist.revision.collectAsState()
     val saved by Settings.persistBrowseSorts.collectAsState()
@@ -184,13 +208,16 @@ internal fun rememberFolderOrder(
     val tag by Settings.musicTagSort.collectAsState()
     val setting by Settings.gallerySorting.collectAsState()
     val lock = remember(folder, revision, saved, skip) { BrowseSortPersist.effective(folder, skip) }
+    val serverSort by Settings.serverFolderSort.collectAsState()
     val base = (BrowseSortMode.fromPref(mode).prefValue + 1) * if (ascending) 1 else -1
     return FolderOrder(
         when {
             preview != null -> preview
+            server && lock != null && abs(lock) in listOf(1, 2, 3, 6) -> lock
+            server && abs(serverSort) in listOf(1, 2, 3, 6) -> serverSort
             gallery && libraryDate != null && lock == null -> if (libraryDate) -2 else 1
             gallery -> galleryOrder(lock, setting, base)
-            lock != null && (music || abs(lock) <= 3) -> lock
+            lock != null && (abs(lock) <= 3 || music && abs(lock) in 4..5) -> lock
             music && abs(tag) in 1..2 -> if (tag > 0) tag + 3 else tag - 3
             else -> base
         },
@@ -301,6 +328,9 @@ internal fun BrowseViewModeMenu(
     hideContentModes: Boolean = false,
     plexKinds: Set<PlexKind>? = null,
     plexRoot: Boolean = false,
+    serverSort: Boolean = false,
+    musicView: ServerMusicView? = null,
+    onMusicView: (ServerMusicView) -> Unit = {},
     plexFilter: PlexKind? = null,
     onPlexFilter: (PlexKind?) -> Unit = {},
     /**
@@ -333,10 +363,11 @@ internal fun BrowseViewModeMenu(
     val sortFolder = virtualGalleriesFolder
     fun dismissMenu() {
         filterPreview.sort?.let { order ->
-            if (sortFolder != null && (ephemeralUseList != null || BrowseSortPersist.resolve(sortFolder, skipAncestorKeys)?.ownedHere == true)) {
-                BrowseSortPersist.set(sortFolder, order)
-            } else {
-                BrowseSortPersist.tap(sortFolder, order, skipAncestorKeys)
+            val lock = sortFolder?.let { BrowseSortPersist.resolve(it, skipAncestorKeys) }
+            when {
+                sortFolder != null && (ephemeralUseList != null || lock?.ownedHere == true) -> BrowseSortPersist.set(sortFolder, order)
+                serverSort && lock == null -> Settings.serverFolderSort.value = order
+                else -> BrowseSortPersist.tap(sortFolder, order, skipAncestorKeys)
             }
         }
         filterPreview.sort = null
@@ -370,8 +401,9 @@ internal fun BrowseViewModeMenu(
     var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
-    var browseRecentOpen by Settings.browseRecentOpen.asMutableState()
-    var browseRecentExpanded by Settings.browseRecentExpanded.asMutableState()
+    val server = plexKinds != null
+    val lastOpened = rememberLastOpened(server)
+    val globalMode = lastOpenedPreference(server)
     val historyHideFolders by Settings.historyHideFolders.collectAsState()
     val historyHideMode = remember(historyFolder, historyHideFolders) {
         historyFolder?.let { HistoryHidePersist.effective(it) } ?: HistoryHideMode.Off
@@ -415,7 +447,19 @@ internal fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
-            if (!hideContentModes && plexKinds != null) {
+            if (!hideContentModes && musicView != null) {
+                for (view in ServerMusicView.entries) {
+                    ContentModeItem(
+                        label = stringResource(view.label),
+                        mark = if (musicView == view) ModeMark.Tick else ModeMark.None,
+                        onClick = {
+                            if (view != musicView) onMusicView(view)
+                            dismissMenu()
+                        },
+                    )
+                }
+                HorizontalDivider()
+            } else if (!hideContentModes && plexKinds != null) {
                 @Composable
                 fun PlexItem(kind: PlexKind?, label: Int) {
                     val episodeView = kind == PlexKind.Episode && plexKinds.any { it == PlexKind.Show || it == PlexKind.Season }
@@ -507,7 +551,7 @@ internal fun BrowseViewModeMenu(
             LayoutItem(0, R.string.browse_layout_list)
             LayoutItem(1, R.string.browse_layout_grid)
             if (plexKinds != null) {
-                if (!plexRoot) {
+                if (!plexRoot && musicView == null) {
                     var movieCover by Settings.plexMovieCover.asMutableState()
                     ContentModeItem(
                         label = stringResource(R.string.plex_movie_cover),
@@ -528,16 +572,12 @@ internal fun BrowseViewModeMenu(
                     onLongClick = { BrowseSquareGridPersist.toggleGlobal() },
                 )
             }
+            val directions by Settings.browseSortDirections.collectAsState()
+
             @Composable
             fun sortItem(label: Int, field: Int) {
                 val selected = abs(sortOrder.value) == field
-                val order = if (selected) {
-                    sortOrder.value
-                } else if (field == 2) {
-                    -field
-                } else {
-                    field
-                }
+                val order = if (selected) sortOrder.value else preferredFolderSort(field, directions)
                 val mark = when {
                     !selected -> ModeMark.None
                     sortMatch?.showLock == true && sortMatch.saved == order -> ModeMark.Lock
@@ -546,7 +586,11 @@ internal fun BrowseViewModeMenu(
                 ContentModeItem(
                     stringResource(label),
                     mark,
-                    onClick = { filterPreview.sort = if (selected) -order else order },
+                    onClick = {
+                        val next = if (selected) -order else order
+                        Settings.browseSortDirections.value = updatedSortDirections(updatedSortDirections(directions, sortOrder.value), next)
+                        filterPreview.sort = next
+                    },
                     onToggleLock = sortFolder?.let { id ->
                         {
                             BrowseSortPersist.longPress(id, order, skipAncestorKeys)
@@ -562,22 +606,14 @@ internal fun BrowseViewModeMenu(
                 sortItem(com.hippo.ehviewer.R.string.music_sort_year, 5)
             }
             sortItem(R.string.library_sort_date, 2)
+            if (serverSort) sortItem(R.string.plex_sort_added, 6)
             sortItem(R.string.key_size, 3)
-            // Tap shows or hides Recent and does not change the lock.
-            // Long-press sets the default for a newly opened folder: lock = full list, tick = preview rows.
-            LockableMenuItem(
-                label = stringResource(R.string.library_sort_last_open),
-                checked = browseRecentOpen,
-                locked = browseRecentExpanded,
-                onClick = { browseRecentOpen = !browseRecentOpen },
-                onToggleLock = {
-                    if (!browseRecentOpen || !browseRecentExpanded) {
-                        browseRecentOpen = true
-                        browseRecentExpanded = true
-                    } else {
-                        browseRecentExpanded = false
-                    }
-                },
+            ChoiceSubmenu(
+                title = stringResource(R.string.library_sort_last_open),
+                selected = lastOpened,
+                choices = LastOpenedMode.entries,
+                label = { stringResource(it.label) },
+                onSelect = { globalMode.value = it.value },
             )
             // Tap: hide this folder's tree from the History screen, still record it.
             // Long-press: lock, do not record. Long-press again returns to hide-but-record.
@@ -712,6 +748,7 @@ private fun ContentModeItem(
     onToggleLock: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = onToggleLock,
     ascending: Boolean? = null,
+    checked: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     // Do not use DropdownMenuItem — its clickable consumes the press and
@@ -739,6 +776,7 @@ private fun ContentModeItem(
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge,
         )
+        if (checked) MenuMarkSlot(ModeMark.Tick)
         if (ascending != null) {
             Icon(if (ascending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, null, Modifier.size(18.dp))
         }
@@ -788,3 +826,10 @@ private fun MenuMarkSlot(mark: ModeMark) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
     }
 }
+
+internal val ServerMusicView.label: Int
+    get() = when (this) {
+        ServerMusicView.Artists -> com.hippo.ehviewer.R.string.music_artists
+        ServerMusicView.Albums -> com.hippo.ehviewer.R.string.music_view_albums
+        ServerMusicView.Tracks -> com.hippo.ehviewer.R.string.music_view_tracks
+    }
