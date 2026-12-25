@@ -62,7 +62,7 @@ class PlexCatalogTest {
     }
 
     @Test
-    fun emptyContinueHubUsesResumableOnDeckRowsForBrowseAndHistory() = runBlocking {
+    fun resumableOnDeckRowsTakePriorityForBrowseAndHistory() = runBlocking {
         val catalogUrl = "https://server.example/proxy".toHttpUrl()
         val requests = mutableListOf<String>()
         val catalog = OpdsCatalog { _, _, url ->
@@ -93,12 +93,15 @@ class PlexCatalogTest {
         assertEquals(row.fileName, history.fileName)
         assertEquals(12345L, history.plexMetadata?.viewOffsetMs)
         assertEquals(1750000000000L, history.plexMetadata?.lastViewedAtMs)
-        assertEquals(List(2) { listOf("/hubs/continueWatching", "/library/onDeck") }.flatten(), requests)
+        assertEquals(listOf("/library/onDeck", "/library/onDeck"), requests)
     }
 
     @Test
-    fun populatedContinueHubTakesPriorityOverOnDeck() = runBlocking {
+    fun populatedContinueHubIsUsedWhenOnDeckFails() = runBlocking {
+        val requests = mutableListOf<String>()
         val items = fetchPlexContinueWatching(plexContinueWatchingUrl) { request ->
+            requests += request.encodedPath
+            if (request.encodedPath == "/library/onDeck") throw IOException("Unavailable")
             assertEquals("/hubs/continueWatching", request.encodedPath)
             request to """
                 <MediaContainer><Hub key="/hubs/continueWatching/items" hubIdentifier="other">
@@ -107,6 +110,22 @@ class PlexCatalogTest {
             """.trimIndent().encodeToByteArray()
         }
         assertEquals(1L, items.values.single().plexRatingKey)
+        assertEquals(listOf("/library/onDeck", "/hubs/continueWatching"), requests)
+    }
+
+    @Test
+    fun historyMetadataFillsMissingLibrariesWithoutLosingResumePosition() = runBlocking {
+        val items = parsePlex(
+            plexContinueWatchingUrl,
+            """<MediaContainer><Video ratingKey="4" type="movie" title="Resume" viewOffset="12345">
+                <Media><Part key="/library/parts/40/movie.mkv"/></Media></Video></MediaContainer>""".encodeToByteArray(),
+        )
+        val row = fillPlexHistoryLibraryIds(items) { url ->
+            assertEquals("/library/metadata/4", url.encodedPath)
+            """<MediaContainer><Video ratingKey="4" librarySectionID="9"/></MediaContainer>""".encodeToByteArray()
+        }.values.single()
+        assertEquals("9", row.plexMetadata?.libraryId)
+        assertEquals(12345L, row.plexMetadata?.viewOffsetMs)
     }
 
     @Test

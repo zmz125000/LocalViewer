@@ -463,8 +463,31 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun discoverPlaylistSiblings(current: InternalVideoSource?) {
         playlistDiscovery?.cancel()
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
-        if (!session.discoverSiblings || current == null) return
+        if ((!session.discoverSiblings && !session.discoverServerSeason) || current == null) return
         playlistDiscovery = playbackReads.launch {
+            val serverEpisodes = if (session.discoverServerSeason && current is InternalVideoSource.WebDav) {
+                try {
+                    OpenFileExternally.loadServerEpisodeSiblings(current)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w("VideoPlayer", "Unable to list season episodes", error)
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+            if (playlistSessionId != session.id) return@launch
+            if (serverEpisodes.isNotEmpty() && current is InternalVideoSource.WebDav) {
+                val result = InternalVideoPlaylistRegistry.completeServerSeason(session, current, serverEpisodes)
+                if (result != null) {
+                    playlistIndex = result.initialIndex
+                    updatePlaylistButtons()
+                    player?.takeIf { it.playWhenReady && it.playbackState == Player.STATE_ENDED }?.let(::onVideoEnded)
+                    return@launch
+                }
+            }
+            if (!session.discoverSiblings) return@launch
             val siblings = try {
                 OpenFileExternally.loadInternalVideoSiblings(current)
             } catch (e: CancellationException) {

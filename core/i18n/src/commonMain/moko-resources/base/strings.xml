@@ -1543,7 +1543,7 @@
     <string name="plex_servers">Find servers</string>
     <string name="plex_link_failed">Could not link Plex. Check the code, PIN and server access, then try again.</string>
     <string name="plex_movies">Movies</string>
-    <string name="plex_shows">TV series</string>
+    <string name="plex_shows">TV Series</string>
     <string name="plex_seasons">Seasons</string>
     <string name="plex_episodes">Episodes</string>
     <string name="plex_categories">Categories</string>

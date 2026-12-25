@@ -259,6 +259,7 @@ import com.hippo.ehviewer.webdav.allowMediaSync
 import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isVideoServer
+import com.hippo.ehviewer.webdav.refreshColdServerHistory
 import com.hippo.ehviewer.webdav.refreshServerHistory
 import com.hippo.ehviewer.webdav.remoteCatalog
 import com.hippo.ehviewer.webdav.videoLibraries
@@ -638,7 +639,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         src,
                         WebDavPasswordStore.get(sourceId),
                         dir,
-                        complete = request != completedEpisodeRefresh || WebDavGateway.episodeLibraryNeedsFullRefresh(src, dir),
+                        complete = request != completedEpisodeRefresh,
                         cached = cached,
                     )
                 }
@@ -1145,26 +1146,31 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         // races and could leave a superseded load stuck spinning forever.
         try {
             // Process-scoped list job inside gateway; effect cancel only drops this await.
-            val result = WebDavGateway.listDirectory(
-                src,
-                password,
-                loadDir,
-                useCache = !force && !configChanged && !showLibraryCategories,
-                onCached = { cached ->
-                    if (activeListingRequest === request) {
-                        entries = cached
-                        listedDir = loadDir
-                        listingSessionCurrent =
-                            BrowseSession.isWebDavListingSessionCurrent(sourceId, loadDir)
-                        error = null
-                        loading = false
-                        refreshing = true
-                    }
-                },
-                onRefreshDone = {
-                    if (activeListingRequest === request && listedDir == loadDir) refreshing = false
-                },
-            )
+            val result = if (videoLibrary == MediaLibrary.TV && !force && !configChanged && !mutationRefresh && !showLibraryCategories) {
+                val cached = BrowseSession.getWebDavListing(sourceId, loadDir)
+                WebDavGateway.refreshColdLibrarySeries(src, password, loadDir, cached)
+            } else {
+                WebDavGateway.listDirectory(
+                    src,
+                    password,
+                    loadDir,
+                    useCache = !force && !configChanged && !showLibraryCategories,
+                    onCached = { cached ->
+                        if (activeListingRequest === request) {
+                            entries = cached
+                            listedDir = loadDir
+                            listingSessionCurrent =
+                                BrowseSession.isWebDavListingSessionCurrent(sourceId, loadDir)
+                            error = null
+                            loading = false
+                            refreshing = true
+                        }
+                    },
+                    onRefreshDone = {
+                        if (activeListingRequest === request && listedDir == loadDir) refreshing = false
+                    },
+                )
+            }
             // A navigation event can invalidate callbacks before Compose cancels this effect.
             if (activeListingRequest !== request) return@LaunchedEffect
             entries = result
@@ -1229,6 +1235,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         Settings.saveHistory.collectAsState().value,
         Settings.saveVideoHistory.collectAsState().value,
     )
+    LaunchedEffect(sourceConnectionKey, videoLibrary, syncWatching) {
+        val src = source ?: return@LaunchedEffect
+        if (videoLibrary != MediaLibrary.TV || !syncWatching || !ensureLocalNetworkPermission()) return@LaunchedEffect
+        try {
+            withIOContext { refreshColdServerHistory(src, WebDavPasswordStore.get(sourceId)) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logcat(error)
+        }
+    }
     val rootFeeds = remember(sourceConnectionKey, folderId, listedDir, visibleEntries, showHiddenFiles, syncWatching) {
         if (source?.isVideoServer == true && plexRoot && listedDir == "") {
             (if (syncWatching) listOf(null) else emptyList()) + visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>()
@@ -1236,6 +1253,31 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 .map { it.relativeName }
         } else {
             emptyList()
+        }
+    }
+    val rootTvLibraries = remember(rootFeeds, visibleEntries) {
+        visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>()
+            .filter { it.library == MediaLibrary.TV && it.relativeName in rootFeeds }
+            .map { it.relativeName }
+    }
+    LaunchedEffect(sourceConnectionKey, rootTvLibraries) {
+        val src = source ?: return@LaunchedEffect
+        if (rootTvLibraries.isEmpty() || !ensureLocalNetworkPermission()) return@LaunchedEffect
+        withIOContext {
+            val config = WebDavGateway.sourceConfigKey(src)
+            val password = WebDavPasswordStore.get(src.id)
+            for (library in rootTvLibraries) {
+                val cached = BrowseSession.getWebDavListing(src.id, library)
+                    ?: NetworkFolderIndexCache.loadWebDav(src.id, config, library)
+                    ?: continue
+                try {
+                    WebDavGateway.refreshColdLibrarySeries(src, password, library, cached)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    logcat(error)
+                }
+            }
         }
     }
     var rootRows by remember(sourceConnectionKey, rootFeeds) {
@@ -2114,6 +2156,20 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             recordCurrentBrowseFolderHistory(src.id, actualName)
             LocalHistory.recordWebDavFile(src.id, remote, title = actualName)
         }
+        val candidates = when {
+            showLibraryEpisodes -> libraryVideoQueue
+            showingPlexEpisodes -> visibleEntries.filter { showHiddenFiles || !it.isHidden }
+            else -> entries
+        }.filterIsInstance<BrowseEntryRemote.VideoFile>()
+        val opening = candidates.firstOrNull { it.fileName == fileName }
+            ?: watchingRows.firstOrNull { it.fileName == fileName }
+            ?: addedRows.firstOrNull { it.fileName == fileName }
+        val queue = if (opening?.plexKind == PlexKind.Episode) {
+            val season = fileName.substringBeforeLast('/', "")
+            candidates.filter { it.plexKind == PlexKind.Episode && it.fileName.substringBeforeLast('/', "") == season }
+        } else {
+            candidates
+        }
         launchIO {
             try {
                 OpenFileExternally.playWebDav(
@@ -2122,15 +2178,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     remoteRelativeFile = remote,
                     displayName = actualName,
                     mimeType = mimeTypeForFileName(actualName),
-                    playlistRemoteFiles = (
-                        when {
-                            showLibraryEpisodes -> libraryVideoQueue
-                            showingPlexEpisodes -> visibleEntries.filter { showHiddenFiles || !it.isHidden }
-                            else -> entries
-                        }
-                        )
-                        .filterIsInstance<BrowseEntryRemote.VideoFile>()
-                        .map { WebDavGateway.joinRelative(relativeDir, it.fileName) },
+                    playlistRemoteFiles = queue.map { WebDavGateway.joinRelative(relativeDir, it.fileName) },
                 )
             } catch (e: Throwable) {
                 if (e.isZipMemberTooLarge()) return@launchIO

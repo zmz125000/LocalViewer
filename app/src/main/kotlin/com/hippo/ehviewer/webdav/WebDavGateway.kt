@@ -5,12 +5,16 @@ import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.BrowseFolderId
+import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
+import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.BrowseMutationRefresh
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.FolderGalleryIndex
 import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.RemoteDirectorySlimPlan
 import com.hippo.ehviewer.library.SMB_PROMOTE_MAX_LEAVES
@@ -34,6 +38,7 @@ import com.hippo.ehviewer.library.isUntrustedSlimLiveFileListing
 import com.hippo.ehviewer.library.isUntrustedSlimLiveListing
 import com.hippo.ehviewer.library.isZipArchiveFileName
 import com.hippo.ehviewer.library.mergeRemoteDirectorySlimRefresh
+import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.peekIndicatesHiddenDir
 import com.hippo.ehviewer.library.planRemoteDirectorySlimRefresh
 import com.hippo.ehviewer.library.preferCompleteFolderGalleries
@@ -56,7 +61,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -105,10 +112,6 @@ object WebDavGateway {
 
     private fun episodeCachePath(library: String) = "$library/@episodes"
 
-    private val loadedEpisodeLibraries = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
-
-    internal fun episodeLibraryNeedsFullRefresh(source: WebDavSourceEntity, library: String): Boolean = (sourceConfigKey(source) to serverLibraryIndexPath(library)) !in loadedEpisodeLibraries
-
     internal fun cachedLibraryEpisodes(sourceId: Long, library: String): List<BrowseEntryRemote.VideoFile>? = BrowseSession.getWebDavListing(sourceId, serverLibraryIndexPath(episodeCachePath(library)))?.filterIsInstance<BrowseEntryRemote.VideoFile>()
 
     internal suspend fun loadCachedLibraryEpisodes(source: WebDavSourceEntity, library: String): List<BrowseEntryRemote.VideoFile>? = cachedLibraryEpisodes(source.id, library) ?: NetworkFolderIndexCache.loadWebDav(source.id, sourceConfigKey(source), episodeCachePath(library))
@@ -134,8 +137,64 @@ object WebDavGateway {
             NetworkFolderIndexCache.saveServerListing(source.id, sourceConfigKey(source), path, rows)
             BrowseSession.putWebDavListing(source.id, serverLibraryIndexPath(path), rows, sessionCurrent = true)
         }
-        if (full) loadedEpisodeLibraries += sourceConfigKey(source) to serverLibraryIndexPath(library)
         return rows
+    }
+
+    internal suspend fun seasonEpisodePaths(source: WebDavSourceEntity, password: String, episode: String): List<String> {
+        val selected = serverHistoryKey(episode)
+        suspend fun cached(dir: String) = BrowseSession.getWebDavListing(source.id, dir)
+            ?: NetworkFolderIndexCache.loadWebDav(source.id, sourceConfigKey(source), dir)
+        fun playlist(dir: String, rows: List<BrowseEntryRemote>?): List<String> {
+            val episodes = rows.orEmpty().filterIsInstance<BrowseEntryRemote.VideoFile>().filter { it.plexKind == PlexKind.Episode }
+            if (episodes.none { serverHistoryKey(it.fileName) == selected }) return emptyList()
+            val folder = BrowseFolderId.webDav(source.id, dir)
+            val showHidden = BrowseHiddenFilesPersist.effective(folder)
+            val hidden = Settings.browseManualHiddenItems.value
+            return episodes.filter {
+                showHidden || serverHistoryKey(it.fileName) == selected ||
+                    (!it.isHidden && !BrowseManualHidePersist.isHiddenUnderFolder(folder, it.fileName, hidden))
+            }.sortedWith { a, b -> naturalCompare(a.name, b.name) }
+                .map { joinRelative(dir, it.fileName) }
+        }
+
+        val parent = episode.substringBeforeLast('/', "")
+        if (parent.isNotEmpty()) {
+            playlist(parent, cached(parent)).takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        val season = remoteCatalog.seasonPathForEpisode(source, password, episode) ?: return emptyList()
+        if (season != parent) {
+            playlist(season, cached(season)).takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        return playlist(season, listDirectory(source, password, season))
+    }
+
+    private val refreshedSeriesLibraries = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
+    private val seriesRefreshLocks = Array(16) { Mutex() }
+
+    internal suspend fun refreshColdLibrarySeries(
+        source: WebDavSourceEntity,
+        password: String,
+        library: String,
+        cached: List<BrowseEntryRemote>?,
+    ): List<BrowseEntryRemote> {
+        val config = sourceConfigKey(source)
+        val key = config to serverLibraryIndexPath(library)
+        return seriesRefreshLocks[key.hashCode() and 15].withLock {
+            val current = BrowseSession.getWebDavListing(source.id, library) ?: cached
+            if (current != null && key in refreshedSeriesLibraries) return@withLock current
+            if (current == null) {
+                return@withLock listDirectory(source, password, library).also { refreshedSeriesLibraries.add(key) }
+            }
+            val updates = remoteCatalog.recentLibrarySeries(source, password, library).filterIsInstance<BrowseEntryRemote.Directory>()
+                .associateByTo(linkedMapOf()) { serverHistoryKey(it.relativeName) }
+            val rows = current.map { row ->
+                if (row is BrowseEntryRemote.Directory) updates.remove(serverHistoryKey(row.relativeName)) ?: row else row
+            } + updates.values
+            if (rows != current) NetworkFolderIndexCache.saveServerListing(source.id, config, library, rows)
+            BrowseSession.putWebDavListing(source.id, library, rows, sessionCurrent = true)
+            refreshedSeriesLibraries.add(key)
+            rows
+        }
     }
 
     suspend fun listDirectory(

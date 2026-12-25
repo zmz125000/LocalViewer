@@ -589,6 +589,17 @@ internal class OpdsCatalog(
         }
     }
 
+    internal suspend fun recentLibrarySeries(source: WebDavSourceEntity, password: String, dir: String): List<BrowseEntryRemote> {
+        val library = item(source, password, dir)
+        require(library.library == MediaLibrary.TV)
+        val query = if (source.isFin) {
+            library.url.newBuilder().setQueryParameter("SortBy", "DateCreated").setQueryParameter("SortOrder", "Descending")
+        } else {
+            library.url.newBuilder().setQueryParameter("type", "2").setQueryParameter("sort", "addedAt:desc")
+        }
+        return fetch(source, password, query.build()).values.filter { it.plexKind == PlexKind.Show }.map { it.entry() }
+    }
+
     suspend fun libraryEpisodes(
         source: WebDavSourceEntity,
         password: String,
@@ -621,6 +632,28 @@ internal class OpdsCatalog(
             val entry = item.entry() as? BrowseEntryRemote.VideoFile ?: return@mapNotNull null
             entry.copy(fileName = (videoParentSegments(entry) + entry.fileName).joinToString("/"))
         }
+    }
+
+    internal suspend fun seasonPathForEpisode(source: WebDavSourceEntity, password: String, path: String): String? {
+        val episode = item(source, password, path)
+        if (episode.plexKind != PlexKind.Episode) return null
+        val entry = episode.entry() as? BrowseEntryRemote.VideoFile ?: return null
+        val parents = videoParentSegments(entry)
+        val seasonId = entry.caption?.relations?.seasonId.orEmpty()
+        val existingParent = path.substringBeforeLast('/', "")
+        if (seasonId.isNotEmpty() && ServerLocation.parse(existingParent)?.id == seasonId) return existingParent
+        val season = ServerLocation.create(episode.location?.service.orEmpty(), seasonId) ?: return null
+        val namedSeason = season.segment(entry.caption?.relations?.seasonName.orEmpty().replace('/', ' ').replace('\\', ' ').filterNot(Char::isISOControl))
+        val libraryId = entry.plexMetadata?.libraryId
+        val root = if (source.isPlex && !libraryId.isNullOrEmpty()) {
+            val ref = ServerLocation.create("pl", libraryId)
+            ref?.let { library ->
+                feed(source, password, "").values.firstOrNull { it.location?.identity == library.identity }?.address
+            }
+        } else {
+            null
+        }
+        return (listOfNotNull(root) + parents.ifEmpty { listOf(namedSeason) }).joinToString("/")
     }
 
     private fun videoParentSegments(entry: BrowseEntryRemote.VideoFile): List<String> {

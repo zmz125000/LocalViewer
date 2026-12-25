@@ -25,6 +25,19 @@ internal val mediaSyncEnabled get() = allowMediaSync(Settings.syncMediaHistory.v
 
 internal val musicSyncEnabled get() = allowMediaSync(Settings.syncMusicHistory.value, Settings.saveHistory.value, Settings.saveFileHistory.value)
 
+private val syncedHistorySources = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+internal suspend fun refreshColdServerHistory(source: WebDavSourceEntity, password: String) {
+    val key = WebDavGateway.sourceConfigKey(source)
+    if (!mediaSyncEnabled || !syncedHistorySources.add(key)) return
+    try {
+        refreshServerHistory(source, password, automatic = true)
+    } catch (error: Exception) {
+        syncedHistorySources.remove(key)
+        throw error
+    }
+}
+
 internal suspend fun refreshServerHistory(
     source: WebDavSourceEntity,
     password: String,
@@ -35,6 +48,7 @@ internal suspend fun refreshServerHistory(
     if (WebDavGateway.sourceConfigKey(current) != WebDavGateway.sourceConfigKey(source)) return emptyList()
     if (Settings.saveHistory.value && Settings.saveVideoHistory.value && (!automatic || mediaSyncEnabled)) {
         EhDB.importServerHistory(source.id, rows)
+        syncedHistorySources.add(WebDavGateway.sourceConfigKey(source))
     }
     return rows
 }
