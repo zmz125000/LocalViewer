@@ -21,7 +21,7 @@ import okhttp3.Request
 internal class PlexUser(val id: Long, val name: String, val locked: Boolean)
 internal class PlexAddress(val url: HttpUrl, val local: Boolean)
 internal class PlexServer(val id: String, val name: String, val token: String, val addresses: List<PlexAddress>, val discovered: Boolean = false)
-internal class PlexProfile(val name: String, val token: String, val servers: List<PlexServer>)
+internal class PlexProfile(val userId: Long, val name: String, val token: String, val servers: List<PlexServer>)
 
 internal fun plexLink(context: Context): PlexLink {
     val prefs = context.getSharedPreferences("plex_link", Context.MODE_PRIVATE)
@@ -66,7 +66,7 @@ internal class PlexLink(val clientId: String) {
         val switched = catalogXml(request("api/home/users/${user.id}/switch", token, form.build(), xml = true))
         val access = switched.getAttribute("authenticationToken")
         require(access.isNotBlank())
-        return PlexProfile(user.name, access, servers(access))
+        return PlexProfile(user.id, user.name, access, servers(access))
     }
 
     suspend fun servers(token: String) = coroutineScope {

@@ -528,7 +528,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                         )
                     } else {
                         val existing = WebDavRepository.load(saved.id)
-                        WebDavRepository.update(
+                        val addedAsNew = WebDavRepository.update(
                             WebDavSourceEntity(
                                 id = saved.id,
                                 displayName = saved.resolvedDisplayName(),
@@ -542,6 +542,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                             ),
                             password = password,
                         )
+                        if (addedAsNew) snackbar(string(R.string.media_server_saved_as_new))
                     }
                 }
                 webDavEditor = null

@@ -969,7 +969,7 @@ private fun ExplorerWindowList(
                 items(windows, key = { "w-${it.id}" }) { window ->
                     val source = windowSourceName(window, roots, smb, webDav)
                     val pathKey = SavedExplorerPaths.encode(window.kind, window.sourceId, window.relativePath)
-                    val savedAlready = pathKey in savedKeys
+                    val savedAlready = SavedExplorerPaths.isSaved(window.kind, window.sourceId, window.relativePath, savedKeys)
                     ExplorerPathRow(
                         title = windowRowTitle(window, source),
                         subtitle = windowSubtitle(source, window.relativePath),

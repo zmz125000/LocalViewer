@@ -43,18 +43,25 @@ object WebDavRepository {
         id
     }
 
-    suspend fun update(source: WebDavSourceEntity, password: String?) = withIOContext {
+    /** Returns true when a different media server or account was added as a separate source. */
+    suspend fun update(source: WebDavSourceEntity, password: String?): Boolean = withIOContext {
         val normalized = source.copy(
             baseUrl = WebDavClient.normalizeBaseUrl(source.baseUrl),
             pathPrefix = source.pathPrefix.trim().trim('/'),
         )
-        WebDavClient.invalidateConnection(source)
+        val previous = load(source.id) ?: return@withIOContext false
+        if (changedVideoServerBinding(previous, normalized)) {
+            add(normalized.displayName, normalized.baseUrl, normalized.pathPrefix, normalized.username, requireNotNull(password))
+            return@withIOContext true
+        }
+        WebDavClient.invalidateConnection(previous)
         dao.update(normalized)
         if (password != null) {
             WebDavPasswordStore.set(source.id, password)
         }
         BrowseSession.invalidateWebDavListing(source.id)
         BrowseSession.clearWebDavSegments(source.id)
+        false
     }
 
     suspend fun delete(source: WebDavSourceEntity) = withIOContext {
@@ -81,4 +88,12 @@ object WebDavRepository {
         val src = load(id) ?: return@withIOContext
         dao.update(src.copy(lastError = message.take(500)))
     }
+}
+
+internal fun changedVideoServerBinding(previous: WebDavSourceEntity, next: WebDavSourceEntity): Boolean {
+    if (!previous.isVideoServer && !next.isVideoServer) return false
+    if (previous.isPlex && next.isPlex) {
+        return previous.baseUrl.linkedPlexId() != next.baseUrl.linkedPlexId() || previous.pathPrefix != next.pathPrefix
+    }
+    return previous.baseUrl != next.baseUrl || previous.pathPrefix != next.pathPrefix
 }

@@ -280,13 +280,18 @@ private fun PlexEditDialog(
     fun current() = state.copy(
         displayName = displayName.ifBlank { selected?.second?.name.orEmpty() },
         baseUrl = selected?.second?.id?.let(::linkedPlexUrl) ?: state.baseUrl,
-        pathPrefix = "",
+        // Media server sources store the linked account ID in pathPrefix.
+        pathPrefix = selected?.first?.userId?.toString() ?: state.pathPrefix,
         username = linkedUser,
         password = selected?.first?.token ?: state.password,
     )
 
+    val saveAsNew = state.id != 0L && selected?.let { (profile, server) ->
+        server.id != state.baseUrl.linkedPlexId() || profile.userId.toString() != state.pathPrefix
+    } == true
     RemoteSourceForm(
         title = stringResource(if (state.id == 0L) R.string.plex_add else R.string.plex_edit),
+        saveAsNew = saveAsNew,
         enabled = canSave,
         onDismiss = onDismiss,
         onSave = {
@@ -325,6 +330,7 @@ private fun RemoteSourceForm(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     onTest: (SnackbarHostState) -> Unit,
+    saveAsNew: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -334,7 +340,7 @@ private fun RemoteSourceForm(
         snackbarHostState = snackbarHostState,
         confirmButton = {
             TextButton(onClick = onSave, enabled = enabled) {
-                Text(stringResource(R.string.network_save))
+                Text(stringResource(if (saveAsNew) R.string.media_server_save_as_new else R.string.network_save))
             }
         },
         dismissButton = {
@@ -497,7 +503,9 @@ private fun FinEditDialog(
             }
         }
     }
-    RemoteSourceForm(server.name, !busy && base != null && user.isNotBlank(), onDismiss, { submit(null) }, ::submit) {
+    val saveAsNew = state.id != 0L && server != MediaServer.Navidrome &&
+        (base?.let { it.toString() + server.marker } != state.baseUrl || !user.trim().equals(state.username, ignoreCase = true))
+    RemoteSourceForm(server.name, !busy && base != null && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 name,

@@ -824,7 +824,7 @@ object OpenFileExternally {
                         val label = "${displayName.substringBeforeLast('.')}.$language ${title.ifBlank { "Subtitle" }} (${index + 1}).${subtitle.extension}"
                         subtitleTokens += registerWebDavStreamdoc(
                             source.sourceId,
-                            "${source.remotePath}/$PLEX_SUBTITLE_PREFIX$index",
+                            "${source.remotePath}/$PLEX_SUBTITLE_PREFIX${subtitle.selector(index)}",
                             label,
                             SidecarSubtitles.mimeTypeForSubtitle(label),
                             probeSize = false,

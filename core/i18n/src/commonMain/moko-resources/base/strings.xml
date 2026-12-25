@@ -317,6 +317,8 @@
     <string name="network_delete">Delete</string>
     <string name="network_browse">Browse</string>
     <string name="network_save">Save</string>
+    <string name="media_server_save_as_new">Save as new source</string>
+    <string name="media_server_saved_as_new">Saved as a new source. Existing history stays with the original source.</string>
     <string name="smb_archive_not_supported">Opening archives over SMB is not supported yet</string>
     <string name="archive_downloading">Downloading archive…</string>
     <string name="archive_download_failed">Archive download failed: %s</string>

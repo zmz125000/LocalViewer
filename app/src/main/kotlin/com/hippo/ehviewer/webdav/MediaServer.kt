@@ -312,7 +312,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             val index = stream.str("Index").toIntOrNull() ?: return@mapNotNull null
             val format = stream.str("Codec").lowercase().takeIf { it in listOf("srt", "ass", "ssa", "vtt") } ?: return@mapNotNull null
             if (!safeId.matches(mediaId)) return@mapNotNull null
-            PlexSubtitle(root.resolve("Videos/$id/$mediaId/Subtitles/$index/Stream.$format")!!, format, stream.str("Language"), stream.str("DisplayTitle"))
+            PlexSubtitle(root.resolve("Videos/$id/$mediaId/Subtitles/$index/Stream.$format")!!, format, stream.str("Language"), stream.str("DisplayTitle"), index.toLong())
         },
     )
 }

@@ -294,6 +294,8 @@
     <string name="network_delete">删除</string>
     <string name="network_browse">浏览</string>
     <string name="network_save">保存</string>
+    <string name="media_server_save_as_new">另存为新来源</string>
+    <string name="media_server_saved_as_new">已另存为新来源。现有历史记录仍属于原来源。</string>
     <string name="smb_archive_not_supported">暂不支持通过 SMB 打开压缩包</string>
     <string name="archive_downloading">正在下载压缩包…</string>
     <string name="archive_download_failed">压缩包下载失败：%s</string>

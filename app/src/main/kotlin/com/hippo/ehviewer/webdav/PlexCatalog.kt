@@ -52,7 +52,15 @@ private fun Element.plexMetadata(media: Element? = null, part: Element? = null):
     )
 }
 
-internal data class PlexSubtitle(val url: HttpUrl, val extension: String, val language: String, val title: String)
+internal data class PlexSubtitle(
+    val url: HttpUrl,
+    val extension: String,
+    val language: String,
+    val title: String,
+    val streamId: Long? = null,
+) {
+    fun selector(index: Int): String = streamId?.let { "id$it" } ?: index.toString()
+}
 
 internal const val PLEX_SUBTITLE_PREFIX = ".plex-subtitle-"
 
@@ -287,6 +295,9 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                     extension,
                     stream.getAttribute("languageTag").ifBlank { stream.getAttribute("languageCode") },
                     stream.getAttribute("title").ifBlank { stream.getAttribute("displayTitle") },
+                    stream.getAttribute("id").toLongOrNull()?.takeIf { it > 0 }
+                        ?: key.pathSegments.takeIf { it.size == 3 && it[0] == "library" && it[1] == "streams" }
+                            ?.last()?.substringBefore('.')?.toLongOrNull()?.takeIf { it > 0 },
                 )
             }
             items[name] = CatalogItem(
@@ -313,7 +324,14 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                     }
                 },
                 plexRatingKey = id,
-                location = ServerLocation.create("p", id?.toString(), index),
+                location = ServerLocation.create(
+                    "p",
+                    id?.toString(),
+                    index,
+                    partId = part.getAttribute("id").toLongOrNull()?.takeIf { it > 0 }
+                        ?: url.pathSegments.takeIf { it.size >= 3 && it[0] == "library" && it[1] == "parts" }
+                            ?.get(2)?.toLongOrNull()?.takeIf { it > 0 },
+                ),
                 plexPartIndex = index,
                 plexSubtitles = subtitles.takeIf { streams.isNotEmpty() },
                 poster = resolve(video.getAttribute("thumb")),

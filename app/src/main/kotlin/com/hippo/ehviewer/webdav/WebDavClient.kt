@@ -861,7 +861,7 @@ object WebDavClient {
 
     fun rootUrl(source: WebDavSourceEntity): Url {
         val base = normalizeBaseUrl(connectBaseUrl(source))
-        val prefix = source.pathPrefix.trim().trim('/')
+        val prefix = if (source.isPlex) "" else source.pathPrefix.trim().trim('/')
         return if (prefix.isEmpty()) {
             Url(base)
         } else {
