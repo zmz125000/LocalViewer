@@ -62,6 +62,7 @@ import com.hippo.ehviewer.alist.automaticAuthorization
 import com.hippo.ehviewer.alist.setupFields
 import com.hippo.ehviewer.alist.storageSetupGuideUrl
 import com.hippo.ehviewer.alist.supportsTokenPage
+import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -386,7 +387,9 @@ fun AlistStorageEditDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(R.string.alist_automatic_sign_in))
-                        Switch(checked = automaticSignIn, onCheckedChange = null, enabled = !saving)
+                        DarkSwitchTheme {
+                            Switch(checked = automaticSignIn, onCheckedChange = null, enabled = !saving)
+                        }
                     }
                     if (activeAuthorization != null) {
                         CloudDriveQrSignIn(activeAuthorization, authorized) { token ->
@@ -442,7 +445,9 @@ fun AlistStorageEditDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(R.string.settings_advanced))
-                        Switch(checked = showAdvanced, onCheckedChange = null, enabled = !saving)
+                        DarkSwitchTheme {
+                            Switch(checked = showAdvanced, onCheckedChange = null, enabled = !saving)
+                        }
                     }
                 }
 
@@ -521,10 +526,12 @@ private fun AlistDriverField(
                         )
                     }
                 }
-                Switch(
-                    checked = value.equals("true", ignoreCase = true),
-                    onCheckedChange = { onValueChange(it.toString()) },
-                )
+                DarkSwitchTheme {
+                    Switch(
+                        checked = value.equals("true", ignoreCase = true),
+                        onCheckedChange = { onValueChange(it.toString()) },
+                    )
+                }
             }
         }
         "select" -> {
