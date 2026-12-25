@@ -243,6 +243,7 @@ private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicV
 internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
 internal val videoLibraries = setOf(MediaLibrary.Movie, MediaLibrary.TV, MediaLibrary.Video)
+internal const val SERVER_HISTORY_LIMIT = 100
 internal const val LATEST_VIDEO_LIMIT = 30
 
 internal class OpdsCatalog(
@@ -471,6 +472,16 @@ internal class OpdsCatalog(
                 put(library, rows)
             }
         }
+    }
+
+    suspend fun historyVideos(source: WebDavSourceEntity, password: String): List<BrowseEntryRemote.VideoFile> {
+        require(source.isVideoServer)
+        val url = item(source, password, PLEX_CONTINUE_WATCHING).url
+        val request = if (source.isPlex) url.newBuilder().setQueryParameter("count", SERVER_HISTORY_LIMIT.toString()).build() else url
+        val items = fetch(source, password, request)
+        return rootVideoRows(PLEX_CONTINUE_WATCHING, items.values)
+            .distinctBy { ServerLocation.parse(it.fileName)?.identity ?: it.fileName }
+            .take(SERVER_HISTORY_LIMIT)
     }
 
     suspend fun rootVideos(source: WebDavSourceEntity, password: String, library: String?): List<BrowseEntryRemote.VideoFile> {

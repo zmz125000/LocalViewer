@@ -706,6 +706,7 @@ object Settings : DataStorePreferences(null) {
      * existing rows + device search history. Nested file/gallery prefs only apply when on.
      */
     val syncMusicHistory = boolPref("sync_music_history", false)
+    val fetchHistoryPosters = boolPref("fetch_history_posters", false)
     val syncMediaHistory = boolPref("sync_media_history", false)
     val saveHistory = boolPref("save_history", true)
 

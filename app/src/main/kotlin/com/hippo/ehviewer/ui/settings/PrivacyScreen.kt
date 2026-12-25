@@ -146,6 +146,10 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                         state = Settings.saveVideoHistory.asMutableState(),
                     )
                     SwitchPreference(
+                        title = stringResource(R.string.history_server_covers),
+                        state = Settings.fetchHistoryPosters.asMutableState(),
+                    )
+                    SwitchPreference(
                         title = stringResource(R.string.media_sync),
                         state = Settings.syncMediaHistory.asMutableState(),
                         enabled = Settings.saveVideoHistory.asMutableState().value,

@@ -159,7 +159,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
         val items = json["Items"]?.jsonArray ?: JsonArray(listOf(json))
         for (item in items) result.appendFin(source, item.jsonObject, url.queryParameter("ParentId"))
         start += items.size
-        if (latest || items.isEmpty() || start >= json.num("TotalRecordCount") || json["Items"] == null) break
+        if (latest || url.encodedPath.endsWith("/Items/Resume") && start >= SERVER_HISTORY_LIMIT || items.isEmpty() || start >= json.num("TotalRecordCount") || json["Items"] == null) break
         if (start >= 100_000) throw IOException("Media library too large")
     } while (true)
     return result
@@ -301,6 +301,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             releaseDate = item.str("PremiereDate").substringBefore('T').ifBlank { item.str("ProductionYear") },
             addedAtMs = date("DateCreated"),
             durationMs = item.num("RunTimeTicks") / 10000,
+            lastViewedAtMs = runCatching { Instant.parse((item["UserData"] as? JsonObject)?.str("LastPlayedDate")).toEpochMilli() }.getOrDefault(0L),
             viewOffsetMs = ((item["UserData"] as? JsonObject)?.num("PlaybackPositionTicks") ?: 0L) / 10000,
             resolution = video?.str("Height")?.takeIf { it.isNotEmpty() }?.plus("p").orEmpty(),
             videoCodec = video?.str("Codec").orEmpty().uppercase(),
