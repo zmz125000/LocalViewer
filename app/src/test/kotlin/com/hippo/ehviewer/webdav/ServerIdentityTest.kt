@@ -121,6 +121,18 @@ class ServerIdentityTest {
     }
 
     @Test
+    fun browseHistoryIdentifiesEachLibraryAcrossItsMusicViews() {
+        for (service in listOf("pl", "j", "e")) {
+            val one = ServerLocation(service, "3").segment("Music")
+            val two = ServerLocation(service, "4").segment("Music")
+            val base = stableGalleryId(3, "webdav-browse:$one")
+            assertEquals(base, stableGalleryId(3, "webdav-browse:$one/@albums"))
+            assertEquals(base, stableGalleryId(3, "webdav-browse:$one/@tracks"))
+            assertNotEquals(base, stableGalleryId(3, "webdav-browse:$two/@albums"))
+        }
+    }
+
+    @Test
     fun sourceIdentityChangesOnlyWhenServerOrAccountChanges() {
         val account = plex.copy(pathPrefix = "1", username = "User")
         assertFalse(changedVideoServerBinding(account, account.copy(username = "New name", displayName = "Upstairs")))

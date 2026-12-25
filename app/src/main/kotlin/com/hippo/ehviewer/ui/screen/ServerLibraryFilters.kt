@@ -1,20 +1,15 @@
 package com.hippo.ehviewer.ui.screen
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,9 +20,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.library.BrowseEntryRemote
-import soup.compose.material.motion.animation.materialSharedAxisXIn
-import soup.compose.material.motion.animation.materialSharedAxisXOut
-import soup.compose.material.motion.animation.rememberSlideDistance
 
 internal enum class ServerVideoFilter(val label: Int) {
     Series(R.string.plex_shows),
@@ -61,67 +53,22 @@ internal val BrowseEntryRemote.serverGenres: List<String>
     }
 
 @Composable
-internal fun ServerLibraryActions(
-    sort: ServerLibrarySort,
-    onSort: (ServerLibrarySort) -> Unit,
-    onRefresh: () -> Unit,
-) {
-    var sortOpen by remember { mutableStateOf(false) }
-    var overflowOpen by remember { mutableStateOf(false) }
+internal fun ServerLibrarySortButton(sort: ServerLibrarySort, onSort: (ServerLibrarySort) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { sortOpen = true }, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.sort_by))
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Default.SwapVert, stringResource(R.string.sort_by))
         }
-        DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             for (choice in ServerLibrarySort.entries) {
                 DropdownMenuItem(
                     text = { Text(stringResource(choice.label)) },
                     trailingIcon = if (choice == sort) ({ Icon(Icons.Default.Check, null) }) else null,
                     onClick = {
-                        sortOpen = false
+                        expanded = false
                         onSort(choice)
                     },
                 )
-            }
-        }
-    }
-    Box {
-        IconButton(onClick = { overflowOpen = true }, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Default.MoreVert, stringResource(R.string.browse_item_more))
-        }
-        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.refresh)) },
-                onClick = {
-                    overflowOpen = false
-                    onRefresh()
-                },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ServerBrowserRefreshBox(
-    musicTransition: MutableTransitionState<Boolean>?,
-    forward: Boolean,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
-    modifier: Modifier,
-    content: @Composable () -> Unit,
-) {
-    PullToRefreshBox(isRefreshing, onRefresh, modifier) {
-        if (musicTransition == null) {
-            content()
-        } else {
-            val distance = rememberSlideDistance()
-            AnimatedVisibility(
-                visibleState = musicTransition,
-                enter = materialSharedAxisXIn(forward, distance),
-                exit = materialSharedAxisXOut(forward, distance),
-            ) {
-                content()
             }
         }
     }

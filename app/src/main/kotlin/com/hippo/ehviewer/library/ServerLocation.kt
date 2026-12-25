@@ -45,6 +45,11 @@ internal fun String.serverDisplayPath(): String = if ("~lv1~" in this) split('/'
 
 internal fun serverHistoryKey(path: String): String = ServerLocation.parse(path)?.let { "server:${it.identity}" } ?: path
 
+internal fun serverLibraryViewParent(path: String): String? {
+    if (path.substringAfter('/', "") !in setOf("@albums", "@tracks")) return null
+    return path.substringBefore('/').takeIf { ServerLocation.parse(it)?.service in setOf("pl", "j", "e") }
+}
+
 internal fun serverFolderKey(path: String): String {
     val view = path.substringAfterLast('/')
     return if (view in setOf("@albums", "@tracks", "@latest") && '/' in path) {

@@ -54,12 +54,17 @@ private val apiClient by lazy {
         .callTimeout(15, TimeUnit.SECONDS).build()
 }
 
-internal fun finBase(input: String): HttpUrl {
+internal fun finBase(input: String, defaultHttpPort: Int? = null): HttpUrl {
     val address = input.trim()
     require(address.isNotBlank())
     val url = (if ("://" in address) address else "https://$address").toHttpUrl()
     require((url.isHttps || WebDavClient.isExplicitHttp(address)) && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
-    return url.newBuilder().encodedPath(url.encodedPath.trimEnd('/') + "/").build()
+    val authority = address.substringAfter("://").substringBefore('/')
+    val hasPort = ':' in authority.substringAfterLast(']')
+    return url.newBuilder().apply {
+        if (!url.isHttps && defaultHttpPort != null && !hasPort) port(defaultHttpPort)
+        encodedPath(url.encodedPath.trimEnd('/') + "/")
+    }.build()
 }
 
 internal val WebDavSourceEntity.finRoot get() = finBase(baseUrl.substringBefore('#'))

@@ -425,7 +425,7 @@ object LocalHistory {
         val title = if (parentRel.isEmpty()) {
             WebDavRepository.load(sourceId)?.displayName ?: "WebDAV"
         } else {
-            parentRel.substringAfterLast('/')
+            serverLibraryViewParent(parentRel)?.serverLabel() ?: parentRel.substringAfterLast('/')
         }
         recordWebDavBrowseFolder(sourceId = sourceId, relativePath = parentRel, title = title)
     }

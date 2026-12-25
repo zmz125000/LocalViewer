@@ -2,7 +2,8 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -44,6 +45,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -58,9 +60,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -261,7 +263,6 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -407,9 +408,18 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     var librarySort by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf(ServerLibrarySort.NameAscending) }
     var expandedGenre by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf<String?>(null) }
     var episodeSort by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf(ServerLibrarySort.ReleaseDescending) }
-    val musicTransition = remember(sourceId, segments.firstOrNull()) { MutableTransitionState(true) }
-    var pendingMusicView by remember(sourceId, segments.firstOrNull()) { mutableStateOf<ServerMusicView?>(null) }
-    var musicForward by remember { mutableStateOf(true) }
+    val musicFilterFade = remember(sourceId, segments.firstOrNull()) { Animatable(1f) }
+    var lastMusicView by remember(sourceId, segments.firstOrNull()) { mutableStateOf<ServerMusicView?>(null) }
+    LaunchedEffect(musicView) {
+        val previous = lastMusicView
+        lastMusicView = musicView
+        if (previous != null && musicView != null && Settings.animateItems.value) {
+            musicFilterFade.snapTo(0f)
+            musicFilterFade.animateTo(1f, tween(220))
+        } else {
+            musicFilterFade.snapTo(1f)
+        }
+    }
     val movieCover by Settings.plexMovieCover.collectAsState()
     val musicListing = remember(entries, plexSource) {
         plexSource && entries.any { it.caption?.music != null || it is BrowseEntryRemote.Directory && it.caption != null }
@@ -592,24 +602,36 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             emptyList()
         }
     }
-    var libraryEpisodes by remember(folderId) { mutableStateOf<List<BrowseEntryRemote.VideoFile>?>(null) }
-    var libraryEpisodesRefresh by remember(folderId) { mutableStateOf<Int?>(null) }
-    var libraryEpisodeError by remember(folderId) { mutableStateOf<String?>(null) }
     val showLibraryEpisodes = videoLibrary == MediaLibrary.TV && activeVideoFilter == ServerVideoFilter.Episodes
-    LaunchedEffect(sourceConnectionKey, folderId, showLibraryEpisodes, refreshToken) {
+    val showLibraryCategories = videoLibrary != null && activeVideoFilter == ServerVideoFilter.Categories
+    var libraryEpisodes by remember(sourceConnectionKey, relativeDir) {
+        mutableStateOf(if (videoLibrary == MediaLibrary.TV) WebDavGateway.cachedLibraryEpisodes(sourceId, relativeDir) else null)
+    }
+    var libraryEpisodeError by remember(sourceConnectionKey, relativeDir) { mutableStateOf<String?>(null) }
+    var refreshingEpisodes by remember(sourceConnectionKey, relativeDir) { mutableStateOf(false) }
+    LaunchedEffect(sourceConnectionKey, relativeDir, showLibraryEpisodes, refreshToken) {
         val src = source ?: return@LaunchedEffect
-        if (!showLibraryEpisodes || libraryEpisodesRefresh == refreshToken) return@LaunchedEffect
+        if (!showLibraryEpisodes) return@LaunchedEffect
         libraryEpisodeError = null
+        refreshingEpisodes = true
         try {
-            libraryEpisodes = withIOContext {
-                remoteCatalog.libraryEpisodes(src, WebDavPasswordStore.get(sourceId), relativeDir, refresh = refreshToken != 0)
+            if (libraryEpisodes == null) {
+                libraryEpisodes = withIOContext { WebDavGateway.loadCachedLibraryEpisodes(src, relativeDir) }
             }
-            libraryEpisodesRefresh = refreshToken
+            if (ensureLocalNetworkPermission()) {
+                libraryEpisodes = withIOContext {
+                    WebDavGateway.refreshLibraryEpisodes(src, WebDavPasswordStore.get(sourceId), relativeDir)
+                }
+            } else {
+                libraryEpisodeError = LocalNetworkPermission.deniedMessage(context)
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             logcat(error)
             libraryEpisodeError = error.message ?: error.toString()
+        } finally {
+            refreshingEpisodes = false
         }
     }
     val showingPlexEpisodes = plexEpisodesView && plexSeries && plexEpisodes != null
@@ -985,7 +1007,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     // and leave History→up→up stuck on an empty infinite spinner (manual refresh worked).
     val thumbFolderKey = "dav:$sourceId:$relativeDir"
     val thumbFolderKeyNow = rememberUpdatedState(thumbFolderKey)
-    LaunchedEffect(explorerWindowId, sourceId, relativeDir, photoGrid, refreshToken) {
+    LaunchedEffect(explorerWindowId, sourceId, relativeDir, photoGrid, refreshToken, showLibraryCategories) {
         val request = Any()
         activeListingRequest = request
         VideoThumbnail.onBrowseFolderChanged(thumbFolderKey)
@@ -1097,7 +1119,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 src,
                 password,
                 loadDir,
-                useCache = !force && !configChanged,
+                useCache = !force && !configChanged && !showLibraryCategories,
                 onCached = { cached ->
                     if (activeListingRequest === request) {
                         entries = cached
@@ -1295,6 +1317,18 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
+    val openedServerLibrary = libraryType != null && (segments.size == 1 || musicView != null)
+    LaunchedEffect(sourceConnectionKey, relativeDir, openedServerLibrary) {
+        if (openedServerLibrary) {
+            val path = recentAlbumDir ?: relativeDir
+            val label = segments.first().serverLabel()
+            withIOContext {
+                val thumb = LocalHistory.webDavBrowseFolderThumbKey(sourceId, path, BrowseSession.getWebDavListing(sourceId, path).orEmpty())
+                LocalHistory.recordWebDavBrowseFolder(sourceId, path, label, thumb)
+            }
+        }
+    }
+
     fun enterDir(relativeName: String, fromSearch: Boolean = false) {
         search.recordOpenedResult()
         val parts = relativeName.split('/').filter { it.isNotEmpty() }
@@ -1307,8 +1341,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             // Deeper navigation owns the stack; do not jump back to History/Library on goUp.
             BrowseSession.setWebDavExitToOrigin(sourceId, false)
         }
-        val openAlbums = plexRoot && parts.size == 1 && source?.isVideoServer == true &&
-            entries.any { it is BrowseEntryRemote.Directory && it.relativeName == relativeName && it.library == MediaLibrary.Music }
+        val targetLibrary = if (plexRoot && parts.size == 1 && source?.isVideoServer == true) {
+            entries.filterIsInstance<BrowseEntryRemote.Directory>().firstOrNull { it.relativeName == relativeName }?.library
+        } else {
+            null
+        }
+        val openAlbums = targetLibrary == MediaLibrary.Music
         val next = if (openAlbums) ServerMusicView.Albums.path(relativeName) else segments + parts
         val nextDir = next.joinToString("/")
         val label = when {
@@ -1316,7 +1354,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             nextDir == PLEX_CONTINUE_WATCHING -> continueWatching
             else -> parts.last().serverLabel()
         }
-        recordServerFolder(nextDir, label)
+        if (targetLibrary == null) {
+            recordServerFolder(nextDir, label)
+        }
         enterHopStack = enterHopStack + (next.size - segments.size)
         updateSegments(next)
         if (!applyCachedListing(nextDir)) {
@@ -1367,42 +1407,21 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
-    fun switchMusicView(view: ServerMusicView) {
+    fun selectMusicView(view: ServerMusicView) {
         if (view == musicView) return
         val library = segments.firstOrNull() ?: return
         val target = view.path(library)
         val dir = target.joinToString("/")
-        recordServerFolder(dir, library.serverLabel())
         enterHopStack = listOf(target.size)
         search.close()
         BrowseSession.saveSmbScroll(sourceId, "dav|$dir", 0, 0, scrollLayoutKey)
         switchSeries(target)
     }
 
-    fun selectMusicView(view: ServerMusicView) {
-        val current = musicView ?: return
-        if (view == current) return
-        musicForward = view.ordinal > current.ordinal
-        pendingMusicView = view
-        musicTransition.targetState = false
-    }
-
-    LaunchedEffect(pendingMusicView, musicView) {
-        if (musicView == null) {
-            pendingMusicView = null
-            musicTransition.targetState = true
-            return@LaunchedEffect
-        }
-        val target = pendingMusicView ?: return@LaunchedEffect
-        snapshotFlow { musicTransition.isIdle && !musicTransition.currentState }.first { it }
-        switchMusicView(target)
-        pendingMusicView = null
-        musicTransition.targetState = true
-    }
-
     fun goUp() {
-        if (videoLibrary != null && activeVideoFilter == ServerVideoFilter.Categories && expandedGenre != null) {
+        if (showLibraryCategories && expandedGenre != null) {
             expandedGenre = null
+            scrollToTop.scroll()
             return
         }
         // Exit photo-grid: parent listing, leave browser (alwaysExitToDir off from
@@ -1544,7 +1563,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             return
         }
         if (previewBack.handle()) return
-        if (hideBackToFab && collectionTrail.isEmpty()) jumpBackToOrigin() else goUp()
+        if (hideBackToFab && collectionTrail.isEmpty() && !(showLibraryCategories && expandedGenre != null)) jumpBackToOrigin() else goUp()
     }
 
     BackHandler(enabled = searchReturnRel != null || search.active || segments.isNotEmpty() || photoGrid) {
@@ -3098,10 +3117,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             LocalBrowseCoverAspectRatio provides plexCoverRatio,
         ) {
             var scanningMusic by remember(folderId) { mutableStateOf(false) }
-            ServerBrowserRefreshBox(
-                musicTransition = musicTransition.takeIf { musicView != null },
-                forward = musicForward,
-                isRefreshing = refreshing || loading || scanningMusic || scanningDiscs || (plexEpisodesView && loadingPlexEpisodes),
+            PullToRefreshBox(
+                isRefreshing = refreshing || loading || scanningMusic || scanningDiscs || refreshingEpisodes || (plexEpisodesView && loadingPlexEpisodes),
                 onRefresh = {
                     refreshing = true
                     requestForceReload()
@@ -3110,7 +3127,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     .padding(padding)
                     .fillMaxSize()
                     .browseSearchClearFocusOnInteract(search)
-                    .then(scrollToTop.fadeModifier()),
+                    .then(scrollToTop.fadeModifier())
+                    .thenIf(musicView != null) { graphicsLayer { alpha = musicFilterFade.value } },
             ) {
                 when {
                     (musicView == null && (!scannedDiscs.ready || loading && (entries.isEmpty() || listedDir != relativeDir))) ||
@@ -3901,13 +3919,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     select = { videoFilter = it },
                                     modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
                                 ) {
-                                    ServerLibraryActions(
+                                    ServerLibrarySortButton(
                                         sort = if (showLibraryEpisodes) episodeSort else librarySort,
                                         onSort = { if (showLibraryEpisodes) episodeSort = it else librarySort = it },
-                                        onRefresh = {
-                                            refreshing = true
-                                            requestForceReload()
-                                        },
                                     )
                                 }
                             }
@@ -4337,6 +4351,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                             }
                         }
+                        val genreRows = if (showLibraryCategories) {
+                            val rows = if (videoLibrary == MediaLibrary.TV) folderSections[BrowseFolderSection.Series].orEmpty() else videos
+                            remember(rows) {
+                                rows.flatMap { entry -> entry.serverGenres.map { it to entry } }
+                                    .groupBy({ it.first }, { it.second })
+                                    .toSortedMap(compareBy<String> { it.lowercase() }.thenBy { it })
+                            }
+                        } else {
+                            emptyMap()
+                        }
+
                         fun LazyGridScope.contentSections(grid: Boolean): Boolean {
                             if (videoLibrary != null && !folderSelect.selecting && search.keyword.isBlank() && searchHits.isEmpty()) {
                                 val rows = if (videoLibrary == MediaLibrary.TV && !showLibraryEpisodes) {
@@ -4344,26 +4369,28 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else {
                                     videos
                                 }
-                                if (activeVideoFilter == ServerVideoFilter.Categories) {
-                                    val categories = rows.flatMap { entry -> entry.serverGenres.map { it to entry } }
-                                        .groupBy({ it.first }, { it.second }).toSortedMap(compareBy<String> { it.lowercase() }.thenBy { it })
-                                    if (categories.isEmpty() && rows.isNotEmpty()) {
+                                val genre = expandedGenre?.takeIf { it in genreRows }
+                                if (showLibraryCategories && genre == null) {
+                                    if (genreRows.isEmpty() && rows.isNotEmpty()) {
                                         item(key = "library-categories-empty", span = { GridItemSpan(maxLineSpan) }) {
                                             BrowseEmptyHint(stringResource(R.string.folder_empty))
                                         }
                                     }
-                                    categories.forEach { (genre, entries) ->
-                                        item(key = "category-$genre", span = { GridItemSpan(maxLineSpan) }) {
-                                            BrowseSectionHeader(genre, onClick = { expandedGenre = genre.takeUnless { it == expandedGenre } })
+                                    items(genreRows.keys.toList(), key = { "genre-$it" }) { name ->
+                                        val modifier = Modifier.thenIf(animateItems) { animateItem() }
+                                        val open = {
+                                            expandedGenre = name
+                                            scrollToTop.scroll()
                                         }
-                                        if (expandedGenre == genre) {
-                                            items(entries, key = { "genre-$genre-${browseEntryKey(it)}" }) { entry ->
-                                                renderBrowseRow(entry, grid, false, Modifier)
-                                            }
+                                        if (grid) {
+                                            BrowseDirectoryGridItem(name, open, modifier, captionBelow = true)
+                                        } else {
+                                            BrowseDirectoryRow(name, open, modifier, typeLabel = stringResource(R.string.plex_categories))
                                         }
                                     }
                                 } else {
-                                    items(rows, key = ::browseEntryKey) { entry ->
+                                    val shown = if (showLibraryCategories && genre != null) genreRows[genre].orEmpty() else rows
+                                    items(shown, key = ::browseEntryKey) { entry ->
                                         renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
                                     }
                                 }
