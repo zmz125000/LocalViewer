@@ -43,6 +43,14 @@ object HistoryThumbKey {
         return "$DAV_PREFIX$sourceId:$remote"
     }
 
+    internal fun serverPosterTarget(key: String): com.hippo.ehviewer.ui.player.InternalVideoSource.WebDav? {
+        if (!key.startsWith(DAV_PREFIX) || !key.endsWith("/$POSTER")) return null
+        val (sourceId, remote) = parseSourceRemote(key, DAV_PREFIX) ?: return null
+        val path = remote.removeSuffix("/$POSTER")
+        if (ServerLocation.parse(path) == null) return null
+        return com.hippo.ehviewer.ui.player.InternalVideoSource.WebDav(sourceId, path)
+    }
+
     internal fun plexPosterPath(mediaPath: String): String = "${mediaPath.trim('/')}/$POSTER"
 
     internal fun plexPoster(sourceId: Long, mediaPath: String): String = webdav(sourceId, plexPosterPath(mediaPath))

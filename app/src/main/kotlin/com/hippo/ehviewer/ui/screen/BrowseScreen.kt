@@ -332,7 +332,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 )
             } else {
                 val existing = WebDavRepository.load(saved.id)
-                WebDavRepository.update(
+                val addedAsNew = WebDavRepository.update(
                     com.ehviewer.core.database.model.WebDavSourceEntity(
                         id = saved.id,
                         displayName = saved.resolvedDisplayName(),
@@ -347,6 +347,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                     ),
                     password = password,
                 )
+                if (addedAsNew) snackbar(string(R.string.media_server_saved_as_new))
             }
         }
         webDavEditor = null

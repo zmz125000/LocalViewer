@@ -94,6 +94,7 @@ import com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG
 import com.hippo.ehviewer.ui.player.PlexSeason
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
 import com.hippo.ehviewer.ui.player.SeekPlayerView
+import com.hippo.ehviewer.ui.player.ServerSubtitleSource
 import com.hippo.ehviewer.ui.player.SiblingTrackChoice
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import com.hippo.ehviewer.ui.player.VideoChapter
@@ -1761,7 +1762,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                     val entry = StreamDocumentRegistry.get(token) ?: return@mapNotNull null
                     if (entry.mimeType !in MEDIA3_SUBTITLE_MIMES) return@mapNotNull null
                     val subtitle = MediaItem.SubtitleConfiguration.Builder(
-                        if (network && entry.mimeType == MimeTypes.TEXT_SSA && entry.openSource != null) {
+                        if (network && entry.openSource is ServerSubtitleSource) {
+                            sidecars[token] = entry.openSource
+                            StreamDocDataSource.uriFor(token)
+                        } else if (network && entry.mimeType == MimeTypes.TEXT_SSA && entry.openSource != null) {
                             sidecars[token] = cachedSubtitleSource(entry.openSource)
                             StreamDocDataSource.uriFor(token)
                         } else {

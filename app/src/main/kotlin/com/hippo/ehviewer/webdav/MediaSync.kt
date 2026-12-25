@@ -22,10 +22,14 @@ internal fun allowMediaSync(optIn: Boolean, history: Boolean, videoHistory: Bool
 
 internal val mediaSyncEnabled get() = allowMediaSync(Settings.syncMediaHistory.value, Settings.saveHistory.value, Settings.saveVideoHistory.value)
 
-private suspend fun InternalVideoSource.WebDav.syncSource(): WebDavSourceEntity? {
-    if (!mediaSyncEnabled) return null
+internal val musicSyncEnabled get() = allowMediaSync(Settings.syncMusicHistory.value, Settings.saveHistory.value, Settings.saveFileHistory.value)
+
+private fun syncEnabled(albumGid: Long?) = if (albumGid == null) mediaSyncEnabled else musicSyncEnabled
+
+private suspend fun InternalVideoSource.WebDav.syncSource(albumGid: Long? = null): WebDavSourceEntity? {
+    if (!syncEnabled(albumGid)) return null
     val source = WebDavRepository.load(sourceId)?.takeIf { it.isVideoServer } ?: return null
-    if (isHiddenForFrameGrab() || EhDB.isHistoryHidden(progressGid())) return null
+    if (isHiddenForFrameGrab() || EhDB.isHistoryHidden(albumGid ?: progressGid())) return null
     return source
 }
 
@@ -61,7 +65,7 @@ internal fun finProgress(item: CatalogItem, session: String, position: Long, pau
 
 // Serialize the final stop and the next start without holding the player's database lock.
 internal class MediaSync {
-    private class Event(val video: InternalVideoSource.WebDav, val position: Long, val duration: Long, val state: String)
+    private class Event(val video: InternalVideoSource.WebDav, val position: Long, val duration: Long, val state: String, val albumGid: Long?)
     private val events = Channel<Event>(32)
     private var active: InternalVideoSource.WebDav? = null
 
@@ -71,10 +75,14 @@ internal class MediaSync {
             var previous: InternalVideoSource.WebDav? = null
             for (event in events) {
                 try {
-                    val source = event.video.syncSource() ?: continue
+                    val source = event.video.syncSource(event.albumGid) ?: continue
                     val token = WebDavPasswordStore.get(source.id)
                     val item = remoteCatalog.item(source, token, event.video.remotePath)
-                    if (!mediaSyncEnabled) continue
+                    if (event.albumGid != null) {
+                        if (!musicSyncEnabled || item.caption?.music == null) continue
+                    } else if (!mediaSyncEnabled || item.caption?.movie != true) {
+                        continue
+                    }
                     if (source.isPlex) {
                         val id = item.plexRatingKey ?: continue
                         val duration = event.duration.takeIf { it > 0 } ?: item.plexMetadata?.durationMs ?: 0
@@ -102,11 +110,12 @@ internal class MediaSync {
         }
     }
 
-    fun update(video: InternalVideoSource?, position: Long, duration: Long, state: String) {
-        if (!mediaSyncEnabled || video !is InternalVideoSource.WebDav) return
+    fun update(video: InternalVideoSource?, position: Long, duration: Long, state: String, albumGid: Long? = null) {
+        if (video !is InternalVideoSource.WebDav) return
+        if (!syncEnabled(albumGid)) return
         if (state != "playing" && active != video) return
         active = video.takeUnless { state == "stopped" }
-        events.trySend(Event(video, position.coerceAtLeast(0), duration, state))
+        events.trySend(Event(video, position.coerceAtLeast(0), duration, state, albumGid))
     }
 
     fun close() {

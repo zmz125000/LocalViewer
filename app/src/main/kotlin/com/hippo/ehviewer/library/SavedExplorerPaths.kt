@@ -34,14 +34,27 @@ object SavedExplorerPaths {
         .map { it.trim() }
         .filter { it.isNotEmpty() }
 
+    fun isSaved(kind: ExplorerWindows.Kind, sourceId: Long, relativePath: String, stored: Collection<String> = keys()): Boolean {
+        val key = identity(encode(kind, sourceId, relativePath))
+        return stored.any { identity(it) == key }
+    }
+
     fun remember(kind: ExplorerWindows.Kind, sourceId: Long, relativePath: String) {
         val key = encode(kind, sourceId, relativePath)
-        val next = listOf(key) + keys().filterNot { it == key }
+        val identity = identity(key)
+        val next = listOf(key) + keys().filterNot { identity(it) == identity }
         Settings.savedExplorerPaths.value = next.joinToString(REC_SEP)
     }
 
     fun forget(key: String) {
-        Settings.savedExplorerPaths.value = keys().filterNot { it == key }.joinToString(REC_SEP)
+        val identity = identity(key)
+        Settings.savedExplorerPaths.value = keys().filterNot { identity(it) == identity }.joinToString(REC_SEP)
+    }
+
+    private fun identity(key: String): String {
+        if (!key.startsWith("webdav:")) return key
+        val parsed = parse(key) ?: return key
+        return encode(parsed.kind, parsed.sourceId, serverFolderKey(parsed.relativePath))
     }
 
     fun resolve(
@@ -52,7 +65,7 @@ object SavedExplorerPaths {
         val rootById = roots.associateBy { it.id }
         val smbById = smb.associateBy { it.id }
         val webById = webDav.associateBy { it.id }
-        return keys().mapNotNull { key ->
+        return keys().distinctBy(::identity).mapNotNull { key ->
             val parsed = parse(key) ?: return@mapNotNull null
             val sourceName = when (parsed.kind) {
                 ExplorerWindows.Kind.Local ->

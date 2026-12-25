@@ -67,6 +67,7 @@
     <string name="library_gallery_archive">压缩包</string>
     <string name="library_sort_name">名称</string>
     <string name="library_sort_date">日期</string>
+    <string name="browse_last_opened_top">最近打开的排在前面</string>
     <string name="library_sort_last_open">上次打开</string>
     <string name="library_photo_sort_by_date">照片按日期排序</string>
     <string name="library_view_mode">图库视图</string>
@@ -293,6 +294,8 @@
     <string name="network_delete">删除</string>
     <string name="network_browse">浏览</string>
     <string name="network_save">保存</string>
+    <string name="media_server_save_as_new">另存为新来源</string>
+    <string name="media_server_saved_as_new">已另存为新来源。现有历史记录仍属于原来源。</string>
     <string name="smb_archive_not_supported">暂不支持通过 SMB 打开压缩包</string>
     <string name="archive_downloading">正在下载压缩包…</string>
     <string name="archive_download_failed">压缩包下载失败：%s</string>
@@ -307,6 +310,10 @@
     <string name="plex_add">添加 Plex</string>
     <string name="jellyfin_add">添加 Jellyfin</string>
     <string name="emby_add">添加 Emby</string>
+    <string name="music_server_sync">向 Plex、Jellyfin 和 Emby 报告音乐播放进度</string>
+    <string name="history_server_covers">在历史记录中获取缺少的 Plex、Jellyfin 和 Emby 封面</string>
+    <string name="history_server_refresh">从媒体服务器刷新继续观看</string>
+    <string name="history_server_error">无法从 %s 刷新历史记录</string>
     <string name="media_sync">与 Plex、Jellyfin 和 Emby 同步观看历史和播放进度</string>
     <string name="opds_edit">编辑 OPDS</string>
     <string name="plex_edit">编辑 Plex</string>
@@ -1593,6 +1600,8 @@
     <string name="plex_seasons">季</string>
     <string name="plex_episodes">剧集</string>
     <string name="plex_collections">合集</string>
+    <string name="plex_newly_added">最近添加</string>
+    <string name="plex_sort_added">添加日期</string>
     <string name="plex_continue_watching">继续观看</string>
     <string name="plex_added_date">添加于 %s</string>
     <string name="plex_movie_cover">电影封面</string>

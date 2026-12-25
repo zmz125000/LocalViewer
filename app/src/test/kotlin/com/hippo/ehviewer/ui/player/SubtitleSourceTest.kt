@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.player
 
 import com.hippo.ehviewer.library.ArchiveByteSource
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -56,5 +57,46 @@ class SubtitleSourceTest {
         val open = cachedSubtitleSource { remote(8L shl 20) }
         repeat(2) { open().use { assertEquals(8L shl 20, it.size) } }
         assertEquals(opens, closes)
+    }
+
+    @Test
+    fun serverSubtitleReadsPastFourMinutesAndReopensWithoutRangeRequests() {
+        val late = "Dialogue: 0,1:23:00.00,1:23:04.00,Default,,0,0,0,,Late cue".toByteArray()
+        val body = bytes + "\n; padding\n".repeat(5000).toByteArray() + late
+        val open = ServerSubtitleSource(
+            load = {
+                opens++
+                readSubtitleBody(
+                    object : ByteArrayInputStream(body) {
+                        override fun available() = 0
+                        override fun read(buf: ByteArray, off: Int, len: Int) = super.read(buf, off, minOf(37, len))
+                    },
+                )
+            },
+            fallback = { error("Unexpected range request") },
+        )
+        assertEquals(0, opens)
+        for (offset in listOf(0, body.size - late.size, 0)) {
+            open().use { source ->
+                assertEquals(body.size.toLong(), source.size)
+                val output = ByteArray(body.size - offset)
+                assertEquals(output.size, source.readAt(offset.toLong(), output, 0, output.size))
+                assertArrayEquals(body.copyOfRange(offset, body.size), output)
+            }
+        }
+        assertEquals(1, opens)
+    }
+
+    @Test
+    fun serverSubtitleRetriesFailuresAndNeverPublishesOversizedPrefix() {
+        val open = ServerSubtitleSource(
+            load = {
+                if (opens++ == 0) readSubtitleBody(ByteArray(0).inputStream()) else readSubtitleBody(ByteArray((4 shl 20) + 1).inputStream())
+            },
+            fallback = { remote(8L shl 20) },
+        )
+        assertThrows(IOException::class.java) { open() }
+        open().use { assertEquals(8L shl 20, it.size) }
+        assertEquals(1, closes)
     }
 }

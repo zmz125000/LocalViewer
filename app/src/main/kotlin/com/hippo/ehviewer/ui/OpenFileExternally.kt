@@ -75,8 +75,10 @@ import com.hippo.ehviewer.ui.player.DiscPlaylist
 import com.hippo.ehviewer.ui.player.InternalVideoPlaylistRegistry
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.PreparedInternalVideo
+import com.hippo.ehviewer.ui.player.ServerSubtitleSource
 import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.orderedVideo
+import com.hippo.ehviewer.ui.player.readSubtitleBody
 import com.hippo.ehviewer.util.PrivacyLog
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.webdav.PLEX_SUBTITLE_PREFIX
@@ -87,6 +89,7 @@ import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
+import com.hippo.ehviewer.webdav.isPlex
 import com.hippo.ehviewer.webdav.remoteCatalog
 import java.io.File
 import java.io.IOException
@@ -821,7 +824,7 @@ object OpenFileExternally {
                         val label = "${displayName.substringBeforeLast('.')}.$language ${title.ifBlank { "Subtitle" }} (${index + 1}).${subtitle.extension}"
                         subtitleTokens += registerWebDavStreamdoc(
                             source.sourceId,
-                            "${source.remotePath}/$PLEX_SUBTITLE_PREFIX$index",
+                            "${source.remotePath}/$PLEX_SUBTITLE_PREFIX${subtitle.selector(index)}",
                             label,
                             SidecarSubtitles.mimeTypeForSubtitle(label),
                             probeSize = false,
@@ -2571,23 +2574,31 @@ object OpenFileExternally {
                 streamSizeOrCachedEbook(probed, displayName, ebookCacheKey)
             }
         }
-        return StreamDocumentRegistry.register(
-            displayName = displayName,
-            mimeType = mimeType,
-            sizeBytes = sizeBytes,
-            openSource = {
-                WebDavArchiveByteSource(
-                    source = source,
-                    password = password,
-                    remoteRelativeFile = remoteRelativeFile,
-                    preferSequential = false,
-                    pipeline = false,
-                    stickySession = true,
-                    knownSize = sizeBytes,
-                    readahead = false,
-                )
-            },
-        )
+        val openRange = {
+            WebDavArchiveByteSource(
+                source = source,
+                password = password,
+                remoteRelativeFile = remoteRelativeFile,
+                preferSequential = false,
+                pipeline = false,
+                stickySession = true,
+                knownSize = sizeBytes,
+                readahead = false,
+            )
+        }
+        val openSource = if (source.isPlex && remoteRelativeFile.substringAfterLast('/').startsWith(PLEX_SUBTITLE_PREFIX)) {
+            ServerSubtitleSource(
+                load = {
+                    runBlocking {
+                        WebDavClient.transferRead(source, password, remoteRelativeFile) { readSubtitleBody(it) }
+                    }
+                },
+                fallback = openRange,
+            )
+        } else {
+            openRange
+        }
+        return StreamDocumentRegistry.register(displayName, mimeType, sizeBytes, openSource)
     }
 
     private fun findLocalSiblingNames(videoPathStr: String): List<String> {

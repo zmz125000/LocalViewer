@@ -16,6 +16,12 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
+internal fun VideoDirectLinkByteSource.beginNetworkRead(openEndedMkv: Boolean, streaming: Boolean, previous: Long, position: Long) {
+    if (openEndedMkv || (streaming && httpRangeIsPlaybackSeek(previous, position))) {
+        noteSeek(System.currentTimeMillis() + VideoDirectLinkByteSource.SEEK_STARTUP_MS)
+    }
+}
+
 /**
  * Media3 [DataSource] that reads network stream-doc tokens **directly** via
  * [VideoDirectLinkByteSource] (RAM sliding window, one sticky lane).
@@ -94,13 +100,14 @@ class StreamDocDataSource(
         // Same rule as external HTTP: only a long / open-ended read is playback.
         // A short DataSpec is a header or moov probe.
         val streaming = bytesRemaining > VideoDirectLinkByteSource.VIDEO_BLOCK
-        if (video is VideoDirectLinkByteSource && streaming) {
-            val previous = playhead.getAndSet(readPosition)
-            if (httpRangeIsPlaybackSeek(previous, readPosition)) {
-                video.noteSeek(
-                    System.currentTimeMillis() + VideoDirectLinkByteSource.SEEK_STARTUP_MS,
-                )
-            }
+        if (video is VideoDirectLinkByteSource) {
+            // Matroska may jump from the header past attachments, then to a short
+            // cues table near EOF. Buffer each open-ended leg before warm() starts
+            // the normal multi-range prefetch. Keep explicit short probes exact.
+            val mkv = dataSpec.length == C.LENGTH_UNSET.toLong() &&
+                StreamDocumentRegistry.get(token)?.displayName?.endsWith(".mkv", true) == true
+            val previous = if (streaming || mkv) playhead.getAndSet(readPosition) else Long.MIN_VALUE
+            video.beginNetworkRead(mkv, streaming, previous, readPosition)
         }
         if (!independent) CurrentNetworkVideoPlay.touch()
         if (video is VideoDirectLinkByteSource && !video.isBuffered(readPosition)) {

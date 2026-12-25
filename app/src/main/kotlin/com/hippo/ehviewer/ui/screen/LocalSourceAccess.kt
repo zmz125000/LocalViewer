@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
@@ -53,6 +54,8 @@ import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
+import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
+import com.hippo.ehviewer.ui.theme.ThemeSelectorRequest
 import com.hippo.ehviewer.webdav.MediaServer
 import com.hippo.ehviewer.webdav.OPDS_MARKER
 
@@ -157,7 +160,9 @@ fun LocalSourceAccessDialog(
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            Switch(checked = browseOnly, onCheckedChange = { browseOnly = it })
+                            DarkSwitchTheme {
+                                Switch(checked = browseOnly, onCheckedChange = { browseOnly = it })
+                            }
                         }
                     }
                 }
@@ -287,6 +292,14 @@ fun AddMediaSourceDialog(
                         onClick = {
                             onDismiss()
                             onImportBackup()
+                        },
+                    )
+                    SourceAccessOption(
+                        icon = Icons.Default.Palette,
+                        title = stringResource(R.string.theme_selector),
+                        onClick = {
+                            onDismiss()
+                            ThemeSelectorRequest.open = true
                         },
                     )
                 }

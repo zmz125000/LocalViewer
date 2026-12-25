@@ -336,6 +336,7 @@ data class CatalogCaption(
     val poster: Boolean = false,
     val music: CatalogMusic? = null,
     val musicAlbum: Boolean = false,
+    val musicArtist: Boolean = false,
 )
 
 data class CatalogMusic(
@@ -350,6 +351,7 @@ data class CatalogMusic(
 )
 
 data class PlexMetadata(
+    val lastViewedAtMs: Long = 0L,
     val addedAtMs: Long = 0L,
     val durationMs: Long = 0L,
     val viewOffsetMs: Long = 0L,
@@ -365,9 +367,12 @@ data class PlexMetadata(
 // Server paths are searchable metadata only. Never use them to construct playback URLs.
 internal fun String.mediaFilePath(): String = takeUnless { "://" in it }.orEmpty()
 
+enum class MediaLibrary { Movie, TV, Music, Video, Photo }
+
 enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
 
 sealed interface BrowseEntryRemote : BrowseVisibility {
+    val addedAtMs: Long get() = 0L
     val plexKind: PlexKind? get() = null
     val caption: CatalogCaption? get() = null
     val name: String
@@ -433,6 +438,8 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val plexKind: PlexKind? = null,
         override val caption: CatalogCaption? = null,
         val plexMetadata: PlexMetadata? = null,
+        override val addedAtMs: Long = plexMetadata?.addedAtMs ?: 0L,
+        val library: MediaLibrary? = null,
     ) : BrowseEntryRemote
 
     data class FolderGallery(
@@ -481,6 +488,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val plexKind: PlexKind? = null,
         override val caption: CatalogCaption? = null,
         val plexMetadata: PlexMetadata? = null,
+        override val addedAtMs: Long = plexMetadata?.addedAtMs ?: 0L,
     ) : BrowseEntryRemote
 
     data class RegularFile(
@@ -493,6 +501,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val virtual: Boolean = false,
         val promotedMusic: PromotedMusic? = null,
         override val caption: CatalogCaption? = null,
+        override val addedAtMs: Long = 0L,
     ) : BrowseEntryRemote
 }
 

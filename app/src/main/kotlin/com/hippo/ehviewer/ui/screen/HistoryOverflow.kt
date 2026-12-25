@@ -134,7 +134,7 @@ internal fun historyItemFavorited(info: GalleryInfo, favoriteKeys: Set<String>):
         is LocalHistoryTarget.SmbFolderGallery ->
             BrowseFavorites.smbFolderKey(target.sourceId, target.remoteDir) in favoriteKeys
         is LocalHistoryTarget.WebDavBrowseFolder ->
-            BrowseFavorites.webDavFolderKey(target.sourceId, target.relativePath) in favoriteKeys
+            BrowseFavorites.savedWebDavKey(target.sourceId, target.relativePath, favoriteKeys) != null
         is LocalHistoryTarget.WebDavFolderGallery ->
             BrowseFavorites.webDavFolderKey(target.sourceId, target.remoteDir) in favoriteKeys
         is LocalHistoryTarget.LibraryGallery ->
