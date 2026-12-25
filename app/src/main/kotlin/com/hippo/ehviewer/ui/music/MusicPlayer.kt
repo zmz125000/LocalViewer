@@ -217,6 +217,13 @@ internal class MusicPlayer(
         loadTracks(append, restore = false, history = false) { bookmark.loadTracks() }
     }
 
+    fun playServerSection(shuffle: Boolean, load: suspend () -> List<MusicTrack>) {
+        loadTracks(append = false, restore = false, history = false) {
+            val tracks = load()
+            if (shuffle) tracks.shuffled() else tracks
+        }
+    }
+
     fun playSection(folder: MusicFolder<*>, playlists: Boolean, shuffle: Boolean) {
         loadTracks(append = false, restore = false, history = false, browser = folder) {
             val songs = folder.sectionTracks(playlists)

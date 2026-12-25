@@ -29,6 +29,7 @@ import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicFolder
 import com.hippo.ehviewer.ui.music.musicAlbums
 import com.hippo.ehviewer.ui.player.progressGid
+import com.hippo.ehviewer.webdav.ServerMusicView
 
 internal val BrowseEntryRemote.Directory.folderSection: BrowseFolderSection
     get() = when {
@@ -48,6 +49,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     directories: List<T>,
     serverFolders: Map<BrowseFolderSection, List<T>> = emptyMap(),
     serverTracks: Boolean = false,
+    playAlbums: ((Boolean) -> Unit)? = null,
     galleries: List<T>,
     videos: List<T>,
     videoTimes: Map<T, Long>,
@@ -67,26 +69,15 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     fun header(id: BrowseFolderSection, key: String, title: Int): Boolean {
         val compact = followsGrid
         item(key = key, span = { GridItemSpan(maxLineSpan) }) {
-            val audio = id == BrowseFolderSection.Music || id == BrowseFolderSection.Playlists
-            val buttons = audio && (id != BrowseFolderSection.Music || music.musicFiles.isNotEmpty()) && Settings.browseQuickButtons.collectAsState().value
-            Box {
-                BrowseSectionHeader(
-                    stringResource(title),
-                    modifier = Modifier.thenIf(buttons) { padding(end = 80.dp) },
-                    section = id,
-                    compactTop = compact && !Settings.gridCards.collectAsState().value,
-                    onClick = { toggle(id) },
-                )
-                if (buttons) {
-                    val player = LocalMusicPlayer.current
-                    val playlists = id == BrowseFolderSection.Playlists
-                    Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
-                        MusicPlaybackButtons(Modifier.width(36.dp).fillMaxHeight(), playlists || music.rows.isNotEmpty()) { shuffle ->
-                            player.playSection(music, playlists, shuffle)
-                        }
-                    }
-                }
+            val player = LocalMusicPlayer.current
+            val playlists = id == BrowseFolderSection.Playlists
+            val play: ((Boolean) -> Unit)? = when {
+                playlists || id == BrowseFolderSection.Music && music.musicFiles.isNotEmpty() ->
+                    { shuffle -> player.playSection(music, playlists, shuffle) }
+                id == BrowseFolderSection.Artists || id == BrowseFolderSection.Albums -> playAlbums
+                else -> null
             }
+            musicSectionHeader(title, id, compact, playlists || id != BrowseFolderSection.Music || music.rows.isNotEmpty(), play) { toggle(id) }
         }
         followsGrid = grid && id != BrowseFolderSection.Directories && id !in collapsed
         return id !in collapsed
@@ -135,4 +126,43 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     if (mode != BrowseContentMode.Auto) videosSection()
     section(BrowseFolderSection.Documents, "hdr-docs", R.string.browse_documents, documents)
     return followsGrid
+}
+
+@Composable
+private fun musicSectionHeader(
+    title: Int,
+    section: BrowseFolderSection?,
+    compact: Boolean,
+    enabled: Boolean,
+    play: ((Boolean) -> Unit)?,
+    click: () -> Unit,
+) {
+    val buttons = play != null && Settings.browseQuickButtons.collectAsState().value
+    Box {
+        BrowseSectionHeader(
+            stringResource(title),
+            modifier = Modifier.thenIf(buttons) { padding(end = 80.dp) },
+            section = section,
+            compactTop = compact && !Settings.gridCards.collectAsState().value,
+            onClick = click,
+        )
+        if (buttons) {
+            Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
+                MusicPlaybackButtons(Modifier.width(36.dp).fillMaxHeight(), enabled, play)
+            }
+        }
+    }
+}
+
+internal fun LazyGridScope.serverMusicPreviews(
+    active: ServerMusicView,
+    select: (ServerMusicView) -> Unit,
+    play: (ServerMusicView, Boolean) -> Unit,
+) {
+    for (view in listOf(ServerMusicView.Artists, ServerMusicView.Albums, ServerMusicView.Tracks)) {
+        if (view == active) continue
+        item(key = "music-preview-$view", span = { GridItemSpan(maxLineSpan) }) {
+            musicSectionHeader(view.label, null, false, true, { play(view, it) }) { select(view) }
+        }
+    }
 }
