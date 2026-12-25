@@ -543,6 +543,8 @@ fun HistoryListItem(
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
     catalogIcon: ImageVector? = null,
+    previewCover: (@Composable (Modifier) -> Unit)? = null,
+    overflowExpanded: MutableState<Boolean>? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val kind = LocalHistory.kindLabelKey(info)
@@ -610,7 +612,9 @@ fun HistoryListItem(
             BrowseListSupportingContent(text = metaLine, typeIcon = placeholderIcon, maxLines = 1)
         },
         leadingContent = {
-            if (directoryWithoutThumb) {
+            if (previewCover != null) {
+                previewCover(leadMod.clip(ShapeDefaults.Medium))
+            } else if (directoryWithoutThumb) {
                 Box(
                     modifier = leadMod,
                     contentAlignment = Alignment.Center,
@@ -634,7 +638,7 @@ fun HistoryListItem(
         },
         trailingContent = overflow?.let { actions ->
             {
-                BrowseItemOverflowButton(actions, BrowseOverflowPlacement.ListTrailing)
+                BrowseItemOverflowButton(actions, BrowseOverflowPlacement.ListTrailing, expandedState = overflowExpanded)
             }
         },
         verticalAlignment = Alignment.Top,
@@ -804,6 +808,9 @@ fun HistorySquareGridItem(
     showPages: Boolean,
     showProgress: Boolean,
     modifier: Modifier = Modifier,
+    previewCover: (@Composable (MutableState<Boolean>) -> Unit)? = null,
+    overflow: BrowseOverflowActions? = null,
+    overflowExpanded: MutableState<Boolean>? = null,
 ) {
     val placeholderIcon = historyIcon(info)
     val namePadH = GalleryGridDefaults.namePaddingH()
@@ -818,15 +825,28 @@ fun HistorySquareGridItem(
         colors = GalleryGridDefaults.cardColors(),
     ) {
         Box(Modifier.fillMaxSize().clip(ShapeDefaults.Medium)) {
-            CoverImage(
-                coverPath = coverKey,
-                loaded = loaded,
-                progressGid = info.gid,
-                sizePx = GalleryGridDefaults.gridDecodePx(),
-                placeholder = placeholderIcon,
-                placeholderSize = BrowseGridPlaceholderIconSize,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (previewCover != null) {
+                previewCover(loaded)
+            } else {
+                CoverImage(
+                    coverPath = coverKey,
+                    loaded = loaded,
+                    progressGid = info.gid,
+                    sizePx = GalleryGridDefaults.gridDecodePx(),
+                    placeholder = placeholderIcon,
+                    placeholderSize = BrowseGridPlaceholderIconSize,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (overflow != null) {
+                BrowseItemOverflowButton(
+                    overflow,
+                    BrowseOverflowPlacement.GridBottomEnd,
+                    Modifier.align(Alignment.TopEnd),
+                    triggerContent = {},
+                    expandedState = overflowExpanded,
+                )
+            }
             if (showPages && LocalHistory.showsPageProgress(info)) {
                 Badge(
                     modifier = Modifier

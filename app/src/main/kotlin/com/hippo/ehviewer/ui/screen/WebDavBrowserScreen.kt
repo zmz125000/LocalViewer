@@ -186,6 +186,8 @@ import com.hippo.ehviewer.ui.main.FolderPlace
 import com.hippo.ehviewer.ui.main.FolderSelectHost
 import com.hippo.ehviewer.ui.main.FolderSelectState
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.main.HistoryListItem
+import com.hippo.ehviewer.ui.main.HistorySquareGridItem
 import com.hippo.ehviewer.ui.main.HttpSelectionListing
 import com.hippo.ehviewer.ui.main.HttpShare
 import com.hippo.ehviewer.ui.main.HttpShareItem
@@ -3678,13 +3680,20 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
 
                         val serverLimit = browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns)
+                        val serverRecent = if (plexSource && browseRecentOpen) {
+                            rememberLibraryStrip("dav-recent-$sourceId-$dirKey", browseRecentExpanded, recentEntries.size, serverLimit)
+                        } else {
+                            null
+                        }
                         val watching = if (watchingRows.isEmpty()) null else rememberLibraryStrip("watching-$sourceId", browseRecentExpanded, watchingRows.size, serverLimit)
                         val newlyAdded = if (addedRows.isEmpty()) null else rememberLibraryStrip("added-$sourceId", browseRecentExpanded, addedRows.size, serverLimit)
                         previewBack.Bind(
                             enabled = !search.active && !folderSelect.selecting && !photoGrid && album == null && disc == null,
-                            recentExpanded = browseRecentOpen && recentPreviewExpanded && BrowseFolderSection.Recent !in collapsedSections &&
-                                recentEntries.size > browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns),
-                            setRecentExpanded = setRecentPreviewExpanded,
+                            recentExpanded = serverRecent?.canCollapse ?: (
+                                browseRecentOpen && recentPreviewExpanded && BrowseFolderSection.Recent !in collapsedSections &&
+                                    recentEntries.size > browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns)
+                                ),
+                            setRecentExpanded = { if (serverRecent != null) serverRecent.collapse() else setRecentPreviewExpanded(it) },
                             watching = watching,
                             added = newlyAdded,
                         )
@@ -3722,16 +3731,43 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             }
                         }
 
+                        @Composable
+                        fun ServerVideoPreview(entry: BrowseEntryRemote.VideoFile, grid: Boolean, modifier: Modifier) {
+                            val path = dirRelative(entry.fileName)
+                            val info = remember(sourceId, path, entry.name) {
+                                LocalHistory.webDavFileInfo(sourceId, path, entry.name, null, isVideo = true)
+                            }
+                            val cover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(path)) else null
+                            val actions = videoOverflow(entry.fileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption?.relations)
+                            val menu = remember { mutableStateOf(false) }
+                            val open = { openVideoPrimary(entry.fileName) }
+                            val hold = { menu.value = true }
+                            if (grid) {
+                                HistorySquareGridItem(
+                                    info, open, hold, showPages = false, showProgress = false, modifier = modifier,
+                                    previewCover = { loaded ->
+                                        BrowseCoverThumb(cover, Modifier.fillMaxSize(), decodeSizePx = GalleryGridDefaults.gridDecodePx(), retryKey = refreshToken, allowRemoteFetch = allowRemoteThumbs, placeholderIcon = Icons.Default.Movie, loaded = loaded)
+                                    },
+                                    overflow = actions,
+                                    overflowExpanded = menu,
+                                )
+                            } else {
+                                HistoryListItem(
+                                    info, open, hold, showPages = false, showProgress = false, modifier = modifier,
+                                    overflow = actions,
+                                    previewCover = { BrowseCoverThumb(cover, it, retryKey = refreshToken, allowRemoteFetch = allowRemoteThumbs, placeholderIcon = Icons.Default.Movie) },
+                                    overflowExpanded = menu,
+                                )
+                            }
+                        }
+
                         fun LazyGridScope.serverSections(grid: Boolean) {
                             if (!plexRoot || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
                             fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote.VideoFile>) {
                                 if (strip == null) return
                                 strip.header(this, label)
                                 items(rows.take(strip.visibleCount), key = { "$label-${serverHistoryKey(it.fileName)}" }) { entry ->
-                                    val ratio = if (movieCover && entry.plexKind != PlexKind.Episode) 2f / 3f else 1f
-                                    CompositionLocalProvider(LocalBrowseCoverAspectRatio provides ratio) {
-                                        renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
-                                    }
+                                    ServerVideoPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid))
                                 }
                             }
                             section(watching, R.string.plex_continue_watching, watchingRows)
@@ -3740,6 +3776,20 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
                         fun LazyGridScope.recentSection(grid: Boolean) {
                             if (!browseRecentOpen || recentEntries.isEmpty()) return
+                            if (serverRecent != null) {
+                                serverRecent.header(this, R.string.browse_recent)
+                                items(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
+                                    val modifier = Modifier.thenIf(animateItems) { animateItem() }
+                                    if (entry is BrowseEntryRemote.VideoFile && !folderSelect.selecting) {
+                                        ServerVideoPreview(entry, grid, modifier.hiddenBadge(entry.isHidden, grid))
+                                    } else {
+                                        CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                            renderBrowseRow(entry, grid, false, modifier)
+                                        }
+                                    }
+                                }
+                                return
+                            }
                             val sectionCollapsed = BrowseFolderSection.Recent in collapsedSections
                             val previewLimit = browseRecentPreviewLimit(grid, recentGridColumns, recentListColumns)
                             item(key = "hdr-recent", span = { GridItemSpan(maxLineSpan) }) {

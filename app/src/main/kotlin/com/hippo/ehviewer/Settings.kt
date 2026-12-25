@@ -40,7 +40,7 @@ import kotlinx.coroutines.flow.map
 @Stable
 @Composable
 inline fun <R, T> PrefDelegate<T>.collectAsState(crossinline transform: @DisallowComposableCalls (T) -> R): State<R> {
-    val flow = remember { valueFlow().map { transform(it) } }
+    val flow = remember(this) { valueFlow().map { transform(it) } }
     val init = value
     return flow.collectAsState(transform(init))
 }
@@ -48,7 +48,7 @@ inline fun <R, T> PrefDelegate<T>.collectAsState(crossinline transform: @Disallo
 @Stable
 @Composable
 fun <T> PrefDelegate<T>.collectAsState(): State<T> {
-    val flow = remember { valueFlow() }
+    val flow = remember(this) { valueFlow() }
     val init = value
     return flow.collectAsState(init)
 }
