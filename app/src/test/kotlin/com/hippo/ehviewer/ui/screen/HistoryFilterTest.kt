@@ -60,6 +60,14 @@ class HistoryFilterTest {
     }
 
     @Test
+    fun transportStreamHistoryUsesTheStoredFileName() {
+        for (ext in listOf("ts", "mpegts", "m2ts", "mts")) {
+            val clip = item(SMB_FILE_TOKEN, "Recording", "7\u0000recordings/clip.$ext")
+            assertEquals(HistorySection.Video, historyFileType(clip, HistoryListingMode.Pdf))
+        }
+    }
+
+    @Test
     fun genericPlaylistAndTrackRowsBelongToMusic() {
         val music = listOf(
             item(LOCAL_FILE_TOKEN, "Album", "/music/album.CUE"),

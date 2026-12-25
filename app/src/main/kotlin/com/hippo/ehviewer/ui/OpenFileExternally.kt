@@ -90,6 +90,7 @@ import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.isVideoServer
 import com.hippo.ehviewer.webdav.remoteCatalog
 import java.io.File
 import java.io.IOException
@@ -150,7 +151,7 @@ object OpenFileExternally {
     }
 
     internal suspend fun cachePlexHistoryPoster(video: InternalVideoSource.WebDav) = withIOContext {
-        if (!Settings.downloadRemoteThumbs.value) return@withIOContext
+        if (!Settings.fetchHistoryPosters.value || !Settings.saveHistory.value || !Settings.downloadRemoteThumbs.value) return@withIOContext
         val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isMediaServer } ?: return@withIOContext
         val poster = HistoryThumbKey.plexPosterPath(video.remotePath)
         if (WebDavCache.cachedThumbIfPresent(source.id, poster) != null) return@withIOContext
@@ -767,6 +768,12 @@ object OpenFileExternally {
             InternalVideoPlaylistRegistry.remove(created.session.id)
             throw e
         }
+    }
+
+    internal suspend fun loadServerEpisodeSiblings(current: InternalVideoSource.WebDav): List<InternalVideoSource.WebDav> = withIOContext {
+        val source = WebDavRepository.load(current.sourceId)?.takeIf { it.isVideoServer } ?: return@withIOContext emptyList()
+        val password = WebDavPasswordStore.get(source.id)
+        WebDavGateway.seasonEpisodePaths(source, password, current.remotePath).map { current.copy(remotePath = it) }
     }
 
     internal suspend fun loadInternalVideoSiblings(current: InternalVideoSource): List<InternalVideoSource> = withIOContext {

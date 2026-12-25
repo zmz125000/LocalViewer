@@ -310,11 +310,11 @@
     <string name="plex_add">新增 Plex</string>
     <string name="jellyfin_add">新增 Jellyfin</string>
     <string name="emby_add">新增 Emby</string>
-    <string name="music_server_sync">向 Plex、Jellyfin 和 Emby 回報音樂播放進度</string>
-    <string name="history_server_covers">在歷史紀錄中取得缺少的 Plex、Jellyfin 和 Emby 封面</string>
+    <string name="music_server_sync">同步 Plex 音樂播放進度</string>
+    <string name="history_server_covers">在歷史紀錄中取得 Plex 封面</string>
     <string name="history_server_refresh">從媒體伺服器重新整理繼續觀看</string>
     <string name="history_server_error">無法從 %s 重新整理歷史紀錄</string>
-    <string name="media_sync">與 Plex、Jellyfin 和 Emby 同步觀看紀錄和播放進度</string>
+    <string name="media_sync">同步 Plex 影片播放進度</string>
     <string name="opds_edit">編輯 OPDS</string>
     <string name="plex_edit">編輯 Plex</string>
     <string name="webdav_edit">編輯 WebDAV</string>
@@ -1477,10 +1477,17 @@
     <string name="plex_shows">電視影集</string>
     <string name="plex_seasons">季</string>
     <string name="plex_episodes">集</string>
+    <string name="plex_categories">類別</string>
+    <string name="plex_release_newest">發行日期（最新優先）</string>
+    <string name="plex_release_oldest">發行日期（最早優先）</string>
     <string name="plex_collections">合集</string>
     <string name="plex_newly_added">最近新增</string>
     <string name="plex_sort_added">新增日期</string>
     <string name="plex_continue_watching">繼續觀看</string>
     <string name="plex_added_date">新增於 %s</string>
     <string name="plex_movie_cover">電影封面</string>
+    <string name="plex_go_to_show">前往影集</string>
+    <string name="plex_go_to_season">前往季度</string>
+    <string name="plex_go_to_artist">前往藝人</string>
+    <string name="plex_go_to_album">前往專輯</string>
 </resources>

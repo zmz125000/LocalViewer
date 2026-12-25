@@ -61,9 +61,13 @@ fun <T> recentBrowseEntries(
     nameOf: (T) -> String,
 ): List<T> = browseRecency(LastOpenedMode.Recents, entries, historyTimeByGid, gidsOf, nameOf).recent
 
+internal const val RECENT_TOP_MIN_SIZE = 10
+internal const val SERVER_RECENT_MIN_SIZE = 5
+internal const val SERVER_ROOT_RECENT_MIN_SIZE = 15
+
 internal class BrowseRecency<T>(val recent: List<T> = emptyList(), val times: Map<T, Long> = emptyMap()) {
     // A stable second pass preserves the folder sort for equal or missing timestamps.
-    fun <E : T> order(rows: List<E>): List<E> = if (times.isEmpty()) rows else rows.sortedByDescending { times[it] ?: 0L }
+    fun <E : T> order(rows: List<E>, sectionSize: Int = rows.size): List<E> = if (sectionSize <= RECENT_TOP_MIN_SIZE || times.isEmpty()) rows else rows.sortedByDescending { times[it] ?: 0L }
 }
 
 internal fun <T> browseRecency(
@@ -72,7 +76,8 @@ internal fun <T> browseRecency(
     historyTimeByGid: Map<Long, Long>,
     gidsOf: (T) -> List<Long>,
     nameOf: (T) -> String,
-    showRecentWithTop: Boolean = false,
+    minRecentEntries: Int = 0,
+    recentSectionSize: Int? = null,
 ): BrowseRecency<T> {
     if (mode == LastOpenedMode.Off || entries.isEmpty() || historyTimeByGid.isEmpty()) return BrowseRecency()
     val times = buildMap {
@@ -81,13 +86,13 @@ internal fun <T> browseRecency(
             if (time > 0L) put(entry, time)
         }
     }
-    if (mode == LastOpenedMode.Top && !showRecentWithTop) return BrowseRecency(times = times)
+    if (mode == LastOpenedMode.Top) return BrowseRecency(times = times)
+    if ((recentSectionSize ?: times.size) <= minRecentEntries) return BrowseRecency()
     return BrowseRecency(
         recent = times.keys.sortedWith { a, b ->
             val byTime = times.getValue(b).compareTo(times.getValue(a))
             if (byTime != 0) byTime else naturalCompare(nameOf(a), nameOf(b))
         },
-        times = if (mode == LastOpenedMode.Top) times else emptyMap(),
     )
 }
 
@@ -161,11 +166,11 @@ fun remoteBrowseHistoryGids(
  * Folder lists wait on this so the Recent section does not insert after scroll.
  */
 @Composable
-fun rememberHistoryTimeByGid(includeMusic: Boolean = false): Map<Long, Long>? {
-    val times by produceState<Map<Long, Long>?>(null, includeMusic) {
+fun rememberHistoryTimeByGid(includeMusic: Boolean = false, includeHidden: Boolean = true): Map<Long, Long>? {
+    val times by produceState<Map<Long, Long>?>(null, includeMusic, includeHidden) {
         EhDB.historyTimeListFlow.collect { rows ->
             value = withContext(Dispatchers.Default) {
-                val times = rows.associateTo(HashMap()) { it.gid to it.time }
+                val times = rows.asSequence().filter { includeHidden || !it.hidden }.associateTo(HashMap()) { it.gid to it.time }
                 // Album history stores the last played file as its target. Alias it for
                 // individual track rows and for the group containing that track.
                 if (includeMusic && times.isNotEmpty()) {

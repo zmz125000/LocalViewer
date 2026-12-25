@@ -40,7 +40,7 @@ import kotlinx.coroutines.flow.map
 @Stable
 @Composable
 inline fun <R, T> PrefDelegate<T>.collectAsState(crossinline transform: @DisallowComposableCalls (T) -> R): State<R> {
-    val flow = remember { valueFlow().map { transform(it) } }
+    val flow = remember(this) { valueFlow().map { transform(it) } }
     val init = value
     return flow.collectAsState(transform(init))
 }
@@ -48,7 +48,7 @@ inline fun <R, T> PrefDelegate<T>.collectAsState(crossinline transform: @Disallo
 @Stable
 @Composable
 fun <T> PrefDelegate<T>.collectAsState(): State<T> {
-    val flow = remember { valueFlow() }
+    val flow = remember(this) { valueFlow() }
     val init = value
     return flow.collectAsState(init)
 }
@@ -148,6 +148,7 @@ object Settings : DataStorePreferences(null) {
      */
     val browseSortAscending = boolPref("browse_sort_ascending", true)
     val browseSortDirections = stringSetPref("browse_sort_directions", emptySet())
+    internal val serverLibrarySorts = stringSetPref("server_library_sorts", emptySet())
     val serverFolderSort = intPref("server_folder_sort", 0)
 
     // Use the legacy toggle until a global Browse mode is selected.
@@ -422,7 +423,7 @@ object Settings : DataStorePreferences(null) {
      * 2 = All (square 1:1 for everything, default).
      */
     val squareGrid = intPref("square_grid", 2)
-    val plexMovieCover = boolPref("plex_movie_cover", true)
+    internal fun serverSquareCover(folderKey: String) = boolPref("server_square_cover_$folderKey", false)
     val gridCaptionMode = intPref("grid_caption_mode", 2)
     val folderOnlyCaptions = boolPref("folder_only_captions", true)
     val musicReuseAlbumCover = boolPref("music_reuse_album_cover", true)
@@ -700,9 +701,9 @@ object Settings : DataStorePreferences(null) {
      * Master history switch. When false, nothing is written and Privacy toggle clears
      * existing rows + device search history. Nested file/gallery prefs only apply when on.
      */
-    val syncMusicHistory = boolPref("sync_music_history", false)
-    val fetchHistoryPosters = boolPref("fetch_history_posters", false)
-    val syncMediaHistory = boolPref("sync_media_history", false)
+    val syncMusicHistory = boolPref("sync_music_history", true)
+    val fetchHistoryPosters = boolPref("fetch_history_posters", true)
+    val syncMediaHistory = boolPref("sync_media_history", true)
     val saveHistory = boolPref("save_history", true)
 
     /** Storage-specific history gates, applied in addition to master and file-type switches. */
@@ -1272,6 +1273,8 @@ object Settings : DataStorePreferences(null) {
     internal val media3PlaybackMode = intPref("media3_playback_mode", 0)
     internal val media3RotateMode = intPref("media3_rotate_mode", 0)
     internal val media3VideoLoopMode = intPref("media3_video_end_mode", 3)
+
+    internal fun media3VideoAspectRatio(videoId: Long, clipStart: Long?) = intPref("media3_video_aspect_ratio_${videoId}_${clipStart ?: "full"}", 0)
 
     internal fun resetReaderGeneral(isDocument: Boolean, isPdfReader: Boolean) = edit { prefs ->
         prefs.remove(if (isDocument) ebookTheme else readerTheme)

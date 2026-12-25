@@ -1017,7 +1017,8 @@ object WebDavClient {
             return parseOpds(resolved, bytes)
         }
         if (url.encodedPath == plexContinueWatchingUrl.encodedPath) {
-            return fetchPlexContinueWatching(url) { catalogPage(source, password, it, 0) }
+            val rows = fetchPlexContinueWatching(url) { catalogPage(source, password, it, 0) }
+            return fillPlexHistoryLibraryIds(rows) { catalogPage(source, password, it, 0).second }
         }
         val items = linkedMapOf<String, CatalogItem>()
         var start = 0

@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.player
 
 import android.net.Uri
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.library.naturalCompare
@@ -76,6 +77,7 @@ internal object InternalVideoPlaylistRegistry {
         val id: String,
         val items: List<InternalVideoSource>,
         val discoverSiblings: Boolean = false,
+        val discoverServerSeason: Boolean = false,
         internal val disc: DiscPlaylist? = null,
         internal val plexSeason: PlexSeason? = null,
     )
@@ -105,7 +107,8 @@ internal object InternalVideoPlaylistRegistry {
             if (seen.add(current.identity)) add(current)
         }
         val id = UUID.randomUUID().toString()
-        val session = Session(id = id, items = items, discoverSiblings = candidates.isEmpty())
+        val serverVideo = current is InternalVideoSource.WebDav && ServerLocation.parse(current.remotePath)?.service in setOf("p", "j", "e")
+        val session = Session(id = id, items = items, discoverSiblings = candidates.isEmpty(), discoverServerSeason = serverVideo)
         sessions[id] = session
         return Created(
             session = session,
@@ -121,6 +124,20 @@ internal object InternalVideoPlaylistRegistry {
 
     fun get(id: String?): Session? = id?.let(sessions::get)
 
+    fun completeServerSeason(
+        session: Session,
+        current: InternalVideoSource.WebDav,
+        episodes: List<InternalVideoSource.WebDav>,
+    ): Created? {
+        val key = serverHistoryKey(current.remotePath)
+        val index = episodes.indexOfFirst { serverHistoryKey(it.remotePath) == key }
+        if (index < 0) return null
+        val items = episodes.toMutableList().apply { set(index, current) }
+        val updated = session.copy(items = items, discoverSiblings = false, discoverServerSeason = false)
+        if (!sessions.replace(session.id, session, updated)) return null
+        return Created(updated, index)
+    }
+
     fun completeDiscovery(
         session: Session,
         current: InternalVideoSource,
@@ -129,7 +146,7 @@ internal object InternalVideoPlaylistRegistry {
         val items = (listOf(current) + siblings)
             .distinctBy { it.identity }
             .sortedWith { a, b -> naturalCompare(a.displayName, b.displayName) }
-        val updated = session.copy(items = items, discoverSiblings = false)
+        val updated = session.copy(items = items, discoverSiblings = false, discoverServerSeason = false)
         if (!sessions.replace(session.id, session, updated)) return null
         return Created(updated, items.indexOf(current))
     }

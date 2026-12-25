@@ -2918,9 +2918,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         val recentEntries = recency.recent
                         val dirs = recency.order(baseDirs)
                         val galleries = recency.order(baseGalleries)
-                        val videos = recency.order(baseVideos)
+                        val videos = recency.order(baseVideos, baseVideos.size + discs.size)
                         val documents = recency.order(baseDocuments)
-                        val files = recency.order(baseFiles)
                         val music = rememberMusicFolder(
                             lastOpened = recency.times,
                             tagSort = folderOrder.tag,
@@ -2965,7 +2964,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         val album = musicAlbum
                         BackHandler(enabled = disc != null) { openedDisc = disc?.parent }
                         BackHandler(enabled = album != null) { musicAlbum = null }
-                        val visibleFiles = files.filterNot { it in music.tracks }
+                        val visibleFiles = recency.order(baseFiles.filterNot { it in music.tracks })
                         val musicFiles = music.musicFiles
                         SideEffect {
                             folderSelect.sectionKeys = mapOf(
@@ -3396,8 +3395,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             discs = discs,
-                            videoTimes = recency.times,
-                            discHistory = if (lastOpened == LastOpenedMode.Top) historyTimeByGid.orEmpty() else emptyMap(),
+                            videoTimes = if (videos.size + discs.size > RECENT_TOP_MIN_SIZE) recency.times else emptyMap(),
+                            discHistory = if (lastOpened == LastOpenedMode.Top && videos.size + discs.size > RECENT_TOP_MIN_SIZE) historyTimeByGid.orEmpty() else emptyMap(),
                             discCover = { name ->
                                 if (browseFolderThumbs) discDirs[name]?.let { dir -> DiscCover(dirCoverFor(dir), allowRemoteThumbs, refreshToken) } else null
                             },

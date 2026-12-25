@@ -38,6 +38,7 @@ internal data class MusicTrack(
     val preferEmbedded: Boolean = false,
     val multiFileCue: Boolean = false,
     val indexedTags: MusicTags? = null,
+    val serverRelations: com.hippo.ehviewer.library.ServerItemRelations? = null,
 ) {
     val useFolderCover get() = cover != null && !preferEmbedded
 

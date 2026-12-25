@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.player
 
+import com.hippo.ehviewer.library.ServerLocation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -33,6 +34,24 @@ class InternalVideoPlaylistTest {
             assertFalse(result.session.discoverSiblings)
             assertEquals(listOf(first, current, last), result.session.items)
             assertEquals(1, result.initialIndex)
+        } finally {
+            InternalVideoPlaylistRegistry.remove(initial.session.id)
+        }
+    }
+
+    @Test
+    fun serverDiscoveryReplacesTheLibraryQueueWithTheCurrentSeason() {
+        val first = InternalVideoSource.WebDav(1, "Shows/Season 2/${ServerLocation("p", "4").segment("S02E01.mkv")}")
+        val second = first.copy(remotePath = "Shows/Season 2/${ServerLocation("p", "5").segment("S02E02.mkv")}")
+        val current = second.copy(remotePath = "Continue Watching/${ServerLocation("p", "5").segment("Old name.mkv")}")
+        val unrelated = first.copy(remotePath = "Shows/Season 1/${ServerLocation("p", "3").segment("S01E01.mkv")}")
+        val initial = InternalVideoPlaylistRegistry.create(current, listOf(unrelated))
+        try {
+            assertTrue(initial.session.discoverServerSeason)
+            val result = checkNotNull(InternalVideoPlaylistRegistry.completeServerSeason(initial.session, current, listOf(first, second)))
+            assertEquals(listOf(first, current), result.session.items)
+            assertEquals(1, result.initialIndex)
+            assertFalse(result.session.discoverServerSeason)
         } finally {
             InternalVideoPlaylistRegistry.remove(initial.session.id)
         }

@@ -115,14 +115,16 @@ import com.hippo.ehviewer.ui.openSmbFolderPhotoGrid
 import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
-import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.isVideoServer
-import com.hippo.ehviewer.webdav.remoteCatalog
+import com.hippo.ehviewer.webdav.mediaSyncEnabled
+import com.hippo.ehviewer.webdav.musicSyncEnabled
+import com.hippo.ehviewer.webdav.refreshNavidromeHistory
+import com.hippo.ehviewer.webdav.refreshServerHistory
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -502,8 +504,15 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         )
     }
 
-    val servers = remember(catalogSources) { catalogSources.values.filter { it.isVideoServer } }
-    val refreshEnabled = servers.isNotEmpty() && Settings.saveHistory.collectAsState().value && Settings.saveVideoHistory.collectAsState().value
+    val saveHistory by Settings.saveHistory.collectAsState()
+    val saveVideoHistory by Settings.saveVideoHistory.collectAsState()
+    val saveFileHistory by Settings.saveFileHistory.collectAsState()
+    val syncMusicHistory by Settings.syncMusicHistory.collectAsState()
+    val syncVideoHistory by Settings.syncMediaHistory.collectAsState()
+    val servers = remember(catalogSources, saveVideoHistory, saveFileHistory, syncVideoHistory, syncMusicHistory) {
+        catalogSources.values.filter { it.isVideoServer && saveVideoHistory && syncVideoHistory || it.isNavidrome && saveFileHistory && syncMusicHistory }
+    }
+    val refreshEnabled = saveHistory && servers.isNotEmpty()
     val pullState = rememberPullToRefreshState()
     var refreshing by remember { mutableStateOf(false) }
     fun refreshHistory() {
@@ -514,14 +523,12 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                 if (!with(context) { ensureLocalNetworkPermission() }) return@launch
                 val failed = mutableListOf<String>()
                 for (server in servers) {
-                    if (!Settings.saveHistory.value || !Settings.saveVideoHistory.value) break
+                    if (!Settings.saveHistory.value) break
+                    if (server.isNavidrome && !musicSyncEnabled || server.isVideoServer && !mediaSyncEnabled) continue
                     try {
                         withIOContext {
-                            val rows = remoteCatalog.historyVideos(server, WebDavPasswordStore.get(server.id))
-                            val current = WebDavRepository.load(server.id) ?: return@withIOContext
-                            if (WebDavGateway.sourceConfigKey(current) == WebDavGateway.sourceConfigKey(server)) {
-                                EhDB.importServerHistory(server.id, rows)
-                            }
+                            val password = WebDavPasswordStore.get(server.id)
+                            if (server.isNavidrome) refreshNavidromeHistory(server, password) else refreshServerHistory(server, password)
                         }
                     } catch (error: CancellationException) {
                         throw error

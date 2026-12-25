@@ -335,11 +335,11 @@
     <string name="plex_add">Add Plex</string>
     <string name="jellyfin_add">Add Jellyfin</string>
     <string name="emby_add">Add Emby</string>
-    <string name="music_server_sync">Report music playback to Plex, Jellyfin and Emby</string>
-    <string name="history_server_covers">Fetch missing Plex, Jellyfin and Emby covers in History</string>
+    <string name="music_server_sync">Sync Plex music playback</string>
+    <string name="history_server_covers">Fetch Plex covers in history</string>
     <string name="history_server_refresh">Refresh Continue Watching from media servers</string>
     <string name="history_server_error">Could not refresh history from %s</string>
-    <string name="media_sync">Sync viewing history and playback progress with Plex, Jellyfin and Emby</string>
+    <string name="media_sync">Sync Plex video playback</string>
     <string name="opds_edit">Edit OPDS</string>
     <string name="plex_edit">Edit Plex</string>
     <string name="webdav_edit">Edit WebDAV</string>
@@ -1632,13 +1632,20 @@
     <string name="plex_servers">Find servers</string>
     <string name="plex_link_failed">Could not link Plex. Check the code, PIN and server access, then try again.</string>
     <string name="plex_movies">Movies</string>
-    <string name="plex_shows">TV series</string>
+    <string name="plex_shows">TV Series</string>
     <string name="plex_seasons">Seasons</string>
     <string name="plex_episodes">Episodes</string>
+    <string name="plex_categories">Categories</string>
+    <string name="plex_release_newest">Release date (newest first)</string>
+    <string name="plex_release_oldest">Release date (oldest first)</string>
     <string name="plex_collections">Collections</string>
     <string name="plex_newly_added">Newly Added</string>
     <string name="plex_sort_added">Date added</string>
     <string name="plex_continue_watching">Continue Watching</string>
     <string name="plex_added_date">Added %s</string>
     <string name="plex_movie_cover">Movie cover</string>
+    <string name="plex_go_to_show">Go to show</string>
+    <string name="plex_go_to_season">Go to season</string>
+    <string name="plex_go_to_artist">Go to artist</string>
+    <string name="plex_go_to_album">Go to album</string>
 </resources>

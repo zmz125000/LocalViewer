@@ -6,7 +6,10 @@ package com.hippo.ehviewer.library
 fun stableGalleryId(rootId: Long, relativePath: String): Long {
     // History, progress, recent sorting and restored backups use the same per-source key.
     val identity = if (relativePath.substringBefore(':') in setOf("davf", "webdav-browse", "webdav") && ':' in relativePath) {
-        relativePath.substringBefore(':') + ":" + serverHistoryKey(relativePath.substringAfter(':'))
+        val kind = relativePath.substringBefore(':')
+        val path = relativePath.substringAfter(':')
+        val library = if (kind == "webdav-browse") serverLibraryViewParent(path) else null
+        "$kind:${serverHistoryKey(library ?: path)}"
     } else {
         relativePath
     }

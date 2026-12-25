@@ -45,6 +45,7 @@ import androidx.compose.material3.TopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -364,6 +365,23 @@ internal class BrowseScrollToTop(private val appBar: TopAppBarState) {
 
     fun fadeModifier(): Modifier = Modifier.graphicsLayer {
         alpha = activeGrid?.opacity?.value ?: 1f
+    }
+
+    private var onTapAtTop: (() -> Unit)? = null
+
+    @Composable
+    fun BindTitleTap(action: (() -> Unit)?) {
+        SideEffect { onTapAtTop = action }
+        DisposableEffect(this) { onDispose { onTapAtTop = null } }
+    }
+
+    fun titleTap() {
+        val action = onTapAtTop
+        if (action != null && activeGrid?.state?.canScrollBackward == false && appBar.heightOffset == 0f) {
+            action()
+        } else {
+            scroll()
+        }
     }
 
     fun scroll() {
