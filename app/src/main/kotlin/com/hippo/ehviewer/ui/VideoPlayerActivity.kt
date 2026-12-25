@@ -64,6 +64,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import com.ehviewer.core.database.model.ProgressInfo
 import com.ehviewer.core.i18n.R as I18nR
 import com.ehviewer.core.preferences.MutableSnapshot
+import com.ehviewer.core.preferences.PrefDelegate
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withNonCancellableContext
@@ -73,6 +74,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.hdr.StillExportTarget
 import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
+import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.music.UsbDirectProcessor
@@ -217,6 +219,13 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playerToastJob: Job? = null
     private var changingItem = false
     private var rotateMode = 0
+    private val aspectRatios = floatArrayOf(0f, 1f, 4f / 3f, 16f / 9f)
+    private var videoAspectRatio: PrefDelegate<Int>? = null
+    private var aspectRatioMode = 0
+        set(value) {
+            field = value
+            playerView?.preferredAspectRatio = aspectRatios.getOrElse(value) { 0f }
+        }
     private var rotateWithVideo = true
     private var manualScreenRotation = false
     private var lastVideoSize: VideoSize = VideoSize.UNKNOWN
@@ -463,8 +472,31 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun discoverPlaylistSiblings(current: InternalVideoSource?) {
         playlistDiscovery?.cancel()
         val session = InternalVideoPlaylistRegistry.get(playlistSessionId) ?: return
-        if (!session.discoverSiblings || current == null) return
+        if ((!session.discoverSiblings && !session.discoverServerSeason) || current == null) return
         playlistDiscovery = playbackReads.launch {
+            val serverEpisodes = if (session.discoverServerSeason && current is InternalVideoSource.WebDav) {
+                try {
+                    OpenFileExternally.loadServerEpisodeSiblings(current)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w("VideoPlayer", "Unable to list season episodes", error)
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+            if (playlistSessionId != session.id) return@launch
+            if (serverEpisodes.isNotEmpty() && current is InternalVideoSource.WebDav) {
+                val result = InternalVideoPlaylistRegistry.completeServerSeason(session, current, serverEpisodes)
+                if (result != null) {
+                    playlistIndex = result.initialIndex
+                    updatePlaylistButtons()
+                    player?.takeIf { it.playWhenReady && it.playbackState == Player.STATE_ENDED }?.let(::onVideoEnded)
+                    return@launch
+                }
+            }
+            if (!session.discoverSiblings) return@launch
             val siblings = try {
                 OpenFileExternally.loadInternalVideoSiblings(current)
             } catch (e: CancellationException) {
@@ -891,6 +923,19 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         actions += "${getString(R.string.video_loop)} · ${loopModeLabel(loopMode)}" to { showLoopMenu(anchor) }
         menuChoice(
+            R.string.video_aspect_ratio,
+            listOf(getString(R.string.video_field_order_auto), "1:1", "4:3", "16:9"),
+            IntArray(aspectRatios.size) { it },
+            aspectRatioMode,
+        ) {
+            aspectRatioMode = it
+            videoAspectRatio?.let { preference ->
+                storePlayerSettings { prefs ->
+                    if (it == preference.defaultValue) prefs.remove(preference) else prefs[preference] = it
+                }
+            }
+        }
+        menuChoice(
             R.string.video_rotate_mode,
             listOf(getString(R.string.video_rotate_fit), getString(R.string.video_rotate_screen)),
             intArrayOf(0, 1),
@@ -981,6 +1026,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         player?.let { applyPlaybackMode(it, playerUsesNetworkSource == true) }
         updateScreenOffService(player)
         rotateMode = Settings.media3RotateMode.defaultValue
+        val aspectRatio = videoAspectRatio
+        aspectRatioMode = aspectRatio?.defaultValue ?: 0
         refreshRotateButton()
         screenMode = KeepScreenOnMode.fromPreference(Settings.media3KeepScreenOnMode.defaultValue)
         screenTimerExpired = false
@@ -995,6 +1042,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3MediaControl)
             prefs.remove(Settings.media3PlaybackMode)
             prefs.remove(Settings.media3RotateMode)
+            if (aspectRatio != null) prefs.remove(aspectRatio)
             prefs.remove(Settings.media3KeepScreenOnMode)
             prefs.remove(Settings.media3FrameGrab)
             prefs.remove(Settings.media3FrameCaptureMode)
@@ -1792,7 +1840,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         val boostFolder = source?.audioBoostFolder()
         val boost = boostFolder?.let { sessionAudioBoostByFolder[it] } ?: 0
         playerView?.cancelSurfaceDrag()
+        val videoId = source?.progressGid() ?: stableGalleryId(0L, "video-uri:$uri")
+        val aspectRatio = Settings.media3VideoAspectRatio(videoId, clip?.first)
+        val savedAspectRatio = aspectRatio.value
         startMediaItem(mediaItem, network, !holdForResume, Settings.MEDIA3_HDR, boostDb = boost, source = source, streams = StreamDocDataSource.Factory(sidecars = sidecars))
+        videoAspectRatio = aspectRatio
+        aspectRatioMode = savedAspectRatio
         audioBoostFolder = boostFolder
     }
 

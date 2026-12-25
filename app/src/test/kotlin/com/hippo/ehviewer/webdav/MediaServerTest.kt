@@ -127,6 +127,15 @@ class MediaServerTest {
     }
 
     @Test
+    fun editorDefaultsOnlyMissingHttpPorts() {
+        assertEquals("http://host:8096/media/", finBase("http://host/media", defaultHttpPort = 8096).toString())
+        assertEquals("http://[::1]:8096/", finBase("http://[::1]", defaultHttpPort = 8096).toString())
+        assertEquals(80, finBase("http://host:80", defaultHttpPort = 8096).port)
+        assertEquals(8888, finBase("http://[::1]:8888", defaultHttpPort = 8096).port)
+        assertEquals(443, finBase("https://host", defaultHttpPort = 8096).port)
+    }
+
+    @Test
     fun newlyAddedUsesRecursiveLibraryQueryAndEpisodeIdentity() = runBlocking {
         for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
             val src = source(type)

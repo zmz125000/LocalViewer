@@ -490,6 +490,7 @@ internal class MusicPlayer(
         previous.release()
     }
 
+    private var manuallyPaused = false
     private var fade: Job? = null
     var pausing by mutableStateOf(false)
         private set
@@ -521,6 +522,7 @@ internal class MusicPlayer(
     }
 
     private fun fadePlayback(player: ExoPlayer, play: Boolean, immediate: Boolean = false) {
+        if (play && manuallyPaused) return
         fade?.cancel()
         if (!play) finishOutgoing()
         pausing = !play
@@ -553,6 +555,7 @@ internal class MusicPlayer(
     }
 
     fun pause() {
+        manuallyPaused = true
         if (engine == null && outgoing != null) {
             opening?.cancel()
             finishOutgoing()
@@ -667,6 +670,7 @@ internal class MusicPlayer(
 
     fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true, folder: List<MusicTrack>? = null, browser: MusicFolder<*>? = null) {
         val track = tracks.getOrNull(start) ?: return
+        manuallyPaused = !autoplay
         remainingHistory = null
         cancelAlbumLoad()
         showAlbums = false
@@ -691,7 +695,8 @@ internal class MusicPlayer(
             val previous = saved?.audioTrack?.let { key -> tracks.indexOfFirst { it.progressKey == key } } ?: -1
             val next = if (resumeAlbum && previous >= 0) previous else start
             val position = if (previous == next) saved?.page?.toLong() ?: 0L else 0L
-            startPlayer(next, position, autoplay, crossfade = autoplay)
+            val play = autoplay && !manuallyPaused
+            startPlayer(next, position, play, crossfade = play)
             if (folder != null) {
                 val album = withContext(Dispatchers.IO) { folderAlbum(folder, track) }
                 val player = engine ?: return@launch
@@ -958,6 +963,7 @@ internal class MusicPlayer(
 
     fun resume() {
         if ((inBackground && !background) || (pauseForVideo && videos.isNotEmpty())) return
+        manuallyPaused = false
         interruption.reset()
         val player = engine
         if (player == null || failure != null) {
@@ -991,6 +997,7 @@ internal class MusicPlayer(
 
     fun select(next: Int, position: Long = 0L, play: Boolean = true) {
         if (next !in queue.indices) return
+        manuallyPaused = !play
         opening?.cancel()
         startPlayer(next, position, play, crossfade = play)
     }
@@ -1241,9 +1248,9 @@ internal class MusicPlayer(
                 if (host != null && playWhenReady && usbReceiver == null) {
                     prepareHost(player, host)
                 }
-                if (!pausing) {
+                if (!pausing && !manuallyPaused) {
                     PlaybackFocus.changed(context, player, playWhenReady, reason) {
-                        if (engine === player && !pausing) resume()
+                        if (engine === player && !pausing && !manuallyPaused) resume()
                     }
                 }
             }

@@ -481,12 +481,14 @@ private fun FinEditDialog(
     val server = requireNotNull(state.baseUrl.mediaServer)
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(state.displayName) }
-    var url by remember { mutableStateOf(state.baseUrl.substringBefore('#')) }
+    val savedUrl = state.baseUrl.substringBefore('#')
+    var url by remember { mutableStateOf(savedUrl) }
     var user by remember { mutableStateOf(state.username) }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
-    val base = runCatching { finBase(url) }.getOrNull()
+    val implicitHttpPort = 8096.takeIf { server != MediaServer.Navidrome && (state.id == 0L || url.trim() != savedUrl) }
+    val base = runCatching { finBase(url, defaultHttpPort = implicitHttpPort) }.getOrNull()
     val error = stringResource(R.string.network_test_fail, server.name)
     fun submit(messages: SnackbarHostState?) {
         val root = base ?: return
@@ -535,7 +537,11 @@ private fun FinEditDialog(
                 url,
                 { url = it },
                 stringResource(R.string.webdav_base_url),
-                if (server == MediaServer.Navidrome) "https://server:4533/" else "https://server:8920/",
+                when {
+                    server == MediaServer.Navidrome -> "https://server:4533/"
+                    WebDavClient.isExplicitHttp(url) -> "http://server:8096/"
+                    else -> "https://server:8920/"
+                },
                 enabled = !busy,
                 isError = url.isNotBlank() && base == null,
             )

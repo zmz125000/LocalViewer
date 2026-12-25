@@ -411,10 +411,16 @@ private data class FolderIndexEntryFile(
     val imageFileNames: List<String> = emptyList(),
     val fileName: String? = null,
     val parentRelativeName: String? = null,
+    val caption: CatalogCaption? = null,
+    val plexMetadata: PlexMetadata? = null,
+    val plexKind: PlexKind? = null,
+    val library: MediaLibrary? = null,
+    val addedAtMs: Long = 0L,
 ) {
     fun toRemote(): BrowseEntryRemote = when (kind) {
         KIND_DIRECTORY -> BrowseEntryRemote.Directory(
             name = name,
+            caption = caption,
             relativeName = relativeName ?: name,
             hasVideo = hasVideo,
             hasGallery = hasGallery,
@@ -432,9 +438,14 @@ private data class FolderIndexEntryFile(
             isDvdFolder = isDvdFolder,
             music = music,
             comicCandidates = comicCandidates,
+            library = library,
+            plexKind = plexKind,
+            plexMetadata = plexMetadata,
+            addedAtMs = addedAtMs,
         )
         KIND_FOLDER_GALLERY -> BrowseEntryRemote.FolderGallery(
             name = name,
+            caption = caption,
             relativeName = relativeName ?: "",
             pageCount = pageCount,
             pageCountCapped = pageCountCapped,
@@ -447,6 +458,7 @@ private data class FolderIndexEntryFile(
         )
         KIND_ARCHIVE -> BrowseEntryRemote.ArchiveGallery(
             name = name,
+            caption = caption,
             fileName = fileName ?: name,
             parentRelativeName = parentRelativeName.orEmpty(),
             size = size,
@@ -457,6 +469,10 @@ private data class FolderIndexEntryFile(
         )
         KIND_VIDEO -> BrowseEntryRemote.VideoFile(
             name = name,
+            caption = caption,
+            addedAtMs = addedAtMs,
+            plexKind = plexKind,
+            plexMetadata = plexMetadata,
             fileName = fileName ?: name,
             size = size,
             lastModifiedMs = lastModifiedMs,
@@ -465,6 +481,8 @@ private data class FolderIndexEntryFile(
         )
         KIND_FILE -> BrowseEntryRemote.RegularFile(
             name = name,
+            caption = caption,
+            addedAtMs = addedAtMs,
             fileName = fileName ?: name,
             size = size,
             lastModifiedMs = lastModifiedMs,
@@ -485,6 +503,7 @@ private data class FolderIndexEntryFile(
             is BrowseEntryRemote.Directory -> FolderIndexEntryFile(
                 kind = KIND_DIRECTORY,
                 name = entry.name,
+                caption = entry.caption,
                 hidden = entry.hidden,
                 virtual = entry.virtual,
                 relativeName = entry.relativeName,
@@ -501,10 +520,15 @@ private data class FolderIndexEntryFile(
                 isDvdFolder = entry.isDvdFolder,
                 music = entry.music,
                 comicCandidates = entry.comicCandidates,
+                library = entry.library,
+                plexKind = entry.plexKind,
+                plexMetadata = entry.plexMetadata,
+                addedAtMs = entry.addedAtMs,
             )
             is BrowseEntryRemote.FolderGallery -> FolderIndexEntryFile(
                 kind = KIND_FOLDER_GALLERY,
                 name = entry.name,
+                caption = entry.caption,
                 hidden = entry.hidden,
                 virtual = entry.virtual,
                 relativeName = entry.relativeName,
@@ -518,6 +542,7 @@ private data class FolderIndexEntryFile(
             is BrowseEntryRemote.ArchiveGallery -> FolderIndexEntryFile(
                 kind = KIND_ARCHIVE,
                 name = entry.name,
+                caption = entry.caption,
                 hidden = entry.hidden,
                 virtual = entry.virtual,
                 lastModifiedMs = entry.lastModifiedMs,
@@ -529,6 +554,10 @@ private data class FolderIndexEntryFile(
             is BrowseEntryRemote.VideoFile -> FolderIndexEntryFile(
                 kind = KIND_VIDEO,
                 name = entry.name,
+                caption = entry.caption,
+                addedAtMs = entry.addedAtMs,
+                plexKind = entry.plexKind,
+                plexMetadata = entry.plexMetadata,
                 hidden = entry.hidden,
                 virtual = entry.virtual,
                 lastModifiedMs = entry.lastModifiedMs,
@@ -538,6 +567,8 @@ private data class FolderIndexEntryFile(
             is BrowseEntryRemote.RegularFile -> FolderIndexEntryFile(
                 kind = KIND_FILE,
                 name = entry.name,
+                caption = entry.caption,
+                addedAtMs = entry.addedAtMs,
                 hidden = entry.hidden,
                 virtual = entry.virtual,
                 lastModifiedMs = entry.lastModifiedMs,
@@ -555,6 +586,7 @@ internal data class IndexedMusic(
     val tags: com.hippo.ehviewer.ui.music.MusicTags,
     val entries: List<com.hippo.ehviewer.ui.music.PlaylistEntry>? = null,
     val charset: Int? = null,
+    val serverRelations: ServerItemRelations? = null,
 )
 
 @Serializable

@@ -53,6 +53,7 @@ private fun serverTracks(sourceId: Long, dir: String, cover: BrowseCover?, items
             cover ?: item.poster?.let { BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(path)) },
             folderKey = key,
             indexedTags = tags,
+            serverRelations = item.caption.relations,
         )
     }
 }
@@ -64,7 +65,7 @@ internal fun serverAlbumTracks(sourceId: Long, dir: String, cover: BrowseCover?,
 
 internal suspend fun cacheServerAlbum(source: WebDavSourceEntity, dir: String, items: List<CatalogItem>) {
     val rows = serverAlbumTracks(source.id, dir, null, items).associate {
-        (it.source as BrowseCover.WebDav).remoteRelativeFile.substringAfterLast('/') to IndexedMusic(it.size, it.modified, requireNotNull(it.indexedTags))
+        (it.source as BrowseCover.WebDav).remoteRelativeFile.substringAfterLast('/') to IndexedMusic(it.size, it.modified, requireNotNull(it.indexedTags), serverRelations = it.serverRelations)
     }
     NetworkFolderIndexCache.serverAlbum(MusicFolderKey("webdav", source.id, dir), WebDavGateway.sourceConfigKey(source), rows)
 }
@@ -82,7 +83,7 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
                 val key = MusicFolderKey("webdav", source.id, dir)
                 NetworkFolderIndexCache.serverAlbum(key, WebDavGateway.sourceConfigKey(source)).orEmpty().map { (name, row) ->
                     val path = WebDavGateway.joinRelative(dir, name)
-                    MusicTrack(name.serverLabel(), BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags)
+                    MusicTrack(name.serverLabel(), BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags, serverRelations = row.serverRelations)
                 }
             }
             tracks = albumLoads.withPermit {
@@ -98,6 +99,15 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
         }
     }
     return tracks
+}
+
+internal suspend fun serverArtistQueue(source: WebDavSourceEntity, dir: String): List<MusicTrack> {
+    val password = WebDavPasswordStore.get(source.id)
+    val entries = remoteCatalog.list(source, password, dir, false)
+    return serverAlbumTracks(source.id, dir, null, entries) + entries.filter { it.musicAlbum }.flatMap { album ->
+        val path = WebDavGateway.joinRelative(dir, album.address)
+        serverAlbumTracks(source.id, path, null, remoteCatalog.list(source, password, path, false))
+    }
 }
 
 // A library-wide track feed avoids fetching every album separately. Artist and

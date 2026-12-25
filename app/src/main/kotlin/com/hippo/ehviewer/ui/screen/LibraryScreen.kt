@@ -1844,6 +1844,8 @@ internal class LibraryStrip(
         if (canCollapse) setExpanded(false)
     }
 
+    fun toggle() = onRecentHeaderGesture(collapsed, false, setCollapsed, expanded, setExpanded, count, limit)
+
     fun header(scope: LazyGridScope, title: Int, modifier: Modifier = Modifier) {
         header(scope) { tap, hold -> BrowseSectionHeader(stringResource(title), modifier, onClick = tap, onLongClick = hold) }
     }
@@ -1854,7 +1856,7 @@ internal class LibraryStrip(
             fun gesture(long: Boolean) = onRecentHeaderGesture(collapsed, long, setCollapsed, expanded, setExpanded, count, limit)
             val animateItems by Settings.animateItems.collectAsState()
             Box(Modifier.thenIf(animateItems) { animateItem() }) {
-                content({ gesture(false) }, { gesture(true) })
+                content(::toggle, { gesture(true) })
             }
         }
     }
