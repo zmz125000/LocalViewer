@@ -2826,14 +2826,14 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 virtualOnTop = virtualGalleryOnTop,
                                 isVirtual = { it.virtual },
                             )
-                        val dirs = if (favoritesOnTop) {
+                        val baseDirs = if (favoritesOnTop) {
                             val (fav, rest) = dirsRaw.partition { isDirFavorite(it.relativeName) }
                             fav + rest
                         } else {
                             dirsRaw
                         }
                         val gallerySort = rememberFolderOrder(folderId, gallery = true, skip = smbModeSkipAncestors, preview = filterPreview.sort)
-                        val galleries = sections.galleries.sortedForBrowseFolderUi(
+                        val baseGalleries = sections.galleries.sortedForBrowseFolderUi(
                             gallerySort.mode,
                             gallerySort.ascending,
                             nameOf = { it.name },
@@ -2843,7 +2843,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             isVirtual = { it.virtual },
                             pinToFront = { it is BrowseEntryRemote.FolderGallery && it.relativeName.isEmpty() },
                         )
-                        val videos = sections.videos
+                        val baseVideos = sections.videos
                             .filterIsInstance<BrowseEntryRemote.VideoFile>()
                             .sortedForBrowseFolderUi(
                                 browseSortMode,
@@ -2854,14 +2854,14 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 virtualOnTop = virtualGalleryOnTop,
                                 isVirtual = { it.virtual },
                             )
-                        val documents = sections.documents.sortedForBrowseFolderUi(
+                        val baseDocuments = sections.documents.sortedForBrowseFolderUi(
                             browseSortMode,
                             browseSortAscending,
                             nameOf = { it.name },
                             dateOf = { it.lastModifiedMs },
                             sizeOf = { it.size },
                         )
-                        val files = sections.files
+                        val baseFiles = sections.files
                             .filterIsInstance<BrowseEntryRemote.RegularFile>()
                             .sortedForBrowseFolderUi(
                                 browseSortMode,
@@ -2872,7 +2872,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             )
                         // In-memory only; resets when dirKey changes. No prefs / no ripple on header.
                         val animateItems by Settings.animateItems.collectAsState()
-                        val browseRecentOpen by Settings.browseRecentOpen.collectAsState()
+                        val lastOpened = rememberLastOpened(folderId).mode
+                        val browseRecentOpen = lastOpened == LastOpenedMode.Recents
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
                         val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(
                             BrowseSession.smbListingKey(sourceId, dirKey),
@@ -2880,24 +2881,32 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         )
                         val recentGridColumns = GalleryGridDefaults.columnCount()
                         val recentListColumns = GalleryGridDefaults.listColumnCount()
-                        val historyTimeByGid = rememberHistoryTimeByGid()
-                        val recentEntries = remember(
-                            dirs,
-                            galleries,
-                            documents,
-                            videos,
-                            files,
+                        val historyTimeByGid = if (lastOpened == LastOpenedMode.Off) {
+                            null
+                        } else {
+                            rememberHistoryTimeByGid(
+                                includeMusic = lastOpened == LastOpenedMode.Top && baseFiles.any { com.hippo.ehviewer.ui.music.isMusic(it.name) },
+                            )
+                        }
+                        val recency = remember(
+                            lastOpened,
+                            baseDirs,
+                            baseGalleries,
+                            baseDocuments,
+                            baseVideos,
+                            baseFiles,
                             historyTimeByGid,
                             sourceId,
                             dirKey,
                         ) {
-                            recentBrowseEntries(
+                            browseRecency(
+                                lastOpened,
                                 buildList {
-                                    addAll(dirs)
-                                    addAll(galleries)
-                                    addAll(documents)
-                                    addAll(videos)
-                                    addAll(files)
+                                    addAll(baseDirs)
+                                    addAll(baseGalleries)
+                                    addAll(baseDocuments)
+                                    addAll(baseVideos)
+                                    addAll(baseFiles)
                                 },
                                 historyTimeByGid.orEmpty(),
                                 gidsOf = {
@@ -2906,11 +2915,18 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 nameOf = { it.name },
                             )
                         }
+                        val recentEntries = recency.recent
+                        val dirs = recency.order(baseDirs)
+                        val galleries = recency.order(baseGalleries)
+                        val videos = recency.order(baseVideos)
+                        val documents = recency.order(baseDocuments)
+                        val files = recency.order(baseFiles)
                         val music = rememberMusicFolder(
+                            lastOpened = recency.times,
                             tagSort = folderOrder.tag,
                             onScanning = { scanningMusic = it },
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("smb", sourceId, relativeDir),
-                            files = files.filter { scannedDiscs.allowMusic(it) },
+                            files = baseFiles.filter { scannedDiscs.allowMusic(it) },
                             fileListing = effectiveContentMode == BrowseContentMode.Folder,
                             musicMode = effectiveContentMode == BrowseContentMode.Music,
                             group = (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
@@ -3380,6 +3396,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             mode = effectiveContentMode,
                             openAlbum = { musicAlbum = it },
                             discs = discs,
+                            videoTimes = recency.times,
+                            discHistory = if (lastOpened == LastOpenedMode.Top) historyTimeByGid.orEmpty() else emptyMap(),
                             discCover = { name ->
                                 if (browseFolderThumbs) discDirs[name]?.let { dir -> DiscCover(dirCoverFor(dir), allowRemoteThumbs, refreshToken) } else null
                             },
@@ -3402,7 +3420,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             key = ::browseEntryKey,
                             render = renderBrowseRow,
                         )
-                        if (browseRecentOpen && historyTimeByGid == null && !photoGrid) {
+                        if (lastOpened != LastOpenedMode.Off && historyTimeByGid == null && !photoGrid) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularWavyProgressIndicator()
                             }

@@ -18,7 +18,9 @@ import com.ehviewer.core.ui.util.thenIf
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseContentMode
+import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseVisibility
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.FolderPick
@@ -26,6 +28,16 @@ import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicFolder
 import com.hippo.ehviewer.ui.music.musicAlbums
+import com.hippo.ehviewer.ui.player.progressGid
+
+internal val BrowseEntryRemote.Directory.folderSection: BrowseFolderSection
+    get() = when {
+        library != null -> BrowseFolderSection.Directories
+        plexKind == PlexKind.Show -> BrowseFolderSection.Series
+        caption?.musicArtist == true -> BrowseFolderSection.Artists
+        caption?.musicAlbum == true -> BrowseFolderSection.Albums
+        else -> BrowseFolderSection.Directories
+    }
 
 internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     grid: Boolean,
@@ -34,9 +46,12 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     openAlbum: (MusicAlbum) -> Unit,
     albumPicks: (List<F>) -> List<FolderPick>,
     directories: List<T>,
-    serverAlbums: List<T> = emptyList(),
+    serverFolders: Map<BrowseFolderSection, List<T>> = emptyMap(),
+    serverTracks: Boolean = false,
     galleries: List<T>,
     videos: List<T>,
+    videoTimes: Map<T, Long>,
+    discHistory: Map<Long, Long>,
     discs: List<com.hippo.ehviewer.ui.player.VideoDisc>,
     discCover: (String) -> DiscCover?,
     discOverflow: (com.hippo.ehviewer.ui.player.VideoDisc) -> com.hippo.ehviewer.ui.main.BrowseOverflowActions,
@@ -87,18 +102,32 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     fun videosSection() {
         if (videos.isEmpty() && discs.isEmpty()) return
         if (!header(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos)) return
-        items(discs, key = { "disc-${it.root.identity}" }) {
-            DiscCell(it, grid, openDisc, discOverflow(it), discCover(it.name), Modifier.thenIf(animateItems) { animateItem() })
+        fun ordinaryVideos(rows: List<T>) {
+            items(rows, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
         }
-        items(videos, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
+        // Merge bundles into the sorted videos. A tie keeps the usual disc-first order.
+        var next = 0
+        val bundles = discs.map { it to (discHistory[it.root.progressGid()] ?: 0L) }.sortedByDescending { it.second }
+        for ((disc, time) in bundles) {
+            val start = next
+            while (next < videos.size && (videoTimes[videos[next]] ?: 0L) > time) next++
+            if (start < next) ordinaryVideos(videos.subList(start, next))
+            item(key = "disc-${disc.root.identity}") {
+                DiscCell(disc, grid, openDisc, discOverflow(disc), discCover(disc.name), Modifier.thenIf(animateItems) { animateItem() })
+            }
+        }
+        ordinaryVideos(videos.subList(next, videos.size))
     }
 
     section(BrowseFolderSection.Directories, "hdr-dirs", R.string.browse_directories, directories)
+    section(BrowseFolderSection.Series, "hdr-series", R.string.plex_shows, serverFolders[BrowseFolderSection.Series].orEmpty())
+    section(BrowseFolderSection.Artists, "hdr-artists", com.hippo.ehviewer.R.string.music_artists, serverFolders[BrowseFolderSection.Artists].orEmpty())
+    section(BrowseFolderSection.Albums, "hdr-albums", com.hippo.ehviewer.R.string.music_view_albums, serverFolders[BrowseFolderSection.Albums].orEmpty())
     if (music.awaitingInitialSort) return followsGrid
     if (mode != BrowseContentMode.Music) section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
     if (mode == BrowseContentMode.Auto) videosSection()
-    if ((serverAlbums.isNotEmpty() || music.musicFiles.isNotEmpty()) && header(BrowseFolderSection.Music, "music-header", com.hippo.ehviewer.R.string.music_title)) {
-        items(serverAlbums, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
+    val musicTitle = if (serverTracks) com.hippo.ehviewer.R.string.music_view_tracks else com.hippo.ehviewer.R.string.music_title
+    if (music.musicFiles.isNotEmpty() && header(BrowseFolderSection.Music, "music-header", musicTitle)) {
         musicAlbums(music, grid, openAlbum, albumPicks, animateItems, key, render)
     }
     section(BrowseFolderSection.Playlists, "hdr-playlists", com.hippo.ehviewer.R.string.music_playlists, music.playlists)

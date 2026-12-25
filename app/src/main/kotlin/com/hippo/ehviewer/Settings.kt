@@ -148,18 +148,13 @@ object Settings : DataStorePreferences(null) {
      */
     val browseSortAscending = boolPref("browse_sort_ascending", true)
 
-    /**
-     * Folder-view Recent section. On (default): show items in the current directory
-     * that have a history row, one grid row or two list rows until the header is tapped.
-     * Off: hide that section. Empty history also hides it.
-     */
+    // Keep the previous toggle as the fallback for existing folder preferences.
     val browseRecentOpen = boolPref("browse_recent_open", true)
+    val browseLastOpened = intPref("browse_last_opened", -1)
+    val serverLastOpened = intPref("server_last_opened", 2)
+    val persistLastOpened = stringSetPref("persist_last_opened", emptySet())
 
-    /**
-     * Long-press of the folder Last opened toggle. Default for a folder you just opened.
-     * On (lock): Recent starts with every item. Off (default, tick): Recent starts at one grid row or two list rows.
-     * Tapping the header changes only the folder you are in.
-     */
+    // Existing locked Recents previews keep their initial expansion.
     val browseRecentExpanded = boolPref("browse_recent_expanded", false)
 
     /**

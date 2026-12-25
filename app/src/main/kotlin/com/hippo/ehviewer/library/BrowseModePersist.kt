@@ -182,6 +182,7 @@ internal object BrowseModePersist : FolderModePersist<BrowseContentMode>(
         BrowseSquareGridPersist.clearAll()
         BrowseLayoutPersist.clear()
         BrowseSortPersist.clear()
+        Settings.persistLastOpened.value = emptySet()
         clear()
     }
 }

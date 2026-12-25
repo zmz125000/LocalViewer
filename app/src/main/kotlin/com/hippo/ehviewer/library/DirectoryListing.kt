@@ -336,6 +336,7 @@ data class CatalogCaption(
     val poster: Boolean = false,
     val music: CatalogMusic? = null,
     val musicAlbum: Boolean = false,
+    val musicArtist: Boolean = false,
 )
 
 data class CatalogMusic(

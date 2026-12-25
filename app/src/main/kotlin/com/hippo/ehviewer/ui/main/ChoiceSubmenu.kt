@@ -23,6 +23,7 @@ internal fun <T> ChoiceSubmenu(
     label: @Composable (T) -> String,
     enabled: (T) -> Boolean = { true },
     header: @Composable (() -> Unit)? = null,
+    choiceRow: (@Composable (T, () -> Unit, () -> Unit) -> Unit)? = null,
     onSelect: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -39,6 +40,13 @@ internal fun <T> ChoiceSubmenu(
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             header?.invoke()
             choices.forEach { choice ->
+                if (choiceRow != null) {
+                    choiceRow(choice, {
+                        expanded = false
+                        onSelect(choice)
+                    }, { expanded = false })
+                    return@forEach
+                }
                 DropdownMenuItem(
                     text = { Text(label(choice)) },
                     trailingIcon = { if (choice == selected) Icon(Icons.Default.Check, null) },

@@ -1222,8 +1222,35 @@ fun BrowseDirectoryGridItem(
     allowRemoteFetch: Boolean = true,
     overflow: BrowseOverflowActions? = null,
     folderIcon: ImageVector = Icons.Default.Folder,
+    captionBelow: Boolean = false,
+    musicDetails: String? = null,
 ) {
     val name = name.safFolderLabel()
+    if (captionBelow) {
+        BrowseGridCell(
+            name = name,
+            modifier = modifier,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            overflow = overflow,
+            musicDetails = musicDetails,
+            thumb = {
+                Box(Modifier.fillMaxSize()) {
+                    BrowseCoverThumb(
+                        cover = if (showFolderThumb) cover else null,
+                        modifier = Modifier.fillMaxSize(),
+                        placeholderSize = BrowseGridPlaceholderIconSize,
+                        decodeSizePx = GalleryGridDefaults.gridDecodePx(),
+                        retryKey = thumbRetryKey,
+                        allowRemoteFetch = allowRemoteFetch,
+                        placeholderIcon = folderIcon,
+                    )
+                    FolderFavoriteBadge(showFavoriteStar)
+                }
+            },
+        )
+        return
+    }
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val displayCover = cover.folderThumbDisplayCover()
@@ -2550,6 +2577,9 @@ enum class BrowseFolderSection {
     Music,
     Files,
     Playlists,
+    Series,
+    Artists,
+    Albums,
 }
 
 /** Collapsed folder Recent strip: one grid row, two list rows. */

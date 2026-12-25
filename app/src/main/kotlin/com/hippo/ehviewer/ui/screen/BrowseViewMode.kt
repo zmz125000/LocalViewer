@@ -56,6 +56,7 @@ import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.ui.main.ChoiceSubmenu
 import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.showBriefToast
 import com.hippo.ehviewer.webdav.ServerMusicView
@@ -373,8 +374,9 @@ internal fun BrowseViewModeMenu(
     var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
-    var browseRecentOpen by Settings.browseRecentOpen.asMutableState()
-    var browseRecentExpanded by Settings.browseRecentExpanded.asMutableState()
+    val server = plexKinds != null
+    val lastOpened = rememberLastOpened(virtualGalleriesFolder, server)
+    val globalMode = if (server) Settings.serverLastOpened else Settings.browseLastOpened
     val historyHideFolders by Settings.historyHideFolders.collectAsState()
     val historyHideMode = remember(historyFolder, historyHideFolders) {
         historyFolder?.let { HistoryHidePersist.effective(it) } ?: HistoryHideMode.Off
@@ -578,21 +580,30 @@ internal fun BrowseViewModeMenu(
             }
             sortItem(R.string.library_sort_date, 2)
             sortItem(R.string.key_size, 3)
-            // Tap shows or hides Recent and does not change the lock.
-            // Long-press sets the default for a newly opened folder: lock = full list, tick = preview rows.
-            LockableMenuItem(
-                label = stringResource(R.string.library_sort_last_open),
-                checked = browseRecentOpen,
-                locked = browseRecentExpanded,
-                onClick = { browseRecentOpen = !browseRecentOpen },
-                onToggleLock = {
-                    if (!browseRecentOpen || !browseRecentExpanded) {
-                        browseRecentOpen = true
-                        browseRecentExpanded = true
-                    } else {
-                        browseRecentExpanded = false
-                    }
+            ChoiceSubmenu(
+                title = stringResource(R.string.library_sort_last_open),
+                selected = lastOpened.mode,
+                choices = LastOpenedMode.entries,
+                label = { stringResource(it.label) },
+                choiceRow = { choice, select, dismiss ->
+                    ContentModeItem(
+                        stringResource(choice.label),
+                        when {
+                            lastOpened.locked == choice -> ModeMark.Lock
+                            sortFolder != null -> ModeMark.OpenLock
+                            else -> ModeMark.None
+                        },
+                        checked = lastOpened.global == choice,
+                        onClick = select,
+                        onToggleLock = sortFolder?.let { folder ->
+                            {
+                                Settings.persistLastOpened.value = toggleLastOpenedLock(Settings.persistLastOpened.value, folder.key, choice)
+                                dismiss()
+                            }
+                        },
+                    )
                 },
+                onSelect = { globalMode.value = it.value },
             )
             // Tap: hide this folder's tree from the History screen, still record it.
             // Long-press: lock, do not record. Long-press again returns to hide-but-record.
@@ -727,6 +738,7 @@ private fun ContentModeItem(
     onToggleLock: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = onToggleLock,
     ascending: Boolean? = null,
+    checked: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     // Do not use DropdownMenuItem — its clickable consumes the press and
@@ -754,6 +766,7 @@ private fun ContentModeItem(
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge,
         )
+        if (checked) MenuMarkSlot(ModeMark.Tick)
         if (ascending != null) {
             Icon(if (ascending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, null, Modifier.size(18.dp))
         }

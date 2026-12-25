@@ -89,7 +89,7 @@ internal data class CatalogItem(
             presence = DirPresence.Navigable,
             coverFileName = poster?.let { POSTER },
             lastModifiedMs = modified,
-            caption = CatalogCaption(name, "", poster = poster != null, musicAlbum = musicAlbum),
+            caption = CatalogCaption(name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum),
         )
         caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, lastModifiedMs = modified, caption = caption)
         folder -> BrowseEntryRemote.Directory(name, relativeName = address, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
