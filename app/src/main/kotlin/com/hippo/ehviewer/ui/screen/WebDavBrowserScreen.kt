@@ -1364,6 +1364,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val hideBackToFab by Settings.hideBackToFab.collectAsState()
     var openedDisc by remember(folderId, virtual, contentMode) { mutableStateOf<DiscBrowser?>(null) }
     val disc = openedDisc
+    val previewBack = remember(folderId) { FolderPreviewBack() }
     fun onTopBarBack() {
         if (disc != null) {
             openedDisc = disc.parent
@@ -1377,6 +1378,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             folderSelect.exitSelectMode()
             return
         }
+        if (previewBack.handle()) return
         if (hideBackToFab && collectionTrail.isEmpty()) jumpBackToOrigin() else goUp()
     }
 
@@ -3517,6 +3519,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val serverLimit = browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns)
                         val watching = if (watchingRows.isEmpty()) null else rememberLibraryStrip("watching-$sourceId", browseRecentExpanded, watchingRows.size, serverLimit)
                         val newlyAdded = if (addedRows.isEmpty()) null else rememberLibraryStrip("added-$sourceId", browseRecentExpanded, addedRows.size, serverLimit)
+                        previewBack.Bind(
+                            enabled = !search.active && !folderSelect.selecting && !photoGrid && album == null && disc == null,
+                            recentExpanded = browseRecentOpen && recentPreviewExpanded && BrowseFolderSection.Recent !in collapsedSections &&
+                                recentEntries.size > browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns),
+                            setRecentExpanded = setRecentPreviewExpanded,
+                            watching = watching,
+                            added = newlyAdded,
+                        )
                         fun LazyGridScope.serverSections(grid: Boolean) {
                             if (!plexRoot || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
                             fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote>) {

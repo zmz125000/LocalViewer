@@ -1406,6 +1406,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
     val hideBackToFab by Settings.hideBackToFab.collectAsState()
     var openedDisc by remember(folderId, virtual, contentMode) { mutableStateOf<DiscBrowser?>(null) }
     val disc = openedDisc
+    val previewBack = remember(folderId) { FolderPreviewBack() }
     fun onTopBarBack() {
         if (disc != null) {
             openedDisc = disc.parent
@@ -1419,6 +1420,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
             folderSelect.exitSelectMode()
             return
         }
+        if (previewBack.handle()) return
         if (hideBackToFab) jumpBackToOrigin() else goUp()
     }
 
@@ -3381,6 +3383,12 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             )
                         }
                         val (collapsedSections, toggleSection, setSectionCollapsed) = rememberBrowseSectionCollapse(pathKey)
+                        previewBack.Bind(
+                            enabled = !search.active && !folderSelect.selecting && !photoGrid && album == null && disc == null,
+                            recentExpanded = browseRecentOpen && recentPreviewExpanded && BrowseFolderSection.Recent !in collapsedSections &&
+                                recentEntries.size > browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns),
+                            setRecentExpanded = setRecentPreviewExpanded,
+                        )
                         val recentCollapsedNow = rememberUpdatedState(BrowseFolderSection.Recent in collapsedSections)
                         val setRecentCollapsedNow = rememberUpdatedState(setSectionCollapsed)
                         val recentExpandedNow = rememberUpdatedState(recentPreviewExpanded)
