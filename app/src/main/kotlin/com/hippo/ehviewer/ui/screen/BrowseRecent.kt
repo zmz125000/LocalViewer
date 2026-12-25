@@ -90,6 +90,7 @@ internal fun <T> browseRecency(
     historyTimeByGid: Map<Long, Long>,
     gidsOf: (T) -> List<Long>,
     nameOf: (T) -> String,
+    showRecentWithTop: Boolean = false,
 ): BrowseRecency<T> {
     if (mode == LastOpenedMode.Off || entries.isEmpty() || historyTimeByGid.isEmpty()) return BrowseRecency()
     val times = buildMap {
@@ -98,12 +99,13 @@ internal fun <T> browseRecency(
             if (time > 0L) put(entry, time)
         }
     }
-    if (mode == LastOpenedMode.Top) return BrowseRecency(times = times)
+    if (mode == LastOpenedMode.Top && !showRecentWithTop) return BrowseRecency(times = times)
     return BrowseRecency(
         recent = times.keys.sortedWith { a, b ->
             val byTime = times.getValue(b).compareTo(times.getValue(a))
             if (byTime != 0) byTime else naturalCompare(nameOf(a), nameOf(b))
         },
+        times = if (mode == LastOpenedMode.Top) times else emptyMap(),
     )
 }
 

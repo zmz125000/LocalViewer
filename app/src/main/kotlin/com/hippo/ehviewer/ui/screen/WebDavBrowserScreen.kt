@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
@@ -1249,6 +1250,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
 
     fun selectMusicView(view: ServerMusicView) {
+        if (view == musicView) return
         val library = segments.firstOrNull() ?: return
         val target = view.path(library)
         val dir = target.joinToString("/")
@@ -1256,13 +1258,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         recordServerFolder(dir, label)
         enterHopStack = listOf(target.size)
         search.close()
-        val section = when (view) {
-            ServerMusicView.Artists -> BrowseFolderSection.Artists
-            ServerMusicView.Albums -> BrowseFolderSection.Albums
-            ServerMusicView.Tracks -> BrowseFolderSection.Music
-        }
-        val key = BrowseSession.webDavListingKey(sourceId, dir)
-        BrowseSession.setCollapsedBrowseSections(key, BrowseSession.collapsedBrowseSections(key) - section.name)
         BrowseSession.saveSmbScroll(sourceId, "dav|$dir", 0, 0, scrollLayoutKey)
         switchSeries(target)
     }
@@ -3000,7 +2995,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         // In-memory only; resets when dirKey changes. No prefs / no ripple on header.
                         val animateItems by Settings.animateItems.collectAsState()
                         val lastOpened = rememberLastOpened(folderId, plexSource).mode
-                        val browseRecentOpen = lastOpened == LastOpenedMode.Recents
+                        val browseRecentOpen = lastOpened == LastOpenedMode.Recents || (musicView != null && lastOpened == LastOpenedMode.Top)
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
                         val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(
                             BrowseSession.webDavListingKey(sourceId, dirKey),
@@ -3012,11 +3007,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             null
                         } else {
                             rememberHistoryTimeByGid(
-                                includeMusic = lastOpened == LastOpenedMode.Top && baseFiles.any { com.hippo.ehviewer.ui.music.isMusic(it.name) },
+                                includeMusic = (musicView != null || lastOpened == LastOpenedMode.Top) &&
+                                    baseFiles.any { com.hippo.ehviewer.ui.music.isMusic(it.name) },
                             )
                         }
                         val recency = remember(
                             lastOpened,
+                            musicView,
                             baseDirs,
                             baseGalleries,
                             baseDocuments,
@@ -3040,6 +3037,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     remoteBrowseHistoryGids(it, sourceId, dirKey, smb = false)
                                 },
                                 nameOf = { it.name },
+                                showRecentWithTop = musicView != null,
                             )
                         }
                         val recentEntries = recency.recent
@@ -3579,18 +3577,30 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 serverMusicQueue(server, library, albums, byAlbum)
                             }
                         }
-                        fun LazyGridScope.serverSections(grid: Boolean) {
-                            if (musicView != null && !folderSelect.selecting && search.keyword.isBlank() && searchHits.isEmpty()) {
-                                serverMusicPreviews(musicView, ::selectMusicView, ::playServerMusic)
-                                if (filteredEntries.isEmpty()) {
-                                    item(key = "music-empty", span = { GridItemSpan(maxLineSpan) }) {
-                                        Column {
-                                            BrowseSectionHeader(stringResource(musicView.label))
-                                            BrowseEmptyHint(error?.let { string(R.string.webdav_listing_error, it) } ?: stringResource(R.string.folder_empty))
-                                        }
+                        fun LazyGridScope.musicFilters(grid: Boolean) {
+                            val view = musicView ?: return
+                            if (folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
+                            item(key = "music-filters", span = { GridItemSpan(maxLineSpan) }) {
+                                BrowseFilterButtons(
+                                    choices = listOf(ServerMusicView.Albums, ServerMusicView.Artists, ServerMusicView.Tracks),
+                                    active = view,
+                                    label = ServerMusicView::label,
+                                    select = ::selectMusicView,
+                                    modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
+                                ) {
+                                    MusicPlaybackButtons(Modifier.size(40.dp), filteredEntries.isNotEmpty()) { shuffle ->
+                                        playServerMusic(view, shuffle)
                                     }
                                 }
                             }
+                            if (filteredEntries.isEmpty()) {
+                                item(key = "music-empty", span = { GridItemSpan(maxLineSpan) }) {
+                                    BrowseEmptyHint(error?.let { string(R.string.webdav_listing_error, it) } ?: stringResource(R.string.folder_empty))
+                                }
+                            }
+                        }
+
+                        fun LazyGridScope.serverSections(grid: Boolean) {
                             if (!plexRoot || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
                             fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote.VideoFile>) {
                                 if (strip == null) return
@@ -3725,6 +3735,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             serverFolders = folderSections,
                             playAlbums = if (musicSource == null) null else { shuffle -> playServerMusic(ServerMusicView.Albums, shuffle) },
                             serverTracks = plexSource && musicFiles.any { it.caption?.music != null },
+                            headerlessSection = musicView?.folderSection,
                             galleries = galleries,
                             videos = videos,
                             documents = documents,
@@ -3854,6 +3865,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 searchSection(grid = true)
                                 serverSections(grid = true)
                                 recentSection(grid = true)
+                                musicFilters(grid = true)
                                 val followsGrid = contentSections(grid = true)
                                 collectionSections(grid = true)
                                 if (visibleFiles.isNotEmpty()) {
@@ -3908,6 +3920,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     searchSection(grid = false)
                                     serverSections(grid = false)
                                     recentSection(grid = false)
+                                    musicFilters(grid = false)
                                     contentSections(grid = false)
                                     collectionSections(grid = false)
                                     if (visibleFiles.isNotEmpty()) {

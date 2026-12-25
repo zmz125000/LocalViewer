@@ -48,13 +48,17 @@ class LastOpenedTest {
         val files = listOf(5L, 4L, 3L, 2L, 1L)
         val dirs = listOf(7L, 6L)
         val history = mapOf(1L to 20L, 4L to 10L, 2L to 10L, 6L to 30L)
-        fun recency(mode: LastOpenedMode) = browseRecency(mode, files + dirs, history, { listOf(it) }, { it.toString() })
+        fun recency(mode: LastOpenedMode, showRecentWithTop: Boolean = false) = browseRecency(mode, files + dirs, history, { listOf(it) }, { it.toString() }, showRecentWithTop)
         val top = recency(LastOpenedMode.Top)
         assertTrue(top.recent.isEmpty())
         assertEquals(listOf(1L, 4L, 2L, 5L, 3L), top.order(files))
         assertEquals(listOf(6L, 7L), top.order(dirs))
         assertEquals(files, recency(LastOpenedMode.Recents).order(files))
         assertEquals(files, recency(LastOpenedMode.Off).order(files))
+        val music = recency(LastOpenedMode.Top, showRecentWithTop = true)
+        assertEquals(listOf(6L, 1L, 2L, 4L), music.recent)
+        assertEquals(top.order(files), music.order(files))
+        assertTrue(recency(LastOpenedMode.Off, showRecentWithTop = true).recent.isEmpty())
     }
 
     @Test
