@@ -169,6 +169,12 @@ private fun historyCoverKey(info: GalleryInfo, catalog: HistorySection?): String
         if (video != null) return HistoryThumbKey.plexPoster(video.sourceId, video.remotePath)
     }
     if (stored != null) return stored
+    if (catalog == HistorySection.Plex && info.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) {
+        val file = LocalHistory.parse(info) as? LocalHistoryTarget.WebDavFile
+        if (file != null && com.hippo.ehviewer.library.ServerLocation.parse(file.remotePath)?.service in setOf("p", "j", "e", "n")) {
+            return HistoryThumbKey.plexPoster(file.sourceId, file.remotePath)
+        }
+    }
     if (catalog == HistorySection.Plex && LocalHistory.isBrowseDirectory(info)) {
         val folder = LocalHistory.parse(info) as? LocalHistoryTarget.WebDavBrowseFolder
         if (folder != null && com.hippo.ehviewer.library.ServerLocation.parse(folder.relativePath)?.service in setOf("p", "j", "e")) {
@@ -543,6 +549,9 @@ fun HistoryListItem(
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
     catalogIcon: ImageVector? = null,
+    previewCover: (@Composable (Modifier) -> Unit)? = null,
+    overflowExpanded: MutableState<Boolean>? = null,
+    onCaptionClick: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val kind = LocalHistory.kindLabelKey(info)
@@ -576,7 +585,7 @@ fun HistoryListItem(
     val listDecodePx = CoverThumb.listDecodePx()
     val browseFolderThumbs by Settings.browseFolderThumbs.collectAsState()
     val videoFolderCover by Settings.videoFolderCover.collectAsState()
-    val coverKey = rememberHistoryCoverKey(info, catalog)
+    val coverKey = if (previewCover == null) rememberHistoryCoverKey(info, catalog) else null
     // Browse dir may store a video cover key; pref off skips paint / resolve effect.
     val displayCoverKey = remember(coverKey, videoFolderCover, info.token) {
         directoryFolderDisplayCoverKey(info, coverKey, videoFolderCover)
@@ -594,7 +603,7 @@ fun HistoryListItem(
                     Modifier.fillMaxWidth().combinedClickable(
                         interactionSource = null,
                         indication = null,
-                        onClick = onClick,
+                        onClick = onCaptionClick ?: onClick,
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onCaptionLongClick()
@@ -610,7 +619,9 @@ fun HistoryListItem(
             BrowseListSupportingContent(text = metaLine, typeIcon = placeholderIcon, maxLines = 1)
         },
         leadingContent = {
-            if (directoryWithoutThumb) {
+            if (previewCover != null) {
+                previewCover(leadMod.clip(ShapeDefaults.Medium))
+            } else if (directoryWithoutThumb) {
                 Box(
                     modifier = leadMod,
                     contentAlignment = Alignment.Center,
@@ -634,7 +645,7 @@ fun HistoryListItem(
         },
         trailingContent = overflow?.let { actions ->
             {
-                BrowseItemOverflowButton(actions, BrowseOverflowPlacement.ListTrailing)
+                BrowseItemOverflowButton(actions, BrowseOverflowPlacement.ListTrailing, expandedState = overflowExpanded)
             }
         },
         verticalAlignment = Alignment.Top,
@@ -804,11 +815,15 @@ fun HistorySquareGridItem(
     showPages: Boolean,
     showProgress: Boolean,
     modifier: Modifier = Modifier,
+    previewCover: (@Composable (MutableState<Boolean>) -> Unit)? = null,
+    overflow: BrowseOverflowActions? = null,
+    overflowExpanded: MutableState<Boolean>? = null,
+    placeholderIcon: ImageVector = historyIcon(info),
+    onCaptionClick: (() -> Unit)? = null,
 ) {
-    val placeholderIcon = historyIcon(info)
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
-    val coverKey = rememberHistoryCoverKey(info)
+    val coverKey = if (previewCover == null) rememberHistoryCoverKey(info) else null
     val loaded = remember(info.gid, coverKey) { mutableStateOf(false) }
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     ElevatedCard(
@@ -818,15 +833,28 @@ fun HistorySquareGridItem(
         colors = GalleryGridDefaults.cardColors(),
     ) {
         Box(Modifier.fillMaxSize().clip(ShapeDefaults.Medium)) {
-            CoverImage(
-                coverPath = coverKey,
-                loaded = loaded,
-                progressGid = info.gid,
-                sizePx = GalleryGridDefaults.gridDecodePx(),
-                placeholder = placeholderIcon,
-                placeholderSize = BrowseGridPlaceholderIconSize,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (previewCover != null) {
+                previewCover(loaded)
+            } else {
+                CoverImage(
+                    coverPath = coverKey,
+                    loaded = loaded,
+                    progressGid = info.gid,
+                    sizePx = GalleryGridDefaults.gridDecodePx(),
+                    placeholder = placeholderIcon,
+                    placeholderSize = BrowseGridPlaceholderIconSize,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (overflow != null) {
+                BrowseItemOverflowButton(
+                    overflow,
+                    BrowseOverflowPlacement.GridBottomEnd,
+                    Modifier.align(Alignment.TopEnd),
+                    triggerContent = {},
+                    expandedState = overflowExpanded,
+                )
+            }
             if (showPages && LocalHistory.showsPageProgress(info)) {
                 Badge(
                     modifier = Modifier
@@ -867,7 +895,17 @@ fun HistorySquareGridItem(
                         .fillMaxWidth()
                         .then(if (loaded.value) Modifier.coverCaptionScrim().padding(top = 4.dp) else Modifier)
                         .padding(horizontal = namePadH)
-                        .padding(bottom = namePadBottom),
+                        .padding(bottom = namePadBottom)
+                        .then(
+                            if (onCaptionClick != null) {
+                                Modifier.combinedClickable(
+                                    onClick = onCaptionClick,
+                                    onLongClick = overflowExpanded?.let { { it.value = true } },
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
         }

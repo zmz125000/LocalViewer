@@ -281,7 +281,7 @@ fun isArchiveFileName(name: String): Boolean {
  */
 val VIDEO_EXTENSIONS = setOf(
     "mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "asf", "flv", "rm", "rmvb",
-    "ts", "m2ts", "mts", "3gp", "mpg", "mpeg", "vob", "ogv", "mpls", "ifo",
+    "ts", "m2ts", "mts", "mpegts", "3gp", "mpg", "mpeg", "vob", "ogv", "mpls", "ifo",
 )
 
 /**
@@ -405,7 +405,7 @@ fun mimeTypeForFileName(name: String): String {
             "asf" -> "video/x-ms-asf"
             "flv" -> "video/x-flv"
             "rm", "rmvb" -> "video/vnd.rn-realvideo"
-            "ts", "m2ts", "mts" -> "video/mp2t"
+            "ts", "m2ts", "mts", "mpegts" -> "video/mp2t"
             "3gp" -> "video/3gpp"
             "mpg", "mpeg", "vob" -> "video/mpeg"
             "ogv" -> "video/ogg"

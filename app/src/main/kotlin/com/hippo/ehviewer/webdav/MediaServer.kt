@@ -6,6 +6,7 @@ import com.hippo.ehviewer.library.CatalogMusic
 import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
+import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.mediaFilePath
 import java.io.IOException
@@ -53,12 +54,17 @@ private val apiClient by lazy {
         .callTimeout(15, TimeUnit.SECONDS).build()
 }
 
-internal fun finBase(input: String): HttpUrl {
+internal fun finBase(input: String, defaultHttpPort: Int? = null): HttpUrl {
     val address = input.trim()
     require(address.isNotBlank())
     val url = (if ("://" in address) address else "https://$address").toHttpUrl()
     require((url.isHttps || WebDavClient.isExplicitHttp(address)) && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
-    return url.newBuilder().encodedPath(url.encodedPath.trimEnd('/') + "/").build()
+    val authority = address.substringAfter("://").substringBefore('/')
+    val hasPort = ':' in authority.substringAfterLast(']')
+    return url.newBuilder().apply {
+        if (!url.isHttps && defaultHttpPort != null && !hasPort) port(defaultHttpPort)
+        encodedPath(url.encodedPath.trimEnd('/') + "/")
+    }.build()
 }
 
 internal val WebDavSourceEntity.finRoot get() = finBase(baseUrl.substringBefore('#'))
@@ -150,7 +156,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
                 if (membership) {
                     addQueryParameter("EnableImages", "false")
                 } else {
-                    addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path")
+                    addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path,Genres")
                 }
             }
             .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
@@ -247,6 +253,18 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         this[name] = CatalogItem(name, root.resolve("Items/$id/Images/Primary")!!, false, location = location, plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")), size = item.num("Size"))
         return
     }
+    val artistItems = (item["AlbumArtists"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    val creditedArtists = (item["ArtistItems"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    val musicRelations = if (song || type == "MusicAlbum") {
+        ServerItemRelations(
+            albumId = item.str("AlbumId"),
+            albumName = item.str("Album"),
+            artistIds = (artistItems + creditedArtists).map { it.str("Id") }.filter(safeId::matches).distinct(),
+            artistName = (artistItems + creditedArtists).firstOrNull()?.str("Name").orEmpty(),
+        )
+    } else {
+        null
+    }
     if (song) {
         val albumArtist = item.str("AlbumArtist")
         val tags = CatalogMusic(
@@ -274,7 +292,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             poster = art,
             plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")),
             size = media?.num("Size") ?: item.num("Size"),
-            caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
+            caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags, relations = musicRelations),
         )
         return
     }
@@ -292,12 +310,33 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         name, url, folder, poster = poster, location = location,
         musicFolder = musicFolder,
         musicAlbum = type == "MusicAlbum",
+        relations = musicRelations,
         boxSet = item.str("Type") == "BoxSet", library = library, plexKind = kind, modified = date("PremiereDate"),
-        caption = if (folder) null else CatalogCaption(title, subtitle, movie = true, poster = poster != null),
+        caption = if (folder) {
+            null
+        } else {
+            CatalogCaption(
+                title,
+                subtitle,
+                movie = true,
+                poster = poster != null,
+                relations = if (episode) {
+                    ServerItemRelations(
+                        showId = item.str("SeriesId"),
+                        showName = subtitle,
+                        seasonId = item.str("SeasonId"),
+                        seasonName = item.str("SeasonName"),
+                    )
+                } else {
+                    null
+                },
+            )
+        },
         plexKey = if (episode) item.str("SeasonId") else id, serverItemId = id, mediaSourceId = mediaId,
         size = media?.num("Size") ?: 0L,
         plexMetadata = PlexMetadata(
             serverPath = media?.str("Path").orEmpty().mediaFilePath().ifBlank { item.str("Path").mediaFilePath() },
+            genres = (item["Genres"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }.filter(String::isNotBlank).distinct(),
             releaseDate = item.str("PremiereDate").substringBefore('T').ifBlank { item.str("ProductionYear") },
             addedAtMs = date("DateCreated"),
             durationMs = item.num("RunTimeTicks") / 10000,

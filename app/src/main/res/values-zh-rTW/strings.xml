@@ -9,6 +9,7 @@
     <string name="video_loop_next">播放下一個</string>
     <string name="video_loop_exit">播完退出</string>
     <string name="video_rotate_mode">旋轉模式</string>
+    <string name="video_aspect_ratio">長寬比</string>
     <string name="video_rotate_fit">配合影片旋轉</string>
     <string name="video_rotate_screen">旋轉螢幕</string>
     <string name="video_rotate_with_video">隨影片旋轉</string>

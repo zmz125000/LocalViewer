@@ -279,6 +279,19 @@ object EhDB {
 
     internal suspend fun musicHistory(limit: Int, offset: Int) = db.historyDao().taggedFiles(HISTORY_FILE_CATEGORY_MUSIC, fileTokens, limit, offset)
 
+    internal fun sourceVideoHistory(
+        sourceId: Long,
+        limit: Int,
+        includeHidden: Boolean,
+        libraryPrefix: String = "",
+    ) = db.historyDao().sourceVideoHistory(
+        HISTORY_FILE_CATEGORY_VIDEO,
+        WEBDAV_FILE_TOKEN,
+        (LocalHistory.webDavHistoryPrefix(sourceId) + libraryPrefix).encodeToByteArray(),
+        limit,
+        includeHidden,
+    )
+
     internal fun videoHistoryPage(beforeTime: Long, beforeGid: Long, pageSize: Int, includeHidden: Boolean) = db.historyDao().filePage(HISTORY_FILE_CATEGORY_VIDEO, fileTokens, beforeTime, beforeGid, pageSize, includeHidden)
 
     internal suspend fun lastOpened(ids: List<Long>): Long? = ids.chunked(500)
@@ -347,8 +360,7 @@ object EhDB {
         return true
     }
 
-    // Import a source atomically without promoting its synthetic Continue Watching
-    // folder or replacing an existing local path with a hub path.
+    // Keep local paths and timestamps when a server history row supplies a less specific hub path.
     internal suspend fun importServerHistory(sourceId: Long, rows: List<com.hippo.ehviewer.library.BrowseEntryRemote.VideoFile>) {
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
         db.useWriterConnection { connection ->
@@ -359,19 +371,53 @@ object EhDB {
                     val info = LocalHistory.webDavFileInfo(sourceId, row.fileName, row.name, poster, isVideo = true)
                     val gid = info.gid
                     val previous = history.lastOpened(listOf(gid))
+                    if (previous?.hidden == true) continue
                     val viewed = row.plexMetadata?.lastViewedAtMs ?: 0L
-                    if (previous != null && (previous.hidden || previous.time >= viewed)) continue
-                    val existing = db.galleryDao().load(gid)
-                    val target = existing?.takeIf { it.token == WEBDAV_FILE_TOKEN } ?: info
+                    val existing = db.galleryDao().load(gid)?.takeIf { it.token == WEBDAV_FILE_TOKEN }
+                    val previousPath = LocalHistory.webDavHistoryPath(sourceId, existing?.uploader)
+                    val addLibrary = existing != null &&
+                        previousPath?.startsWith("${com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING}/") == true &&
+                        com.hippo.ehviewer.library.serverLibraryIdentity(row.fileName) != null
+                    val target = if (addLibrary) info else existing ?: info
                     if (!LocalHistory.isHistoryWriteAllowed(target) || HistoryHidePersist.blocksWrite(target)) continue
                     if (com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(target)) continue
-                    if (target === info) putGalleryInfo(info.asEntity())
+                    if (addLibrary) {
+                        existing.uploader = info.uploader
+                        putGalleryInfo(existing)
+                    }
+                    if (previous != null && previous.time >= viewed) continue
+                    if (existing == null) putGalleryInfo(info.asEntity())
                     val time = if (viewed > 0) minOf(viewed, now) else now - index
                     history.upsert(HistoryInfo(gid, time))
                     val offset = row.plexMetadata?.viewOffsetMs ?: 0L
                     if (offset > 0 && (viewed > 0 || getVideoProgress(gid) == null)) {
                         db.progressDao().upsertPage(PageProgress(gid, offset.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
                     }
+                }
+            }
+        }
+    }
+
+    internal suspend fun importServerMusicHistory(rows: List<Pair<GalleryInfo, Long>>) {
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        db.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                val history = db.historyDao()
+                for ((info, playedAt) in rows) {
+                    if (!com.hippo.ehviewer.webdav.musicSyncEnabled) break
+                    val time = minOf(playedAt, now)
+                    val previous = history.lastOpened(listOf(info.gid))
+                    if (previous?.hidden == true || time <= (previous?.time ?: 0L)) continue
+                    val existing = db.galleryDao().load(info.gid)
+                    val target = existing ?: info
+                    if (!LocalHistory.isHistoryWriteAllowed(target) || HistoryHidePersist.blocksWrite(target)) continue
+                    if (com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(info) ||
+                        com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(target)
+                    ) {
+                        continue
+                    }
+                    if (existing == null) putGalleryInfo(info.asEntity())
+                    history.upsert(HistoryInfo(info.gid, time))
                 }
             }
         }
