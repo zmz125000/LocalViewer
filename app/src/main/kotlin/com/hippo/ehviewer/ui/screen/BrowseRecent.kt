@@ -35,16 +35,21 @@ internal enum class LastOpenedMode(val value: Int, val label: Int) {
 
 internal data class LastOpenedSelection(val mode: LastOpenedMode, val locked: LastOpenedMode?, val global: LastOpenedMode)
 
-internal fun lastOpenedSelection(global: Int, previous: Boolean, key: String?, saved: Set<String>): LastOpenedSelection {
-    val locked = key?.let { LastOpenedMode.entries.firstOrNull { "$key=${it.value}" in saved } }
+private fun lastOpenedKey(key: String, server: Boolean) = if (server) "server:$key" else "browse:$key"
+
+internal fun lastOpenedSelection(global: Int, previous: Boolean, key: String?, saved: Set<String>, server: Boolean = false): LastOpenedSelection {
+    // Keep existing folder locks until their next edit.
+    fun lockFor(id: String) = LastOpenedMode.entries.firstOrNull { "$id=${it.value}" in saved }
+    val locked = key?.let { lockFor(lastOpenedKey(it, server)) ?: lockFor(it) }
     val default = LastOpenedMode.entries.firstOrNull { it.value == global } ?: if (previous) LastOpenedMode.Recents else LastOpenedMode.Off
     return LastOpenedSelection(locked ?: default, locked, default)
 }
 
-internal fun toggleLastOpenedLock(saved: Set<String>, key: String, mode: LastOpenedMode): Set<String> {
-    val entry = "$key=${mode.value}"
-    val rest = saved.filterNot { it.substringBeforeLast('=') == key }.toSet()
-    return if (entry in saved) rest else rest + entry
+internal fun toggleLastOpenedLock(saved: Set<String>, key: String, mode: LastOpenedMode, server: Boolean = false): Set<String> {
+    val scoped = lastOpenedKey(key, server)
+    val entry = "$scoped=${mode.value}"
+    val rest = saved.filterNot { it.substringBeforeLast('=').let { id -> id == key || id == scoped } }.toSet()
+    return if (entry in saved || "$key=${mode.value}" in saved) rest else rest + entry
 }
 
 @Composable
@@ -52,7 +57,7 @@ internal fun rememberLastOpened(folder: BrowseFolderId?, server: Boolean = false
     val global by (if (server) Settings.serverLastOpened else Settings.browseLastOpened).collectAsState()
     val previous by Settings.browseRecentOpen.collectAsState()
     val saved by Settings.persistLastOpened.collectAsState()
-    return remember(global, previous, folder, saved) { lastOpenedSelection(global, previous, folder?.key, saved) }
+    return remember(global, previous, folder, saved, server) { lastOpenedSelection(global, previous, folder?.key, saved, server) }
 }
 
 /**

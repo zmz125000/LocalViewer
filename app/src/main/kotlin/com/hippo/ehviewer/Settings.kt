@@ -814,7 +814,7 @@ object Settings : DataStorePreferences(null) {
     val librarySortMode = intPref("library_sort_mode", 1)
     internal val libraryStartupMode = intPref("library_startup_mode", 0)
     internal val libraryLastMusic = boolPref("library_last_music", false)
-    internal val libraryShowMedia = boolPref("library_show_media", true)
+    internal val libraryShowMedia = boolPref("library_show_media", false)
     internal val libraryMediaExpanded = boolPref("library_media_expanded", false)
     internal val libraryShowPhoto = boolPref("library_show_photo", false)
     internal val libraryPhotoExpanded = boolPref("library_photo_expanded", false)
