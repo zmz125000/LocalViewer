@@ -115,14 +115,13 @@ import com.hippo.ehviewer.ui.openSmbFolderPhotoGrid
 import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
-import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.isVideoServer
-import com.hippo.ehviewer.webdav.remoteCatalog
+import com.hippo.ehviewer.webdav.refreshServerHistory
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -517,11 +516,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                     if (!Settings.saveHistory.value || !Settings.saveVideoHistory.value) break
                     try {
                         withIOContext {
-                            val rows = remoteCatalog.historyVideos(server, WebDavPasswordStore.get(server.id))
-                            val current = WebDavRepository.load(server.id) ?: return@withIOContext
-                            if (WebDavGateway.sourceConfigKey(current) == WebDavGateway.sourceConfigKey(server)) {
-                                EhDB.importServerHistory(server.id, rows)
-                            }
+                            refreshServerHistory(server, WebDavPasswordStore.get(server.id))
                         }
                     } catch (error: CancellationException) {
                         throw error

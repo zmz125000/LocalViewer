@@ -470,10 +470,14 @@ internal class OpdsCatalog(
 
     private fun rootFeedDir(library: String?) = if (library == null) PLEX_CONTINUE_WATCHING else "$library/@latest"
 
-    private fun rootVideoRows(dir: String, items: Collection<CatalogItem>) = items.mapNotNull { item ->
-        if (item.location == null) return@mapNotNull null
-        val video = item.entry() as? BrowseEntryRemote.VideoFile ?: return@mapNotNull null
-        video.copy(fileName = "$dir/${video.fileName}")
+    private fun rootVideoRows(dir: String, items: Collection<CatalogItem>): List<BrowseEntryRemote.VideoFile> {
+        val rows = items.mapNotNull { item ->
+            if (item.location == null) return@mapNotNull null
+            val video = item.entry() as? BrowseEntryRemote.VideoFile ?: return@mapNotNull null
+            video.copy(fileName = "$dir/${video.fileName}")
+        }
+        if (dir != PLEX_CONTINUE_WATCHING) return rows
+        return rows.distinctBy { ServerLocation.parse(it.fileName)?.identity ?: it.fileName }.take(SERVER_HISTORY_LIMIT)
     }
 
     // Seed Compose with the last successful refresh for each visible library. A missing
@@ -493,10 +497,8 @@ internal class OpdsCatalog(
         require(source.isVideoServer)
         val url = item(source, password, PLEX_CONTINUE_WATCHING).url
         val request = if (source.isPlex) url.newBuilder().setQueryParameter("count", SERVER_HISTORY_LIMIT.toString()).build() else url
-        val items = fetch(source, password, request)
+        val items = feed(source, password, PLEX_CONTINUE_WATCHING, refresh = true, latestUrl = request)
         return rootVideoRows(PLEX_CONTINUE_WATCHING, items.values)
-            .distinctBy { ServerLocation.parse(it.fileName)?.identity ?: it.fileName }
-            .take(SERVER_HISTORY_LIMIT)
     }
 
     suspend fun rootVideos(source: WebDavSourceEntity, password: String, library: String?): List<BrowseEntryRemote.VideoFile> {

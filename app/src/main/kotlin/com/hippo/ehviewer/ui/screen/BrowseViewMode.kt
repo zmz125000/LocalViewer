@@ -331,6 +331,7 @@ internal fun BrowseViewModeMenu(
     serverSort: Boolean = false,
     serverRecents: Boolean = false,
     musicView: ServerMusicView? = null,
+    serverMusicFolder: Boolean = false,
     onMusicView: (ServerMusicView) -> Unit = {},
     plexFilter: PlexKind? = null,
     onPlexFilter: (PlexKind?) -> Unit = {},
@@ -615,6 +616,7 @@ internal fun BrowseViewModeMenu(
                 label = { stringResource(it.label) },
                 onSelect = { globalMode.value = it.value },
             )
+            if (serverMusicFolder) ArtistOpenActionsMenu()
             // Tap: hide this folder's tree from the History screen, still record it.
             // Long-press: lock, do not record. Long-press again returns to hide-but-record.
             if (historyFolder != null) {

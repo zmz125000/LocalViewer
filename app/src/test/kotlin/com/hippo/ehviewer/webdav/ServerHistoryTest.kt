@@ -7,6 +7,8 @@ import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.progressGid
+import com.hippo.ehviewer.ui.screen.recentBrowseEntries
+import com.hippo.ehviewer.ui.screen.remoteBrowseHistoryGids
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -33,6 +35,7 @@ class ServerHistoryTest {
             val source = WebDavSourceEntity(id, "Test", linkedPlexUrl("server$id"), addedAt = 0)
             val rows = catalog.historyVideos(source, "")
             assertEquals(100, rows.size)
+            assertEquals(rows, catalog.cachedRootVideos(source, listOf(null))[null])
             assertEquals("100", ServerLocation.parse(rows.last().fileName)?.id)
             val first = rows.first()
             assertEquals(1750000000000L, first.plexMetadata?.lastViewedAtMs)
@@ -41,6 +44,12 @@ class ServerHistoryTest {
             assertEquals(LocalHistoryTarget.WebDavFile(id, first.fileName), LocalHistory.parse(info))
             val original = InternalVideoSource.WebDav(id, "Films/" + ServerLocation("p", "1").segment("Original.mkv"))
             assertEquals(original.progressGid(), info.gid)
+
+            val latest = InternalVideoSource.WebDav(id, "Films/" + ServerLocation("p", "3").segment("Renamed.mkv"))
+            val differentSource = InternalVideoSource.WebDav(id + 2, "Films/" + ServerLocation("p", "2").segment("Other.mkv"))
+            val history = mapOf(info.gid to 10L, latest.progressGid() to 20L, differentSource.progressGid() to 30L)
+            val watching = recentBrowseEntries(rows, history, { remoteBrowseHistoryGids(it, id, "", smb = false) }, { it.name })
+            assertEquals(listOf("3", "1"), watching.map { ServerLocation.parse(it.fileName)?.id })
         }
     }
 

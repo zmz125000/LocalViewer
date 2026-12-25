@@ -101,6 +101,15 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
     return tracks
 }
 
+internal suspend fun serverArtistQueue(source: WebDavSourceEntity, dir: String): List<MusicTrack> {
+    val password = WebDavPasswordStore.get(source.id)
+    val entries = remoteCatalog.list(source, password, dir, false)
+    return serverAlbumTracks(source.id, dir, null, entries) + entries.filter { it.musicAlbum }.flatMap { album ->
+        val path = WebDavGateway.joinRelative(dir, album.address)
+        serverAlbumTracks(source.id, path, null, remoteCatalog.list(source, password, path, false))
+    }
+}
+
 // A library-wide track feed avoids fetching every album separately. Artist and
 // album headers use the same grouping, with the displayed album order when available.
 internal suspend fun serverMusicQueue(
