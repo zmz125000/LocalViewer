@@ -217,6 +217,11 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playerToastJob: Job? = null
     private var changingItem = false
     private var rotateMode = 0
+    private val aspectRatios = floatArrayOf(0f, 1f, 4f / 3f, 16f / 9f)
+
+    private fun applyPreferredAspectRatio() {
+        playerView?.preferredAspectRatio = aspectRatios.getOrElse(Settings.media3AspectRatio.value) { 0f }
+    }
     private var rotateWithVideo = true
     private var manualScreenRotation = false
     private var lastVideoSize: VideoSize = VideoSize.UNKNOWN
@@ -824,6 +829,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         refreshRotateButton()
         findViewById<ImageButton>(R.id.video_fit).setOnClickListener { toggleVideoFit() }
         applyVideoFit(Settings.media3PlayerCrop.value)
+        applyPreferredAspectRatio()
         val pip = findViewById<ImageButton>(R.id.video_pip)
         val pipAvailable = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         pip.visibility = if (pipAvailable) View.VISIBLE else View.GONE
@@ -913,6 +919,15 @@ class VideoPlayerActivity : AppCompatActivity() {
             updateScreenOffService(player)
         }
         actions += "${getString(R.string.video_loop)} · ${loopModeLabel(loopMode)}" to { showLoopMenu(anchor) }
+        menuChoice(
+            R.string.video_aspect_ratio,
+            listOf(getString(R.string.video_field_order_auto), "1:1", "4:3", "16:9"),
+            IntArray(aspectRatios.size) { it },
+            Settings.media3AspectRatio.value,
+        ) {
+            Settings.media3AspectRatio.value = it
+            applyPreferredAspectRatio()
+        }
         menuChoice(
             R.string.video_rotate_mode,
             listOf(getString(R.string.video_rotate_fit), getString(R.string.video_rotate_screen)),
@@ -1004,6 +1019,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         player?.let { applyPlaybackMode(it, playerUsesNetworkSource == true) }
         updateScreenOffService(player)
         rotateMode = Settings.media3RotateMode.defaultValue
+        playerView?.preferredAspectRatio = 0f
         refreshRotateButton()
         screenMode = KeepScreenOnMode.fromPreference(Settings.media3KeepScreenOnMode.defaultValue)
         screenTimerExpired = false
@@ -1018,6 +1034,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3MediaControl)
             prefs.remove(Settings.media3PlaybackMode)
             prefs.remove(Settings.media3RotateMode)
+            prefs.remove(Settings.media3AspectRatio)
             prefs.remove(Settings.media3KeepScreenOnMode)
             prefs.remove(Settings.media3FrameGrab)
             prefs.remove(Settings.media3FrameCaptureMode)

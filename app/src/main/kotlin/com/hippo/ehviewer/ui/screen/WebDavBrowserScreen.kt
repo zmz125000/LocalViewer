@@ -3114,7 +3114,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         if (search.active) {
                             BrowseTopBarSearchField(state = search, hint = searchHint)
                         } else {
-                            BrowseTopBarFolderTitle(disc?.name ?: musicAlbum?.title ?: title, onClick = scrollToTop::scroll)
+                            BrowseTopBarFolderTitle(disc?.name ?: musicAlbum?.title ?: title, onClick = scrollToTop::titleTap)
                         }
                     },
                     windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
@@ -4012,8 +4012,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
                         val watching = if (watchingRows.isEmpty()) null else rememberLibraryStrip("watching-$sourceId", browseRecentExpanded, watchingRows.size, serverLimit)
                         val newlyAdded = if (addedRows.isEmpty()) null else rememberLibraryStrip("added-$sourceId", browseRecentExpanded, addedRows.size, serverLimit)
+                        val previewsEnabled = !search.active && !folderSelect.selecting && !photoGrid && album == null && disc == null
+                        val titleRecents = serverRecent?.takeUnless { it.empty }
+                        scrollToTop.BindTitleTap(if (previewsEnabled && titleRecents != null) titleRecents::toggle else null)
                         previewBack.Bind(
-                            enabled = !search.active && !folderSelect.selecting && !photoGrid && album == null && disc == null,
+                            enabled = previewsEnabled,
                             recentExpanded = serverRecent?.canCollapse ?: (
                                 browseRecentOpen && recentPreviewExpanded && BrowseFolderSection.Recent !in collapsedSections &&
                                     recentEntries.size > browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns)
@@ -4378,7 +4381,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             if (!browseRecentOpen || recentEntries.isEmpty()) return
                             if (recentAlbumDir != null && recentAlbumDir != relativeDir && folderSelect.selecting) return
                             if (serverRecent != null) {
-                                serverRecent.header(this, R.string.browse_recent)
                                 items(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
                                     val modifier = Modifier.thenIf(animateItems) { animateItem() }
                                     if (!folderSelect.selecting) {
