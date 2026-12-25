@@ -625,7 +625,7 @@ internal fun BrowseViewModeMenu(
                         onClick = select,
                         onToggleLock = sortFolder?.let { folder ->
                             {
-                                Settings.persistLastOpened.value = toggleLastOpenedLock(Settings.persistLastOpened.value, folder.key, choice)
+                                Settings.persistLastOpened.value = toggleLastOpenedLock(Settings.persistLastOpened.value, folder.key, choice, server)
                                 dismiss()
                             }
                         },

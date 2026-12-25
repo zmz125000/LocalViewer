@@ -46,7 +46,6 @@
     <!-- Library + Browse thumb grids: edge inset equals inter-cell gutter on phone. -->
     <dimen name="gallery_grid_margin">12dp</dimen>
     <dimen name="gallery_grid_gutter">12dp</dimen>
-    <dimen name="gallery_grid_name_height">44dp</dimen>
     <dimen name="gallery_grid_name_padding_h">6dp</dimen>
     <dimen name="gallery_grid_name_padding_bottom">6dp</dimen>
 
