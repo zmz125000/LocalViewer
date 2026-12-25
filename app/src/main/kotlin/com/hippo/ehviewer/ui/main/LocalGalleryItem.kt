@@ -169,6 +169,12 @@ private fun historyCoverKey(info: GalleryInfo, catalog: HistorySection?): String
         if (video != null) return HistoryThumbKey.plexPoster(video.sourceId, video.remotePath)
     }
     if (stored != null) return stored
+    if (catalog == HistorySection.Plex && info.category == com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) {
+        val file = LocalHistory.parse(info) as? LocalHistoryTarget.WebDavFile
+        if (file != null && com.hippo.ehviewer.library.ServerLocation.parse(file.remotePath)?.service in setOf("p", "j", "e", "n")) {
+            return HistoryThumbKey.plexPoster(file.sourceId, file.remotePath)
+        }
+    }
     if (catalog == HistorySection.Plex && LocalHistory.isBrowseDirectory(info)) {
         val folder = LocalHistory.parse(info) as? LocalHistoryTarget.WebDavBrowseFolder
         if (folder != null && com.hippo.ehviewer.library.ServerLocation.parse(folder.relativePath)?.service in setOf("p", "j", "e")) {
@@ -545,6 +551,7 @@ fun HistoryListItem(
     catalogIcon: ImageVector? = null,
     previewCover: (@Composable (Modifier) -> Unit)? = null,
     overflowExpanded: MutableState<Boolean>? = null,
+    onCaptionClick: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val kind = LocalHistory.kindLabelKey(info)
@@ -596,7 +603,7 @@ fun HistoryListItem(
                     Modifier.fillMaxWidth().combinedClickable(
                         interactionSource = null,
                         indication = null,
-                        onClick = onClick,
+                        onClick = onCaptionClick ?: onClick,
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onCaptionLongClick()
@@ -812,6 +819,7 @@ fun HistorySquareGridItem(
     overflow: BrowseOverflowActions? = null,
     overflowExpanded: MutableState<Boolean>? = null,
     placeholderIcon: ImageVector = historyIcon(info),
+    onCaptionClick: (() -> Unit)? = null,
 ) {
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -887,7 +895,17 @@ fun HistorySquareGridItem(
                         .fillMaxWidth()
                         .then(if (loaded.value) Modifier.coverCaptionScrim().padding(top = 4.dp) else Modifier)
                         .padding(horizontal = namePadH)
-                        .padding(bottom = namePadBottom),
+                        .padding(bottom = namePadBottom)
+                        .then(
+                            if (onCaptionClick != null) {
+                                Modifier.combinedClickable(
+                                    onClick = onCaptionClick,
+                                    onLongClick = overflowExpanded?.let { { it.value = true } },
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
         }

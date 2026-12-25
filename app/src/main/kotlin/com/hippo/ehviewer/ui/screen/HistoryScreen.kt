@@ -121,6 +121,7 @@ import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.isVideoServer
+import com.hippo.ehviewer.webdav.mediaSyncEnabled
 import com.hippo.ehviewer.webdav.musicSyncEnabled
 import com.hippo.ehviewer.webdav.refreshNavidromeHistory
 import com.hippo.ehviewer.webdav.refreshServerHistory
@@ -507,8 +508,9 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val saveVideoHistory by Settings.saveVideoHistory.collectAsState()
     val saveFileHistory by Settings.saveFileHistory.collectAsState()
     val syncMusicHistory by Settings.syncMusicHistory.collectAsState()
-    val servers = remember(catalogSources, saveVideoHistory, saveFileHistory, syncMusicHistory) {
-        catalogSources.values.filter { it.isVideoServer && saveVideoHistory || it.isNavidrome && saveFileHistory && syncMusicHistory }
+    val syncVideoHistory by Settings.syncMediaHistory.collectAsState()
+    val servers = remember(catalogSources, saveVideoHistory, saveFileHistory, syncVideoHistory, syncMusicHistory) {
+        catalogSources.values.filter { it.isVideoServer && saveVideoHistory && syncVideoHistory || it.isNavidrome && saveFileHistory && syncMusicHistory }
     }
     val refreshEnabled = saveHistory && servers.isNotEmpty()
     val pullState = rememberPullToRefreshState()
@@ -522,7 +524,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                 val failed = mutableListOf<String>()
                 for (server in servers) {
                     if (!Settings.saveHistory.value) break
-                    if (server.isNavidrome && !musicSyncEnabled || server.isVideoServer && !Settings.saveVideoHistory.value) continue
+                    if (server.isNavidrome && !musicSyncEnabled || server.isVideoServer && !mediaSyncEnabled) continue
                     try {
                         withIOContext {
                             val password = WebDavPasswordStore.get(server.id)

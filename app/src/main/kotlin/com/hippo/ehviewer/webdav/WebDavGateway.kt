@@ -206,6 +206,11 @@ object WebDavGateway {
         onRefreshDone: (() -> Unit)? = null,
     ): List<BrowseEntryRemote> {
         if (source.isCatalog) {
+            if (source.isNavidrome && useCache) {
+                BrowseSession.getWebDavCachedListing(source.id, relativeDir)
+                    ?.takeIf { it.sessionCurrent }
+                    ?.let { return it.entries }
+            }
             return withIOContext {
                 remoteCatalog.list(source, password, relativeDir, !useCache || (source.isMediaServer && relativeDir == PLEX_CONTINUE_WATCHING)).map { it.entry() }.also {
                     if (source.isMediaServer) NetworkFolderIndexCache.saveServerListing(source.id, sourceConfigKey(source), relativeDir, it)

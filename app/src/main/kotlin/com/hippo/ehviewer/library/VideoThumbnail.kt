@@ -1283,7 +1283,7 @@ internal fun readVideoThumbProbe(
 
 internal fun isMpegTsVideoName(name: String): Boolean {
     val ext = name.substringAfterLast('.', "").lowercase()
-    return ext == "ts" || ext == "m2ts" || ext == "mts"
+    return ext == "ts" || ext == "m2ts" || ext == "mts" || ext == "mpegts"
 }
 
 /** MPEG-TS packets start with sync byte 0x47 every 188 (or 192 Blu-ray) bytes. */

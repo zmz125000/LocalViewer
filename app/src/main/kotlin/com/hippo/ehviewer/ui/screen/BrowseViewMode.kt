@@ -328,7 +328,8 @@ internal fun BrowseViewModeMenu(
     skipAncestorKeys: Set<String> = emptySet(),
     hideContentModes: Boolean = false,
     mediaServer: Boolean = false,
-    showMovieCover: Boolean = false,
+    movieCover: Boolean = true,
+    onToggleMovieCover: (() -> Unit)? = null,
     serverSort: Boolean = false,
     serverMusicFolder: Boolean = false,
     /**
@@ -515,12 +516,11 @@ internal fun BrowseViewModeMenu(
             }
             LayoutItem(0, R.string.browse_layout_list)
             LayoutItem(1, R.string.browse_layout_grid)
-            if (showMovieCover) {
-                var movieCover by Settings.plexMovieCover.asMutableState()
+            if (onToggleMovieCover != null) {
                 ContentModeItem(
                     label = stringResource(R.string.plex_movie_cover),
                     mark = if (movieCover) ModeMark.Tick else ModeMark.None,
-                    onClick = { movieCover = !movieCover },
+                    onClick = onToggleMovieCover,
                 )
             } else if (!mediaServer && virtualGalleriesFolder != null) {
                 ContentModeItem(

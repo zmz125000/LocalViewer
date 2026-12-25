@@ -310,11 +310,11 @@
     <string name="plex_add">添加 Plex</string>
     <string name="jellyfin_add">添加 Jellyfin</string>
     <string name="emby_add">添加 Emby</string>
-    <string name="music_server_sync">向 Plex、Jellyfin 和 Emby 报告音乐播放进度</string>
-    <string name="history_server_covers">在历史记录中获取缺少的 Plex、Jellyfin 和 Emby 封面</string>
+    <string name="music_server_sync">同步 Plex 音乐播放进度</string>
+    <string name="history_server_covers">在历史记录中获取 Plex 封面</string>
     <string name="history_server_refresh">从媒体服务器刷新继续观看</string>
     <string name="history_server_error">无法从 %s 刷新历史记录</string>
-    <string name="media_sync">与 Plex、Jellyfin 和 Emby 同步观看历史和播放进度</string>
+    <string name="media_sync">同步 Plex 视频播放进度</string>
     <string name="opds_edit">编辑 OPDS</string>
     <string name="plex_edit">编辑 Plex</string>
     <string name="webdav_edit">编辑 WebDAV</string>
