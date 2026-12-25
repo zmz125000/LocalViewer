@@ -76,7 +76,9 @@ private fun Element.continueVideos(): Sequence<Element> {
         ?: hubs.firstOrNull {
             it.getAttribute("hubIdentifier").startsWith("home.continue", ignoreCase = true) ||
                 it.getAttribute("context") == "hub.home.continue" ||
-                it.getAttribute("key").substringBefore('?').endsWith("/continueWatching", ignoreCase = true)
+                it.getAttribute("key").substringBefore('?').let { key ->
+                    key.endsWith("/continueWatching", ignoreCase = true) || key.equals("/hubs/continueWatching/items", ignoreCase = true)
+                }
         }
         ?: hubs.singleOrNull()?.takeIf { it.getAttribute("hubIdentifier").isBlank() }
     return (hub ?: this).children("Video")
@@ -122,6 +124,27 @@ internal suspend fun plexContinuePage(
     return linkedMapOf<String, CatalogItem>().apply {
         appendPlexXml(base, root, 0, plexContinueWatchingUrl.encodedPath, details)
     }
+}
+
+internal suspend fun fetchPlexContinueWatching(
+    url: HttpUrl,
+    fetchPage: suspend (HttpUrl) -> Pair<HttpUrl, ByteArray>,
+): Map<String, CatalogItem> {
+    val (base, bytes) = fetchPage(url)
+    val featured = plexContinuePage(base, bytes) { fetchPage(it).second }
+    if (featured.isNotEmpty()) return featured
+
+    // Some servers leave the Continue Watching hub empty while On Deck
+    // still lists resumable items for the same user.
+    val onDeck = plexCatalogOrigin.newBuilder().addPathSegments("library/onDeck").build()
+    val (onDeckBase, onDeckBytes) = fetchPage(onDeck)
+    val candidates = linkedMapOf<String, CatalogItem>()
+    candidates.appendPlexPage(onDeckBase, onDeckBytes, 0, catalogPath = onDeck.encodedPath)
+    val limit = url.queryParameter("count")?.toIntOrNull()?.coerceIn(1, SERVER_HISTORY_LIMIT) ?: LATEST_VIDEO_LIMIT
+    return candidates.entries.asSequence()
+        .filter { (_, item) -> item.location != null && (item.plexMetadata?.viewOffsetMs ?: 0L) > 0L }
+        .take(limit)
+        .associate { (name, item) -> name to item }
 }
 
 // Keep one namespace across pages so equal titles do not replace earlier movies.
