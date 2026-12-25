@@ -484,9 +484,11 @@ object WebDavClient {
     private val downloadSlotsLock = Any()
     private var downloadSlotsCap = -1
     private var downloadSlots = Semaphore(4)
+    private val mediaServerDownloadSlots = Semaphore(4)
 
     /** Parallel page / Range GET fan-out. Advanced → WebDAV concurrent downloads. */
-    private fun downloadGate(): Semaphore {
+    private fun downloadGate(source: WebDavSourceEntity): Semaphore {
+        if (source.isMediaServer) return mediaServerDownloadSlots
         val cap = Settings.webDavDownloadSlots.value.coerceIn(DOWNLOAD_SLOTS_MIN, DOWNLOAD_SLOTS_MAX)
         if (cap == downloadSlotsCap) return downloadSlots
         synchronized(downloadSlotsLock) {
@@ -1055,7 +1057,7 @@ object WebDavClient {
             return@withIOContext
         }
         val downloadContext = coroutineContext
-        downloadGate().withPermit {
+        downloadGate(source).withPermit {
             withTransportRetry(source) {
                 val url = readUrl(source, password, relativeFilePath)
                 readClient(source).prepareGet(url) {
@@ -1101,7 +1103,7 @@ object WebDavClient {
     ): Long = withIOContext {
         require(maxBytes > 0L)
         val downloadContext = coroutineContext
-        downloadGate().withPermit {
+        downloadGate(source).withPermit {
             withTransportRetry(source) {
                 val url = readUrl(source, password, relativeFilePath)
                 val end = maxBytes - 1L
@@ -1218,7 +1220,7 @@ object WebDavClient {
         fileStatOrNull(source, password, relativeFilePath, sticky)?.size?.takeIf { it > 0L }
             ?.let { return@withIOContext it }
         runCatching {
-            downloadGate().withPermit {
+            downloadGate(source).withPermit {
                 withTransportRetry(source, sticky) {
                     val url = readUrl(source, password, relativeFilePath)
                     // Fallback: 1-byte Range — works when HEAD is unsupported/broken after restart.
@@ -1430,7 +1432,7 @@ object WebDavClient {
         sticky: Boolean = false,
         readTimeoutMs: Long? = null,
     ): Int = withIOContext {
-        downloadGate().withPermit {
+        downloadGate(source).withPermit {
             withTransportRetry(source, sticky) {
                 val url = readUrl(source, password, relativeFilePath)
                 val end = fileOffset + len - 1
