@@ -1,8 +1,9 @@
 package com.hippo.ehviewer.ui.screen
 
 import android.widget.Toast
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +34,7 @@ import com.hippo.ehviewer.ui.main.BrowseOverflowActions
 import com.hippo.ehviewer.ui.main.BrowseOverflowKind
 import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
+import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.folderThumbDisplayCover
 import com.hippo.ehviewer.ui.main.folderVideoThumbSource
 import com.hippo.ehviewer.ui.main.hiddenBadge
@@ -366,8 +368,12 @@ internal fun DiscFileList(browser: DiscBrowser, modifier: Modifier, navigate: (D
         }
     }
     androidx.compose.runtime.key(browser) {
-        LazyColumn(modifier) {
-            if (rows == null || opening) item { LinearProgressIndicator() }
+        LazyVerticalGrid(
+            columns = GalleryGridDefaults.listColumns(),
+            modifier = modifier,
+            contentPadding = GalleryGridDefaults.listVerticalContentPadding(),
+        ) {
+            if (rows == null || opening) item(span = { GridItemSpan(maxLineSpan) }) { LinearProgressIndicator() }
             items(rows.orEmpty()) { entry ->
                 val file = browser.child(entry.name)
                 val click: () -> Unit = {
