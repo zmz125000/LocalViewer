@@ -4,6 +4,8 @@ import android.net.Uri
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.library.serverHistoryKey
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.library.stableGalleryId
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -33,8 +35,8 @@ sealed interface InternalVideoSource {
     @kotlinx.serialization.Serializable
     data class WebDav(val sourceId: Long, val remotePath: String) : InternalVideoSource {
         override val displayName: String
-            get() = remotePath.substringAfterLast('/').substringAfterLast('\\')
-        override val identity: String get() = "dav:$sourceId:$remotePath"
+            get() = remotePath.substringAfterLast('/').substringAfterLast('\\').serverLabel()
+        override val identity: String get() = "dav:$sourceId:${serverHistoryKey(remotePath)}"
     }
 }
 

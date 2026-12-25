@@ -6,6 +6,7 @@ import com.hippo.ehviewer.library.CatalogMusic
 import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.mediaFilePath
 import java.io.IOException
 import java.time.Instant
@@ -184,6 +185,7 @@ internal fun musicExtension(container: String, path: String, codec: String): Str
 internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntity, item: JsonObject, parentId: String? = null) {
     val id = item.str("Id").takeIf { it.matches(safeId) } ?: return
     val type = item.str("Type")
+    val location = ServerLocation.create(if (source.baseUrl.mediaServer == MediaServer.Emby) "e" else "j", id, album = item.str("AlbumId"))
     val library = if (type == "CollectionFolder" || type == "UserView") {
         when (item.str("CollectionType").lowercase()) {
             "movies" -> MediaLibrary.Movie
@@ -240,7 +242,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         } ?: "jpg"
         val label = title.removeSuffix(".$ext")
         val name = if ("$label.$ext" in this) "$label ($id).$ext" else "$label.$ext"
-        this[name] = CatalogItem(name, root.resolve("Items/$id/Images/Primary")!!, false, size = item.num("Size"))
+        this[name] = CatalogItem(name, root.resolve("Items/$id/Images/Primary")!!, false, location = location, size = item.num("Size"))
         return
     }
     if (song) {
@@ -264,6 +266,9 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             name,
             url,
             false,
+            location = location,
+            serverItemId = id,
+            mediaSourceId = mediaId,
             poster = art,
             size = media?.num("Size") ?: item.num("Size"),
             caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
@@ -282,7 +287,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     if (name in this || name == PLEX_CONTINUE_WATCHING || (type == "MusicArtist" && ServerMusicView.entries.any { it.segment == name })) name = "$label ($id)$ext"
     fun date(key: String) = runCatching { Instant.parse(item.str(key)).toEpochMilli() }.getOrDefault(0L)
     this[name] = CatalogItem(
-        name, url, folder, poster = poster,
+        name, url, folder, poster = poster, location = location,
         musicFolder = musicFolder,
         musicAlbum = type == "MusicAlbum",
         boxSet = item.str("Type") == "BoxSet", library = library, plexKind = kind, modified = date("PremiereDate"),

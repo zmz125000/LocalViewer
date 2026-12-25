@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.PlexKind
+import com.hippo.ehviewer.library.serverDisplayPath
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -108,8 +109,8 @@ class MediaServerTest {
             linkedMapOf<String, CatalogItem>().apply { appendFin(server, Json.parseToJsonElement(data).jsonObject) }
         }
         val entries = requireNotNull(catalog.seriesEpisodes(src, "secret", "Shows/Series"))
-        assertEquals("Season 2/S02E03 Pilot.mkv", entries.single().fileName)
-        assertEquals("S02E03 Pilot.mkv", catalog.list(src, "secret", "Shows/Series/Season 2", false).single().name)
+        assertEquals("Season 2/S02E03 Pilot.mkv", entries.single().fileName.serverDisplayPath())
+        assertEquals("S02E03 Pilot.mkv", catalog.list(src, "secret", "Shows/Series/" + entries.single().fileName.substringBeforeLast('/'), false).single().name)
     }
 
     @Test

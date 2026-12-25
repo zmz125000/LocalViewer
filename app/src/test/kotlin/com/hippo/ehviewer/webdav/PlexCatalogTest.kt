@@ -3,6 +3,7 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.PlexKind
+import com.hippo.ehviewer.library.serverDisplayPath
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -92,7 +93,8 @@ class PlexCatalogTest {
         assertEquals(listOf("/library/sections"), calls)
         val entry = catalog.list(source, "", PLEX_CONTINUE_WATCHING, true).single().entry() as BrowseEntryRemote.VideoFile
         val path = "$PLEX_CONTINUE_WATCHING/${entry.fileName}"
-        assertEquals("42-0/Movie.mkv", entry.fileName)
+        assertEquals("Movie.mkv", entry.fileName.serverDisplayPath())
+        assertEquals("42", com.hippo.ehviewer.library.ServerLocation.parse(entry.fileName)?.id)
         val metadata = requireNotNull(entry.plexMetadata)
         assertEquals(1730000000000L, metadata.addedAtMs)
         assertEquals("Actual.mkv", metadata.serverFileName)
@@ -136,7 +138,7 @@ class PlexCatalogTest {
             parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
         }
         val episodes = requireNotNull(catalog.seriesEpisodes(source, "", "TV/Show"))
-        assertEquals(listOf("Season 1/Show - S01E01 First.mp4", "Season 2/Show - S02E01 Second.mp4"), episodes.map { it.fileName })
+        assertEquals(listOf("Season 1/Show - S01E01 First.mp4", "Season 2/Show - S02E01 Second.mp4"), episodes.map { it.fileName.serverDisplayPath() })
         val release = java.time.LocalDate.of(2021, 5, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertEquals(release, episodes.first().lastModifiedMs)
         assertEquals(0L, episodes.last().lastModifiedMs)

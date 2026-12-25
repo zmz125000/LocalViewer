@@ -8,7 +8,9 @@ import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.RemoteChild
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.isDocumentFileName
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.ui.music.cacheServerAlbum
 import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
@@ -56,7 +58,9 @@ internal data class CatalogItem(
     val musicAlbum: Boolean = false,
     val boxSet: Boolean = false,
     val library: MediaLibrary? = null,
+    val location: ServerLocation? = null,
 ) {
+    val address: String = location?.segment(name) ?: fileName
     val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-$plexPartIndex" }
 
     fun pages() = List(count) { "${(it + 1).toString().padStart(6, '0')}.$extension" }
@@ -70,6 +74,7 @@ internal data class CatalogItem(
         count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = if (poster != null) OPDS_COVER else "000001.$extension", imageFileNames = emptyList(), caption = caption)
         library != null -> BrowseEntryRemote.Directory(
             name,
+            relativeName = address,
             hasVideo = library != MediaLibrary.Music && library != MediaLibrary.Photo,
             hasGallery = library == MediaLibrary.Photo,
             presence = DirPresence.Navigable,
@@ -78,6 +83,7 @@ internal data class CatalogItem(
         )
         musicFolder -> BrowseEntryRemote.Directory(
             name,
+            relativeName = address,
             hasVideo = false,
             hasGallery = false,
             presence = DirPresence.Navigable,
@@ -85,11 +91,11 @@ internal data class CatalogItem(
             lastModifiedMs = modified,
             caption = CatalogCaption(name, "", poster = poster != null, musicAlbum = musicAlbum),
         )
-        caption?.music != null -> BrowseEntryRemote.RegularFile(name, size = size, lastModifiedMs = modified, caption = caption)
-        folder -> BrowseEntryRemote.Directory(name, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
-        caption?.movie == true -> BrowseEntryRemote.VideoFile(name, fileName = fileName, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption, plexMetadata = plexMetadata)
+        caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, lastModifiedMs = modified, caption = caption)
+        folder -> BrowseEntryRemote.Directory(name, relativeName = address, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
+        caption?.movie == true -> BrowseEntryRemote.VideoFile(name, fileName = address, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption, plexMetadata = plexMetadata)
         name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") || isDocumentFileName(name) -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
-        else -> BrowseEntryRemote.RegularFile(name, caption = caption)
+        else -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, caption = caption)
     }
 }
 
@@ -213,6 +219,13 @@ internal enum class ServerMusicView(val segment: String) {
     }
 }
 
+private fun Map<String, CatalogItem>.findLocation(segment: String): CatalogItem? {
+    val ref = ServerLocation.parse(segment) ?: return get(segment)
+    val byName = get(segment.substringAfterLast('/').serverLabel())
+    if (byName?.location?.identity == ref.identity) return byName
+    return values.firstOrNull { it.location?.identity == ref.identity }
+}
+
 private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicView): CatalogItem {
     val albums = view == ServerMusicView.Albums
     val endpoint = if (source.isPlex) {
@@ -222,7 +235,7 @@ private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicV
             .addQueryParameter("Recursive", "true")
             .addQueryParameter("IncludeItemTypes", if (albums) "MusicAlbum" else "Audio")
     }
-    return copy(name = view.segment, url = endpoint.build(), library = null)
+    return copy(name = view.segment, fileName = view.segment, url = endpoint.build(), library = null, location = null)
 }
 
 internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
@@ -236,7 +249,7 @@ internal class OpdsCatalog(
     private val cache = LinkedHashMap<Pair<String, String>, Map<String, CatalogItem>>(32, 0.75f, true)
 
     fun cachedLibrary(source: WebDavSourceEntity, name: String): MediaLibrary? = synchronized(cache) {
-        cache[WebDavGateway.sourceConfigKey(source) to ""]?.get(name)?.library
+        cache[WebDavGateway.sourceConfigKey(source) to ""]?.findLocation(name)?.library
     }
 
     fun invalidate(source: WebDavSourceEntity) {
@@ -291,7 +304,10 @@ internal class OpdsCatalog(
             synchronized(cache) {
                 if (refresh) {
                     for (album in result.values) {
-                        if (album.musicAlbum) cache.remove(config to WebDavGateway.joinRelative(dir, album.name))
+                        if (album.musicAlbum) {
+                            cache.remove(config to WebDavGateway.joinRelative(dir, album.name))
+                            cache.remove(config to WebDavGateway.joinRelative(dir, album.address))
+                        }
                     }
                 }
                 cache[key] = result
@@ -333,6 +349,26 @@ internal class OpdsCatalog(
             }
         }
         val name = path.substringAfterLast('/')
+        val ref = if (source.isVideoServer) ServerLocation.parse(name) else null
+        if (ref != null) {
+            // A stale title must never select another item. On a cold open the original
+            // library or parent may no longer exist, so resolve the item itself by ID.
+            val matchesService = when (source.baseUrl.mediaServer) {
+                MediaServer.Plex -> ref.service == "p" || ref.service == "pl"
+                MediaServer.Jellyfin -> ref.service == "j"
+                MediaServer.Emby -> ref.service == "e"
+                else -> false
+            }
+            if (!matchesService) throw IOException("Media service changed")
+            val config = WebDavGateway.sourceConfigKey(source)
+            val cached = synchronized(cache) { cache[config to dir] }
+            cached?.findLocation(name)?.let { return it }
+            if (ref.service == "pl" || (dir.isEmpty() && source.isFin)) {
+                return feed(source, password, "").findLocation(name) ?: throw IOException("Missing media library")
+            }
+            val direct = "$PLEX_CONTINUE_WATCHING/${ref.id}-${ref.part}"
+            return feed(source, password, direct).findLocation(name) ?: throw IOException("Missing server item")
+        }
         feed(source, password, dir)[name]?.let { return it }
         // Older Jellyfin and Emby histories can point directly from the library to an album.
         if (source.isFin && dir.isNotEmpty() && '/' !in dir && item(source, password, dir).library == MediaLibrary.Music) {
@@ -404,16 +440,16 @@ internal class OpdsCatalog(
         if (!source.isVideoServer || dir.isEmpty()) return emptyList()
         val parent = dir.substringBeforeLast('/', "")
         val siblings = feed(source, password, parent)
-        val current = siblings[dir.substringAfterLast('/')] ?: return emptyList()
+        val current = siblings.findLocation(dir.substringAfterLast('/')) ?: return emptyList()
         if (current.plexKind != PlexKind.Show || current.plexKey.isBlank()) return emptyList()
         val section = if (source.isPlex && parent.isNotEmpty()) item(source, password, parent).url.takeIf { it.encodedPath.endsWith("/all") } else null
         return collections.related(source, password, current, siblings.values, section, parent) { missing ->
             val found = mutableMapOf<String, SeriesLink>()
             for (library in feed(source, password, "").values) {
-                if (library.library != MediaLibrary.TV || library.name == parent) continue
+                if (library.library != MediaLibrary.TV || library.address == parent || library.name == parent) continue
                 for (show in feed(source, password, library.name).values) {
                     if (show.plexKind == PlexKind.Show && show.plexKey in missing) {
-                        found[show.plexKey] = SeriesLink(library.name, show.entry() as BrowseEntryRemote.Directory)
+                        found[show.plexKey] = SeriesLink(library.address, show.entry() as BrowseEntryRemote.Directory)
                     }
                 }
                 if (found.size == missing.size) break
@@ -439,14 +475,14 @@ internal class OpdsCatalog(
         return buildList {
             for ((id, season) in seasons) {
                 val items = episodes[id] ?: continue
-                val seasonPath = WebDavGateway.joinRelative(dir, season.name)
+                val seasonPath = WebDavGateway.joinRelative(dir, season.address)
                 synchronized(cache) {
                     cache[config to seasonPath] = items.associateBy { it.name }
                     if (cache.size > 48) cache.remove(cache.keys.first())
                 }
                 for (episode in items) {
                     val entry = episode.entry() as BrowseEntryRemote.VideoFile
-                    add(entry.copy(fileName = WebDavGateway.joinRelative(season.name, entry.fileName)))
+                    add(entry.copy(fileName = WebDavGateway.joinRelative(season.address, entry.fileName)))
                 }
             }
         }
@@ -455,6 +491,6 @@ internal class OpdsCatalog(
     suspend fun pages(source: WebDavSourceEntity, password: String, dir: String) = item(source, password, dir).pages()
 
     suspend fun children(source: WebDavSourceEntity, password: String, dir: String) = list(source, password, dir, false).map {
-        RemoteChild(it.fileName, it.folder, size = it.size, lastModifiedMs = it.modified, readOnly = true, mediaEntry = if (source.isMediaServer) it.entry() else null)
+        RemoteChild(it.address, it.folder, size = it.size, lastModifiedMs = it.modified, readOnly = true, mediaEntry = if (source.isMediaServer) it.entry() else null)
     }
 }

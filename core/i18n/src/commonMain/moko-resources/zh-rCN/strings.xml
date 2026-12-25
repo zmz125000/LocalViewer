@@ -307,6 +307,7 @@
     <string name="plex_add">添加 Plex</string>
     <string name="jellyfin_add">添加 Jellyfin</string>
     <string name="emby_add">添加 Emby</string>
+    <string name="music_server_sync">向 Plex、Jellyfin 和 Emby 报告音乐播放进度</string>
     <string name="media_sync">与 Plex、Jellyfin 和 Emby 同步观看历史和播放进度</string>
     <string name="opds_edit">编辑 OPDS</string>
     <string name="plex_edit">编辑 Plex</string>

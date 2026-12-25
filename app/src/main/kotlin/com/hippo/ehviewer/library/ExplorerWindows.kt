@@ -510,6 +510,6 @@ internal fun displayRemote(
 }
 
 internal fun leafTitle(relativePath: String, sourceName: String): String {
-    val leaf = relativePath.substringAfterLast('/').safFolderLabel()
+    val leaf = relativePath.substringAfterLast('/').serverLabel().safFolderLabel()
     return leaf.ifBlank { sourceName.safFolderLabel() }
 }

@@ -16,11 +16,13 @@ import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.UsbVolumes
 import com.hippo.ehviewer.library.connectedHistoryRows
 import com.hippo.ehviewer.library.historyPages
 import com.hippo.ehviewer.library.listBrowseChildrenRaw
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
@@ -115,12 +117,14 @@ private fun MusicTrack.albumInfo(tags: MusicTags): BaseGalleryInfo {
         is LocalHistoryTarget.WebDavFile -> target.remotePath
         else -> ""
     }.substringBeforeLast('/', "").substringAfterLast('/')
-    val title = tags.albumTitle(parent.ifBlank { name })
+    val title = tags.albumTitle(parent.serverLabel().ifBlank { name })
     return LocalHistory.musicAlbumInfo(target, title, "album:${tags.album.orEmpty()}\u0000${tags.albumArtist.orEmpty()}")
         .withArtwork()
 }
 
-internal val MusicTrack.progressKey get() = entry?.let { "index:${it.ordinal}" } ?: name
+internal val MusicTrack.progressKey get() = entry?.let { "index:${it.ordinal}" }
+    ?: (source as? BrowseCover.WebDav)?.let { ServerLocation.parse(it.remoteRelativeFile)?.identity }
+    ?: name
 
 // Older non-CUE playlists stored only the stem. CUE titles carry album metadata.
 internal fun musicHistoryTitle(name: String, stored: String?): String? = if (isPlaylist(name) && !name.endsWith(".cue", true) && !name.endsWith(".iso", true)) name else stored
@@ -284,6 +288,13 @@ internal object MusicHistory {
         dir: String,
         catalog: OpdsCatalog,
     ): List<MusicTrack> {
+        val saved = ServerLocation.parse(info.uploader.orEmpty().substringAfterLast('\u0000'))
+        if (saved != null && saved.album.isNotEmpty() && ServerLocation.parse(dir)?.id != saved.album) {
+            val album = saved.copy(id = saved.album, album = "").segment(info.title.orEmpty().replace('/', ' '))
+            val path = WebDavGateway.joinRelative(dir.substringBeforeLast('/', ""), album)
+            val items = catalog.list(server, password, path, false)
+            return serverAlbumTracks(server.id, path, null, items)
+        }
         val parent = if (dir.isEmpty()) null else catalog.item(server, password, dir)
         val cover = parent?.poster?.let { BrowseCover.WebDav(server.id, HistoryThumbKey.plexPosterPath(dir)) }
         val tracks = serverAlbumTracks(server.id, dir, cover, catalog.list(server, password, dir, false))

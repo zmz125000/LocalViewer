@@ -330,6 +330,7 @@
     <string name="plex_add">Add Plex</string>
     <string name="jellyfin_add">Add Jellyfin</string>
     <string name="emby_add">Add Emby</string>
+    <string name="music_server_sync">Report music playback to Plex, Jellyfin and Emby</string>
     <string name="media_sync">Sync viewing history and playback progress with Plex, Jellyfin and Emby</string>
     <string name="opds_edit">Edit OPDS</string>
     <string name="plex_edit">Edit Plex</string>

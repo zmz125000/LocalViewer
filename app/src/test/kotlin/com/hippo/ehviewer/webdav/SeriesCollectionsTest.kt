@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.library.serverDisplayPath
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -33,7 +34,7 @@ class SeriesCollectionsTest {
         val group = catalog.seriesCollections(source, "", "TV/A").single()
         assertEquals("Saga", group.name)
         val link = group.shows.single()
-        assertEquals("A (2)", link.entry.relativeName)
+        assertEquals("A (2)", link.entry.relativeName.serverDisplayPath())
         assertEquals(POSTER, link.entry.coverFileName)
         assertEquals("Season 01", catalog.list(source, "", "TV/${link.entry.relativeName}", false).single().name)
     }
@@ -102,8 +103,8 @@ class SeriesCollectionsTest {
                     }
                 }
             }
-            assertEquals(listOf("TV/B", "Other/D"), catalog.seriesCollections(source, "", "TV/A").single().shows.map { it.path })
-            assertEquals(listOf("TV/A", "Other/D"), catalog.seriesCollections(source, "", "TV/B").single().shows.map { it.path })
+            assertEquals(listOf("TV/B", "Other/D"), catalog.seriesCollections(source, "", "TV/A").single().shows.map { it.path.serverDisplayPath() })
+            assertEquals(listOf("TV/A", "Other/D"), catalog.seriesCollections(source, "", "TV/B").single().shows.map { it.path.serverDisplayPath() })
             assertTrue(catalog.seriesCollections(source, "", "TV/C").isEmpty())
             assertEquals(1, reads)
             catalog.invalidate(source)

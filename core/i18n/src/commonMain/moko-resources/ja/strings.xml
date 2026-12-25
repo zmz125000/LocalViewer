@@ -283,6 +283,7 @@
     <string name="plex_add">Plex を追加</string>
     <string name="jellyfin_add">Jellyfin を追加</string>
     <string name="emby_add">Emby を追加</string>
+    <string name="music_server_sync">Plex、Jellyfin、Emby に音楽の再生状況を送信</string>
     <string name="media_sync">Plex、Jellyfin、Emby と視聴履歴と再生位置を同期</string>
     <string name="opds_edit">OPDS を編集</string>
     <string name="plex_edit">Plex を編集</string>
