@@ -246,6 +246,7 @@ import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.webdav.NAVIDROME_ALBUMS_BY_ID
 import com.hippo.ehviewer.webdav.OPDS_COVER
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.SERVER_HISTORY_LIMIT
@@ -258,8 +259,10 @@ import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.allowMediaSync
 import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
+import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isVideoServer
 import com.hippo.ehviewer.webdav.refreshColdServerHistory
+import com.hippo.ehviewer.webdav.refreshNavidromeHistory
 import com.hippo.ehviewer.webdav.refreshServerHistory
 import com.hippo.ehviewer.webdav.remoteCatalog
 import com.hippo.ehviewer.webdav.videoLibraries
@@ -398,8 +401,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val libraryType = remember(source, segments.firstOrNull(), entries, listedDir, loading) {
         val server = source
         val root = segments.firstOrNull()
-        if (server == null || root == null || !server.isVideoServer) {
+        if (server == null || root == null || !server.isMediaServer) {
             null
+        } else if (server.isNavidrome) {
+            MediaLibrary.Music.takeIf { ServerLocation.parse(root)?.service == "nl" }
         } else {
             remoteCatalog.cachedLibrary(server, root) ?: BrowseSession.getWebDavListing(sourceId, "").orEmpty()
                 .filterIsInstance<BrowseEntryRemote.Directory>().firstOrNull {
@@ -1246,6 +1251,22 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             logcat(error)
         }
     }
+    val syncNavidrome = allowMediaSync(
+        Settings.syncMusicHistory.collectAsState().value,
+        Settings.saveHistory.collectAsState().value,
+        Settings.saveFileHistory.collectAsState().value,
+    )
+    LaunchedEffect(sourceConnectionKey, syncNavidrome) {
+        val src = source?.takeIf { it.isNavidrome } ?: return@LaunchedEffect
+        if (!syncNavidrome || !ensureLocalNetworkPermission()) return@LaunchedEffect
+        try {
+            withIOContext { refreshNavidromeHistory(src, WebDavPasswordStore.get(sourceId), automatic = true) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logcat(error)
+        }
+    }
     val rootFeeds = remember(sourceConnectionKey, folderId, listedDir, visibleEntries, showHiddenFiles, syncWatching) {
         if (source?.isVideoServer == true && plexRoot && listedDir == "") {
             (if (syncWatching) listOf(null) else emptyList()) + visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>()
@@ -1390,7 +1411,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
      * never use display names like `@S-leaf` as path segments.
      */
     fun recordServerFolder(path: String, label: String) {
-        if (source?.isVideoServer != true) return
+        if (!plexSource) return
         launchIO {
             val thumb = LocalHistory.webDavBrowseFolderThumbKey(sourceId, path, BrowseSession.getWebDavListing(sourceId, path).orEmpty())
             LocalHistory.recordWebDavBrowseFolder(sourceId, path, label, thumb)
@@ -1421,7 +1442,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             // Deeper navigation owns the stack; do not jump back to History/Library on goUp.
             BrowseSession.setWebDavExitToOrigin(sourceId, false)
         }
-        val targetLibrary = if (plexRoot && parts.size == 1 && source?.isVideoServer == true) {
+        val targetLibrary = if (plexRoot && parts.size == 1 && plexSource) {
             entries.filterIsInstance<BrowseEntryRemote.Directory>().firstOrNull { it.relativeName == relativeName }?.library
         } else {
             null
@@ -1566,7 +1587,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 }
                 enterHopStack = emptyList()
                 updateSegments(originSegs)
-                if (writeDeepest && source?.isVideoServer != true) {
+                if (writeDeepest && !plexSource) {
                     launchIO {
                         LocalHistory.recordWebDavBrowseFolder(
                             sourceId = sourceId,
@@ -1586,7 +1607,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
         if (segments.isNotEmpty()) {
             val depthBefore = segments.size
-            val hop = if (musicView != null) segments.size else (enterHopStack.lastOrNull() ?: 1).coerceIn(1, segments.size)
+            val hop = if (musicView != null || segments.first() == NAVIDROME_ALBUMS_BY_ID) {
+                segments.size
+            } else {
+                (enterHopStack.lastOrNull() ?: 1).coerceIn(1, segments.size)
+            }
             enterHopStack = if (enterHopStack.isNotEmpty()) enterHopStack.dropLast(1) else enterHopStack
             val next = segments.dropLast(hop)
             val nextDir = next.joinToString("/")
@@ -1603,7 +1628,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 BrowseSession.getWebDavListing(sourceId, leavingRel).orEmpty()
             }
             updateSegments(next)
-            if (writeDeepest && source?.isVideoServer != true) {
+            if (writeDeepest && !plexSource) {
                 launchIO {
                     LocalHistory.recordWebDavBrowseFolder(
                         sourceId = sourceId,
@@ -1673,7 +1698,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
 
     BindFolderExitHistory {
-        source?.takeUnless { it.isVideoServer }?.id?.let { recordListedFolderHistory(it) }
+        source?.takeUnless { it.isMediaServer }?.id?.let { recordListedFolderHistory(it) }
     }
 
     /**
@@ -2703,7 +2728,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
 
     fun BrowseOverflowActions.forServerItem(path: String, relations: ServerItemRelations?): BrowseOverflowActions {
-        if (source?.isVideoServer != true) return this
+        if (!plexSource) return this
         val location = ServerLocation.parse(path)
         fun String.linkLabel() = replace('/', ' ').replace('\\', ' ').filterNot(Char::isISOControl).trim()
         val related = buildMap {
@@ -2730,7 +2755,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     ?.segment(relations.artistName.linkLabel())
                 link(R.string.plex_go_to_show, relations.showId, relations.showName)
                 link(R.string.plex_go_to_season, relations.seasonId, relations.seasonName, show)
-                link(R.string.plex_go_to_album, relations.albumId, relations.albumName, artist)
+                val albumParent = if (source?.isNavidrome == true) {
+                    if (libraryType == MediaLibrary.Music) ServerMusicView.Albums.segment else NAVIDROME_ALBUMS_BY_ID
+                } else {
+                    artist
+                }
+                link(R.string.plex_go_to_album, relations.albumId, relations.albumName, albumParent)
                 link(R.string.plex_go_to_artist, artistId, relations.artistName)
             }
         }
@@ -3616,7 +3646,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val artistActions by Settings.libraryArtistOpenActions.collectAsState { ArtistOpenActions.fromPref(it) }
                         fun openDirectory(entry: BrowseEntryRemote.Directory, fromSearch: Boolean, hold: Boolean = false) {
                             val server = source
-                            if (entry.caption?.musicArtist == true && server?.isVideoServer == true) {
+                            if (entry.caption?.musicArtist == true && server?.isMediaServer == true) {
                                 val action = if (hold) artistActions.hold else artistActions.tap
                                 when (action) {
                                     ArtistAction.Artist -> enterDir(entry.relativeName, fromSearch = fromSearch)
@@ -4025,7 +4055,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             watching = watching,
                             added = newlyAdded,
                         )
-                        val musicSource = source?.takeIf { it.isVideoServer && libraryType == MediaLibrary.Music }
+                        val musicSource = source?.takeIf { it.isMediaServer && libraryType == MediaLibrary.Music }
                         val albumRows = folderSections[BrowseFolderSection.Albums]
                         fun playServerMusic(view: ServerMusicView, shuffle: Boolean) {
                             val server = musicSource ?: return

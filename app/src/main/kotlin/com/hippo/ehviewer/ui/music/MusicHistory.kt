@@ -27,11 +27,15 @@ import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.webdav.NAVIDROME_ALBUMS_BY_ID
 import com.hippo.ehviewer.webdav.OpdsCatalog
+import com.hippo.ehviewer.webdav.ServerMusicView
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
+import com.hippo.ehviewer.webdav.isNavidrome
+import com.hippo.ehviewer.webdav.navidromeLabel
 import com.hippo.ehviewer.webdav.remoteCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -289,6 +293,13 @@ internal object MusicHistory {
         catalog: OpdsCatalog,
     ): List<MusicTrack> {
         val saved = ServerLocation.parse(info.uploader.orEmpty().substringAfterLast('\u0000'))
+        if (server.isNavidrome && saved != null && saved.album.isNotEmpty()) {
+            val album = saved.copy(id = saved.album, album = "").segment(navidromeLabel(info.title.orEmpty()))
+            val library = dir.substringBefore('/').takeIf { ServerLocation.parse(it)?.service == "nl" }
+            val albums = library?.let { ServerMusicView.Albums.path(it).joinToString("/") } ?: NAVIDROME_ALBUMS_BY_ID
+            val path = "$albums/$album"
+            return serverAlbumTracks(server.id, path, null, catalog.list(server, password, path, false))
+        }
         if (saved != null && saved.album.isNotEmpty() && ServerLocation.parse(dir)?.id != saved.album) {
             val album = saved.copy(id = saved.album, album = "").segment(info.title.orEmpty().replace('/', ' '))
             val path = WebDavGateway.joinRelative(dir.substringBeforeLast('/', ""), album)

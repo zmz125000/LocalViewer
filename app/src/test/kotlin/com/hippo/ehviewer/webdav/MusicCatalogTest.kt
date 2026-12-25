@@ -5,6 +5,7 @@ import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
+import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.music.MusicHistory
@@ -142,9 +143,16 @@ class MusicCatalogTest {
         val catalog = OpdsCatalog { _, _, url ->
             requireNavidromeEndpoint(src.finRoot, url)
             if (url.encodedPath.endsWith("getAlbum.view")) albumRequests++
+            if (url.pathSegments.last() in setOf("getArtists.view", "getAlbumList2.view", "search3.view")) {
+                assertEquals("12", url.queryParameter("musicFolderId"))
+            }
             val json = when (url.encodedPath) {
+                "/music/rest/getMusicFolders.view" -> """{"musicFolders":{"musicFolder":[{"id":12,"name":"My Music"}]}}"""
                 "/music/rest/getArtists.view" -> """{"artists":{"index":[{"artist":[{"id":"a","name":"Band"}]}]}}"""
                 "/music/rest/getArtist.view" -> """{"artist":{"album":[{"id":"b","name":"Record"}]}}"""
+                "/music/rest/getAlbumList2.view" -> """{"albumList2":{"album":[{"id":"b","name":"Record","artistId":"a","artist":"Band"}]}}"""
+                "/music/rest/search3.view" -> """{"searchResult3":{"song":[{"id":"c","title":"Song","albumId":"b","artistId":"a","suffix":"flac"}]}}"""
+                "/music/rest/getSong.view" -> """{"song":{"id":"c","title":"Song","albumId":"b","artistId":"a","suffix":"flac"}}"""
                 "/music/rest/getAlbum.view" ->
                     """{"album":{"artist":"Band","artistId":"a","name":"Record","coverArt":"art","song":[{"id":"c","title":"Song","track":2,
                     "path":"original.flac","duration":123,"size":98765}]}}"""
@@ -152,9 +160,24 @@ class MusicCatalogTest {
             }
             parseNavidrome(url, Json.parseToJsonElement(json).jsonObject)
         }
-        val artist = catalog.list(src, "", "", false).single()
+        val library = catalog.list(src, "", "", false).single()
+        assertEquals(MediaLibrary.Music, library.library)
+        val albumsDir = ServerMusicView.Albums.path(library.address).joinToString("/")
+        val tracksDir = ServerMusicView.Tracks.path(library.address).joinToString("/")
+        val libraryAlbum = catalog.list(src, "", albumsDir, false).single()
+        val libraryTrack = catalog.list(src, "", tracksDir, false).single()
+        assertEquals("b", libraryAlbum.location?.id)
+        assertEquals(listOf("a"), libraryAlbum.relations?.artistIds)
+        assertEquals("b", libraryTrack.caption?.relations?.albumId)
+        val queues = listOf(false, true).map { byAlbum ->
+            serverMusicQueue(src, library.address, listOf("$albumsDir/${libraryAlbum.address}"), byAlbum, catalog, "")
+        }
+        assertEquals(queues[0].single().source, queues[1].single().source)
+        catalog.invalidate(src)
+        assertEquals("https://test.example/music/rest/stream.view?id=c&format=raw", catalog.readUrl(src, "", "$tracksDir/${libraryTrack.address}"))
+        val artist = catalog.list(src, "", library.address, false).single()
         assertEquals("Band", artist.name)
-        val artistPath = requireNotNull(artist.location).segment("Previous Artist Name")
+        val artistPath = "${library.address}/${requireNotNull(artist.location).segment("Previous Artist Name")}"
         val album = catalog.list(src, "", artistPath, false).single()
         assertEquals(true, album.entry().caption?.musicAlbum)
         assertEquals(listOf("a"), album.relations?.artistIds)
@@ -183,9 +206,14 @@ class MusicCatalogTest {
         catalog.list(src, "", albumPath, false)
         assertEquals(2, albumRequests)
         catalog.invalidate(src)
-        val history = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(src.id, path), "Record", "album:Record")
-        val restored = MusicHistory.reopenServerAlbum(history, src, "", albumPath, catalog).single()
-        assertEquals(BrowseCover.WebDav(src.id, path), restored.source)
+        val history = LocalHistory.musicAlbumInfo(
+            LocalHistoryTarget.WebDavFile(src.id, "$tracksDir/${libraryTrack.address}"),
+            "Record",
+            "album:Record",
+        )
+        assertEquals(LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(src.id, path), "Record", "album:Record").gid, history.gid)
+        val restored = MusicHistory.reopenServerAlbum(history, src, "", tracksDir, catalog).single()
+        assertEquals(BrowseCover.WebDav(src.id, "$albumsDir/${libraryAlbum.address}/${song.address}"), restored.source)
         assertEquals(2, restored.indexedTags?.number)
         assertEquals(3, albumRequests)
     }
@@ -200,6 +228,28 @@ class MusicCatalogTest {
         val second = navidromeAuth("user", "secret")
         assertTrue("secret" !in first.values)
         assertTrue(first["t"] != second["t"])
+    }
+
+    @Test
+    fun navidromeReportsPlaybackByTrackId() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val root = "http://127.0.0.1:${server.address.port}/music/"
+        val source = WebDavSourceEntity(baseUrl = "$root#navidrome", displayName = "Test", username = "test", addedAt = 0)
+        val requests = java.util.concurrent.ConcurrentLinkedQueue<List<String?>>()
+        server.createContext("/music/rest/reportPlayback.view") { exchange ->
+            val url = root.toHttpUrl().resolve(exchange.requestURI.toString())!!
+            requests.add(listOf("u", "mediaId", "mediaType", "positionMs", "state").map(url::queryParameter))
+            val bytes = """{"subsonic-response":{"status":"ok"}}""".encodeToByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            reportNavidromePlayback(source, "secret", "song-id", 1234, "stopped")
+            assertEquals(listOf("test", "song-id", "song", "1234", "stopped"), requests.single())
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test

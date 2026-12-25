@@ -398,6 +398,31 @@ object EhDB {
         }
     }
 
+    internal suspend fun importServerMusicHistory(rows: List<Pair<GalleryInfo, Long>>) {
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        db.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                val history = db.historyDao()
+                for ((info, playedAt) in rows) {
+                    if (!com.hippo.ehviewer.webdav.musicSyncEnabled) break
+                    val time = minOf(playedAt, now)
+                    val previous = history.lastOpened(listOf(info.gid))
+                    if (previous?.hidden == true || time <= (previous?.time ?: 0L)) continue
+                    val existing = db.galleryDao().load(info.gid)
+                    val target = existing ?: info
+                    if (!LocalHistory.isHistoryWriteAllowed(target) || HistoryHidePersist.blocksWrite(target)) continue
+                    if (com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(info) ||
+                        com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(target)
+                    ) {
+                        continue
+                    }
+                    if (existing == null) putGalleryInfo(info.asEntity())
+                    history.upsert(HistoryInfo(info.gid, time))
+                }
+            }
+        }
+    }
+
     /** Existing GALLERIES row, if any (used to preserve thumbKey on re-record). */
     suspend fun loadGalleryInfo(gid: Long): GalleryEntity? = db.galleryDao().load(gid)
 

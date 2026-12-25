@@ -234,7 +234,9 @@ private fun Map<String, CatalogItem>.findLocation(segment: String): CatalogItem?
 
 private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicView): CatalogItem {
     val albums = view == ServerMusicView.Albums
-    val endpoint = if (source.isPlex) {
+    val endpoint = if (source.isNavidrome) {
+        source.navidromeMusicUrl(view, serverItemId).newBuilder()
+    } else if (source.isPlex) {
         url.newBuilder().setQueryParameter("type", if (albums) "9" else "10")
     } else {
         source.finItems(requireNotNull(serverItemId)).newBuilder()
@@ -291,7 +293,7 @@ internal class OpdsCatalog(
         val metadataId = if (source.isVideoServer) metadataId(source, dir) else null
         var album = false
         val url = latestUrl ?: allEpisodesUrl ?: if (dir.isEmpty() && source.isNavidrome) {
-            source.finRoot.resolve("rest/getArtists.view")!!
+            source.finRoot.resolve("rest/getMusicFolders.view")!!
         } else if (dir.isEmpty()) {
             val base = if (source.isVideoServer) plexCatalogOrigin else source.opdsBaseUrl.toHttpUrl()
             if (source.isFin) {
@@ -313,9 +315,18 @@ internal class OpdsCatalog(
             album = parent.musicAlbum
             parent.url
         }
+        val scopedAlbums = if (source.isNavidrome && url.pathSegments.last() == "getArtist.view") {
+            val library = dir.substringBefore('/').takeIf { ServerLocation.parse(it)?.service == "nl" }
+            library?.let {
+                feed(source, password, ServerMusicView.Albums.path(it).joinToString("/")).values.mapNotNullTo(hashSetOf()) { it.location?.id }
+            }
+        } else {
+            null
+        }
         return locks[key.hashCode() and 15].withLock {
             if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
-            val result = fetch(source, password, url)
+            val fetched = fetch(source, password, url)
+            val result = if (scopedAlbums == null) fetched else fetched.filterValues { it.location?.id in scopedAlbums }
             if (album) onAlbum(source, dir, result.values.toList())
             val rootVideoRows = if (source.isVideoServer && (dir == PLEX_CONTINUE_WATCHING || latestUrl != null)) {
                 rootVideoRows(dir, result.values)
@@ -379,7 +390,7 @@ internal class OpdsCatalog(
             return cached ?: feed(source, password, dir).values.firstOrNull { it.plexPartKey == key }
                 ?: throw IOException("Missing Plex video")
         }
-        if (source.isVideoServer && dir.isNotEmpty() && '/' !in dir) {
+        if (source.isMediaServer && dir.isNotEmpty() && '/' !in dir) {
             val view = ServerMusicView.entries.firstOrNull { it.segment == path.substringAfterLast('/') }
             if (view != null) {
                 val library = item(source, password, dir)
@@ -395,14 +406,26 @@ internal class OpdsCatalog(
                 MediaServer.Plex -> ref.service == "p" || ref.service == "pl"
                 MediaServer.Jellyfin -> ref.service == "j"
                 MediaServer.Emby -> ref.service == "e"
-                MediaServer.Navidrome -> ref.service == "n"
+                MediaServer.Navidrome -> ref.service in setOf("n", "nl")
                 else -> false
             }
             if (!matchesService) throw IOException("Media service changed")
             val config = WebDavGateway.sourceConfigKey(source)
             val cached = synchronized(cache) { cache[config to dir] }
             cached?.findLocation(name)?.let { return it }
-            if (source.isNavidrome) return feed(source, password, dir).findLocation(name) ?: throw IOException("Missing Navidrome item")
+            if (source.isNavidrome) {
+                if (ref.service == "nl") {
+                    return feed(source, password, "").findLocation(name) ?: throw IOException("Missing Navidrome library")
+                }
+                if (dir == NAVIDROME_ALBUMS_BY_ID || dir.endsWith("/${ServerMusicView.Albums.segment}")) {
+                    return CatalogItem(name.serverLabel(), source.navidromeAlbumUrl(ref.id), folder = true, musicAlbum = true, location = ref)
+                }
+                if (dir.endsWith("/${ServerMusicView.Tracks.segment}") || ref.album.isNotEmpty()) {
+                    val url = source.finRoot.resolve("rest/getSong.view")!!.newBuilder().addQueryParameter("id", ref.id).build()
+                    return fetch(source, password, url).findLocation(name) ?: throw IOException("Missing Navidrome track")
+                }
+                return feed(source, password, dir).findLocation(name) ?: throw IOException("Missing Navidrome item")
+            }
             if (ref.service == "pl") {
                 return feed(source, password, "").findLocation(name) ?: throw IOException("Missing media library")
             }

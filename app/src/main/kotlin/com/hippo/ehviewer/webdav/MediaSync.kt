@@ -4,6 +4,10 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.HistoryThumbKey
+import com.hippo.ehviewer.library.LocalHistory
+import com.hippo.ehviewer.library.LocalHistoryTarget
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.progressGid
@@ -53,11 +57,38 @@ internal suspend fun refreshServerHistory(
     return rows
 }
 
+private val syncedNavidromeSources = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+internal suspend fun refreshNavidromeHistory(source: WebDavSourceEntity, password: String, automatic: Boolean = false) {
+    val key = WebDavGateway.sourceConfigKey(source)
+    if (!source.isNavidrome || !musicSyncEnabled || (automatic && !syncedNavidromeSources.add(key))) return
+    try {
+        val rows = navidromeRecentAlbums(source, password)
+        val library = if (rows.isEmpty()) null else remoteCatalog.list(source, password, "", false).singleOrNull()
+        val albums = library?.let { ServerMusicView.Albums.path(it.address).joinToString("/") } ?: NAVIDROME_ALBUMS_BY_ID
+        val current = WebDavRepository.load(source.id) ?: return
+        if (WebDavGateway.sourceConfigKey(current) != key || !musicSyncEnabled) return
+        EhDB.importServerMusicHistory(
+            rows.mapNotNull { row ->
+                val album = ServerLocation.create("n", row.id)?.segment(row.title) ?: return@mapNotNull null
+                val path = "$albums/$album/${row.track.address}"
+                val info = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(source.id, path), row.title, "album:${row.title}")
+                if (row.track.poster != null) info.thumbKey = HistoryThumbKey.plexPoster(source.id, path)
+                info to row.playedAt
+            },
+        )
+        syncedNavidromeSources.add(key)
+    } catch (error: Exception) {
+        syncedNavidromeSources.remove(key)
+        throw error
+    }
+}
+
 private fun syncEnabled(albumGid: Long?) = if (albumGid == null) mediaSyncEnabled else musicSyncEnabled
 
 private suspend fun InternalVideoSource.WebDav.syncSource(albumGid: Long? = null): WebDavSourceEntity? {
     if (!syncEnabled(albumGid)) return null
-    val source = WebDavRepository.load(sourceId)?.takeIf { it.isVideoServer } ?: return null
+    val source = WebDavRepository.load(sourceId)?.takeIf { it.isVideoServer || albumGid != null && it.isNavidrome } ?: return null
     if (isHiddenForFrameGrab() || EhDB.isHistoryHidden(albumGid ?: progressGid())) return null
     return source
 }
@@ -102,10 +133,22 @@ internal class MediaSync {
         CoroutineScope(Dispatchers.IO).launch {
             var session: String? = null
             var previous: InternalVideoSource.WebDav? = null
+            var navidromeTrack: InternalVideoSource.WebDav? = null
             for (event in events) {
                 try {
                     val source = event.video.syncSource(event.albumGid) ?: continue
                     val token = WebDavPasswordStore.get(source.id)
+                    if (source.isNavidrome) {
+                        val track = ServerLocation.parse(event.video.remotePath)?.takeIf { it.service == "n" } ?: continue
+                        if (navidromeTrack != event.video) {
+                            if (event.state != "playing") continue
+                            reportNavidromePlayback(source, token, track.id, event.position, "starting")
+                            navidromeTrack = event.video
+                        }
+                        if (event.state == "stopped") navidromeTrack = null
+                        reportNavidromePlayback(source, token, track.id, event.position, event.state)
+                        continue
+                    }
                     val item = remoteCatalog.item(source, token, event.video.remotePath)
                     if (event.albumGid != null) {
                         if (!musicSyncEnabled || item.caption?.music == null) continue

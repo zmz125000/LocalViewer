@@ -121,6 +121,8 @@ import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.isVideoServer
+import com.hippo.ehviewer.webdav.musicSyncEnabled
+import com.hippo.ehviewer.webdav.refreshNavidromeHistory
 import com.hippo.ehviewer.webdav.refreshServerHistory
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -501,8 +503,14 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         )
     }
 
-    val servers = remember(catalogSources) { catalogSources.values.filter { it.isVideoServer } }
-    val refreshEnabled = servers.isNotEmpty() && Settings.saveHistory.collectAsState().value && Settings.saveVideoHistory.collectAsState().value
+    val saveHistory by Settings.saveHistory.collectAsState()
+    val saveVideoHistory by Settings.saveVideoHistory.collectAsState()
+    val saveFileHistory by Settings.saveFileHistory.collectAsState()
+    val syncMusicHistory by Settings.syncMusicHistory.collectAsState()
+    val servers = remember(catalogSources, saveVideoHistory, saveFileHistory, syncMusicHistory) {
+        catalogSources.values.filter { it.isVideoServer && saveVideoHistory || it.isNavidrome && saveFileHistory && syncMusicHistory }
+    }
+    val refreshEnabled = saveHistory && servers.isNotEmpty()
     val pullState = rememberPullToRefreshState()
     var refreshing by remember { mutableStateOf(false) }
     fun refreshHistory() {
@@ -513,10 +521,12 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                 if (!with(context) { ensureLocalNetworkPermission() }) return@launch
                 val failed = mutableListOf<String>()
                 for (server in servers) {
-                    if (!Settings.saveHistory.value || !Settings.saveVideoHistory.value) break
+                    if (!Settings.saveHistory.value) break
+                    if (server.isNavidrome && !musicSyncEnabled || server.isVideoServer && !Settings.saveVideoHistory.value) continue
                     try {
                         withIOContext {
-                            refreshServerHistory(server, WebDavPasswordStore.get(server.id))
+                            val password = WebDavPasswordStore.get(server.id)
+                            if (server.isNavidrome) refreshNavidromeHistory(server, password) else refreshServerHistory(server, password)
                         }
                     } catch (error: CancellationException) {
                         throw error
