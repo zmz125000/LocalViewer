@@ -150,13 +150,12 @@ object Settings : DataStorePreferences(null) {
     val browseSortDirections = stringSetPref("browse_sort_directions", emptySet())
     val serverFolderSort = intPref("server_folder_sort", 0)
 
-    // Keep the previous toggle as the fallback for existing folder preferences.
+    // Use the legacy toggle until a global Browse mode is selected.
     val browseRecentOpen = boolPref("browse_recent_open", true)
     val browseLastOpened = intPref("browse_last_opened", -1)
     val serverLastOpened = intPref("server_last_opened", 2)
-    val persistLastOpened = stringSetPref("persist_last_opened", emptySet())
 
-    // Existing locked Recents previews keep their initial expansion.
+    // Default expansion for Recents and server previews.
     val browseRecentExpanded = boolPref("browse_recent_expanded", false)
 
     /**

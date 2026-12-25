@@ -15,32 +15,12 @@ import org.junit.Test
 
 class LastOpenedTest {
     @Test
-    fun serverAndBrowseLocksAreIndependent() {
-        val key = "wf:3:folder=a"
-        val legacy = setOf("$key=0")
-        fun serverMode(saved: Set<String>) = lastOpenedSelection(2, true, key, saved, server = true).mode
-        assertEquals(LastOpenedMode.Off, serverMode(legacy))
-        val server = toggleLastOpenedLock(legacy, key, LastOpenedMode.Recents, server = true)
-        val both = toggleLastOpenedLock(server, key, LastOpenedMode.Off)
-        assertEquals(LastOpenedMode.Off, lastOpenedSelection(1, true, key, both).mode)
-        assertEquals(LastOpenedMode.Recents, serverMode(both))
-        val browse = toggleLastOpenedLock(both, key, LastOpenedMode.Recents, server = true)
-        assertEquals(LastOpenedMode.Top, serverMode(browse))
-        assertEquals(LastOpenedMode.Off, lastOpenedSelection(1, true, key, browse).mode)
-    }
-
-    @Test
-    fun lockIsLocalAndUnlockRestoresCurrentGlobal() {
-        val key = "folder=a"
-        val saved = toggleLastOpenedLock(emptySet(), key, LastOpenedMode.Off)
-        assertEquals(LastOpenedMode.Recents, lastOpenedSelection(-1, true, null, emptySet()).mode)
-        assertEquals(LastOpenedMode.Off, lastOpenedSelection(-1, false, null, emptySet()).mode)
-        assertEquals(LastOpenedMode.Off, lastOpenedSelection(2, true, key, saved).mode)
-        assertEquals(LastOpenedMode.Top, lastOpenedSelection(2, true, "$key/child", saved).mode)
-        val changed = toggleLastOpenedLock(saved, key, LastOpenedMode.Recents)
-        assertEquals(1, changed.size)
-        val unlocked = toggleLastOpenedLock(changed, key, LastOpenedMode.Recents)
-        assertEquals(LastOpenedMode.Top, lastOpenedSelection(2, true, key, unlocked).mode)
+    fun explicitGlobalChoiceTakesPriorityOverPreviousToggle() {
+        assertEquals(LastOpenedMode.Off, lastOpenedMode(0, true))
+        assertEquals(LastOpenedMode.Recents, lastOpenedMode(1, false))
+        assertEquals(LastOpenedMode.Top, lastOpenedMode(2, false))
+        assertEquals(LastOpenedMode.Recents, lastOpenedMode(-1, true))
+        assertEquals(LastOpenedMode.Off, lastOpenedMode(-1, false))
     }
 
     @Test

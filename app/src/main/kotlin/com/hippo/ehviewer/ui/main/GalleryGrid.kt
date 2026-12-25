@@ -123,8 +123,8 @@ internal fun gridCaptionMaxLines(isGallery: Boolean, aspectRatio: Float, book: B
 }
 
 @Composable
-internal fun captionBelowNameHeight(): Dp = with(LocalDensity.current) {
-    MaterialTheme.typography.labelMedium.lineHeight.toDp()
+internal fun captionBelowNameHeight(maxLines: Int = 2): Dp = with(LocalDensity.current) {
+    (MaterialTheme.typography.labelMedium.lineHeight * maxLines).toDp()
 }
 
 @Composable
@@ -373,7 +373,13 @@ object GalleryGridDefaults {
     fun spacedBy(): Arrangement.HorizontalOrVertical = Arrangement.spacedBy(gutter())
 
     @Composable
-    fun nameHeight(): Dp = captionBelowNameHeight() + namePaddingBottom() * 2
+    fun nameHeight(maxLines: Int = 2): Dp = if (maxLines <= 2) {
+        dimensionResource(R.dimen.gallery_grid_name_height)
+    } else {
+        dimensionResource(R.dimen.gallery_grid_name_height) + with(LocalDensity.current) {
+            (MaterialTheme.typography.labelMedium.lineHeight * (maxLines - 2)).toDp()
+        }
+    }
 
     @Composable
     fun namePaddingH(): Dp = dimensionResource(R.dimen.gallery_grid_name_padding_h)

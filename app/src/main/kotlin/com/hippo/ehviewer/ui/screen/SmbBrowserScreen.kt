@@ -2872,7 +2872,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             )
                         // In-memory only; resets when dirKey changes. No prefs / no ripple on header.
                         val animateItems by Settings.animateItems.collectAsState()
-                        val lastOpened = rememberLastOpened(folderId).mode
+                        val lastOpened = rememberLastOpened()
                         val browseRecentOpen = lastOpened == LastOpenedMode.Recents
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
                         val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(

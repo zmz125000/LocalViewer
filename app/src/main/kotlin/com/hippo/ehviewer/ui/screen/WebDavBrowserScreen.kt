@@ -368,6 +368,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val contentMode = filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
     val plexSource = source?.isMediaServer == true
     val plexRoot = relativeDirForMode.isEmpty()
+    val serverRoot = plexRoot && source?.isVideoServer == true
     val libraryType = remember(source, segments.firstOrNull(), entries, listedDir, loading) {
         val server = source
         val root = segments.firstOrNull()
@@ -2994,7 +2995,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             )
                         // In-memory only; resets when dirKey changes. No prefs / no ripple on header.
                         val animateItems by Settings.animateItems.collectAsState()
-                        val lastOpened = rememberLastOpened(folderId, plexSource).mode
+                        val lastOpened = rememberLastOpened(server = plexSource).let {
+                            if (serverRoot && it == LastOpenedMode.Top) LastOpenedMode.Off else it
+                        }
                         val browseRecentOpen = lastOpened == LastOpenedMode.Recents || (musicView != null && lastOpened == LastOpenedMode.Top)
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
                         val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(
@@ -3041,7 +3044,20 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             )
                         }
                         val recentEntries = recency.recent
-                        val dirs = recency.order(baseDirs)
+                        val dirs = if (serverRoot) {
+                            baseDirs.sortedBy { entry ->
+                                when (entry.library) {
+                                    MediaLibrary.TV -> 0
+                                    MediaLibrary.Movie -> 1
+                                    MediaLibrary.Music -> 2
+                                    MediaLibrary.Video -> 3
+                                    MediaLibrary.Photo -> 4
+                                    null -> 5
+                                }
+                            }
+                        } else {
+                            recency.order(baseDirs)
+                        }
                         val galleries = recency.order(baseGalleries)
                         val videos = recency.order(baseVideos)
                         val documents = recency.order(baseDocuments)
