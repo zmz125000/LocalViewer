@@ -19,7 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.preferences.edit
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.serverLibraryIdentity
 
 internal enum class ServerVideoFilter(val label: Int) {
     Series(R.string.plex_shows),
@@ -43,6 +47,34 @@ internal enum class ServerLibrarySort(val mode: BrowseSortMode, val ascending: B
         nameOf = { it.name },
         dateOf = { it.lastModifiedMs },
     )
+}
+
+@Composable
+internal fun rememberServerLibrarySort(sourceId: Long, path: String?, episodes: Boolean = false): Pair<ServerLibrarySort, (ServerLibrarySort) -> Unit> {
+    val (selection, save) = rememberStoredServerLibrarySort(sourceId, path, if (episodes) "episodes" else "titles")
+    val default = if (episodes) ServerLibrarySort.ReleaseDescending else ServerLibrarySort.NameAscending
+    val current = ServerLibrarySort.entries.firstOrNull { it.name == selection } ?: default
+    return current to { sort -> save(sort.name) }
+}
+
+@Composable
+internal fun rememberServerLibraryFolderSort(sourceId: Long, path: String?): Pair<Int?, (Int) -> Unit> {
+    val (selection, save) = rememberStoredServerLibrarySort(sourceId, path, "folder")
+    return selection?.toIntOrNull() to { order -> save(order.toString()) }
+}
+
+@Composable
+private fun rememberStoredServerLibrarySort(sourceId: Long, path: String?, slot: String): Pair<String?, (String) -> Unit> {
+    val key = path?.let(::serverLibraryIdentity)?.let { "$sourceId/$it/$slot=" }
+    val settings by Settings.serverLibrarySorts.collectAsState()
+    val selection = key?.let { prefix -> settings.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix) }
+    return selection to { sort ->
+        if (key != null) {
+            Settings.edit { prefs ->
+                prefs[serverLibrarySorts] = prefs[serverLibrarySorts].filterNot { it.startsWith(key) }.toSet() + (key + sort)
+            }
+        }
+    }
 }
 
 internal val BrowseEntryRemote.serverGenres: List<String>

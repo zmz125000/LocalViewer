@@ -1250,6 +1250,12 @@ object LocalHistory {
 
     private fun encodeSmbBrowse(sourceId: Long, relativePath: String): String = "$sourceId$PATH_SEP$relativePath"
 
+    internal fun webDavHistoryPrefix(sourceId: Long): String = "$sourceId$PATH_SEP"
+
+    internal fun webDavHistoryPath(sourceId: Long, uploader: String?): String? = uploader
+        ?.takeIf { it.startsWith(webDavHistoryPrefix(sourceId)) }
+        ?.substringAfter(PATH_SEP)
+
     private fun encodeWebDavBrowse(sourceId: Long, relativePath: String): String = "$sourceId$PATH_SEP$relativePath"
 
     private fun decodeLocalBrowse(encoded: String?): LocalHistoryTarget.LocalBrowseFolder? {

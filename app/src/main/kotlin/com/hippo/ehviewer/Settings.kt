@@ -148,6 +148,7 @@ object Settings : DataStorePreferences(null) {
      */
     val browseSortAscending = boolPref("browse_sort_ascending", true)
     val browseSortDirections = stringSetPref("browse_sort_directions", emptySet())
+    internal val serverLibrarySorts = stringSetPref("server_library_sorts", emptySet())
     val serverFolderSort = intPref("server_folder_sort", 0)
 
     // Use the legacy toggle until a global Browse mode is selected.

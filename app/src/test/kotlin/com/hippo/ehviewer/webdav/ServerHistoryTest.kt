@@ -54,6 +54,29 @@ class ServerHistoryTest {
     }
 
     @Test
+    fun plexHistoryKeepsSectionAndParentIds() = runBlocking {
+        val catalog = OpdsCatalog { _, _, url ->
+            val xml = when (url.encodedPath) {
+                "/library/sections" ->
+                    """
+                    <Directory key="9" title="Shows" type="show"/>
+                    <Directory key="10" title="Other Shows" type="show"/>
+                """
+                "/hubs/continueWatching" ->
+                    """
+                    <Video ratingKey="87" title="Episode" type="episode" librarySectionID="10" grandparentRatingKey="41"
+                        grandparentTitle="Show" parentRatingKey="42" parentTitle="Season 1"><Media><Part key="/87.mkv"/></Media></Video>
+                """
+                else -> error("Unexpected path ${url.encodedPath}")
+            }
+            parsePlex(url, "<MediaContainer>$xml</MediaContainer>".encodeToByteArray())
+        }
+        val source = WebDavSourceEntity(1, "Test", linkedPlexUrl("server"), addedAt = 0)
+        val row = catalog.historyVideos(source, "").single()
+        assertEquals(listOf("10", "41", "42", "87"), row.fileName.split('/').map { ServerLocation.parse(it)?.id })
+    }
+
+    @Test
     fun finHistoryUsesUserResumeFeedAndConvertsTicks() = runBlocking {
         for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
             val source = WebDavSourceEntity(9, "Test", "https://server.example/proxy/${type.marker}", pathPrefix = "viewer", addedAt = 0)

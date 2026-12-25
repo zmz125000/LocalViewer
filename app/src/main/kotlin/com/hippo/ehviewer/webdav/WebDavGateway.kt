@@ -40,6 +40,8 @@ import com.hippo.ehviewer.library.preferCompleteFolderGalleries
 import com.hippo.ehviewer.library.probeNomediaDirectories
 import com.hippo.ehviewer.library.replaceSlimDirectFilesFromLive
 import com.hippo.ehviewer.library.selectCachedFolderListing
+import com.hippo.ehviewer.library.serverHistoryKey
+import com.hippo.ehviewer.library.serverLibraryIndexPath
 import com.hippo.ehviewer.library.withHiddenFlags
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
@@ -103,18 +105,36 @@ object WebDavGateway {
 
     private fun episodeCachePath(library: String) = "$library/@episodes"
 
-    internal fun cachedLibraryEpisodes(sourceId: Long, library: String): List<BrowseEntryRemote.VideoFile>? = BrowseSession.getWebDavListing(sourceId, episodeCachePath(library))?.filterIsInstance<BrowseEntryRemote.VideoFile>()
+    private val loadedEpisodeLibraries = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
+
+    internal fun episodeLibraryNeedsFullRefresh(source: WebDavSourceEntity, library: String): Boolean = (sourceConfigKey(source) to serverLibraryIndexPath(library)) !in loadedEpisodeLibraries
+
+    internal fun cachedLibraryEpisodes(sourceId: Long, library: String): List<BrowseEntryRemote.VideoFile>? = BrowseSession.getWebDavListing(sourceId, serverLibraryIndexPath(episodeCachePath(library)))?.filterIsInstance<BrowseEntryRemote.VideoFile>()
 
     internal suspend fun loadCachedLibraryEpisodes(source: WebDavSourceEntity, library: String): List<BrowseEntryRemote.VideoFile>? = cachedLibraryEpisodes(source.id, library) ?: NetworkFolderIndexCache.loadWebDav(source.id, sourceConfigKey(source), episodeCachePath(library))
         ?.filterIsInstance<BrowseEntryRemote.VideoFile>()
 
-    internal suspend fun refreshLibraryEpisodes(source: WebDavSourceEntity, password: String, library: String): List<BrowseEntryRemote.VideoFile> {
-        val rows = remoteCatalog.libraryEpisodes(source, password, library, refresh = true)
-        val path = episodeCachePath(library)
-        if (BrowseSession.getWebDavListing(source.id, path) != rows) {
-            NetworkFolderIndexCache.saveServerListing(source.id, sourceConfigKey(source), path, rows)
-            BrowseSession.putWebDavListing(source.id, path, rows, sessionCurrent = true)
+    internal suspend fun refreshLibraryEpisodes(
+        source: WebDavSourceEntity,
+        password: String,
+        library: String,
+        complete: Boolean,
+        cached: List<BrowseEntryRemote.VideoFile>?,
+    ): List<BrowseEntryRemote.VideoFile> {
+        val full = complete || cached == null
+        val fetched = remoteCatalog.libraryEpisodes(source, password, library, refresh = true, recentOnly = !full)
+        val rows = if (full) {
+            fetched
+        } else {
+            val updates = fetched.associateByTo(linkedMapOf()) { serverHistoryKey(it.fileName) }
+            cached.orEmpty().map { row -> updates.remove(serverHistoryKey(row.fileName)) ?: row } + updates.values
         }
+        val path = episodeCachePath(library)
+        if (rows != cachedLibraryEpisodes(source.id, library)) {
+            NetworkFolderIndexCache.saveServerListing(source.id, sourceConfigKey(source), path, rows)
+            BrowseSession.putWebDavListing(source.id, serverLibraryIndexPath(path), rows, sessionCurrent = true)
+        }
+        if (full) loadedEpisodeLibraries += sourceConfigKey(source) to serverLibraryIndexPath(library)
         return rows
     }
 

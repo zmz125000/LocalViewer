@@ -103,6 +103,7 @@ import com.hippo.ehviewer.library.BrowseManualHidePersist
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
+import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.EmptyArchiveRegistry
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.FolderBackHistory
@@ -151,6 +152,7 @@ import com.hippo.ehviewer.library.selectCachedFolderListing
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.library.serverHistoryKey
 import com.hippo.ehviewer.library.serverLabel
+import com.hippo.ehviewer.library.serverLibraryIdentity
 import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.library.toRemoteBrowseSections
 import com.hippo.ehviewer.library.withManualHidden
@@ -235,6 +237,7 @@ import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.navToWebDavFolderReader
 import com.hippo.ehviewer.ui.player.DiscBrowser
 import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG
 import com.hippo.ehviewer.ui.player.plexSeason
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.hippo.ehviewer.ui.reader.convertWebDavStill
@@ -245,6 +248,7 @@ import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.OPDS_COVER
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
+import com.hippo.ehviewer.webdav.SERVER_HISTORY_LIMIT
 import com.hippo.ehviewer.webdav.SeriesCollection
 import com.hippo.ehviewer.webdav.ServerMusicView
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -397,7 +401,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             null
         } else {
             remoteCatalog.cachedLibrary(server, root) ?: BrowseSession.getWebDavListing(sourceId, "").orEmpty()
-                .filterIsInstance<BrowseEntryRemote.Directory>().firstOrNull { it.relativeName == root }?.library
+                .filterIsInstance<BrowseEntryRemote.Directory>().firstOrNull {
+                    it.relativeName == root || serverLibraryIdentity(root)?.let { id -> serverLibraryIdentity(it.relativeName) == id } == true
+                }?.library
         }
     }
     val musicView = if (libraryType == MediaLibrary.Music) ServerMusicView.forPath(segments) else null
@@ -405,9 +411,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val mainVideoFilter = if (videoLibrary == MediaLibrary.TV) ServerVideoFilter.Series else ServerVideoFilter.Movies
     var videoFilter by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf(mainVideoFilter) }
     val activeVideoFilter = videoFilter.takeUnless { it == ServerVideoFilter.Movies || it == ServerVideoFilter.Series } ?: mainVideoFilter
-    var librarySort by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf(ServerLibrarySort.NameAscending) }
+    val (librarySort, setLibrarySort) = rememberServerLibrarySort(sourceId, segments.firstOrNull())
+    val (episodeSort, setEpisodeSort) = rememberServerLibrarySort(sourceId, segments.firstOrNull(), episodes = true)
+    val sortLibrary = segments.firstOrNull().takeIf { libraryType != null && it?.let(::serverLibraryIdentity) != null }
+    val (libraryFolderOrder, setLibraryFolderOrder) = rememberServerLibraryFolderSort(sourceId, sortLibrary)
     var expandedGenre by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf<String?>(null) }
-    var episodeSort by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf(ServerLibrarySort.ReleaseDescending) }
     val musicFilterFade = remember(sourceId, segments.firstOrNull()) { Animatable(1f) }
     var lastMusicView by remember(sourceId, segments.firstOrNull()) { mutableStateOf<ServerMusicView?>(null) }
     LaunchedEffect(musicView) {
@@ -609,7 +617,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
     var libraryEpisodeError by remember(sourceConnectionKey, relativeDir) { mutableStateOf<String?>(null) }
     var refreshingEpisodes by remember(sourceConnectionKey, relativeDir) { mutableStateOf(false) }
-    LaunchedEffect(sourceConnectionKey, relativeDir, showLibraryEpisodes, refreshToken) {
+    var manualEpisodeRefresh by remember(sourceConnectionKey, relativeDir) { mutableIntStateOf(0) }
+    var completedEpisodeRefresh by remember(sourceConnectionKey, relativeDir) { mutableIntStateOf(0) }
+    var episodeTabRefresh by remember(sourceConnectionKey, relativeDir) { mutableIntStateOf(0) }
+    LaunchedEffect(sourceConnectionKey, relativeDir, showLibraryEpisodes, manualEpisodeRefresh, episodeTabRefresh) {
         val src = source ?: return@LaunchedEffect
         if (!showLibraryEpisodes) return@LaunchedEffect
         libraryEpisodeError = null
@@ -619,9 +630,19 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 libraryEpisodes = withIOContext { WebDavGateway.loadCachedLibraryEpisodes(src, relativeDir) }
             }
             if (ensureLocalNetworkPermission()) {
+                val dir = relativeDir
+                val cached = libraryEpisodes
+                val request = manualEpisodeRefresh
                 libraryEpisodes = withIOContext {
-                    WebDavGateway.refreshLibraryEpisodes(src, WebDavPasswordStore.get(sourceId), relativeDir)
+                    WebDavGateway.refreshLibraryEpisodes(
+                        src,
+                        WebDavPasswordStore.get(sourceId),
+                        dir,
+                        complete = request != completedEpisodeRefresh || WebDavGateway.episodeLibraryNeedsFullRefresh(src, dir),
+                        cached = cached,
+                    )
                 }
+                completedEpisodeRefresh = request
             } else {
                 libraryEpisodeError = LocalNetworkPermission.deniedMessage(context)
             }
@@ -790,7 +811,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             .sortedWith { a, b -> naturalCompare(a.name, b.name) }
     }
     val photoGridKey = if (photoGrid) "$sourceId|${photoGridDir.orEmpty()}" else null
-    val folderOrder = rememberFolderOrder(folderId, photoGrid, effectiveContentMode == BrowseContentMode.Music, emptySet(), filterPreview.sort, server = source?.isVideoServer == true)
+    val folderOrder = rememberFolderOrder(
+        folderId,
+        photoGrid,
+        effectiveContentMode == BrowseContentMode.Music,
+        emptySet(),
+        filterPreview.sort,
+        server = source?.isVideoServer == true,
+        serverLibraryOrder = libraryFolderOrder,
+    )
     var photoList by remember(photoGridKey) { mutableStateOf(false) }
     val photoGridImages = remember(folderImages, photoGrid, folderOrder.mode, folderOrder.ascending) {
         if (!photoGrid) {
@@ -953,7 +982,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         return true
     }
 
-    fun requestForceReload() {
+    fun requestForceReload(manual: Boolean = false) {
+        if (manual && videoLibrary == MediaLibrary.TV) manualEpisodeRefresh++
         forceNextLoad = true
         activeListingRequest = null
         refreshToken++
@@ -1194,9 +1224,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     // Resume after Manage-sources edit or app background: soft refresh current path only.
     // Must not call a free-floating reload that races path changes (see LaunchedEffect above).
     val lifecycleOwner = LocalLifecycleOwner.current
-    val rootFeeds = remember(sourceConnectionKey, folderId, listedDir, visibleEntries, showHiddenFiles) {
+    val syncWatching = allowMediaSync(
+        Settings.syncMediaHistory.collectAsState().value,
+        Settings.saveHistory.collectAsState().value,
+        Settings.saveVideoHistory.collectAsState().value,
+    )
+    val rootFeeds = remember(sourceConnectionKey, folderId, listedDir, visibleEntries, showHiddenFiles, syncWatching) {
         if (source?.isVideoServer == true && plexRoot && listedDir == "") {
-            listOf(null) + visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>()
+            (if (syncWatching) listOf(null) else emptyList()) + visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>()
                 .filter { it.library in videoLibraries && (showHiddenFiles || !it.isHidden) }
                 .map { it.relativeName }
         } else {
@@ -1216,18 +1251,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         if (cached.isNotEmpty()) rootRows = cached + rootRows
         rootCacheReady = true
     }
-    val syncWatching = allowMediaSync(
-        Settings.syncMediaHistory.collectAsState().value,
-        Settings.saveHistory.collectAsState().value,
-        Settings.saveVideoHistory.collectAsState().value,
-    )
-    val needWatchingHistory = syncWatching && rootFeeds.isNotEmpty()
-    val watchingHistory = if (needWatchingHistory) {
-        rememberHistoryTimeByGid(includeHidden = false)
+    val sourceVideoHistory = if (serverRoot) {
+        remember(sourceId, showHiddenFiles) {
+            EhDB.sourceVideoHistory(sourceId, SERVER_HISTORY_LIMIT, includeHidden = showHiddenFiles)
+        }.collectAsState(initial = null).value
     } else {
         null
     }
-    val serverRootReady = !serverRoot || (rootCacheReady && (!needWatchingHistory || watchingHistory != null))
+    val serverRootReady = !serverRoot || (rootCacheReady && sourceVideoHistory != null)
     LaunchedEffect(lifecycleOwner, sourceConnectionKey, rootFeeds, refreshToken, syncWatching, serverRootReady) {
         val src = source ?: return@LaunchedEffect
         if (rootFeeds.isEmpty() || !serverRootReady) return@LaunchedEffect
@@ -1241,7 +1272,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         try {
                             val rows = requests.withPermit {
                                 withIOContext {
-                                    if (library == null && syncWatching) {
+                                    if (library == null) {
                                         refreshServerHistory(src, password, automatic = true)
                                     } else {
                                         remoteCatalog.rootVideos(src, password, library)
@@ -1260,19 +1291,26 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             }
         }
     }
-    val (watchingRows, addedRows) = remember(rootRows, rootFeeds, folderId, manualHiddenKeys, showHiddenFiles, syncWatching, watchingHistory) {
+    val (watchingRows, addedRows) = remember(rootRows, rootFeeds, folderId, manualHiddenKeys, showHiddenFiles, sourceVideoHistory) {
         fun visible(rows: List<BrowseEntryRemote.VideoFile>) = rows.withManualHidden(folderId, manualHiddenKeys)
             .filterIsInstance<BrowseEntryRemote.VideoFile>().distinctBy { serverHistoryKey(it.fileName) }
             .filter { showHiddenFiles || !it.isHidden }
         val latest = rootFeeds.filterNotNull().flatMap { rootRows[it].orEmpty() }
             .sortedByDescending { it.plexMetadata?.addedAtMs ?: 0L }
-        val watching = visible(rootRows[null].orEmpty())
-        val fromHistory = if (syncWatching) {
-            recentBrowseEntries(watching, watchingHistory.orEmpty(), { remoteBrowseHistoryGids(it, sourceId, "", smb = false) }, { it.name })
-        } else {
-            watching
+        val hubMetadata = (latest + rootRows[null].orEmpty()).associateBy { serverHistoryKey(it.fileName) }
+        val watching = sourceVideoHistory.orEmpty().mapNotNull { history ->
+            val path = LocalHistory.webDavHistoryPath(sourceId, history.uploader)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val name = history.title?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/').serverLabel()
+            val cached = hubMetadata[serverHistoryKey(path)]
+            cached?.copy(name = name, fileName = path, hidden = history.hidden) ?: BrowseEntryRemote.VideoFile(
+                name = name,
+                fileName = path,
+                hidden = history.hidden,
+                plexKind = PlexKind.Season.takeIf { PLEX_SEASON_TAG in history.simpleTags.orEmpty() },
+                caption = CatalogCaption(name, "", movie = true, poster = ServerLocation.parse(path) != null),
+            )
         }
-        fromHistory to visible(latest)
+        visible(watching) to visible(latest)
     }
     LaunchedEffect(lifecycleOwner, sourceConnectionKey) {
         val src = source ?: return@LaunchedEffect
@@ -2623,7 +2661,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         val related = buildMap {
             fun link(label: Int, id: String, name: String, parent: String? = null) {
                 val ref = ServerLocation.create(location?.service.orEmpty(), id) ?: return
-                val target = listOfNotNull(parent, ref.segment(name.linkLabel().ifBlank { context.getString(label) }))
+                val library = segments.firstOrNull().takeIf { libraryType != null }
+                    ?: path.substringBefore('/').takeIf { serverLibraryIdentity(it) != null && '/' in path }
+                val target = listOfNotNull(library, parent, ref.segment(name.linkLabel().ifBlank { context.getString(label) }))
                 if (ServerLocation.parse(relativeDir)?.id == id) return
                 put(label) {
                     searchReturnRel = null
@@ -3060,6 +3100,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             },
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
                             sortOrder = folderOrder,
+                            onServerLibrarySort = setLibraryFolderOrder.takeIf { sortLibrary != null },
                             ephemeralUseList = if (photoGrid) photoList else null,
                             onEphemeralLayout = if (photoGrid) ({ photoList = it }) else null,
                         )
@@ -3067,7 +3108,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             enabled = refreshEnabled,
                             onClick = {
                                 refreshing = true
-                                requestForceReload()
+                                requestForceReload(manual = true)
                             },
                             shapes = IconButtonDefaults.shapes(),
                         ) {
@@ -3121,7 +3162,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 isRefreshing = refreshing || loading || scanningMusic || scanningDiscs || refreshingEpisodes || (plexEpisodesView && loadingPlexEpisodes),
                 onRefresh = {
                     refreshing = true
-                    requestForceReload()
+                    requestForceReload(manual = true)
                 },
                 modifier = Modifier
                     .padding(padding)
@@ -3182,7 +3223,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         } else {
                             dirsRaw
                         }
-                        val gallerySort = rememberFolderOrder(folderId, gallery = true, preview = filterPreview.sort, server = source?.isVideoServer == true)
+                        val gallerySort = rememberFolderOrder(
+                            folderId,
+                            gallery = true,
+                            preview = filterPreview.sort,
+                            server = source?.isVideoServer == true,
+                            serverLibraryOrder = libraryFolderOrder,
+                        )
                         val baseGalleries = sections.galleries.sortedForBrowseFolderUi(
                             gallerySort.mode,
                             gallerySort.ascending,
@@ -3237,13 +3284,42 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         )
                         val recentGridColumns = GalleryGridDefaults.columnCount()
                         val recentListColumns = GalleryGridDefaults.listColumnCount()
-                        val historyTimeByGid = if (lastOpened == LastOpenedMode.Off) {
+                        val baseHistoryTimes = if (lastOpened == LastOpenedMode.Off) {
                             null
                         } else {
                             rememberHistoryTimeByGid(
                                 includeMusic = (musicView != null || lastOpened == LastOpenedMode.Top) &&
                                     baseFiles.any { com.hippo.ehviewer.ui.music.isMusic(it.name) },
                             )
+                        }
+                        val libraryPath = segments.firstOrNull()
+                        val trackLibraryVideoTimes = lastOpened != LastOpenedMode.Off && libraryType == MediaLibrary.TV && libraryPath?.let(::serverLibraryIdentity) != null
+                        val libraryVideoTimes = if (trackLibraryVideoTimes) {
+                            remember(sourceId, libraryPath, showHiddenFiles) {
+                                val prefix = requireNotNull(ServerLocation.parse(requireNotNull(libraryPath))).segment("")
+                                EhDB.sourceVideoHistory(sourceId, Int.MAX_VALUE, includeHidden = showHiddenFiles, libraryPrefix = prefix)
+                            }.collectAsState(initial = null).value
+                        } else {
+                            null
+                        }
+                        val historyTimeByGid = remember(baseHistoryTimes, libraryVideoTimes, sourceId) {
+                            baseHistoryTimes?.let { times ->
+                                if (libraryVideoTimes.isNullOrEmpty()) {
+                                    times
+                                } else {
+                                    buildMap {
+                                        putAll(times)
+                                        for (row in libraryVideoTimes) {
+                                            var parent = LocalHistory.webDavHistoryPath(sourceId, row.uploader).orEmpty().substringBeforeLast('/', "")
+                                            while (parent.isNotEmpty()) {
+                                                val gid = stableGalleryId(sourceId, "webdav-browse:$parent")
+                                                if (row.time > (get(gid) ?: 0L)) put(gid, row.time)
+                                                parent = parent.substringBeforeLast('/', "")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         val sharedRecentDir = recentAlbumDir ?: dirKey
                         val sharedRecentCandidates = when {
@@ -3297,7 +3373,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     plexSource -> SERVER_RECENT_MIN_SIZE
                                     else -> 0
                                 },
-                                recentSectionSize = if (serverRoot) baseDirs.size else tvSectionSize,
+                                recentSectionSize = when {
+                                    serverRoot -> baseDirs.size
+                                    tvSectionSize != null -> tvSectionSize
+                                    plexSource -> baseDirs.size + baseVideos.size + baseFiles.size + baseGalleries.size + baseDocuments.size
+                                    else -> null
+                                },
                             )
                         }
                         val recentEntries = if (sharedRecentCandidates == null) {
@@ -3311,7 +3392,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     gidsOf = { remoteBrowseHistoryGids(it, sourceId, sharedRecentDir, smb = false) },
                                     nameOf = { it.name },
                                     minRecentEntries = SERVER_RECENT_MIN_SIZE,
-                                    recentSectionSize = sharedRecentCandidates.size.takeIf { videoLibrary == MediaLibrary.TV },
+                                    recentSectionSize = sharedRecentCandidates.size,
                                 ).recent
                             }
                         }
@@ -3916,12 +3997,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     choices = choices,
                                     active = activeVideoFilter,
                                     label = ServerVideoFilter::label,
-                                    select = { videoFilter = it },
+                                    select = {
+                                        if (it == ServerVideoFilter.Episodes && showLibraryEpisodes) episodeTabRefresh++
+                                        videoFilter = it
+                                    },
                                     modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
                                 ) {
                                     ServerLibrarySortButton(
                                         sort = if (showLibraryEpisodes) episodeSort else librarySort,
-                                        onSort = { if (showLibraryEpisodes) episodeSort = it else librarySort = it },
+                                        onSort = if (showLibraryEpisodes) setEpisodeSort else setLibrarySort,
                                     )
                                 }
                             }
@@ -4023,17 +4107,21 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         @Composable
                         fun ServerVideoPreview(entry: BrowseEntryRemote.VideoFile, grid: Boolean, modifier: Modifier) {
                             val path = dirRelative(entry.fileName)
-                            val info = remember(sourceId, path, entry.name) {
-                                LocalHistory.webDavFileInfo(sourceId, path, entry.name, null, isVideo = true)
+                            val season = entry.plexKind == PlexKind.Season
+                            val open = { if (season) playPlexSeason(entry.fileName) else openVideoPrimary(entry.fileName) }
+                            val info = remember(sourceId, path, entry.name, season) {
+                                LocalHistory.webDavFileInfo(sourceId, path, entry.name, null, isVideo = true, plexSeason = season)
                             }
                             val cover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(path)) else null
-                            val actions = videoOverflow(entry.fileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption?.relations)
+                            val actions = videoOverflow(entry.fileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption?.relations).let {
+                                if (season) it.copy(onPlay = open, onOpenFolder = { enterDir(entry.fileName) }) else it
+                            }
                             ServerPreviewCard(
                                 info = info,
                                 cover = cover,
                                 placeholderIcon = Icons.Default.Movie,
                                 actions = actions,
-                                onClick = { openVideoPrimary(entry.fileName) },
+                                onClick = open,
                                 grid = grid,
                                 modifier = modifier,
                             )
@@ -4383,7 +4471,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             scrollToTop.scroll()
                                         }
                                         if (grid) {
-                                            BrowseDirectoryGridItem(name, open, modifier, captionBelow = true)
+                                            CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                                BrowseDirectoryGridItem(name, open, modifier, captionBelow = true)
+                                            }
                                         } else {
                                             BrowseDirectoryRow(name, open, modifier, typeLabel = stringResource(R.string.plex_categories))
                                         }
@@ -4431,7 +4521,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 render = renderBrowseRow,
                             )
                         }
-                        if ((lastOpened != LastOpenedMode.Off && historyTimeByGid == null && !photoGrid) || (!serverRootReady && !photoGrid)) {
+                        if (!photoGrid && (
+                                !serverRootReady || (lastOpened != LastOpenedMode.Off && historyTimeByGid == null) ||
+                                    (trackLibraryVideoTimes && libraryVideoTimes == null)
+                                )
+                        ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularWavyProgressIndicator()
                             }

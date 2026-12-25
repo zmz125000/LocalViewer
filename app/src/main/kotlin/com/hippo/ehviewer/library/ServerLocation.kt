@@ -50,6 +50,14 @@ internal fun serverLibraryViewParent(path: String): String? {
     return path.substringBefore('/').takeIf { ServerLocation.parse(it)?.service in setOf("pl", "j", "e") }
 }
 
+internal fun serverLibraryIdentity(path: String): String? = ServerLocation.parse(path.substringBefore('/'))?.takeIf { it.service in setOf("pl", "j", "e") }?.identity
+
+internal fun serverLibraryIndexPath(path: String): String {
+    val identity = serverLibraryIdentity(path) ?: return path
+    val view = path.substringAfter('/', "")
+    return if (view.isEmpty()) "@server-library/$identity" else "@server-library/$identity/$view"
+}
+
 internal fun serverFolderKey(path: String): String {
     val view = path.substringAfterLast('/')
     return if (view in setOf("@albums", "@tracks", "@latest") && '/' in path) {

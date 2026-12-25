@@ -68,6 +68,17 @@ interface HistoryDao {
     ): Flow<List<FileHistoryRow>>
 
     @Query(
+        """SELECT h.GID AS gid, h.TIME AS time, h.HIDDEN AS hidden, g.TOKEN AS token, g.UPLOADER AS uploader,
+                  g.TITLE AS title, g.SIMPLE_TAGS AS simpleTags
+           FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
+           WHERE g.CATEGORY = :category AND g.TOKEN = :token
+             AND substr(CAST(g.UPLOADER AS BLOB), 1, length(:sourcePrefix)) = :sourcePrefix
+             AND (:includeHidden OR h.HIDDEN = 0)
+           ORDER BY h.TIME DESC, h.GID DESC LIMIT :pageSize""",
+    )
+    fun sourceVideoHistory(category: Int, token: String, sourcePrefix: ByteArray, pageSize: Int, includeHidden: Boolean): Flow<List<FileHistoryRow>>
+
+    @Query(
         """SELECT g.*, h.HIDDEN AS hidden FROM HISTORY h JOIN GALLERIES g ON h.GID = g.GID
            WHERE g.CATEGORY = :category AND g.TOKEN IN (:tokens)
            ORDER BY h.TIME DESC, h.GID DESC LIMIT :limit OFFSET :offset""",

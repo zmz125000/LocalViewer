@@ -13,6 +13,7 @@ import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.isDocumentFileName
 import com.hippo.ehviewer.library.serverLabel
+import com.hippo.ehviewer.library.serverLibraryIndexPath
 import com.hippo.ehviewer.ui.music.cacheServerAlbum
 import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
@@ -321,7 +322,8 @@ internal class OpdsCatalog(
             } else {
                 null
             }
-            if (persistRootFeeds && rootVideoRows != null && synchronized(cache) { rootRows[key] != rootVideoRows }) {
+            val rootKey = config to rootFeedCachePath(dir)
+            if (persistRootFeeds && rootVideoRows != null && synchronized(cache) { rootRows[rootKey] != rootVideoRows }) {
                 NetworkFolderIndexCache.saveServerListing(source.id, config, rootFeedCachePath(dir), rootVideoRows)
             }
             if (refresh && source.isFin && result.values.any { it.plexKind == PlexKind.Season }) {
@@ -338,7 +340,7 @@ internal class OpdsCatalog(
                 }
                 cache[key] = result
                 if (rootVideoRows != null) {
-                    rootRows[key] = rootVideoRows
+                    rootRows[rootKey] = rootVideoRows
                     if (rootRows.size > 64) rootRows.remove(rootRows.keys.first())
                 }
                 if (refresh && allEpisodesUrl == null) cache.remove(episodesKey)
@@ -499,7 +501,7 @@ internal class OpdsCatalog(
         return buildMap {
             for (library in libraries) {
                 val dir = rootFeedDir(library)
-                val rows = synchronized(cache) { rootRows[config to dir] } ?: continue
+                val rows = synchronized(cache) { rootRows[config to rootFeedCachePath(dir)] } ?: continue
                 put(library, rows)
             }
         }
@@ -512,20 +514,32 @@ internal class OpdsCatalog(
             putAll(memory)
             for (library in libraries) {
                 if (library in memory) continue
-                val rows = NetworkFolderIndexCache.loadWebDav(source.id, config, rootFeedCachePath(rootFeedDir(library))) ?: continue
+                val dir = rootFeedDir(library)
+                val key = rootFeedCachePath(dir)
+                val rows = NetworkFolderIndexCache.loadWebDav(source.id, config, key)
+                    ?: if (key != "@server-root-feed/$dir") NetworkFolderIndexCache.loadWebDav(source.id, config, "@server-root-feed/$dir") else null
+                if (rows == null) continue
                 put(library, rows.filterIsInstance<BrowseEntryRemote.VideoFile>())
             }
         }
     }
 
-    private fun rootFeedCachePath(dir: String) = "@server-root-feed/$dir"
+    private fun rootFeedCachePath(dir: String) = "@server-root-feed/${serverLibraryIndexPath(dir)}"
 
     suspend fun historyVideos(source: WebDavSourceEntity, password: String): List<BrowseEntryRemote.VideoFile> {
         require(source.isVideoServer)
         val url = item(source, password, PLEX_CONTINUE_WATCHING).url
         val request = if (source.isPlex) url.newBuilder().setQueryParameter("count", SERVER_HISTORY_LIMIT.toString()).build() else url
         val items = feed(source, password, PLEX_CONTINUE_WATCHING, refresh = true, latestUrl = request)
-        return rootVideoRows(PLEX_CONTINUE_WATCHING, items.values)
+        val rows = rootVideoRows(PLEX_CONTINUE_WATCHING, items.values)
+        if (rows.none { !it.plexMetadata?.libraryId.isNullOrBlank() }) return rows
+        val libraries = feed(source, password, "").values.filter { it.library != null }.associateBy { it.location?.id }
+        return rows.map { row ->
+            val library = libraries[row.plexMetadata?.libraryId] ?: return@map row
+            val file = row.fileName.substringAfterLast('/')
+            val parents = videoParentSegments(row)
+            row.copy(fileName = (listOf(library.address) + parents + file).joinToString("/"))
+        }
     }
 
     suspend fun rootVideos(source: WebDavSourceEntity, password: String, library: String?): List<BrowseEntryRemote.VideoFile> {
@@ -549,7 +563,7 @@ internal class OpdsCatalog(
             }
         }
         val items = feed(source, password, dir, refresh = true, latestUrl = url)
-        val key = WebDavGateway.sourceConfigKey(source) to dir
+        val key = WebDavGateway.sourceConfigKey(source) to rootFeedCachePath(dir)
         return synchronized(cache) { rootRows[key] } ?: rootVideoRows(dir, items.values)
     }
 
@@ -575,7 +589,13 @@ internal class OpdsCatalog(
         }
     }
 
-    suspend fun libraryEpisodes(source: WebDavSourceEntity, password: String, dir: String, refresh: Boolean): List<BrowseEntryRemote.VideoFile> {
+    suspend fun libraryEpisodes(
+        source: WebDavSourceEntity,
+        password: String,
+        dir: String,
+        refresh: Boolean,
+        recentOnly: Boolean = false,
+    ): List<BrowseEntryRemote.VideoFile> {
         val library = item(source, password, dir)
         require(library.library == MediaLibrary.TV)
         val url = if (source.isFin) {
@@ -583,19 +603,34 @@ internal class OpdsCatalog(
         } else {
             library.url.newBuilder().setQueryParameter("type", "4").build()
         }
-        return feed(source, password, dir, refresh = refresh, allEpisodesUrl = url).values.mapNotNull { item ->
+        val items = if (recentOnly) {
+            val query = url.newBuilder().apply {
+                if (source.isFin) {
+                    setQueryParameter("SortBy", "DateCreated")
+                    setQueryParameter("SortOrder", "Descending")
+                } else {
+                    setQueryParameter("sort", "addedAt:desc")
+                }
+            }.build()
+            fetch(source, password, query)
+        } else {
+            feed(source, password, dir, refresh = refresh, allEpisodesUrl = url)
+        }
+        return items.values.mapNotNull { item ->
             if (item.plexKind != PlexKind.Episode) return@mapNotNull null
             val entry = item.entry() as? BrowseEntryRemote.VideoFile ?: return@mapNotNull null
-            val service = item.location?.service ?: return@mapNotNull null
-            val relations = entry.caption?.relations
-            fun folder(id: String?, title: String?): String? = ServerLocation.create(service, id)?.segment(
-                title.orEmpty().replace('/', ' ').replace('\\', ' ').filterNot(Char::isISOControl).trim(),
-            )
-            val show = folder(relations?.showId, relations?.showName)
-            val season = folder(relations?.seasonId, relations?.seasonName)
-            val path = listOfNotNull(show, season.takeIf { show != null }, entry.fileName).joinToString("/")
-            entry.copy(fileName = path)
+            entry.copy(fileName = (videoParentSegments(entry) + entry.fileName).joinToString("/"))
         }
+    }
+
+    private fun videoParentSegments(entry: BrowseEntryRemote.VideoFile): List<String> {
+        val service = ServerLocation.parse(entry.fileName)?.service ?: return emptyList()
+        val relations = entry.caption?.relations ?: return emptyList()
+        fun folder(id: String, title: String): String? = ServerLocation.create(service, id)?.segment(
+            title.replace('/', ' ').replace('\\', ' ').filterNot(Char::isISOControl).trim(),
+        )
+        val show = folder(relations.showId, relations.showName) ?: return emptyList()
+        return listOfNotNull(show, folder(relations.seasonId, relations.seasonName))
     }
 
     /** The series feed and its episode feed share the server's season IDs. */

@@ -200,6 +200,7 @@ internal fun rememberFolderOrder(
     preview: Int? = null,
     libraryDate: Boolean? = null,
     server: Boolean = false,
+    serverLibraryOrder: Int? = null,
 ): FolderOrder {
     val revision by BrowseSortPersist.revision.collectAsState()
     val saved by Settings.persistBrowseSorts.collectAsState()
@@ -214,6 +215,7 @@ internal fun rememberFolderOrder(
         when {
             preview != null -> preview
             server && lock != null && abs(lock) in listOf(1, 2, 3, 6) -> lock
+            serverLibraryOrder != null -> serverLibraryOrder
             server && abs(serverSort) in listOf(1, 2, 3, 6) -> serverSort
             gallery && libraryDate != null && lock == null -> if (libraryDate) -2 else 1
             gallery -> galleryOrder(lock, setting, base)
@@ -341,6 +343,7 @@ internal fun BrowseViewModeMenu(
      */
     tempContentMode: BrowseContentMode? = null,
     sortOrder: FolderOrder,
+    onServerLibrarySort: ((Int) -> Unit)? = null,
     /** Photo-grid List/Grid. Null uses [Settings.listMode]. True shows list for this visit. */
     ephemeralUseList: Boolean? = null,
     onEphemeralLayout: ((Boolean) -> Unit)? = null,
@@ -368,6 +371,7 @@ internal fun BrowseViewModeMenu(
             val lock = sortFolder?.let { BrowseSortPersist.resolve(it, skipAncestorKeys) }
             when {
                 sortFolder != null && (ephemeralUseList != null || lock?.ownedHere == true) -> BrowseSortPersist.set(sortFolder, order)
+                onServerLibrarySort != null && lock == null -> onServerLibrarySort(order)
                 serverSort && lock == null -> Settings.serverFolderSort.value = order
                 else -> BrowseSortPersist.tap(sortFolder, order, skipAncestorKeys)
             }
