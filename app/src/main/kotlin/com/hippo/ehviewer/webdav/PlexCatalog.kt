@@ -42,6 +42,7 @@ private fun Element.plexMetadata(media: Element? = null, part: Element? = null):
     return PlexMetadata(
         lastViewedAtMs = getAttribute("lastViewedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
         serverPath = part?.getAttribute("file").orEmpty().mediaFilePath(),
+        libraryId = getAttribute("librarySectionID"),
         genres = children("Genre").map { it.getAttribute("tag") }.filter(String::isNotBlank).distinct().toList(),
         releaseDate = getAttribute("originallyAvailableAt").ifBlank { getAttribute("year") },
         addedAtMs = getAttribute("addedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
@@ -102,6 +103,7 @@ private fun Element.playableMedia() = children("Media").firstOrNull { media ->
 internal suspend fun plexContinuePage(
     base: HttpUrl,
     bytes: ByteArray,
+    catalogPath: String = plexContinueWatchingUrl.encodedPath,
     metadata: suspend (HttpUrl) -> ByteArray,
 ): Map<String, CatalogItem> {
     val root = catalogXml(bytes.decodeToString())
@@ -124,7 +126,7 @@ internal suspend fun plexContinuePage(
         }
     }
     return linkedMapOf<String, CatalogItem>().apply {
-        appendPlexXml(base, root, 0, plexContinueWatchingUrl.encodedPath, details)
+        appendPlexXml(base, root, 0, catalogPath, details)
     }
 }
 
@@ -132,21 +134,41 @@ internal suspend fun fetchPlexContinueWatching(
     url: HttpUrl,
     fetchPage: suspend (HttpUrl) -> Pair<HttpUrl, ByteArray>,
 ): Map<String, CatalogItem> {
-    val (base, bytes) = fetchPage(url)
-    val featured = plexContinuePage(base, bytes) { fetchPage(it).second }
-    if (featured.isNotEmpty()) return featured
-
-    // Some servers leave the Continue Watching hub empty while On Deck
-    // still lists resumable items for the same user.
-    val onDeck = plexCatalogOrigin.newBuilder().addPathSegments("library/onDeck").build()
-    val (onDeckBase, onDeckBytes) = fetchPage(onDeck)
-    val candidates = linkedMapOf<String, CatalogItem>()
-    candidates.appendPlexPage(onDeckBase, onDeckBytes, 0, catalogPath = onDeck.encodedPath)
     val limit = url.queryParameter("count")?.toIntOrNull()?.coerceIn(1, SERVER_HISTORY_LIMIT) ?: LATEST_VIDEO_LIMIT
-    return candidates.entries.asSequence()
-        .filter { (_, item) -> item.location != null && (item.plexMetadata?.viewOffsetMs ?: 0L) > 0L }
-        .take(limit)
-        .associate { (name, item) -> name to item }
+    val onDeck = plexCatalogOrigin.newBuilder().addPathSegments("library/onDeck").build()
+    val candidates = try {
+        val (base, bytes) = fetchPage(onDeck)
+        plexContinuePage(base, bytes, onDeck.encodedPath) { fetchPage(it).second }
+            .filterValues { it.location != null && (it.plexMetadata?.viewOffsetMs ?: 0L) > 0L }
+    } catch (_: IOException) {
+        emptyMap()
+    }
+    if (candidates.isNotEmpty()) return candidates.entries.take(limit).associate { (name, item) -> name to item }
+
+    val (base, bytes) = fetchPage(url)
+    return plexContinuePage(base, bytes) { fetchPage(it).second }
+}
+
+internal suspend fun fillPlexHistoryLibraryIds(
+    rows: Map<String, CatalogItem>,
+    metadata: suspend (HttpUrl) -> ByteArray,
+): Map<String, CatalogItem> {
+    val missing = rows.values.filter { it.plexMetadata?.libraryId.isNullOrEmpty() }
+        .mapNotNull { it.plexRatingKey }.distinct().take(SERVER_HISTORY_LIMIT)
+    if (missing.isEmpty()) return rows
+    val request = plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/${missing.joinToString(",")}").build()
+    val root = try {
+        catalogXml(metadata(request).decodeToString())
+    } catch (_: IOException) {
+        return rows
+    }
+    val section = root.getAttribute("librarySectionID")
+    val libraries = root.children("Video").associate { it.videoId() to it.getAttribute("librarySectionID").ifBlank { section } }
+    return rows.mapValues { (_, row) ->
+        val library = libraries[row.plexRatingKey]?.takeIf(String::isNotBlank)
+        val info = row.plexMetadata
+        if (library != null && info != null && info.libraryId.isBlank()) row.copy(plexMetadata = info.copy(libraryId = library)) else row
+    }
 }
 
 // Keep one namespace across pages so equal titles do not replace earlier movies.
@@ -297,7 +319,8 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             ),
         )
     }
-    val continuing = (catalogPath ?: base.encodedPath).trimEnd('/').endsWith(plexContinueWatchingUrl.encodedPath)
+    val endpoint = (catalogPath ?: base.encodedPath).trimEnd('/')
+    val continuing = endpoint.endsWith(plexContinueWatchingUrl.encodedPath) || endpoint.endsWith("/library/onDeck")
     val videos = if (continuing) root.continueVideos() else root.children("Video")
     for (row in videos) {
         val id = if (continuing) row.videoId() else row.getAttribute("ratingKey").toLongOrNull()?.takeIf { it > 0 }
@@ -373,14 +396,12 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                 modified = releaseDate(video.getAttribute("originallyAvailableAt")),
                 plexKey = video.getAttribute("parentRatingKey"),
                 plexMetadata = video.plexMetadata(media, part).let { info ->
-                    if (row === video) {
-                        info
-                    } else {
-                        info.copy(
-                            viewOffsetMs = row.getAttribute("viewOffset").toLongOrNull() ?: info.viewOffsetMs,
-                            lastViewedAtMs = row.plexMetadata().lastViewedAtMs.takeIf { it > 0 } ?: info.lastViewedAtMs,
-                        )
-                    }
+                    info.copy(
+                        viewOffsetMs = row.getAttribute("viewOffset").toLongOrNull() ?: info.viewOffsetMs,
+                        lastViewedAtMs = row.plexMetadata().lastViewedAtMs.takeIf { it > 0 } ?: info.lastViewedAtMs,
+                        libraryId = info.libraryId.ifBlank { row.getAttribute("librarySectionID") }
+                            .ifBlank { root.getAttribute("librarySectionID") },
+                    )
                 },
                 plexRatingKey = id,
                 location = ServerLocation.create(

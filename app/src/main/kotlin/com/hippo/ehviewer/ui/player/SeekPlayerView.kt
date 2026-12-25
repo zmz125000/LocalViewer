@@ -44,6 +44,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.DefaultTrackNameProvider
 import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
@@ -84,6 +85,29 @@ class SeekPlayerView @JvmOverloads constructor(
     /** Shorts-style swipe between playlist items. Horizontal scrub stays available. */
     var playlistSwipeMinutes = 0
     var swapLevelGestures = true
+
+    private var videoAspectRatio = 0f
+    private val contentFrame: AspectRatioFrameLayout?
+        get() = findViewById(androidx.media3.ui.R.id.exo_content_frame)
+
+    /** Landscape ratio to apply, or zero to use the video's display ratio. */
+    var preferredAspectRatio = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            onContentAspectRatioChanged(contentFrame, videoAspectRatio)
+        }
+
+    override fun onContentAspectRatioChanged(contentFrame: AspectRatioFrameLayout?, aspectRatio: Float) {
+        videoAspectRatio = aspectRatio
+        val preferred = preferredAspectRatio
+        val target = when {
+            preferred == 0f || aspectRatio <= 0f -> aspectRatio
+            aspectRatio < 1f -> 1f / preferred
+            else -> preferred
+        }
+        super.onContentAspectRatioChanged(contentFrame, target)
+    }
     private val isTablet: Boolean
         get() = resources.configuration.smallestScreenWidthDp >= WIDTH_DP_MEDIUM_LOWER_BOUND
 

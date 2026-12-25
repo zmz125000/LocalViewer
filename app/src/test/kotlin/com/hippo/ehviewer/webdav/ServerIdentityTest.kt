@@ -9,6 +9,7 @@ import com.hippo.ehviewer.library.SavedExplorerPaths
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.library.serverHistoryKey
+import com.hippo.ehviewer.library.serverLibraryIndexPath
 import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.ui.music.progressKey
 import com.hippo.ehviewer.ui.music.serverAlbumTracks
@@ -130,6 +131,19 @@ class ServerIdentityTest {
             assertEquals(base, stableGalleryId(3, "webdav-browse:$one/@tracks"))
             assertNotEquals(base, stableGalleryId(3, "webdav-browse:$two/@albums"))
         }
+    }
+
+    @Test
+    fun folderIndexSeparatesLibrariesAndTheirVideoViewsAcrossRenames() {
+        val first = ServerLocation("pl", "3")
+        val second = ServerLocation("pl", "4")
+        val old = first.segment("Shows")
+        val renamed = first.segment("Renamed")
+        assertEquals(serverLibraryIndexPath(old), serverLibraryIndexPath(renamed))
+        assertEquals(serverLibraryIndexPath("$old/@episodes"), serverLibraryIndexPath("$renamed/@episodes"))
+        assertNotEquals(serverLibraryIndexPath(old), serverLibraryIndexPath("$old/@episodes"))
+        assertNotEquals(serverLibraryIndexPath("$old/@episodes"), serverLibraryIndexPath("${second.segment("Shows")}/@episodes"))
+        assertEquals("ordinary/folder", serverLibraryIndexPath("ordinary/folder"))
     }
 
     @Test

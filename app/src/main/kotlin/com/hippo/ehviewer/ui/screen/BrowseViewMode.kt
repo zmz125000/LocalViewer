@@ -53,7 +53,6 @@ import com.hippo.ehviewer.library.BrowseVirtualGalleryPersist
 import com.hippo.ehviewer.library.BrowseVirtualKind
 import com.hippo.ehviewer.library.HistoryHideMode
 import com.hippo.ehviewer.library.HistoryHidePersist
-import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.ui.main.ChoiceSubmenu
@@ -200,6 +199,7 @@ internal fun rememberFolderOrder(
     preview: Int? = null,
     libraryDate: Boolean? = null,
     server: Boolean = false,
+    serverLibraryOrder: Int? = null,
 ): FolderOrder {
     val revision by BrowseSortPersist.revision.collectAsState()
     val saved by Settings.persistBrowseSorts.collectAsState()
@@ -214,6 +214,7 @@ internal fun rememberFolderOrder(
         when {
             preview != null -> preview
             server && lock != null && abs(lock) in listOf(1, 2, 3, 6) -> lock
+            serverLibraryOrder != null -> serverLibraryOrder
             server && abs(serverSort) in listOf(1, 2, 3, 6) -> serverSort
             gallery && libraryDate != null && lock == null -> if (libraryDate) -2 else 1
             gallery -> galleryOrder(lock, setting, base)
@@ -326,21 +327,17 @@ internal fun BrowseViewModeMenu(
     historyFolder: BrowseFolderId? = virtualGalleriesFolder,
     skipAncestorKeys: Set<String> = emptySet(),
     hideContentModes: Boolean = false,
-    plexKinds: Set<PlexKind>? = null,
-    plexRoot: Boolean = false,
+    mediaServer: Boolean = false,
+    showMovieCover: Boolean = false,
     serverSort: Boolean = false,
-    serverRecents: Boolean = false,
-    musicView: ServerMusicView? = null,
     serverMusicFolder: Boolean = false,
-    onMusicView: (ServerMusicView) -> Unit = {},
-    plexFilter: PlexKind? = null,
-    onPlexFilter: (PlexKind?) -> Unit = {},
     /**
      * Temporary content-mode override for the current folder (e.g. auto-fallback to Folder
      * when the active filter hides every file). A clock identifies a temporary Folder fallback.
      */
     tempContentMode: BrowseContentMode? = null,
     sortOrder: FolderOrder,
+    onServerLibrarySort: ((Int) -> Unit)? = null,
     /** Photo-grid List/Grid. Null uses [Settings.listMode]. True shows list for this visit. */
     ephemeralUseList: Boolean? = null,
     onEphemeralLayout: ((Boolean) -> Unit)? = null,
@@ -357,7 +354,7 @@ internal fun BrowseViewModeMenu(
         folder?.let { BrowseModePersist.resolve(it, skipAncestorKeys) }
     }
     val realContentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
-    val selectedMode = if (plexKinds != null) BrowseContentMode.Auto else filterPreview.mode ?: realContentMode
+    val selectedMode = if (mediaServer) BrowseContentMode.Auto else filterPreview.mode ?: realContentMode
     val contentMode = tempContentMode ?: selectedMode
     val folderFallback = tempContentMode == BrowseContentMode.Folder && selectedMode != BrowseContentMode.Folder
 
@@ -368,6 +365,7 @@ internal fun BrowseViewModeMenu(
             val lock = sortFolder?.let { BrowseSortPersist.resolve(it, skipAncestorKeys) }
             when {
                 sortFolder != null && (ephemeralUseList != null || lock?.ownedHere == true) -> BrowseSortPersist.set(sortFolder, order)
+                onServerLibrarySort != null && lock == null -> onServerLibrarySort(order)
                 serverSort && lock == null -> Settings.serverFolderSort.value = order
                 else -> BrowseSortPersist.tap(sortFolder, order, skipAncestorKeys)
             }
@@ -388,7 +386,7 @@ internal fun BrowseViewModeMenu(
     val squareGridMatch = remember(virtualGalleriesFolder, skipAncestorKeys, squareGridRevision, squareGridSaved, squareGridMode) {
         virtualGalleriesFolder?.let { BrowseSquareGridPersist.resolve(it, skipAncestorKeys) }
     }
-    val squareGridLockedOff = plexKinds == null && squareGridMatch?.effective == SquareGridMode.Off
+    val squareGridLockedOff = !mediaServer && squareGridMatch?.effective == SquareGridMode.Off
     val useGrid = if (onEphemeralLayout != null) {
         ephemeralUseList != true
     } else {
@@ -403,8 +401,8 @@ internal fun BrowseViewModeMenu(
     var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
-    val lastOpened = rememberLastOpened(server = serverRecents)
-    val globalMode = lastOpenedPreference(serverRecents)
+    val lastOpened = rememberLastOpened(server = mediaServer)
+    val globalMode = lastOpenedPreference(mediaServer)
     val historyHideFolders by Settings.historyHideFolders.collectAsState()
     val historyHideMode = remember(historyFolder, historyHideFolders) {
         historyFolder?.let { HistoryHidePersist.effective(it) } ?: HistoryHideMode.Off
@@ -448,41 +446,7 @@ internal fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
-            if (!hideContentModes && musicView != null) {
-                for (view in ServerMusicView.entries) {
-                    ContentModeItem(
-                        label = stringResource(view.label),
-                        mark = if (musicView == view) ModeMark.Tick else ModeMark.None,
-                        onClick = {
-                            if (view != musicView) onMusicView(view)
-                            dismissMenu()
-                        },
-                    )
-                }
-                HorizontalDivider()
-            } else if (!hideContentModes && plexKinds != null) {
-                @Composable
-                fun PlexItem(kind: PlexKind?, label: Int) {
-                    val episodeView = kind == PlexKind.Episode && plexKinds.any { it == PlexKind.Show || it == PlexKind.Season }
-                    if (kind != null && kind !in plexKinds && !episodeView) return
-                    ContentModeItem(
-                        label = stringResource(label),
-                        mark = if (plexFilter == kind) ModeMark.Tick else ModeMark.None,
-                        onClick = {
-                            onPlexFilter(kind)
-                            dismissMenu()
-                        },
-                    )
-                }
-                PlexItem(null, R.string.settings_square_grid_all)
-                PlexItem(PlexKind.Movie, R.string.plex_movies)
-                PlexItem(PlexKind.Show, R.string.plex_shows)
-                PlexItem(PlexKind.Season, R.string.plex_seasons)
-                PlexItem(PlexKind.Episode, R.string.plex_episodes)
-                PlexItem(PlexKind.Collection, R.string.plex_collections)
-                PlexItem(PlexKind.Video, R.string.browse_mode_video)
-                HorizontalDivider()
-            } else if (!hideContentModes) {
+            if (!hideContentModes && !mediaServer) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
                     ContentModeItem(
@@ -551,16 +515,14 @@ internal fun BrowseViewModeMenu(
             }
             LayoutItem(0, R.string.browse_layout_list)
             LayoutItem(1, R.string.browse_layout_grid)
-            if (plexKinds != null) {
-                if (!plexRoot && musicView == null) {
-                    var movieCover by Settings.plexMovieCover.asMutableState()
-                    ContentModeItem(
-                        label = stringResource(R.string.plex_movie_cover),
-                        mark = if (movieCover) ModeMark.Tick else ModeMark.None,
-                        onClick = { movieCover = !movieCover },
-                    )
-                }
-            } else if (virtualGalleriesFolder != null) {
+            if (showMovieCover) {
+                var movieCover by Settings.plexMovieCover.asMutableState()
+                ContentModeItem(
+                    label = stringResource(R.string.plex_movie_cover),
+                    mark = if (movieCover) ModeMark.Tick else ModeMark.None,
+                    onClick = { movieCover = !movieCover },
+                )
+            } else if (!mediaServer && virtualGalleriesFolder != null) {
                 ContentModeItem(
                     label = stringResource(R.string.browse_book_cover),
                     mark = when {

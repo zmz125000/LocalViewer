@@ -14,7 +14,7 @@ internal data class ServerLocation(
     fun segment(label: String) = "~lv1~$service~$id~$partToken~$album~$label"
 
     companion object {
-        private val services = setOf("p", "pl", "j", "e", "n")
+        private val services = setOf("p", "pl", "j", "e", "n", "nl")
         private val valid = Regex("[A-Za-z0-9_-]{1,128}")
 
         fun create(service: String, id: String?, part: Int = 0, album: String? = null, partId: Long? = null): ServerLocation? {
@@ -47,7 +47,15 @@ internal fun serverHistoryKey(path: String): String = ServerLocation.parse(path)
 
 internal fun serverLibraryViewParent(path: String): String? {
     if (path.substringAfter('/', "") !in setOf("@albums", "@tracks")) return null
-    return path.substringBefore('/').takeIf { ServerLocation.parse(it)?.service in setOf("pl", "j", "e") }
+    return path.substringBefore('/').takeIf { ServerLocation.parse(it)?.service in setOf("pl", "j", "e", "nl") }
+}
+
+internal fun serverLibraryIdentity(path: String): String? = ServerLocation.parse(path.substringBefore('/'))?.takeIf { it.service in setOf("pl", "j", "e", "nl") }?.identity
+
+internal fun serverLibraryIndexPath(path: String): String {
+    val identity = serverLibraryIdentity(path) ?: return path
+    val view = path.substringAfter('/', "")
+    return if (view.isEmpty()) "@server-library/$identity" else "@server-library/$identity/$view"
 }
 
 internal fun serverFolderKey(path: String): String {

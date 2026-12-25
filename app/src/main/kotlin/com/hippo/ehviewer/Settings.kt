@@ -148,6 +148,7 @@ object Settings : DataStorePreferences(null) {
      */
     val browseSortAscending = boolPref("browse_sort_ascending", true)
     val browseSortDirections = stringSetPref("browse_sort_directions", emptySet())
+    internal val serverLibrarySorts = stringSetPref("server_library_sorts", emptySet())
     val serverFolderSort = intPref("server_folder_sort", 0)
 
     // Use the legacy toggle until a global Browse mode is selected.
@@ -1276,6 +1277,8 @@ object Settings : DataStorePreferences(null) {
     internal val media3PlaybackMode = intPref("media3_playback_mode", 0)
     internal val media3RotateMode = intPref("media3_rotate_mode", 0)
     internal val media3VideoLoopMode = intPref("media3_video_end_mode", 3)
+
+    internal fun media3VideoAspectRatio(videoId: Long, clipStart: Long?) = intPref("media3_video_aspect_ratio_${videoId}_${clipStart ?: "full"}", 0)
 
     internal fun resetReaderGeneral(isDocument: Boolean, isPdfReader: Boolean) = edit { prefs ->
         prefs.remove(if (isDocument) ebookTheme else readerTheme)

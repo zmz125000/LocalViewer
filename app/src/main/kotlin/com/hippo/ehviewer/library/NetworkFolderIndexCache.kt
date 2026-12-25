@@ -218,7 +218,11 @@ object NetworkFolderIndexCache {
         sourceId: Long,
         configKey: String,
         relativeDir: String,
-    ): List<BrowseEntryRemote>? = load("webdav", sourceId, configKey, relativeDir)
+    ): List<BrowseEntryRemote>? {
+        val key = serverLibraryIndexPath(relativeDir)
+        return load("webdav", sourceId, configKey, key)
+            ?: if (key != relativeDir) load("webdav", sourceId, configKey, relativeDir) else null
+    }
 
     /** @return entries actually stored (may retain prior complete gallery page lists). */
     suspend fun saveWebDav(
@@ -234,7 +238,7 @@ object NetworkFolderIndexCache {
      * are left unchanged.
      */
     internal suspend fun saveServerListing(sourceId: Long, configKey: String, dir: String, entries: List<BrowseEntryRemote>) {
-        save("webdav", sourceId, configKey, dir, entries, authoritative = true)
+        save("webdav", sourceId, configKey, serverLibraryIndexPath(dir), entries, authoritative = true)
     }
 
     suspend fun saveWebDavAll(

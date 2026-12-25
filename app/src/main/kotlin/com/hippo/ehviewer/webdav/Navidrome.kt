@@ -3,12 +3,14 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.CatalogMusic
+import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.mediaFilePath
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import kotlin.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +34,9 @@ internal fun requireNavidromeEndpoint(root: HttpUrl, url: HttpUrl) {
     require(url.resolve("/") == root.resolve("/") && url.encodedPath.substringBeforeLast('/') == root.encodedPath + "rest")
 }
 
+internal fun navidromeLabel(name: String) = name.replace('/', ' ').replace('\\', ' ')
+    .filterNot(Char::isISOControl).trim().trim('.').take(180).ifBlank { "Untitled" }
+
 private fun JsonObject.field(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull.orEmpty()
 private fun JsonObject.rows(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
@@ -49,27 +54,72 @@ internal suspend fun pingNavidrome(root: HttpUrl, user: String, password: String
     request(root, root.resolve("rest/ping.view")!!, user, password)
 }
 
+internal const val NAVIDROME_ALBUMS_BY_ID = "@navidrome-albums"
+
+internal fun WebDavSourceEntity.navidromeMusicUrl(view: ServerMusicView, libraryId: String? = null): HttpUrl = finRoot.resolve(
+    when (view) {
+        ServerMusicView.Artists -> "rest/getArtists.view"
+        ServerMusicView.Albums -> "rest/getAlbumList2.view?type=alphabeticalByName"
+        ServerMusicView.Tracks -> "rest/search3.view?query=&artistCount=0&albumCount=0"
+    },
+)!!.newBuilder().apply {
+    if (libraryId != null) addQueryParameter("musicFolderId", libraryId)
+}.build()
+
+private data class NavidromePage(val container: String, val rows: String, val size: String, val offset: String)
+
+private fun HttpUrl.navidromePage() = when (pathSegments.last()) {
+    "getAlbumList2.view" -> NavidromePage("albumList2", "album", "size", "offset")
+    "search3.view" -> NavidromePage("searchResult3", "song", "songCount", "songOffset")
+    else -> null
+}
+
 internal suspend fun fetchNavidrome(source: WebDavSourceEntity, password: String, url: HttpUrl): Map<String, CatalogItem> {
-    val response = request(source.finRoot, url, source.username, password)
-    return parseNavidrome(url, response)
+    suspend fun fetch(target: HttpUrl) = request(source.finRoot, target, source.username, password)
+    val page = url.navidromePage() ?: return parseNavidrome(url, fetch(url))
+    val pageSize = 500
+    val rows = linkedMapOf<String, JsonObject>()
+    var offset = 0
+    while (true) {
+        val target = url.newBuilder().setQueryParameter(page.size, "$pageSize").setQueryParameter(page.offset, "$offset").build()
+        val batch = (fetch(target)[page.container] as? JsonObject)?.rows(page.rows).orEmpty()
+        val previousSize = rows.size
+        for (row in batch) rows[row.field("id")] = row
+        if (batch.size < pageSize || rows.size == previousSize) break
+        offset += batch.size
+    }
+    return parseNavidrome(url, JsonObject(mapOf(page.container to JsonObject(mapOf(page.rows to JsonArray(rows.values.toList()))))))
 }
 
 internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, CatalogItem> = buildMap {
     fun endpoint(method: String, id: String) = url.resolve("$method.view")!!.newBuilder().addQueryParameter("id", id)
     val method = url.pathSegments.last()
+    if (method == "getMusicFolders.view") {
+        val folders = (response["musicFolders"] as? JsonObject)?.rows("musicFolder").orEmpty()
+        for (row in folders) {
+            val ref = ServerLocation.create("nl", row.field("id")) ?: continue
+            val label = navidromeLabel(row.field("name"))
+            val child = url.resolve("getArtists.view")!!.newBuilder().addQueryParameter("musicFolderId", ref.id).build()
+            put(ref.id, CatalogItem(label, child, folder = true, library = MediaLibrary.Music, serverItemId = ref.id, location = ref))
+        }
+        return@buildMap
+    }
+    val page = url.navidromePage()
     val rows = when (method) {
         "getArtists.view" -> response.getValue("artists").jsonObject.rows("index").flatMap { it.rows("artist") }
         "getArtist.view" -> response.getValue("artist").jsonObject.rows("album")
         "getAlbum.view" -> response.getValue("album").jsonObject.rows("song")
-        else -> error("Unknown Navidrome listing")
+        "getSong.view" -> listOfNotNull(response["song"] as? JsonObject)
+        else -> requireNotNull(page).let { (response[it.container] as? JsonObject)?.rows(it.rows).orEmpty() }
     }
     val album = response["album"] as? JsonObject
     val artist = response["artist"] as? JsonObject
     val parentId = url.queryParameter("id").orEmpty()
+    val tracks = method in setOf("getAlbum.view", "search3.view", "getSong.view")
     for (row in rows) {
         val id = row.field("id")
         if (id.isBlank()) continue
-        val title = row.field("title").ifBlank { row.field("name") }.replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { "Untitled" }
+        val title = navidromeLabel(row.field("title").ifBlank { row.field("name") })
         val art = row.field("coverArt").ifBlank { response["album"]?.jsonObject?.field("coverArt").orEmpty() }
             .takeIf { it.isNotBlank() }?.let { endpoint("getCoverArt", it).addQueryParameter("size", "600").build() }
         fun unique(label: String, suffix: String = ""): String {
@@ -78,12 +128,13 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
             while (containsKey(name)) name = "$label (${n++})$suffix"
             return name
         }
-        if (method != "getAlbum.view") {
+        if (!tracks) {
             val name = unique(title)
             val child = if (method == "getArtists.view") "getArtist" else "getAlbum"
             val relations = if (child == "getAlbum") {
                 ServerItemRelations(
-                    artistIds = listOfNotNull(row.field("artistId").ifBlank { parentId }.takeIf(String::isNotBlank)),
+                    artistIds = (listOf(row.field("artistId").ifBlank { parentId }) + row.rows("artists").map { it.field("id") })
+                        .filter(String::isNotBlank).distinct(),
                     artistName = row.field("artist").ifBlank { artist?.field("name").orEmpty() },
                 )
             } else {
@@ -95,7 +146,7 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
         val tags = CatalogMusic(
             artist = row.field("artist"),
             album = row.field("album"),
-            albumArtist = response.getValue("album").jsonObject.field("artist"),
+            albumArtist = album?.field("artist").orEmpty().ifBlank { row.field("displayAlbumArtist") },
             number = row.field("track").toIntOrNull(),
             disc = row.field("discNumber").toIntOrNull(),
             year = row.field("year"),
@@ -105,11 +156,14 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
         val ext = musicExtension(row.field("suffix"), tags.path, "") ?: continue
         val name = unique(tags.trackLabel(title), ".$ext")
         val stream = endpoint("stream", id).addQueryParameter("format", "raw").build()
-        val albumId = row.field("albumId").ifBlank { parentId }
+        val albumId = row.field("albumId").ifBlank { parentId.takeIf { method == "getAlbum.view" }.orEmpty() }
         val relations = ServerItemRelations(
             albumId = albumId,
             albumName = tags.album.ifBlank { album?.field("name").orEmpty() },
-            artistIds = listOf(row.field("artistId"), album?.field("artistId").orEmpty()).filter(String::isNotBlank).distinct(),
+            artistIds = (
+                listOf(row.field("artistId"), album?.field("artistId").orEmpty()) +
+                    (row.rows("artists") + row.rows("albumArtists")).map { it.field("id") }
+                ).filter(String::isNotBlank).distinct(),
             artistName = tags.artist.ifBlank { tags.albumArtist },
         )
         put(
@@ -124,5 +178,42 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
                 caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags, relations = relations),
             ),
         )
+    }
+}
+
+internal fun WebDavSourceEntity.navidromeAlbumUrl(id: String): HttpUrl = finRoot.resolve("rest/getAlbum.view")!!.newBuilder().addQueryParameter("id", id).build()
+
+internal suspend fun reportNavidromePlayback(source: WebDavSourceEntity, password: String, id: String, position: Long, state: String) {
+    val url = source.finRoot.resolve("rest/reportPlayback.view")!!.newBuilder()
+        .addQueryParameter("mediaId", id)
+        .addQueryParameter("mediaType", "song")
+        .addQueryParameter("positionMs", position.toString())
+        .addQueryParameter("state", state)
+        .build()
+    request(source.finRoot, url, source.username, password)
+}
+
+internal data class NavidromeHistoryAlbum(val id: String, val title: String, val playedAt: Long, val track: CatalogItem)
+
+private fun JsonObject.playedAt(): Long? = runCatching { Instant.parse(field("played")).toEpochMilliseconds() }.getOrNull()
+
+internal suspend fun navidromeRecentAlbums(source: WebDavSourceEntity, password: String): List<NavidromeHistoryAlbum> {
+    val root = source.finRoot
+    suspend fun fetch(url: HttpUrl) = request(root, url, source.username, password)
+    val url = root.resolve("rest/getAlbumList2.view?type=recent&size=$SERVER_HISTORY_LIMIT")!!
+    val recent = (fetch(url)["albumList2"] as? JsonObject)?.rows("album").orEmpty()
+    return buildList {
+        for (row in recent.take(SERVER_HISTORY_LIMIT)) {
+            if (!musicSyncEnabled) break
+            val id = ServerLocation.create("n", row.field("id"))?.id ?: continue
+            val played = row.playedAt() ?: continue
+            val albumUrl = source.navidromeAlbumUrl(id)
+            val response = fetch(albumUrl)
+            val tracks = parseNavidrome(albumUrl, response).values
+            val latestSong = (response["album"] as? JsonObject)?.rows("song").orEmpty()
+                .mapNotNull { song -> song.playedAt()?.let { song.field("id") to it } }.maxByOrNull { it.second }?.first
+            val track = tracks.firstOrNull { it.location?.id == latestSong } ?: tracks.firstOrNull() ?: continue
+            add(NavidromeHistoryAlbum(id, navidromeLabel(row.field("name")), played, track))
+        }
     }
 }

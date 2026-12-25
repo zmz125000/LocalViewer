@@ -75,12 +75,14 @@ class ServerLibraryTest {
     fun libraryEpisodesUseServerIdsAndOpenAfterCatalogCacheClears() = runBlocking {
         for (service in listOf(MediaServer.Plex, MediaServer.Jellyfin, MediaServer.Emby)) {
             val src = source(service)
+            var recentOnly = false
             val catalog = OpdsCatalog { _, _, url ->
                 if (src.isPlex) {
                     val xml = when (url.encodedPath) {
                         "/library/sections" -> """<Directory key="1" title="Shows" type="show"/>"""
                         "/library/sections/1/all" -> {
                             assertEquals("4", url.queryParameter("type"))
+                            assertEquals(if (recentOnly) "addedAt:desc" else null, url.queryParameter("sort"))
                             plexEpisode
                         }
                         "/library/metadata/4" -> plexEpisode
@@ -94,6 +96,8 @@ class ServerLibraryTest {
                             assertEquals("1", url.queryParameter("ParentId"))
                             assertEquals("Episode", url.queryParameter("IncludeItemTypes"))
                             assertEquals("true", url.queryParameter("Recursive"))
+                            assertEquals(if (recentOnly) "DateCreated" else "ParentIndexNumber,IndexNumber", url.queryParameter("SortBy"))
+                            assertEquals(if (recentOnly) "Descending" else null, url.queryParameter("SortOrder"))
                             finEpisode
                         }
                         "/base/Users/user/Items/4" -> finEpisode
@@ -109,6 +113,8 @@ class ServerLibraryTest {
             assertEquals(listOf("2", "3", "4"), episode.fileName.split('/').map { ServerLocation.parse(it)?.id })
             assertEquals("2024-05-02", episode.plexMetadata?.releaseDate)
             assertEquals(listOf("Drama"), episode.plexMetadata?.genres)
+            recentOnly = true
+            assertEquals(listOf(episode), catalog.libraryEpisodes(src, "", library, refresh = true, recentOnly = true))
             catalog.invalidate(src)
             val url = catalog.readUrl(src, "", "$library/${episode.fileName}")
             if (src.isPlex) {
