@@ -237,13 +237,14 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     val episode = kind == PlexKind.Episode
     val title = (if (episode) "S${item.str("ParentIndexNumber").padStart(2, '0')}E${item.str("IndexNumber").padStart(2, '0')} " else "") +
         item.str("Name").replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { id }
+    fun date(key: String) = runCatching { Instant.parse(item.str(key)).toEpochMilli() }.getOrDefault(0L)
     if (type == "Photo") {
         val ext = item.str("Path").substringAfterLast('.', "").lowercase().takeIf {
             it.all(Char::isLetterOrDigit) && com.hippo.ehviewer.library.isImageFileName("image.$it")
         } ?: "jpg"
         val label = title.removeSuffix(".$ext")
         val name = if ("$label.$ext" in this) "$label ($id).$ext" else "$label.$ext"
-        this[name] = CatalogItem(name, root.resolve("Items/$id/Images/Primary")!!, false, location = location, size = item.num("Size"))
+        this[name] = CatalogItem(name, root.resolve("Items/$id/Images/Primary")!!, false, location = location, plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")), size = item.num("Size"))
         return
     }
     if (song) {
@@ -271,6 +272,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             serverItemId = id,
             mediaSourceId = mediaId,
             poster = art,
+            plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")),
             size = media?.num("Size") ?: item.num("Size"),
             caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
         )
@@ -286,7 +288,6 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     val label = if (!folder && !episode && subtitle.toIntOrNull() != null) "$title ($subtitle)" else title
     var name = label + ext
     if (name in this || name == PLEX_CONTINUE_WATCHING || (type == "MusicArtist" && ServerMusicView.entries.any { it.segment == name })) name = "$label ($id)$ext"
-    fun date(key: String) = runCatching { Instant.parse(item.str(key)).toEpochMilli() }.getOrDefault(0L)
     this[name] = CatalogItem(
         name, url, folder, poster = poster, location = location,
         musicFolder = musicFolder,

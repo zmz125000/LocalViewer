@@ -85,6 +85,7 @@ class PlexCatalogTest {
                 "/library/sections" -> """<Directory key="2" title="Films" type="movie"/>"""
                 "/hubs/continueWatching" -> """<Hub hubIdentifier="home.continue">${if (inHub) video else ""}</Hub><Hub hubIdentifier="home.ondeck">$video</Hub>"""
                 "/library/metadata/42" -> video.replace("Movie", "Renamed")
+                in (100..155).map { "/library/metadata/$it" } -> ""
                 else -> error(url.toString())
             }
             parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
@@ -104,11 +105,22 @@ class PlexCatalogTest {
         assertEquals("AAC", metadata.audioCodec)
         assertEquals(23456, catalog.plexResumePosition(source, "", path))
         assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
+        val feeds = listOf<String?>(null)
+        assertEquals(entry, catalog.cachedRootVideos(source, feeds)[null]?.single())
+        assertTrue(catalog.cachedRootVideos(source.copy(id = 55), feeds).isEmpty())
+        // Unrelated metadata requests evict the ordinary catalog entry.
+        for (id in 100..155) {
+            runCatching { catalog.item(source, "", "$PLEX_CONTINUE_WATCHING/$id-0/Other.mkv") }
+        }
+        assertEquals(entry, catalog.cachedRootVideos(source, feeds)[null]?.single())
         inHub = false
-        assertTrue(catalog.list(source, "", PLEX_CONTINUE_WATCHING, true).isEmpty())
+        assertTrue(catalog.rootVideos(source, "", null).isEmpty())
+        assertEquals(emptyList<BrowseEntryRemote.VideoFile>(), catalog.cachedRootVideos(source, feeds)[null])
         assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
         assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
         assertEquals("/library/metadata/42", calls.last())
+        catalog.invalidate(source)
+        assertTrue(catalog.cachedRootVideos(source, feeds).isEmpty())
     }
 
     @Test
@@ -257,6 +269,7 @@ class PlexCatalogTest {
         for (library in libraries) {
             val video = catalog.rootVideos(source, "", library.address).single()
             assertEquals(123000L, video.plexMetadata?.addedAtMs)
+            assertEquals(video, catalog.cachedRootVideos(source, listOf(library.address))[library.address]?.single())
             assertEquals("https://plex.tv/${library.location?.id}.mkv", catalog.readUrl(source, "", video.fileName))
         }
     }

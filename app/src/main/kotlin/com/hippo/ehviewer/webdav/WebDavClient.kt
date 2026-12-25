@@ -1290,6 +1290,12 @@ object WebDavClient {
                 null
             }
         }
+        // Direct-play catalog sizes refer to the selected part. Avoid a separate HEAD
+        // for every chapter probe and playback lane on servers with slow HEAD support.
+        if (source.isVideoServer && com.hippo.ehviewer.library.ServerLocation.parse(relativeFilePath) != null) {
+            val item = remoteCatalog.item(source, password, relativeFilePath)
+            if (item.caption?.movie == true && item.size > 0L) return@withIOContext item.size
+        }
         fileStatOrNull(source, password, relativeFilePath, sticky)?.size?.takeIf { it > 0L }
             ?.let { return@withIOContext it }
         runCatching {

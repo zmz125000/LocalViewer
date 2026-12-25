@@ -479,6 +479,8 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
     var quickButtons by Settings.libraryQuickButtons.asMutableState()
     var switchToMusic by Settings.librarySwitchToMusic.asMutableState()
     var artistActions by Settings.libraryArtistOpenActions.asMutableState()
+    var mediaPreview by Settings.libraryShowMedia.asMutableState()
+    var mediaExpanded by Settings.libraryMediaExpanded.asMutableState()
     var videoPreview by Settings.libraryShowVideo.asMutableState()
     var videoExpanded by Settings.libraryVideoExpanded.asMutableState()
     var photoPreview by Settings.libraryShowPhoto.asMutableState()
@@ -591,21 +593,29 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
                 { libraryShowFavorites = it },
                 { libraryFavoritesExpanded = it },
             )
-            LibraryPreviewOption(
-                stringResource(com.hippo.ehviewer.R.string.library_startup_photo),
-                photoPreview,
-                photoExpanded,
-                { photoPreview = it },
-                { photoExpanded = it },
-            )
-            LibraryPreviewOption(
-                stringResource(R.string.browse_video),
-                videoPreview,
-                videoExpanded,
-                { videoPreview = it },
-                { videoExpanded = it },
-            )
-            if (!showMusic) {
+            if (showMusic) {
+                LibraryPreviewOption(
+                    stringResource(com.hippo.ehviewer.R.string.library_startup_photo),
+                    photoPreview,
+                    photoExpanded,
+                    { photoPreview = it },
+                    { photoExpanded = it },
+                )
+                LibraryPreviewOption(
+                    stringResource(R.string.browse_video),
+                    videoPreview,
+                    videoExpanded,
+                    { videoPreview = it },
+                    { videoExpanded = it },
+                )
+            } else {
+                LibraryPreviewOption(
+                    stringResource(R.string.browse_mode_media),
+                    mediaPreview,
+                    mediaExpanded,
+                    { mediaPreview = it },
+                    { mediaExpanded = it },
+                )
                 LibraryPreviewOption(
                     stringResource(com.hippo.ehviewer.R.string.music_title),
                     musicPreview,
