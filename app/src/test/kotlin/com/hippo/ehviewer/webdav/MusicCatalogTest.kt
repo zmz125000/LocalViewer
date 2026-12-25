@@ -146,38 +146,45 @@ class MusicCatalogTest {
                 "/music/rest/getArtists.view" -> """{"artists":{"index":[{"artist":[{"id":"a","name":"Band"}]}]}}"""
                 "/music/rest/getArtist.view" -> """{"artist":{"album":[{"id":"b","name":"Record"}]}}"""
                 "/music/rest/getAlbum.view" ->
-                    """{"album":{"artist":"Band","coverArt":"art","song":[{"id":"c","title":"Song","track":2,
+                    """{"album":{"artist":"Band","artistId":"a","name":"Record","coverArt":"art","song":[{"id":"c","title":"Song","track":2,
                     "path":"original.flac","duration":123,"size":98765}]}}"""
                 else -> error("Unexpected endpoint")
             }
             parseNavidrome(url, Json.parseToJsonElement(json).jsonObject)
         }
-        assertEquals("Band", catalog.list(src, "", "", false).single().name)
-        assertEquals(true, catalog.list(src, "", "Band", false).single().entry().caption?.musicAlbum)
-        val song = catalog.list(src, "", "Band/Record", false).single()
+        val artist = catalog.list(src, "", "", false).single()
+        assertEquals("Band", artist.name)
+        val artistPath = requireNotNull(artist.location).segment("Previous Artist Name")
+        val album = catalog.list(src, "", artistPath, false).single()
+        assertEquals(true, album.entry().caption?.musicAlbum)
+        assertEquals(listOf("a"), album.relations?.artistIds)
+        val albumPath = "$artistPath/${album.address}"
+        val song = catalog.list(src, "", albumPath, false).single()
         assertEquals("02 Song.flac", song.name)
-        val tracks = serverAlbumTracks(7, "Band/Record", null, listOf(song))
-        assertEquals(BrowseCover.WebDav(7, "Band/Record/02 Song.flac"), tracks.single().source)
+        val tracks = serverAlbumTracks(7, albumPath, null, listOf(song))
+        assertEquals(BrowseCover.WebDav(7, "$albumPath/${song.address}"), tracks.single().source)
+        assertEquals("b", song.location?.album)
+        assertEquals(listOf("a"), song.caption?.relations?.artistIds)
         assertEquals(2, tracks.single().indexedTags?.number)
         val caption = requireNotNull(song.caption)
         val tags = requireNotNull(caption.music)
         val nextDisc = song.copy(name = "Disc 2", caption = caption.copy(music = tags.copy(disc = 2, number = 1)))
         val first = song.copy(name = "First", caption = caption.copy(music = tags.copy(disc = 1, number = 1)))
-        val ordered = serverAlbumTracks(7, "Band/Record", null, listOf(nextDisc, song, first))
+        val ordered = serverAlbumTracks(7, albumPath, null, listOf(nextDisc, song, first))
         assertEquals(listOf("First", song.name, "Disc 2"), ordered.map { it.name })
         assertEquals(123000L, tags.durationMs)
         assertEquals(98765L, song.size)
-        val path = "Band/Record/${song.name}"
+        val path = "$albumPath/${song.address}"
         assertEquals("https://test.example/music/rest/stream.view?id=c&format=raw", catalog.readUrl(src, "", path))
         assertEquals("https://test.example/music/rest/getCoverArt.view?id=art&size=600", catalog.readUrl(src, "", "$path/$POSTER"))
-        assertTrue(FolderSearch.matchesChild(catalog.children(src, "", "Band/Record").single(), "original"))
+        assertTrue(FolderSearch.matchesChild(catalog.children(src, "", albumPath).single(), "original"))
         assertEquals(1, albumRequests)
-        catalog.list(src, "", "Band", true)
-        catalog.list(src, "", "Band/Record", false)
+        catalog.list(src, "", artistPath, true)
+        catalog.list(src, "", albumPath, false)
         assertEquals(2, albumRequests)
         catalog.invalidate(src)
         val history = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(src.id, path), "Record", "album:Record")
-        val restored = MusicHistory.reopenServerAlbum(history, src, "", "Band/Record", catalog).single()
+        val restored = MusicHistory.reopenServerAlbum(history, src, "", albumPath, catalog).single()
         assertEquals(BrowseCover.WebDav(src.id, path), restored.source)
         assertEquals(2, restored.indexedTags?.number)
         assertEquals(3, albumRequests)

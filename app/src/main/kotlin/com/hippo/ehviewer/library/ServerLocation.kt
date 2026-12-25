@@ -14,7 +14,7 @@ internal data class ServerLocation(
     fun segment(label: String) = "~lv1~$service~$id~$partToken~$album~$label"
 
     companion object {
-        private val services = setOf("p", "pl", "j", "e")
+        private val services = setOf("p", "pl", "j", "e", "n")
         private val valid = Regex("[A-Za-z0-9_-]{1,128}")
 
         fun create(service: String, id: String?, part: Int = 0, album: String? = null, partId: Long? = null): ServerLocation? {

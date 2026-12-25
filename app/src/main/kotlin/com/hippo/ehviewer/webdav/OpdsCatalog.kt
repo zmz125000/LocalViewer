@@ -375,7 +375,7 @@ internal class OpdsCatalog(
             }
         }
         val name = path.substringAfterLast('/')
-        val ref = if (source.isVideoServer) ServerLocation.parse(name) else null
+        val ref = if (source.isMediaServer) ServerLocation.parse(name) else null
         if (ref != null) {
             // A stale title must never select another item. On a cold open the original
             // library or parent may no longer exist, so resolve the item itself by ID.
@@ -383,12 +383,14 @@ internal class OpdsCatalog(
                 MediaServer.Plex -> ref.service == "p" || ref.service == "pl"
                 MediaServer.Jellyfin -> ref.service == "j"
                 MediaServer.Emby -> ref.service == "e"
+                MediaServer.Navidrome -> ref.service == "n"
                 else -> false
             }
             if (!matchesService) throw IOException("Media service changed")
             val config = WebDavGateway.sourceConfigKey(source)
             val cached = synchronized(cache) { cache[config to dir] }
             cached?.findLocation(name)?.let { return it }
+            if (source.isNavidrome) return feed(source, password, dir).findLocation(name) ?: throw IOException("Missing Navidrome item")
             if (ref.service == "pl") {
                 return feed(source, password, "").findLocation(name) ?: throw IOException("Missing media library")
             }
