@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.DirPresence
+import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.RemoteChild
@@ -54,7 +55,7 @@ internal data class CatalogItem(
     val musicFolder: Boolean = false,
     val musicAlbum: Boolean = false,
     val boxSet: Boolean = false,
-    val tvLibrary: Boolean = false,
+    val library: MediaLibrary? = null,
 ) {
     val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-$plexPartIndex" }
 
@@ -67,6 +68,14 @@ internal data class CatalogItem(
 
     fun entry(): BrowseEntryRemote = when {
         count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = if (poster != null) OPDS_COVER else "000001.$extension", imageFileNames = emptyList(), caption = caption)
+        library != null -> BrowseEntryRemote.Directory(
+            name,
+            hasVideo = library != MediaLibrary.Music && library != MediaLibrary.Photo,
+            hasGallery = library == MediaLibrary.Photo,
+            presence = DirPresence.Navigable,
+            library = library,
+            plexKind = plexKind.takeUnless { library == MediaLibrary.Music || library == MediaLibrary.Photo },
+        )
         musicFolder -> BrowseEntryRemote.Directory(
             name,
             hasVideo = false,
@@ -187,6 +196,35 @@ internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
     return items
 }
 
+internal enum class ServerMusicView(val segment: String) {
+    Albums("@albums"),
+    Artists(""),
+    Tracks("@tracks"),
+    ;
+
+    fun path(library: String) = listOf(library, segment).filter(String::isNotEmpty)
+
+    companion object {
+        fun forPath(parts: List<String>): ServerMusicView? = when (parts.size) {
+            1 -> Artists
+            2 -> entries.firstOrNull { it.segment == parts.last() }
+            else -> null
+        }
+    }
+}
+
+private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicView): CatalogItem {
+    val albums = view == ServerMusicView.Albums
+    val endpoint = if (source.isPlex) {
+        url.newBuilder().setQueryParameter("type", if (albums) "9" else "10")
+    } else {
+        source.finItems(requireNotNull(serverItemId)).newBuilder()
+            .addQueryParameter("Recursive", "true")
+            .addQueryParameter("IncludeItemTypes", if (albums) "MusicAlbum" else "Audio")
+    }
+    return copy(name = view.segment, url = endpoint.build(), library = null)
+}
+
 internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
 internal class OpdsCatalog(
@@ -196,6 +234,10 @@ internal class OpdsCatalog(
     private val collections = SeriesCollections(fetch)
     private val locks = Array(16) { Mutex() }
     private val cache = LinkedHashMap<Pair<String, String>, Map<String, CatalogItem>>(32, 0.75f, true)
+
+    fun cachedLibrary(source: WebDavSourceEntity, name: String): MediaLibrary? = synchronized(cache) {
+        cache[WebDavGateway.sourceConfigKey(source) to ""]?.get(name)?.library
+    }
 
     fun invalidate(source: WebDavSourceEntity) {
         collections.invalidate(source)
@@ -283,7 +325,21 @@ internal class OpdsCatalog(
             return cached ?: feed(source, password, dir).values.firstOrNull { it.plexPartKey == key }
                 ?: throw IOException("Missing Plex video")
         }
-        return feed(source, password, dir)[path.substringAfterLast('/')] ?: throw IOException("Missing catalog entry")
+        if (source.isVideoServer && dir.isNotEmpty() && '/' !in dir) {
+            val view = ServerMusicView.entries.firstOrNull { it.segment == path.substringAfterLast('/') }
+            if (view != null) {
+                val library = item(source, password, dir)
+                if (library.library == MediaLibrary.Music) return library.musicView(source, view)
+            }
+        }
+        val name = path.substringAfterLast('/')
+        feed(source, password, dir)[name]?.let { return it }
+        // Older Jellyfin and Emby histories can point directly from the library to an album.
+        if (source.isFin && dir.isNotEmpty() && '/' !in dir && item(source, password, dir).library == MediaLibrary.Music) {
+            val albums = ServerMusicView.Albums.path(dir).joinToString("/")
+            feed(source, password, albums)[name]?.let { return it }
+        }
+        throw IOException("Missing catalog entry")
     }
 
     suspend fun plexSubtitles(source: WebDavSourceEntity, password: String, path: String): List<PlexSubtitle> {
@@ -354,7 +410,7 @@ internal class OpdsCatalog(
         return collections.related(source, password, current, siblings.values, section, parent) { missing ->
             val found = mutableMapOf<String, SeriesLink>()
             for (library in feed(source, password, "").values) {
-                if (!library.tvLibrary || library.name == parent) continue
+                if (library.library != MediaLibrary.TV || library.name == parent) continue
                 for (show in feed(source, password, library.name).values) {
                     if (show.plexKind == PlexKind.Show && show.plexKey in missing) {
                         found[show.plexKey] = SeriesLink(library.name, show.entry() as BrowseEntryRemote.Directory)

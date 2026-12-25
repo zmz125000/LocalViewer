@@ -3,6 +3,7 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.CatalogMusic
+import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.mediaFilePath
@@ -96,9 +97,23 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
     }
     for (dir in root.children("Directory")) {
         val key = dir.getAttribute("key")
-        if (sections && (dir.getAttribute("type") !in listOf("movie", "show", "artist") || key.toLongOrNull() == null)) continue
+        val library = if (sections) {
+            if (key.toLongOrNull() == null) continue
+            when (dir.getAttribute("type")) {
+                "movie" -> if (dir.getAttribute("agent").contains("personalmedia") || dir.getAttribute("scanner") == "Plex Video Files") MediaLibrary.Video else MediaLibrary.Movie
+                "show" -> MediaLibrary.TV
+                "artist" -> MediaLibrary.Music
+                "video", "clip" -> MediaLibrary.Video
+                "photo" -> MediaLibrary.Photo
+                else -> continue
+            }
+        } else {
+            null
+        }
         val url = resolve(if (sections) "${base.encodedPath.trimEnd('/')}/$key/all" else key) ?: continue
-        val name = unique(dir.getAttribute("title"))
+        val title = dir.getAttribute("title")
+        val reserved = !sections && dir.getAttribute("type") == "artist" && ServerMusicView.entries.any { it.segment == title.trim() }
+        val name = unique(if (reserved) "$title (artist)" else title)
         val kind = when (dir.getAttribute("type")) {
             "movie" -> PlexKind.Movie
             "show" -> PlexKind.Show
@@ -110,6 +125,7 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             name,
             url,
             true,
+            library = library,
             musicAlbum = dir.getAttribute("type") == "album",
             musicFolder = dir.getAttribute("type") in listOf("artist", "album"),
             plexKind = kind,
@@ -122,6 +138,15 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             }.toMap(),
             plexKey = dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') },
         )
+    }
+    for (photo in root.children("Photo")) {
+        val media = photo.children("Media").firstOrNull() ?: continue
+        val part = media.children("Part").firstOrNull() ?: continue
+        val url = resolve(part.getAttribute("key")) ?: continue
+        val ext = media.getAttribute("container").ifBlank { url.encodedPath.substringAfterLast('.', "") }.lowercase()
+        if (!ext.all(Char::isLetterOrDigit) || !com.hippo.ehviewer.library.isImageFileName("image.$ext")) continue
+        val name = unique(photo.getAttribute("title").removeSuffix(".$ext"), ".$ext")
+        items[name] = CatalogItem(name, url, false, size = part.getAttribute("size").toLongOrNull() ?: 0)
     }
     for (track in root.children("Track")) {
         val media = track.children("Media").firstOrNull() ?: continue

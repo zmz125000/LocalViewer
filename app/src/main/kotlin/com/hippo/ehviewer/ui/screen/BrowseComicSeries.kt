@@ -61,7 +61,7 @@ internal fun <T : BrowseVisibility> withMetadataCaptions(
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
 ): @Composable (T, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, modifier ->
     val caption = if (grid) (entry as? BrowseEntryRemote)?.caption ?: chapterCaption(folder, entry) else null
-    if (caption != null) {
+    if (caption != null && caption.music == null && !caption.musicAlbum) {
         androidx.compose.runtime.CompositionLocalProvider(com.hippo.ehviewer.ui.main.LocalCatalogCaption provides caption) {
             render(entry, grid, fromSearch, modifier)
         }
