@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.screen
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.Animatable
@@ -55,11 +56,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -261,7 +264,6 @@ import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isVideoServer
-import com.hippo.ehviewer.webdav.refreshColdServerHistory
 import com.hippo.ehviewer.webdav.refreshNavidromeHistory
 import com.hippo.ehviewer.webdav.refreshServerHistory
 import com.hippo.ehviewer.webdav.remoteCatalog
@@ -270,7 +272,9 @@ import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -959,7 +963,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         return true
     }
 
+    var rootFeedManualRefresh by remember(sourceConnectionKey) { mutableIntStateOf(0) }
+
     fun requestForceReload(manual: Boolean = false) {
+        if (manual && serverRoot) rootFeedManualRefresh++
         if (manual && videoLibrary == MediaLibrary.TV) manualEpisodeRefresh++
         forceNextLoad = true
         activeListingRequest = null
@@ -1211,17 +1218,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         Settings.saveHistory.collectAsState().value,
         Settings.saveVideoHistory.collectAsState().value,
     )
-    LaunchedEffect(sourceConnectionKey, videoLibrary, syncWatching) {
-        val src = source ?: return@LaunchedEffect
-        if (videoLibrary != MediaLibrary.TV || !syncWatching || !ensureLocalNetworkPermission()) return@LaunchedEffect
-        try {
-            withIOContext { refreshColdServerHistory(src, WebDavPasswordStore.get(sourceId)) }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            logcat(error)
-        }
-    }
     val syncNavidrome = allowMediaSync(
         Settings.syncMusicHistory.collectAsState().value,
         Settings.saveHistory.collectAsState().value,
@@ -1238,19 +1234,43 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             logcat(error)
         }
     }
-    val rootFeeds = remember(sourceConnectionKey, folderId, listedDir, visibleEntries, showHiddenFiles, syncWatching) {
-        if (source?.isVideoServer == true && plexRoot && listedDir == "") {
-            (if (syncWatching) listOf(null) else emptyList()) + visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>()
-                .filter { it.library in videoLibraries && (showHiddenFiles || !it.isHidden) }
-                .map { it.relativeName }
+    var serverLibraries by remember(sourceConnectionKey) {
+        mutableStateOf(BrowseSession.getWebDavListing(sourceId, ""))
+    }
+    LaunchedEffect(sourceConnectionKey, serverRoot, listedDir, entries.takeIf { serverRoot }) {
+        val src = source?.takeIf { it.isVideoServer } ?: return@LaunchedEffect
+        if (serverRoot) {
+            if (listedDir == "") serverLibraries = entries
+        } else if (serverLibraries == null) {
+            try {
+                serverLibraries = withIOContext {
+                    NetworkFolderIndexCache.loadWebDav(src.id, WebDavGateway.sourceConfigKey(src), "")
+                }
+                if (serverLibraries == null && ensureLocalNetworkPermission()) {
+                    val password = withIOContext { WebDavPasswordStore.get(src.id) }
+                    serverLibraries = WebDavGateway.listDirectory(src, password, "")
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                logcat(error)
+            }
+        }
+    }
+    val rootLibraries = remember(serverLibraries, sourceId, manualHiddenKeys, showHiddenFiles) {
+        serverLibraries.orEmpty().withManualHidden(BrowseFolderId.webDav(sourceId, ""), manualHiddenKeys)
+            .filterIsInstance<BrowseEntryRemote.Directory>()
+            .filter { it.library in videoLibraries && (showHiddenFiles || !it.isHidden) }
+    }
+    val rootFeeds = remember(sourceConnectionKey, serverLibraries != null, rootLibraries, syncWatching) {
+        if (source?.isVideoServer == true && serverLibraries != null) {
+            (if (syncWatching) listOf(null) else emptyList()) + rootLibraries.map { it.relativeName }
         } else {
             emptyList()
         }
     }
-    val rootTvLibraries = remember(rootFeeds, visibleEntries) {
-        visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>()
-            .filter { it.library == MediaLibrary.TV && it.relativeName in rootFeeds }
-            .map { it.relativeName }
+    val rootTvLibraries = remember(rootLibraries) {
+        rootLibraries.filter { it.library == MediaLibrary.TV }.map { it.relativeName }
     }
     LaunchedEffect(sourceConnectionKey, rootTvLibraries) {
         val src = source ?: return@LaunchedEffect
@@ -1293,35 +1313,44 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         null
     }
     val serverRootReady = !serverRoot || (rootCacheReady && sourceVideoHistory != null)
-    LaunchedEffect(lifecycleOwner, sourceConnectionKey, rootFeeds, refreshToken, syncWatching, serverRootReady) {
+    val navigationAt = remember(sourceConnectionKey) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(navigationAt, relativeDir) {
+        navigationAt.longValue = SystemClock.elapsedRealtime()
+    }
+    LaunchedEffect(lifecycleOwner, sourceConnectionKey, rootFeeds, rootCacheReady, rootFeedManualRefresh) {
         val src = source ?: return@LaunchedEffect
-        if (rootFeeds.isEmpty() || !serverRootReady) return@LaunchedEffect
+        if (rootFeeds.isEmpty() || !rootCacheReady) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            navigationAt.longValue = SystemClock.elapsedRealtime()
             if (!ensureLocalNetworkPermission()) return@repeatOnLifecycle
             val password = withIOContext { WebDavPasswordStore.get(src.id) }
             val requests = Semaphore(3)
-            for (library in rootFeeds) {
-                launch {
-                    while (isActive) {
-                        try {
-                            val rows = requests.withPermit {
-                                withIOContext {
-                                    if (library == null) {
-                                        refreshServerHistory(src, password, automatic = true)
-                                    } else {
-                                        remoteCatalog.rootVideos(src, password, library)
+            while (isActive) {
+                snapshotFlow { navigationAt.longValue }.first { SystemClock.elapsedRealtime() - it < 120_000L }
+                val started = SystemClock.elapsedRealtime()
+                coroutineScope {
+                    for (library in rootFeeds) {
+                        launch {
+                            try {
+                                val rows = requests.withPermit {
+                                    withIOContext {
+                                        if (library == null) {
+                                            refreshServerHistory(src, password)
+                                        } else {
+                                            remoteCatalog.rootVideos(src, password, library)
+                                        }
                                     }
                                 }
+                                if (rootRows[library] != rows) rootRows = rootRows + (library to rows)
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                logcat(error)
                             }
-                            if (rootRows[library] != rows) rootRows = rootRows + (library to rows)
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Exception) {
-                            logcat(error)
                         }
-                        delay(10_000L)
                     }
                 }
+                delay((started + 20_000L - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
             }
         }
     }
@@ -4106,10 +4135,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             grid: Boolean,
                             modifier: Modifier,
                             photoGridThumb: Boolean = false,
-                            onLongClick: (() -> Unit)? = null,
+                            onOpenBundle: (() -> Unit)? = null,
                         ) {
                             val menu = remember { mutableStateOf(false) }
-                            val hold = onLongClick ?: { menu.value = true }
+                            val openMenu = { menu.value = true }
+                            val hold = onOpenBundle ?: openMenu
                             if (grid) {
                                 HistorySquareGridItem(
                                     info, onClick, hold, showPages = false, showProgress = false, modifier = modifier,
@@ -4128,6 +4158,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     overflow = actions,
                                     overflowExpanded = menu,
                                     placeholderIcon = placeholderIcon,
+                                    onCaptionClick = onOpenBundle,
                                 )
                             } else {
                                 HistoryListItem(
@@ -4145,6 +4176,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         )
                                     },
                                     overflowExpanded = menu,
+                                    onCaptionClick = onOpenBundle,
+                                    onCaptionLongClick = openMenu.takeIf { onOpenBundle != null },
                                 )
                             }
                         }
@@ -4169,7 +4202,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 onClick = open,
                                 grid = grid,
                                 modifier = modifier,
-                                onLongClick = actions.onOpenFolder.takeIf { season },
+                                onOpenBundle = actions.onOpenFolder.takeIf { season },
                             )
                         }
 
@@ -4268,7 +4301,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         fromAlbumTab -> openAlbumFolder to baseActions
                                         else -> ({ openDirectory(entry, false) }) to baseActions
                                     }
-                                    ServerPreviewCard(info, cover, icon, actions, open, grid, modifier, onLongClick = actions.onOpenFolder.takeIf { season })
+                                    ServerPreviewCard(info, cover, icon, actions, open, grid, modifier, onOpenBundle = actions.onOpenFolder.takeIf { season })
                                 }
                                 is BrowseEntryRemote.RegularFile -> {
                                     val path = dirRelative(entry.fileName)

@@ -151,7 +151,7 @@ object OpenFileExternally {
     }
 
     internal suspend fun cachePlexHistoryPoster(video: InternalVideoSource.WebDav) = withIOContext {
-        if (!Settings.downloadRemoteThumbs.value) return@withIOContext
+        if (!Settings.fetchHistoryPosters.value || !Settings.saveHistory.value || !Settings.downloadRemoteThumbs.value) return@withIOContext
         val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isMediaServer } ?: return@withIOContext
         val poster = HistoryThumbKey.plexPosterPath(video.remotePath)
         if (WebDavCache.cachedThumbIfPresent(source.id, poster) != null) return@withIOContext
