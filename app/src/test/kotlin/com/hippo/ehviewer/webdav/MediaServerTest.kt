@@ -125,4 +125,27 @@ class MediaServerTest {
         assertTrue(runCatching { finBase("http://user:pw@host/") }.isFailure)
         assertTrue(runCatching { finRequest(root, root.resolve("http://other.example/")!!, "secret") }.exceptionOrNull() is IllegalArgumentException)
     }
+
+    @Test
+    fun newlyAddedUsesRecursiveLibraryQueryAndEpisodeIdentity() = runBlocking {
+        for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
+            val src = source(type)
+            val catalog = OpdsCatalog { server, _, url ->
+                val row = if (url.encodedPath.endsWith("/Views")) {
+                    Json.parseToJsonElement("""{"Id":"tv","Name":"Shows","Type":"CollectionFolder","CollectionType":"tvshows"}""").jsonObject
+                } else {
+                    assertEquals("/proxy/Users/viewer/Items", url.encodedPath)
+                    assertEquals("tv", url.queryParameter("ParentId"))
+                    assertEquals("DateCreated", url.queryParameter("SortBy"))
+                    assertEquals("Descending", url.queryParameter("SortOrder"))
+                    assertEquals("true", url.queryParameter("Recursive"))
+                    episode
+                }
+                linkedMapOf<String, CatalogItem>().apply { appendFin(server, row) }
+            }
+            val library = catalog.list(src, "", "", false).single()
+            val video = catalog.rootVideos(src, "", library.address).single()
+            assertEquals("ab12", catalog.item(src, "", video.fileName).serverItemId)
+        }
+    }
 }

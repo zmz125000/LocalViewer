@@ -1253,6 +1253,15 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             strip.header(this) { tap, hold -> MediaHeader(videos = video, preview = true, tap = tap, hold = hold) }
             mediaItems(listMode != 0, rows, strip.visibleCount)
         }
+
+        // The selected section already has a full listing below the previews.
+        fun LazyGridScope.otherMediaPreview() {
+            if (listing?.key?.section == LibrarySection.Videos) {
+                if (showPhotos) mediaSection(photoStrip, photos, video = false)
+            } else if (showVideos) {
+                mediaSection(videoStrip, videos, video = true)
+            }
+        }
         val mediaPreview: (LazyGridScope.() -> Unit)? = if (showPhotos || showVideos) {
             {
                 if (showPhotos) mediaSection(photoStrip, photos, video = false)
@@ -1272,7 +1281,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             showPhotos && photoStrip.canCollapse -> photoStrip::collapse
             else -> null
         }
-        val isEmpty = displayedGalleries.isEmpty() &&
+        val isEmpty = displayedGalleries.isEmpty() && !showPhotos && !showVideos &&
             strips.all { it.empty } &&
             !hasGalleries &&
             !hasVideos
@@ -1305,6 +1314,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             recentSection(grid = false)
                             favoritesSection(grid = false)
                             musicSections(grid = false)
+                            otherMediaPreview()
                             if (showSectionHeader) {
                                 item(
                                     key = "gal-hdr",
@@ -1329,6 +1339,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         recentSection(grid = true)
                         favoritesSection(grid = true)
                         musicSections(grid = true)
+                        otherMediaPreview()
                         if (showSectionHeader) {
                             item(
                                 key = "gal-hdr",

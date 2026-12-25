@@ -61,7 +61,7 @@ class PlexCatalogTest {
         val path = "Films/Movie (1997).mkv"
         assertEquals("https://plex.tv/library/parts/4/file.mkv", catalog.readUrl(source, "", path))
         assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
-        assertEquals(listOf(PLEX_CONTINUE_WATCHING, "Films", "Music"), catalog.list(source, "", "", false).map { it.name })
+        assertEquals(listOf("Films", "Music"), catalog.list(source, "", "", false).map { it.name })
         val movie = catalog.list(source, "", "Films", false).single().entry() as BrowseEntryRemote.VideoFile
         assertEquals(PlexKind.Movie, movie.plexKind)
         assertEquals("1997", movie.caption?.details)
@@ -89,11 +89,11 @@ class PlexCatalogTest {
             }
             parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
         }
-        assertEquals(PLEX_CONTINUE_WATCHING, catalog.list(source, "", "", false).first().name)
+        assertEquals("Films", catalog.list(source, "", "", false).single().name)
         assertEquals(listOf("/library/sections"), calls)
-        val entry = catalog.list(source, "", PLEX_CONTINUE_WATCHING, true).single().entry() as BrowseEntryRemote.VideoFile
-        val path = "$PLEX_CONTINUE_WATCHING/${entry.fileName}"
-        assertEquals("Movie.mkv", entry.fileName.serverDisplayPath())
+        val entry = catalog.rootVideos(source, "", null).single()
+        val path = entry.fileName
+        assertEquals("$PLEX_CONTINUE_WATCHING/Movie.mkv", path.serverDisplayPath())
         assertEquals("42", com.hippo.ehviewer.library.ServerLocation.parse(entry.fileName)?.id)
         val metadata = requireNotNull(entry.plexMetadata)
         assertEquals(1730000000000L, metadata.addedAtMs)
@@ -235,5 +235,29 @@ class PlexCatalogTest {
         assertEquals(null, server.localUrl(hint.copy(id = "other")))
         assertEquals(null, parseGdm(reply.replace("32400", "65536"), sender))
         assertEquals(null, parseGdm(reply, java.net.InetAddress.getLoopbackAddress()))
+    }
+
+    @Test
+    fun newlyAddedQueriesEachSectionAndPreservesPlaybackId() = runBlocking {
+        val catalog = OpdsCatalog { _, _, url ->
+            val body = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="2" title="Films" type="movie"/><Directory key="3" title="TV" type="show"/>"""
+                else -> {
+                    assertEquals("addedAt:desc", url.queryParameter("sort"))
+                    val id = url.pathSegments[2]
+                    assertEquals("/library/sections/$id/all", url.encodedPath)
+                    assertEquals(if (id == "3") "4" else null, url.queryParameter("type"))
+                    """<Video title="Same" ratingKey="$id" addedAt="123"><Media container="mkv"><Part key="/$id.mkv"/></Media></Video>"""
+                }
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val libraries = catalog.list(source, "", "", false)
+        assertEquals(2, libraries.size)
+        for (library in libraries) {
+            val video = catalog.rootVideos(source, "", library.address).single()
+            assertEquals(123000L, video.plexMetadata?.addedAtMs)
+            assertEquals("https://plex.tv/${library.location?.id}.mkv", catalog.readUrl(source, "", video.fileName))
+        }
     }
 }

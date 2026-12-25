@@ -141,6 +141,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
     val root = source.finRoot
     require(url.resolve("/") == root.resolve("/") && url.encodedPath.startsWith(root.encodedPath))
     val result = linkedMapOf<String, CatalogItem>()
+    val latest = url.queryParameter("SortBy") == "DateCreated"
     val membership = url.queryParameter("IncludeItemTypes") in listOf("BoxSet", "Series")
     var start = 0
     do {
@@ -153,12 +154,12 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
                 }
             }
             .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
-            .addQueryParameter("Limit", "100").build()
+            .addQueryParameter("Limit", if (latest) LATEST_VIDEO_LIMIT.toString() else "100").build()
         val json = Json.parseToJsonElement(serverRequest(finRequest(root, page, token))).jsonObject
         val items = json["Items"]?.jsonArray ?: JsonArray(listOf(json))
         for (item in items) result.appendFin(source, item.jsonObject, url.queryParameter("ParentId"))
         start += items.size
-        if (items.isEmpty() || start >= json.num("TotalRecordCount") || json["Items"] == null) break
+        if (latest || items.isEmpty() || start >= json.num("TotalRecordCount") || json["Items"] == null) break
         if (start >= 100_000) throw IOException("Media library too large")
     } while (true)
     return result

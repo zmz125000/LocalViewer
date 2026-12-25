@@ -138,6 +138,7 @@ import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.selectCachedFolderListing
 import com.hippo.ehviewer.library.serverDisplayPath
+import com.hippo.ehviewer.library.serverHistoryKey
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.library.toRemoteBrowseSections
@@ -232,12 +233,16 @@ import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isVideoServer
 import com.hippo.ehviewer.webdav.remoteCatalog
+import com.hippo.ehviewer.webdav.videoLibraries
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import moe.tarsin.snackbar
 import moe.tarsin.string
 
@@ -1082,6 +1087,50 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     // Resume after Manage-sources edit or app background: soft refresh current path only.
     // Must not call a free-floating reload that races path changes (see LaunchedEffect above).
     val lifecycleOwner = LocalLifecycleOwner.current
+    val rootFeeds = remember(sourceConnectionKey, folderId, listedDir, visibleEntries, showHiddenFiles) {
+        if (source?.isVideoServer == true && plexRoot && listedDir == "") {
+            listOf(null) + visibleEntries.filterIsInstance<BrowseEntryRemote.Directory>()
+                .filter { it.library in videoLibraries && (showHiddenFiles || !it.isHidden) }
+                .map { it.relativeName }
+        } else {
+            emptyList()
+        }
+    }
+    var rootRows by remember(sourceConnectionKey, rootFeeds) {
+        mutableStateOf(emptyMap<String?, List<BrowseEntryRemote.VideoFile>>())
+    }
+    LaunchedEffect(lifecycleOwner, sourceConnectionKey, rootFeeds, refreshToken) {
+        val src = source ?: return@LaunchedEffect
+        if (rootFeeds.isEmpty()) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!ensureLocalNetworkPermission()) return@repeatOnLifecycle
+            val password = withIOContext { WebDavPasswordStore.get(src.id) }
+            val requests = Semaphore(3)
+            for (library in rootFeeds) {
+                launch {
+                    while (isActive) {
+                        try {
+                            val rows = requests.withPermit { withIOContext { remoteCatalog.rootVideos(src, password, library) } }
+                            if (rootRows[library] != rows) rootRows = rootRows + (library to rows)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            logcat(error)
+                        }
+                        delay(10_000L)
+                    }
+                }
+            }
+        }
+    }
+    val (watchingRows, addedRows) = remember(rootRows, folderId, manualHiddenKeys, showHiddenFiles) {
+        fun visible(rows: List<BrowseEntryRemote.VideoFile>) = rows.withManualHidden(folderId, manualHiddenKeys)
+            .filter { showHiddenFiles || !it.isHidden }
+        val latest = rootRows.filterKeys { it != null }.values.flatten()
+            .sortedByDescending { it.plexMetadata?.addedAtMs ?: 0L }
+            .distinctBy { serverHistoryKey(it.fileName) }
+        visible(rootRows[null].orEmpty()) to visible(latest)
+    }
     LaunchedEffect(lifecycleOwner, sourceConnectionKey) {
         val src = source ?: return@LaunchedEffect
         if (src.isCatalog) return@LaunchedEffect
@@ -3179,8 +3228,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else if (grid) {
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
-                                        folderIcon = if (plexSource && plexRoot && entry.relativeName == PLEX_CONTINUE_WATCHING) Icons.Default.History else entry.library.folderIcon(),
-                                        name = if (plexSource && plexRoot && entry.relativeName == PLEX_CONTINUE_WATCHING) continueWatching else entry.name,
+                                        folderIcon = entry.library.folderIcon(),
+                                        name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = { saveRemoteFolderToPaths(entry.relativeName, pressedFolder = entry) },
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
@@ -3199,8 +3248,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else {
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
-                                        folderIcon = if (plexSource && plexRoot && entry.relativeName == PLEX_CONTINUE_WATCHING) Icons.Default.History else entry.library.folderIcon(),
-                                        name = if (plexSource && plexRoot && entry.relativeName == PLEX_CONTINUE_WATCHING) continueWatching else entry.name,
+                                        folderIcon = entry.library.folderIcon(),
+                                        name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
                                         onLongClick = { saveRemoteFolderToPaths(entry.relativeName, pressedFolder = entry) },
                                         cover = dirCoverFor(entry),
@@ -3332,7 +3381,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         allowRemoteFetch = allowRemoteThumbs,
                                         onClick = { openVideoPrimary(entry.fileName) },
                                         onLongClick = { openVideoSecondary(entry.fileName) },
-                                        fileName = entry.fileName.serverDisplayPath(),
+                                        fileName = if (plexRoot && plexSource) entry.name else entry.fileName.serverDisplayPath(),
                                         sizeBytes = entry.size,
                                         plexMetadata = entry.plexMetadata,
                                         lastModifiedMs = entry.lastModifiedMs,
@@ -3463,6 +3512,22 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             items(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, true, Modifier.thenIf(animateItems) { animateItem() })
                             }
+                        }
+
+                        val serverLimit = browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns)
+                        val watching = if (watchingRows.isEmpty()) null else rememberLibraryStrip("watching-$sourceId", browseRecentExpanded, watchingRows.size, serverLimit)
+                        val newlyAdded = if (addedRows.isEmpty()) null else rememberLibraryStrip("added-$sourceId", browseRecentExpanded, addedRows.size, serverLimit)
+                        fun LazyGridScope.serverSections(grid: Boolean) {
+                            if (!plexRoot || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
+                            fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote>) {
+                                if (strip == null) return
+                                strip.header(this, label)
+                                items(rows.take(strip.visibleCount), key = { "$label-${browseEntryKey(it)}" }) { entry ->
+                                    renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
+                                }
+                            }
+                            section(watching, R.string.plex_continue_watching, watchingRows)
+                            section(newlyAdded, R.string.plex_newly_added, addedRows)
                         }
 
                         fun LazyGridScope.recentSection(grid: Boolean) {
@@ -3709,6 +3774,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 verticalArrangement = gridSpacing,
                             ) {
                                 searchSection(grid = true)
+                                serverSections(grid = true)
                                 recentSection(grid = true)
                                 val followsGrid = contentSections(grid = true)
                                 collectionSections(grid = true)
@@ -3762,6 +3828,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     contentPadding = GalleryGridDefaults.listVerticalContentPadding(),
                                 ) {
                                     searchSection(grid = false)
+                                    serverSections(grid = false)
                                     recentSection(grid = false)
                                     contentSections(grid = false)
                                     collectionSections(grid = false)

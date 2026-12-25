@@ -240,6 +240,9 @@ private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicV
 
 internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
+internal val videoLibraries = setOf(MediaLibrary.Movie, MediaLibrary.TV, MediaLibrary.Video)
+internal const val LATEST_VIDEO_LIMIT = 30
+
 internal class OpdsCatalog(
     private val onAlbum: suspend (WebDavSourceEntity, String, List<CatalogItem>) -> Unit = { _, _, _ -> },
     private val fetch: suspend (WebDavSourceEntity, String, HttpUrl) -> Map<String, CatalogItem>,
@@ -263,6 +266,7 @@ internal class OpdsCatalog(
         dir: String,
         refresh: Boolean = false,
         allEpisodesUrl: HttpUrl? = null,
+        latestUrl: HttpUrl? = null,
     ): Map<String, CatalogItem> {
         require(dir.count { it == '/' } < 100)
         val config = WebDavGateway.sourceConfigKey(source)
@@ -271,7 +275,7 @@ internal class OpdsCatalog(
         if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
         val metadataId = if (source.isVideoServer) metadataId(source, dir) else null
         var album = false
-        val url = allEpisodesUrl ?: if (dir.isEmpty() && source.isNavidrome) {
+        val url = latestUrl ?: allEpisodesUrl ?: if (dir.isEmpty() && source.isNavidrome) {
             source.finRoot.resolve("rest/getArtists.view")!!
         } else if (dir.isEmpty()) {
             val base = if (source.isVideoServer) plexCatalogOrigin else source.opdsBaseUrl.toHttpUrl()
@@ -420,7 +424,6 @@ internal class OpdsCatalog(
             val metadataId = metadataId(source, dir)
             val items = feed(source, password, dir, refresh).values
             return when {
-                dir.isEmpty() -> listOf(item(source, password, PLEX_CONTINUE_WATCHING)) + items
                 dir == PLEX_CONTINUE_WATCHING -> items.map {
                     val key = it.plexPartKey
                     if (key == null) it else it.copy(fileName = "$key/${it.name}")
@@ -434,6 +437,33 @@ internal class OpdsCatalog(
             if (parent.count > 0) return parent.pages().map { CatalogItem(it, parent.url, false) }
         }
         return feed(source, password, dir, refresh).values.toList()
+    }
+
+    suspend fun rootVideos(source: WebDavSourceEntity, password: String, library: String?): List<BrowseEntryRemote.VideoFile> {
+        require(source.isVideoServer)
+        val dir = if (library == null) PLEX_CONTINUE_WATCHING else "$library/@latest"
+        val url = library?.let {
+            val section = item(source, password, it)
+            require(section.library in videoLibraries)
+            if (source.isFin) {
+                source.finItems(requireNotNull(section.serverItemId)).newBuilder()
+                    .setQueryParameter("SortBy", "DateCreated")
+                    .addQueryParameter("SortOrder", "Descending")
+                    .addQueryParameter("Recursive", "true")
+                    .addQueryParameter("IncludeItemTypes", "Movie,Episode,Video,MusicVideo")
+                    .build()
+            } else {
+                section.url.newBuilder()
+                    .addQueryParameter("sort", "addedAt:desc")
+                    .apply { if (section.library == MediaLibrary.TV) addQueryParameter("type", "4") }
+                    .build()
+            }
+        }
+        return feed(source, password, dir, refresh = true, latestUrl = url).values.mapNotNull { item ->
+            if (item.location == null) return@mapNotNull null
+            val video = item.entry() as? BrowseEntryRemote.VideoFile ?: return@mapNotNull null
+            video.copy(fileName = "$dir/${video.fileName}")
+        }
     }
 
     suspend fun seriesCollections(source: WebDavSourceEntity, password: String, dir: String): List<SeriesCollection> {
