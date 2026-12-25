@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.serverDisplayPath
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -13,6 +14,47 @@ import org.junit.Test
 class PlexCatalogTest {
     private val server = "http://localhost:32400"
     private val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("server-id"), displayName = "Test", addedAt = 0)
+
+    @Test
+    fun missingMetadataDoesNotHidePlayableContinueRows() = runBlocking {
+        val xml = """<MediaContainer><Video ratingKey="7"/>
+            <Video ratingKey="42" title="Film"><Media><Part key="/film.mkv"/></Media></Video></MediaContainer>"""
+        val items = plexContinuePage(plexContinueWatchingUrl, xml.encodeToByteArray()) { throw IOException("404") }
+        assertEquals(42L, items.values.single().plexRatingKey)
+    }
+
+    @Test
+    fun continueWatchingResolvesSparseHubInPlaybackOrder() = runBlocking {
+        val hub = """<MediaContainer>
+            <Hub hubIdentifier="home.ondeck"><Video ratingKey="99"/></Hub>
+            <Hub key="/hubs/home/continueWatching" title="繼續觀看">
+                <Video key="/library/metadata/42" viewOffset="5678"/>
+                <Video ratingKey="7"/>
+            </Hub></MediaContainer>"""
+        val catalog = OpdsCatalog { _, _, url ->
+            plexContinuePage(url, hub.encodeToByteArray()) { details ->
+                assertEquals("/library/metadata/42,7", details.encodedPath)
+                """<MediaContainer>
+                    <Video ratingKey="7" title="Second"><Media><Part key="/second.mkv"/></Media></Video>
+                    <Video ratingKey="42" title="First"><Media/><Media><Part key="/first.mkv"/></Media></Video>
+                </MediaContainer>""".encodeToByteArray()
+            }
+        }
+        val rows = catalog.rootVideos(source, "", null)
+        assertEquals(listOf("First.mkv", "Second.mkv"), rows.map { it.name })
+        assertEquals(5678L, rows.first().plexMetadata?.viewOffsetMs)
+        assertEquals("https://plex.tv/first.mkv", catalog.readUrl(source, "", rows.first().fileName))
+    }
+
+    @Test
+    fun continueWatchingAcceptsInlineAndUnnamedHubWithoutExtraRequests() = runBlocking {
+        val video = """<Video ratingKey="42" title="Film"><Media><Part key="/film.mkv"/></Media></Video>"""
+        for (body in listOf(video, "<Hub>$video</Hub>", """<Hub hubIdentifier="home.continueWatching">$video</Hub>""")) {
+            val xml = "<MediaContainer>$body</MediaContainer>".encodeToByteArray()
+            val items = plexContinuePage(plexContinueWatchingUrl, xml) { error("Unexpected metadata request") }
+            assertEquals(42L, items.values.single().plexRatingKey)
+        }
+    }
 
     @Test
     fun externalSubtitlesResolveFromPlaybackMetadataForTheSelectedPart() = runBlocking {

@@ -8,6 +8,7 @@ import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.mediaFilePath
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import okhttp3.HttpUrl
@@ -33,7 +34,7 @@ internal fun String.linkedPlexId(): String? {
 }
 
 internal const val PLEX_CONTINUE_WATCHING = "Continue Watching"
-internal val plexContinueWatchingUrl = plexCatalogOrigin.newBuilder().addPathSegments("hubs/continueWatching").build()
+internal val plexContinueWatchingUrl = plexCatalogOrigin.newBuilder().addPathSegments("hubs/continueWatching").addQueryParameter("count", LATEST_VIDEO_LIMIT.toString()).build()
 
 private fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
     val resolution = media?.getAttribute("videoResolution").orEmpty()
@@ -60,14 +61,75 @@ internal fun parsePlex(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
     appendPlexPage(base, bytes, 0)
 }
 
+private fun Element.continueVideos(): Sequence<Element> {
+    val hubs = children("Hub").toList()
+    val hub = hubs.firstOrNull { it.getAttribute("hubIdentifier") == "home.continue" }
+        ?: hubs.firstOrNull {
+            it.getAttribute("hubIdentifier").startsWith("home.continue", ignoreCase = true) ||
+                it.getAttribute("context") == "hub.home.continue" ||
+                it.getAttribute("key").substringBefore('?').endsWith("/continueWatching", ignoreCase = true)
+        }
+        ?: hubs.singleOrNull()?.takeIf { it.getAttribute("hubIdentifier").isBlank() }
+    return (hub ?: this).children("Video")
+}
+
+private fun Element.videoId(): Long? {
+    val key = getAttribute("ratingKey").ifBlank {
+        getAttribute("key").substringBefore('?').removePrefix("/library/metadata/").substringBefore('/')
+    }
+    return key.toLongOrNull()?.takeIf { it > 0 }
+}
+
+private fun Element.playableMedia() = children("Media").firstOrNull { media ->
+    media.children("Part").any { it.getAttribute("key").isNotBlank() }
+}
+
+// Some hubs contain only metadata references. Resolve those in one request and
+// keep the hub's playback order and offsets, even if metadata arrives out of order.
+internal suspend fun plexContinuePage(
+    base: HttpUrl,
+    bytes: ByteArray,
+    metadata: suspend (HttpUrl) -> ByteArray,
+): Map<String, CatalogItem> {
+    val root = catalogXml(bytes.decodeToString())
+    require(root.localName == "MediaContainer")
+    val missing = root.continueVideos().filter { it.playableMedia() == null }
+        .mapNotNull { it.videoId() }.distinct().take(LATEST_VIDEO_LIMIT).toList()
+    val details = if (missing.isEmpty()) {
+        emptyMap()
+    } else {
+        val url = plexCatalogOrigin.newBuilder().addPathSegments("library/metadata/${missing.joinToString(",")}").build()
+        try {
+            val container = catalogXml(metadata(url).decodeToString())
+            require(container.localName == "MediaContainer")
+            container.children("Video").associateBy { it.videoId() }
+        } catch (error: IOException) {
+            // A removed item can fail the batch. Keep playable inline rows, or
+            // propagate the failure so the last successful feed stays cached.
+            if (root.continueVideos().none { it.playableMedia() != null }) throw error
+            emptyMap()
+        }
+    }
+    return linkedMapOf<String, CatalogItem>().apply {
+        appendPlexXml(base, root, 0, plexContinueWatchingUrl.encodedPath, details)
+    }
+}
+
 // Keep one namespace across pages so equal titles do not replace earlier movies.
 internal fun MutableMap<String, CatalogItem>.appendPlexPage(
     base: HttpUrl,
     bytes: ByteArray,
     start: Int,
     catalogPath: String? = null,
+): Int? = appendPlexXml(base, catalogXml(bytes.decodeToString()), start, catalogPath)
+
+private fun MutableMap<String, CatalogItem>.appendPlexXml(
+    base: HttpUrl,
+    root: Element,
+    start: Int,
+    catalogPath: String?,
+    details: Map<Long?, Element> = emptyMap(),
 ): Int? {
-    val root = catalogXml(bytes.decodeToString())
     require(root.localName == "MediaContainer")
     val items = this
     fun releaseDate(value: String): Long = if (value.isBlank()) {
@@ -182,15 +244,12 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
         )
     }
-    val continuing = base.encodedPath.endsWith(plexContinueWatchingUrl.encodedPath)
-    val videos = if (continuing) {
-        val hub = root.children("Hub").firstOrNull { it.getAttribute("hubIdentifier") == "home.continue" }
-        (hub ?: root).children("Video")
-    } else {
-        root.children("Video")
-    }
-    for (video in videos) {
-        val media = video.children("Media").firstOrNull() ?: continue
+    val continuing = (catalogPath ?: base.encodedPath).trimEnd('/').endsWith(plexContinueWatchingUrl.encodedPath)
+    val videos = if (continuing) root.continueVideos() else root.children("Video")
+    for (row in videos) {
+        val id = if (continuing) row.videoId() else row.getAttribute("ratingKey").toLongOrNull()?.takeIf { it > 0 }
+        val video = id?.let { details[it] } ?: row
+        val media = video.playableMedia() ?: continue
         val title = video.getAttribute("title")
         val series = video.getAttribute("grandparentTitle")
         val episode = video.getAttribute("type") == "episode"
@@ -242,9 +301,11 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
                 size = part.getAttribute("size").toLongOrNull() ?: 0L,
                 modified = releaseDate(video.getAttribute("originallyAvailableAt")),
                 plexKey = video.getAttribute("parentRatingKey"),
-                plexMetadata = video.plexMetadata(media, part),
-                plexRatingKey = video.getAttribute("ratingKey").toLongOrNull()?.takeIf { it > 0 },
-                location = ServerLocation.create("p", video.getAttribute("ratingKey"), index),
+                plexMetadata = video.plexMetadata(media, part).let { info ->
+                    row.getAttribute("viewOffset").toLongOrNull()?.takeIf { row !== video }?.let { info.copy(viewOffsetMs = it) } ?: info
+                },
+                plexRatingKey = id,
+                location = ServerLocation.create("p", id?.toString(), index),
                 plexPartIndex = index,
                 plexSubtitles = subtitles.takeIf { streams.isNotEmpty() },
                 poster = resolve(video.getAttribute("thumb")),
