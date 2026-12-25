@@ -150,6 +150,7 @@ import com.hippo.ehviewer.library.UsbVolumes
 import com.hippo.ehviewer.library.hideDuplicateGalleriesPreferMediaStore
 import com.hippo.ehviewer.library.resolveFavoriteBrowseSources
 import com.hippo.ehviewer.library.safFolderLabel
+import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.library.toBaseGalleryInfo
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.destinations.BrowseScreenDestination
@@ -1822,11 +1823,11 @@ private fun windowSourceName(
 
 private fun windowRowTitle(window: ExplorerWindows.Window, source: String): String {
     if (window.relativePath.isBlank()) return source.ifBlank { window.title }
-    return window.title.ifBlank { window.relativePath.substringAfterLast('/') }
+    return window.title.ifBlank { window.relativePath.substringAfterLast('/') }.serverDisplayPath()
 }
 
 private fun windowSubtitle(source: String, relativePath: String): String {
     if (relativePath.isBlank()) return source
-    if (source.isBlank()) return relativePath
-    return source + ExplorerWindows.SUBTITLE_SEP + relativePath
+    if (source.isBlank()) return relativePath.serverDisplayPath()
+    return source + ExplorerWindows.SUBTITLE_SEP + relativePath.serverDisplayPath()
 }

@@ -5,6 +5,7 @@ import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
+import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.music.MusicHistory
 import com.hippo.ehviewer.ui.music.serverAlbumTracks
@@ -102,7 +103,7 @@ class MusicCatalogTest {
             catalog.invalidate(src)
             val history = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(src.id, path), "Record", "album:Record")
             val restored = MusicHistory.reopenServerAlbum(history, src, "", "Music/Record", catalog).single()
-            assertEquals(BrowseCover.WebDav(src.id, path), restored.source)
+            assertEquals(path, (restored.source as BrowseCover.WebDav).remoteRelativeFile.serverDisplayPath())
             assertEquals("Band", restored.indexedTags?.artist)
             assertEquals("https://test.example/base/Audio/3/stream?Static=true&MediaSourceId=source", catalog.readUrl(src, "", path))
             assertEquals("https://test.example/base/Items/2/Images/Primary?maxWidth=600", catalog.readUrl(src, "", "$path/$POSTER"))

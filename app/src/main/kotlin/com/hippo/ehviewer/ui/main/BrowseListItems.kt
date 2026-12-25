@@ -827,6 +827,7 @@ fun BrowseDirectoryRow(
     /** Inline star after the name — same as Browse source list. */
     showFavoriteStar: Boolean = false,
     plexMetadata: PlexMetadata? = null,
+    folderIcon: ImageVector = Icons.Default.Folder,
 ) {
     val name = name.safFolderLabel()
     val leadMod = GalleryGridDefaults.listLeadModifier(isGallery = false)
@@ -866,7 +867,7 @@ fun BrowseDirectoryRow(
                     decodeSizePx = CoverThumb.listDecodePx(),
                     retryKey = thumbRetryKey,
                     allowRemoteFetch = allowRemoteFetch,
-                    placeholderIcon = Icons.Default.Folder,
+                    placeholderIcon = folderIcon,
                 )
             } else {
                 Box(
@@ -874,7 +875,7 @@ fun BrowseDirectoryRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Default.Folder,
+                        folderIcon,
                         contentDescription = null,
                         modifier = Modifier.size(BrowseListLeadingIconSize),
                         tint = MaterialTheme.colorScheme.primary,
@@ -1220,6 +1221,7 @@ fun BrowseDirectoryGridItem(
     thumbRetryKey: Any? = null,
     allowRemoteFetch: Boolean = true,
     overflow: BrowseOverflowActions? = null,
+    folderIcon: ImageVector = Icons.Default.Folder,
 ) {
     val name = name.safFolderLabel()
     val namePadH = GalleryGridDefaults.namePaddingH()
@@ -1231,6 +1233,7 @@ fun BrowseDirectoryGridItem(
     val tap = folderSelectTap(overflow)
     val useCardStyle by Settings.gridCards.collectAsState()
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = false)
+    val captionLines = LocalBrowseCoverAspectRatio.current?.let(::fixedCaptionLines) ?: 2
     ElevatedCard(
         onClick = tap?.toggle ?: onClick,
         onLongClick = tap?.toggle ?: (onLongClick ?: onClick),
@@ -1264,7 +1267,7 @@ fun BrowseDirectoryGridItem(
                             decodeSizePx = GalleryGridDefaults.gridDecodePx(),
                             retryKey = thumbRetryKey,
                             allowRemoteFetch = allowRemoteFetch,
-                            placeholderIcon = Icons.Default.Folder,
+                            placeholderIcon = folderIcon,
                         )
                     }
                 }
@@ -1291,7 +1294,7 @@ fun BrowseDirectoryGridItem(
                         text = name,
                         color = captionColor,
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 2,
+                        maxLines = captionLines,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Start,
                         modifier = Modifier.weight(1f),
@@ -1315,7 +1318,7 @@ fun BrowseDirectoryGridItem(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Default.Folder,
+                            folderIcon,
                             contentDescription = null,
                             modifier = Modifier.size(BrowseGridPlaceholderIconSize),
                             tint = MaterialTheme.colorScheme.primary,
@@ -1331,7 +1334,7 @@ fun BrowseDirectoryGridItem(
                         Text(
                             text = name,
                             style = MaterialTheme.typography.labelMedium,
-                            maxLines = 2,
+                            maxLines = captionLines,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Start,
                             modifier = Modifier.weight(1f),
@@ -2769,7 +2772,8 @@ private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspe
     }
     val style = MaterialTheme.typography.labelMedium
     if (details == null) {
-        Text(name, modifier, style = style, maxLines = gridCaptionMaxLines(name, isGallery, aspectRatio), overflow = TextOverflow.Ellipsis, textAlign = align)
+        val lines = if (LocalBrowseCoverAspectRatio.current != null && aspectRatio < 1f) 3 else gridCaptionMaxLines(name, isGallery, aspectRatio)
+        Text(name, modifier, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
         return
     }
     MusicGridCaption(name, details, align, modifier)

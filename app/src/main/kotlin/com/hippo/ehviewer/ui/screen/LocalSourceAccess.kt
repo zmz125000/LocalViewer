@@ -53,6 +53,7 @@ import com.ehviewer.core.database.model.LIBRARY_ROOT_ROLE_LIBRARY
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.library.MediaPermissions
 import com.hippo.ehviewer.library.MediaStoreWatch
+import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 import com.hippo.ehviewer.webdav.MediaServer
 import com.hippo.ehviewer.webdav.OPDS_MARKER
 
@@ -157,7 +158,9 @@ fun LocalSourceAccessDialog(
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            Switch(checked = browseOnly, onCheckedChange = { browseOnly = it })
+                            DarkSwitchTheme {
+                                Switch(checked = browseOnly, onCheckedChange = { browseOnly = it })
+                            }
                         }
                     }
                 }

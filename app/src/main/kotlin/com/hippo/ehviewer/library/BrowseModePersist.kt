@@ -26,7 +26,7 @@ data class BrowseFolderId(
         get() = when (kind) {
             Kind.Local -> BrowseFavorites.localFolderKey(sourceId, relativePath)
             Kind.Smb -> BrowseFavorites.smbFolderKey(sourceId, relativePath)
-            Kind.WebDav -> BrowseFavorites.webDavFolderKey(sourceId, relativePath)
+            Kind.WebDav -> BrowseFavorites.webDavFolderKey(sourceId, serverHistoryKey(relativePath))
         }
 
     companion object {

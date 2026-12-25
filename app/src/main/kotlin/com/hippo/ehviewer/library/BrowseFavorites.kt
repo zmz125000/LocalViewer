@@ -38,7 +38,14 @@ object BrowseFavorites {
     fun isGalleryFavorite(galleryId: Long): Boolean = galleryKey(galleryId) in Settings.favoriteBrowseSources.value
     fun isLocalFolderFavorite(rootId: Long, relativePath: String): Boolean = localFolderKey(rootId, relativePath) in Settings.favoriteBrowseSources.value
     fun isSmbFolderFavorite(sourceId: Long, relativePath: String): Boolean = smbFolderKey(sourceId, relativePath) in Settings.favoriteBrowseSources.value
-    fun isWebDavFolderFavorite(sourceId: Long, relativePath: String): Boolean = webDavFolderKey(sourceId, relativePath) in Settings.favoriteBrowseSources.value
+    internal fun savedWebDavKey(sourceId: Long, relativePath: String, keys: Set<String>): String? {
+        val key = webDavFolderKey(sourceId, relativePath)
+        if (key in keys) return key
+        val identity = ServerLocation.parse(relativePath)?.identity ?: return null
+        return keys.firstOrNull { it.startsWith("wf:$sourceId:") && ServerLocation.parse(it.removePrefix("wf:$sourceId:"))?.identity == identity }
+    }
+
+    fun isWebDavFolderFavorite(sourceId: Long, relativePath: String): Boolean = savedWebDavKey(sourceId, relativePath, Settings.favoriteBrowseSources.value) != null
 
     fun addLocal(rootId: Long) = add(localKey(rootId))
     fun addSmb(sourceId: Long) = add(smbKey(sourceId))
@@ -50,7 +57,7 @@ object BrowseFavorites {
     fun toggleGallery(galleryId: Long): Boolean = toggle(galleryKey(galleryId))
     fun toggleLocalFolder(rootId: Long, relativePath: String, thumbKey: String? = null): Boolean = toggle(localFolderKey(rootId, relativePath), thumbKey)
     fun toggleSmbFolder(sourceId: Long, relativePath: String, thumbKey: String? = null): Boolean = toggle(smbFolderKey(sourceId, relativePath), thumbKey)
-    fun toggleWebDavFolder(sourceId: Long, relativePath: String, thumbKey: String? = null): Boolean = toggle(webDavFolderKey(sourceId, relativePath), thumbKey)
+    fun toggleWebDavFolder(sourceId: Long, relativePath: String, thumbKey: String? = null): Boolean = toggle(savedWebDavKey(sourceId, relativePath, Settings.favoriteBrowseSources.value) ?: webDavFolderKey(sourceId, relativePath), thumbKey)
 
     /** Cover key stored when the folder was favourited (may be stale / uncached). */
     fun thumbKeyFor(favKey: String): String? {
@@ -179,7 +186,7 @@ sealed class FavoriteBrowseSource {
     ) : FavoriteBrowseSource() {
         override val key: String get() = BrowseFavorites.webDavFolderKey(source.id, relativePath)
         override val displayName: String
-            get() = BrowseFavorites.folderDisplayName(relativePath, source.displayName)
+            get() = BrowseFavorites.folderDisplayName(relativePath.serverDisplayPath(), source.displayName)
     }
 
     /**

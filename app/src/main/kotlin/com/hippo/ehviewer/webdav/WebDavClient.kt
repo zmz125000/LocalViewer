@@ -1059,7 +1059,7 @@ object WebDavClient {
         do {
             val (resolved, bytes) = catalogPage(source, password, url, start)
             start = items.appendPlexPage(resolved, bytes, start, catalogPath = url.encodedPath) ?: break
-        } while (start < 1_000_000)
+        } while (url.queryParameter("sort") != "addedAt:desc" && start < 1_000_000)
         return items
     }
 
@@ -1068,7 +1068,7 @@ object WebDavClient {
         readCredentials(source, password)
         if (source.isPlex) {
             header("X-Plex-Container-Start", start.toString())
-            header("X-Plex-Container-Size", "250")
+            header("X-Plex-Container-Size", if (url.queryParameter("sort") == "addedAt:desc") LATEST_VIDEO_LIMIT.toString() else "250")
         }
         header(HttpHeaders.Accept, if (source.isPlex) "application/xml" else "application/atom+xml, application/opds+json, application/xml, application/json")
     }.execute { response ->

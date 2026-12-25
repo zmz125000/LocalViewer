@@ -34,6 +34,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     openAlbum: (MusicAlbum) -> Unit,
     albumPicks: (List<F>) -> List<FolderPick>,
     directories: List<T>,
+    serverAlbums: List<T> = emptyList(),
     galleries: List<T>,
     videos: List<T>,
     discs: List<com.hippo.ehviewer.ui.player.VideoDisc>,
@@ -52,7 +53,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
         val compact = followsGrid
         item(key = key, span = { GridItemSpan(maxLineSpan) }) {
             val audio = id == BrowseFolderSection.Music || id == BrowseFolderSection.Playlists
-            val buttons = audio && Settings.browseQuickButtons.collectAsState().value
+            val buttons = audio && (id != BrowseFolderSection.Music || music.musicFiles.isNotEmpty()) && Settings.browseQuickButtons.collectAsState().value
             Box {
                 BrowseSectionHeader(
                     stringResource(title),
@@ -96,7 +97,8 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     if (music.awaitingInitialSort) return followsGrid
     if (mode != BrowseContentMode.Music) section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
     if (mode == BrowseContentMode.Auto) videosSection()
-    if (music.musicFiles.isNotEmpty() && header(BrowseFolderSection.Music, "music-header", com.hippo.ehviewer.R.string.music_title)) {
+    if ((serverAlbums.isNotEmpty() || music.musicFiles.isNotEmpty()) && header(BrowseFolderSection.Music, "music-header", com.hippo.ehviewer.R.string.music_title)) {
+        items(serverAlbums, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
         musicAlbums(music, grid, openAlbum, albumPicks, animateItems, key, render)
     }
     section(BrowseFolderSection.Playlists, "hdr-playlists", com.hippo.ehviewer.R.string.music_playlists, music.playlists)

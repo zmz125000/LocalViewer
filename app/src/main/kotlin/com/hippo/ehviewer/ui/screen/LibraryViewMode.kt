@@ -591,22 +591,21 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
                 { libraryShowFavorites = it },
                 { libraryFavoritesExpanded = it },
             )
-            if (showMusic) {
-                LibraryPreviewOption(
-                    stringResource(com.hippo.ehviewer.R.string.library_startup_photo),
-                    photoPreview,
-                    photoExpanded,
-                    { photoPreview = it },
-                    { photoExpanded = it },
-                )
-                LibraryPreviewOption(
-                    stringResource(R.string.browse_video),
-                    videoPreview,
-                    videoExpanded,
-                    { videoPreview = it },
-                    { videoExpanded = it },
-                )
-            } else {
+            LibraryPreviewOption(
+                stringResource(com.hippo.ehviewer.R.string.library_startup_photo),
+                photoPreview,
+                photoExpanded,
+                { photoPreview = it },
+                { photoExpanded = it },
+            )
+            LibraryPreviewOption(
+                stringResource(R.string.browse_video),
+                videoPreview,
+                videoExpanded,
+                { videoPreview = it },
+                { videoExpanded = it },
+            )
+            if (!showMusic) {
                 LibraryPreviewOption(
                     stringResource(com.hippo.ehviewer.R.string.music_title),
                     musicPreview,

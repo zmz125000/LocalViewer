@@ -332,6 +332,7 @@
     <string name="plex_add">Add Plex</string>
     <string name="jellyfin_add">Add Jellyfin</string>
     <string name="emby_add">Add Emby</string>
+    <string name="music_server_sync">Report music playback to Plex, Jellyfin and Emby</string>
     <string name="media_sync">Sync viewing history and playback progress with Plex, Jellyfin and Emby</string>
     <string name="opds_edit">Edit OPDS</string>
     <string name="plex_edit">Edit Plex</string>
@@ -1657,6 +1658,7 @@
     <string name="plex_seasons">Seasons</string>
     <string name="plex_episodes">Episodes</string>
     <string name="plex_collections">Collections</string>
+    <string name="plex_newly_added">Newly Added</string>
     <string name="plex_continue_watching">Continue Watching</string>
     <string name="plex_added_date">Added %s</string>
     <string name="plex_movie_cover">Movie cover</string>

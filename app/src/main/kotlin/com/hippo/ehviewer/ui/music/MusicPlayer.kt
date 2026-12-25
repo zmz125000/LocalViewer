@@ -38,10 +38,13 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.ui.PlaybackFocus
 import com.hippo.ehviewer.ui.player.NetworkPlaybackRetry
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
+import com.hippo.ehviewer.webdav.MediaSync
+import com.hippo.ehviewer.webdav.musicSyncEnabled
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -699,10 +702,26 @@ internal class MusicPlayer(
         }
     }
 
-    private fun saveProgress(completed: Boolean = false) {
+    private var serverSync: MediaSync? = null
+
+    private fun saveProgress(completed: Boolean = false, stopping: Boolean = false) {
         val album = currentAlbum ?: return
         val player = engine ?: return
-        val key = queue[index].progressKey
+        val track = queue[index]
+        val key = track.progressKey
+        val file = track.source as? com.hippo.ehviewer.ui.main.BrowseCover.WebDav
+        if (file != null && ServerLocation.parse(file.remoteRelativeFile) != null && musicSyncEnabled) {
+            val sync = serverSync ?: MediaSync().also { serverSync = it }
+            val ended = completed || player.playbackState == Player.STATE_ENDED
+            val state = when {
+                stopping || ended -> "stopped"
+                player.isPlaying -> "playing"
+                else -> "paused"
+            }
+            val duration = track.indexedTags?.durationMs?.takeIf { it > 0 } ?: player.duration.coerceAtLeast(0)
+            val source = com.hippo.ehviewer.ui.player.InternalVideoSource.WebDav(file.sourceId, file.remoteRelativeFile)
+            sync.update(source, if (ended) duration else player.currentPosition, duration, state, album.gid)
+        }
         val position = if (completed || player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
@@ -1321,7 +1340,7 @@ internal class MusicPlayer(
         usbStartup = null
         continuation?.cancel()
         continuation = null
-        saveProgress()
+        saveProgress(stopping = true)
         progressJob?.cancel()
         progressJob = null
         currentAlbum = null
@@ -1385,6 +1404,8 @@ internal class MusicPlayer(
     fun close(dismiss: Boolean = true) {
         if (dismiss) saveSession(show = false, cleared = false)
         stopQueue()
+        serverSync?.close()
+        serverSync = null
         expanded = false
         height = 0.dp
         visible = false

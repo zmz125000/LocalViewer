@@ -365,6 +365,8 @@ data class PlexMetadata(
 // Server paths are searchable metadata only. Never use them to construct playback URLs.
 internal fun String.mediaFilePath(): String = takeUnless { "://" in it }.orEmpty()
 
+enum class MediaLibrary { Movie, TV, Music, Video, Photo }
+
 enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
 
 sealed interface BrowseEntryRemote : BrowseVisibility {
@@ -433,6 +435,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val plexKind: PlexKind? = null,
         override val caption: CatalogCaption? = null,
         val plexMetadata: PlexMetadata? = null,
+        val library: MediaLibrary? = null,
     ) : BrowseEntryRemote
 
     data class FolderGallery(

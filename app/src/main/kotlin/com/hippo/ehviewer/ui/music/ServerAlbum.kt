@@ -14,6 +14,7 @@ import com.hippo.ehviewer.library.IndexedMusic
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.webdav.CatalogItem
 import com.hippo.ehviewer.webdav.WebDavGateway
@@ -40,7 +41,7 @@ internal fun serverAlbumTracks(sourceId: Long, dir: String, cover: BrowseCover?,
     val key = MusicFolderKey("webdav", sourceId, dir)
     return items.mapNotNull { item ->
         val tags = item.caption?.musicTags() ?: return@mapNotNull null
-        val path = WebDavGateway.joinRelative(dir, item.fileName)
+        val path = WebDavGateway.joinRelative(dir, item.address)
         MusicTrack(
             item.name,
             BrowseCover.WebDav(sourceId, path),
@@ -58,7 +59,7 @@ internal fun serverAlbumTracks(sourceId: Long, dir: String, cover: BrowseCover?,
 
 internal suspend fun cacheServerAlbum(source: WebDavSourceEntity, dir: String, items: List<CatalogItem>) {
     val rows = serverAlbumTracks(source.id, dir, null, items).associate {
-        it.name to IndexedMusic(it.size, it.modified, requireNotNull(it.indexedTags))
+        (it.source as BrowseCover.WebDav).remoteRelativeFile.substringAfterLast('/') to IndexedMusic(it.size, it.modified, requireNotNull(it.indexedTags))
     }
     NetworkFolderIndexCache.serverAlbum(MusicFolderKey("webdav", source.id, dir), WebDavGateway.sourceConfigKey(source), rows)
 }
@@ -76,7 +77,7 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
                 val key = MusicFolderKey("webdav", source.id, dir)
                 NetworkFolderIndexCache.serverAlbum(key, WebDavGateway.sourceConfigKey(source)).orEmpty().map { (name, row) ->
                     val path = WebDavGateway.joinRelative(dir, name)
-                    MusicTrack(name, BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags)
+                    MusicTrack(name.serverLabel(), BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags)
                 }
             }
             tracks = albumLoads.withPermit {

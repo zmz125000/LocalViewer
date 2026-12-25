@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
+import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.MediaServer
 import com.hippo.ehviewer.webdav.OPDS_MARKER
@@ -247,7 +248,9 @@ private fun UrlSourceEditDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
-                Switch(checked = anonymous, onCheckedChange = { anonymous = it })
+                DarkSwitchTheme {
+                    Switch(checked = anonymous, onCheckedChange = { anonymous = it })
+                }
             }
             if (!anonymous) {
                 OutlinedTextField(

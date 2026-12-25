@@ -307,6 +307,7 @@
     <string name="plex_add">添加 Plex</string>
     <string name="jellyfin_add">添加 Jellyfin</string>
     <string name="emby_add">添加 Emby</string>
+    <string name="music_server_sync">向 Plex、Jellyfin 和 Emby 报告音乐播放进度</string>
     <string name="media_sync">与 Plex、Jellyfin 和 Emby 同步观看历史和播放进度</string>
     <string name="opds_edit">编辑 OPDS</string>
     <string name="plex_edit">编辑 Plex</string>
@@ -1621,6 +1622,7 @@
     <string name="plex_seasons">季</string>
     <string name="plex_episodes">剧集</string>
     <string name="plex_collections">合集</string>
+    <string name="plex_newly_added">最近添加</string>
     <string name="plex_continue_watching">继续观看</string>
     <string name="plex_added_date">添加于 %s</string>
     <string name="plex_movie_cover">电影封面</string>

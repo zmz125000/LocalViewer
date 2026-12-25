@@ -58,6 +58,7 @@ import com.hippo.ehviewer.library.browseUseGrid
 import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.ui.main.SquareGridMode
 import com.hippo.ehviewer.ui.showBriefToast
+import com.hippo.ehviewer.webdav.ServerMusicView
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
@@ -301,6 +302,8 @@ internal fun BrowseViewModeMenu(
     hideContentModes: Boolean = false,
     plexKinds: Set<PlexKind>? = null,
     plexRoot: Boolean = false,
+    musicView: ServerMusicView? = null,
+    onMusicView: (ServerMusicView) -> Unit = {},
     plexFilter: PlexKind? = null,
     onPlexFilter: (PlexKind?) -> Unit = {},
     /**
@@ -415,7 +418,19 @@ internal fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
-            if (!hideContentModes && plexKinds != null) {
+            if (!hideContentModes && musicView != null) {
+                for (view in ServerMusicView.entries) {
+                    ContentModeItem(
+                        label = stringResource(view.label),
+                        mark = if (musicView == view) ModeMark.Tick else ModeMark.None,
+                        onClick = {
+                            if (view != musicView) onMusicView(view)
+                            dismissMenu()
+                        },
+                    )
+                }
+                HorizontalDivider()
+            } else if (!hideContentModes && plexKinds != null) {
                 @Composable
                 fun PlexItem(kind: PlexKind?, label: Int) {
                     val episodeView = kind == PlexKind.Episode && plexKinds.any { it == PlexKind.Show || it == PlexKind.Season }
@@ -507,7 +522,7 @@ internal fun BrowseViewModeMenu(
             LayoutItem(0, R.string.browse_layout_list)
             LayoutItem(1, R.string.browse_layout_grid)
             if (plexKinds != null) {
-                if (!plexRoot) {
+                if (!plexRoot && musicView == null) {
                     var movieCover by Settings.plexMovieCover.asMutableState()
                     ContentModeItem(
                         label = stringResource(R.string.plex_movie_cover),
@@ -788,3 +803,10 @@ private fun MenuMarkSlot(mark: ModeMark) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
     }
 }
+
+internal val ServerMusicView.label: Int
+    get() = when (this) {
+        ServerMusicView.Artists -> com.hippo.ehviewer.R.string.music_artists
+        ServerMusicView.Albums -> com.hippo.ehviewer.R.string.music_view_albums
+        ServerMusicView.Tracks -> com.hippo.ehviewer.R.string.music_view_tracks
+    }
