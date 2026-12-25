@@ -1546,6 +1546,9 @@
     <string name="plex_shows">TV series</string>
     <string name="plex_seasons">Seasons</string>
     <string name="plex_episodes">Episodes</string>
+    <string name="plex_categories">Categories</string>
+    <string name="plex_release_newest">Release date (newest first)</string>
+    <string name="plex_release_oldest">Release date (oldest first)</string>
     <string name="plex_collections">Collections</string>
     <string name="plex_newly_added">Newly Added</string>
     <string name="plex_sort_added">Date added</string>

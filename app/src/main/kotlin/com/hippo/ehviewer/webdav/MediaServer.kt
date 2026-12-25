@@ -151,7 +151,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
                 if (membership) {
                     addQueryParameter("EnableImages", "false")
                 } else {
-                    addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path")
+                    addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path,Genres")
                 }
             }
             .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
@@ -331,6 +331,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         size = media?.num("Size") ?: 0L,
         plexMetadata = PlexMetadata(
             serverPath = media?.str("Path").orEmpty().mediaFilePath().ifBlank { item.str("Path").mediaFilePath() },
+            genres = (item["Genres"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }.filter(String::isNotBlank).distinct(),
             releaseDate = item.str("PremiereDate").substringBefore('T').ifBlank { item.str("ProductionYear") },
             addedAtMs = date("DateCreated"),
             durationMs = item.num("RunTimeTicks") / 10000,

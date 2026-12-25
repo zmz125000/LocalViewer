@@ -377,6 +377,7 @@ data class PlexMetadata(
     val audioCodec: String = "",
     val serverPath: String = "",
     val releaseDate: String = "",
+    val genres: List<String> = emptyList(),
 ) {
     val serverFileName: String get() = serverPath.substringAfterLast('/').substringAfterLast('\\')
 }

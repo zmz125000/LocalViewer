@@ -1474,6 +1474,9 @@
     <string name="plex_shows">電視影集</string>
     <string name="plex_seasons">季</string>
     <string name="plex_episodes">集</string>
+    <string name="plex_categories">類別</string>
+    <string name="plex_release_newest">發行日期（最新優先）</string>
+    <string name="plex_release_oldest">發行日期（最早優先）</string>
     <string name="plex_collections">合集</string>
     <string name="plex_newly_added">最近新增</string>
     <string name="plex_sort_added">新增日期</string>

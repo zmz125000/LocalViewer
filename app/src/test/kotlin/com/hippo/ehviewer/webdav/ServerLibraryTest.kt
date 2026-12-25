@@ -3,6 +3,7 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.MediaLibrary
+import com.hippo.ehviewer.library.ServerLocation
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -69,6 +70,68 @@ class ServerLibraryTest {
             }
         }
     }
+
+    @Test
+    fun libraryEpisodesUseServerIdsAndOpenAfterCatalogCacheClears() = runBlocking {
+        for (service in listOf(MediaServer.Plex, MediaServer.Jellyfin, MediaServer.Emby)) {
+            val src = source(service)
+            val catalog = OpdsCatalog { _, _, url ->
+                if (src.isPlex) {
+                    val xml = when (url.encodedPath) {
+                        "/library/sections" -> """<Directory key="1" title="Shows" type="show"/>"""
+                        "/library/sections/1/all" -> {
+                            assertEquals("4", url.queryParameter("type"))
+                            plexEpisode
+                        }
+                        "/library/metadata/4" -> plexEpisode
+                        else -> error("Unexpected path ${url.encodedPath}")
+                    }
+                    parsePlex(url, "<MediaContainer>$xml</MediaContainer>".encodeToByteArray())
+                } else {
+                    val json = when (url.encodedPath) {
+                        "/base/Users/user/Views" -> """{"Id":"1","Name":"Shows","Type":"UserView","CollectionType":"tvshows"}"""
+                        "/base/Users/user/Items" -> {
+                            assertEquals("1", url.queryParameter("ParentId"))
+                            assertEquals("Episode", url.queryParameter("IncludeItemTypes"))
+                            assertEquals("true", url.queryParameter("Recursive"))
+                            finEpisode
+                        }
+                        "/base/Users/user/Items/4" -> finEpisode
+                        else -> error("Unexpected path ${url.encodedPath}")
+                    }
+                    linkedMapOf<String, CatalogItem>().apply {
+                        appendFin(src, Json.parseToJsonElement(json).jsonObject)
+                    }
+                }
+            }
+            val library = catalog.list(src, "", "", false).single().address
+            val episode = catalog.libraryEpisodes(src, "", library, refresh = false).single()
+            assertEquals(listOf("2", "3", "4"), episode.fileName.split('/').map { ServerLocation.parse(it)?.id })
+            assertEquals("2024-05-02", episode.plexMetadata?.releaseDate)
+            assertEquals(listOf("Drama"), episode.plexMetadata?.genres)
+            catalog.invalidate(src)
+            val url = catalog.readUrl(src, "", "$library/${episode.fileName}")
+            if (src.isPlex) {
+                assertEquals("/library/parts/8/file.mp4", url.toHttpUrl().encodedPath)
+            } else {
+                assertEquals("/base/Videos/4/stream", url.toHttpUrl().encodedPath)
+            }
+        }
+    }
+
+    private val plexEpisode = """
+        <Video ratingKey="4" parentRatingKey="3" grandparentRatingKey="2" title="Pilot" type="episode"
+            parentTitle="Season 1" grandparentTitle="Show" parentIndex="1" index="1" originallyAvailableAt="2024-05-02">
+            <Genre tag="Drama"/>
+            <Media container="mp4"><Part id="8" key="/library/parts/8/file.mp4"/></Media>
+        </Video>
+    """.trimIndent()
+
+    private val finEpisode = """
+        {"Id":"4","Name":"Pilot","Type":"Episode","SeriesId":"2","SeasonId":"3","SeriesName":"Show",
+        "SeasonName":"Season 1","ParentIndexNumber":1,"IndexNumber":1,"PremiereDate":"2024-05-02T00:00:00Z",
+        "Container":"mp4","Genres":["Drama"]}
+    """.trimIndent()
 
     @Test
     fun photosUseImageEntriesAndServerPaths() {

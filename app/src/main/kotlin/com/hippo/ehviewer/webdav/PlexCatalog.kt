@@ -42,6 +42,7 @@ private fun Element.plexMetadata(media: Element? = null, part: Element? = null):
     return PlexMetadata(
         lastViewedAtMs = getAttribute("lastViewedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
         serverPath = part?.getAttribute("file").orEmpty().mediaFilePath(),
+        genres = children("Genre").map { it.getAttribute("tag") }.filter(String::isNotBlank).distinct().toList(),
         releaseDate = getAttribute("originallyAvailableAt").ifBlank { getAttribute("year") },
         addedAtMs = getAttribute("addedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
         durationMs = part?.getAttribute("duration")?.toLongOrNull()

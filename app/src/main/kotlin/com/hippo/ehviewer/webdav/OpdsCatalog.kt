@@ -575,6 +575,29 @@ internal class OpdsCatalog(
         }
     }
 
+    suspend fun libraryEpisodes(source: WebDavSourceEntity, password: String, dir: String, refresh: Boolean): List<BrowseEntryRemote.VideoFile> {
+        val library = item(source, password, dir)
+        require(library.library == MediaLibrary.TV)
+        val url = if (source.isFin) {
+            source.finItems(requireNotNull(library.serverItemId), episodes = true)
+        } else {
+            library.url.newBuilder().setQueryParameter("type", "4").build()
+        }
+        return feed(source, password, dir, refresh = refresh, allEpisodesUrl = url).values.mapNotNull { item ->
+            if (item.plexKind != PlexKind.Episode) return@mapNotNull null
+            val entry = item.entry() as? BrowseEntryRemote.VideoFile ?: return@mapNotNull null
+            val service = item.location?.service ?: return@mapNotNull null
+            val relations = entry.caption?.relations
+            fun folder(id: String?, title: String?): String? = ServerLocation.create(service, id)?.segment(
+                title.orEmpty().replace('/', ' ').replace('\\', ' ').filterNot(Char::isISOControl).trim(),
+            )
+            val show = folder(relations?.showId, relations?.showName)
+            val season = folder(relations?.seasonId, relations?.seasonName)
+            val path = listOfNotNull(show, season.takeIf { show != null }, entry.fileName).joinToString("/")
+            entry.copy(fileName = path)
+        }
+    }
+
     /** The series feed and its episode feed share the server's season IDs. */
     suspend fun seriesEpisodes(source: WebDavSourceEntity, password: String, dir: String): List<BrowseEntryRemote.VideoFile>? {
         if (!source.isVideoServer || dir.isEmpty()) return null

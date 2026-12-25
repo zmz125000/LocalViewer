@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -43,7 +44,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -56,7 +56,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -259,6 +261,7 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -397,6 +400,16 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
     val musicView = if (libraryType == MediaLibrary.Music) ServerMusicView.forPath(segments) else null
+    val videoLibrary = libraryType?.takeIf { segments.size == 1 && it in setOf(MediaLibrary.TV, MediaLibrary.Movie) }
+    val mainVideoFilter = if (videoLibrary == MediaLibrary.TV) ServerVideoFilter.Series else ServerVideoFilter.Movies
+    var videoFilter by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf(mainVideoFilter) }
+    val activeVideoFilter = videoFilter.takeUnless { it == ServerVideoFilter.Movies || it == ServerVideoFilter.Series } ?: mainVideoFilter
+    var librarySort by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf(ServerLibrarySort.NameAscending) }
+    var expandedGenre by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf<String?>(null) }
+    var episodeSort by rememberSaveable(sourceId, segments.firstOrNull()) { mutableStateOf(ServerLibrarySort.ReleaseDescending) }
+    val musicTransition = remember(sourceId, segments.firstOrNull()) { MutableTransitionState(true) }
+    var pendingMusicView by remember(sourceId, segments.firstOrNull()) { mutableStateOf<ServerMusicView?>(null) }
+    var musicForward by remember { mutableStateOf(true) }
     val movieCover by Settings.plexMovieCover.collectAsState()
     val musicListing = remember(entries, plexSource) {
         plexSource && entries.any { it.caption?.music != null || it is BrowseEntryRemote.Directory && it.caption != null }
@@ -421,6 +434,32 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     BindMusicScroll(showScrollFab)
 
     val relativeDir = relativeDirForMode
+    val recentAlbumDir = segments.firstOrNull()?.takeIf { musicView != null }?.let {
+        ServerMusicView.Albums.path(it).joinToString("/")
+    }
+    var recentAlbums by remember(sourceConnectionKey, recentAlbumDir) {
+        mutableStateOf(recentAlbumDir?.let { BrowseSession.getWebDavListing(sourceId, it) }.orEmpty())
+    }
+    LaunchedEffect(sourceConnectionKey, recentAlbumDir, musicView, listedDir, entries) {
+        val src = source ?: return@LaunchedEffect
+        val dir = recentAlbumDir ?: return@LaunchedEffect
+        if (listedDir == dir) {
+            recentAlbums = entries
+        } else if (musicView != ServerMusicView.Albums && recentAlbums.isEmpty()) {
+            recentAlbums = withIOContext {
+                NetworkFolderIndexCache.loadWebDav(sourceId, WebDavGateway.sourceConfigKey(src), dir).orEmpty()
+            }
+            if (recentAlbums.isEmpty()) {
+                try {
+                    recentAlbums = WebDavGateway.listDirectory(src, WebDavPasswordStore.get(sourceId), dir)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    logcat(error)
+                }
+            }
+        }
+    }
     val folderSelect = remember { FolderSelectState() }
     DisposableEffect(folderSelect) {
         FolderSelectHost.attach(folderSelect)
@@ -553,14 +592,39 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             emptyList()
         }
     }
+    var libraryEpisodes by remember(folderId) { mutableStateOf<List<BrowseEntryRemote.VideoFile>?>(null) }
+    var libraryEpisodesRefresh by remember(folderId) { mutableStateOf<Int?>(null) }
+    var libraryEpisodeError by remember(folderId) { mutableStateOf<String?>(null) }
+    val showLibraryEpisodes = videoLibrary == MediaLibrary.TV && activeVideoFilter == ServerVideoFilter.Episodes
+    LaunchedEffect(sourceConnectionKey, folderId, showLibraryEpisodes, refreshToken) {
+        val src = source ?: return@LaunchedEffect
+        if (!showLibraryEpisodes || libraryEpisodesRefresh == refreshToken) return@LaunchedEffect
+        libraryEpisodeError = null
+        try {
+            libraryEpisodes = withIOContext {
+                remoteCatalog.libraryEpisodes(src, WebDavPasswordStore.get(sourceId), relativeDir, refresh = refreshToken != 0)
+            }
+            libraryEpisodesRefresh = refreshToken
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logcat(error)
+            libraryEpisodeError = error.message ?: error.toString()
+        }
+    }
     val showingPlexEpisodes = plexEpisodesView && plexSeries && plexEpisodes != null
     val activePlexFilter = when {
+        videoLibrary != null -> null
         plexEpisodesView && !plexSeries && plexKinds?.contains(PlexKind.Show) == true -> PlexKind.Show
         plexEpisodesView -> null
         else -> plexFilter?.takeIf { plexKinds?.contains(it) == true }
     }
-    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys, activePlexFilter, showingPlexEpisodes, plexEpisodes) {
-        val rows = if (showingPlexEpisodes) plexEpisodes.orEmpty() else displayEntries
+    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys, activePlexFilter, showingPlexEpisodes, plexEpisodes, showLibraryEpisodes, libraryEpisodes) {
+        val rows = when {
+            showLibraryEpisodes -> libraryEpisodes.orEmpty()
+            showingPlexEpisodes -> plexEpisodes.orEmpty()
+            else -> displayEntries
+        }
         rows.withManualHidden(folderId, manualHiddenKeys).let {
             if (activePlexFilter == null) it else it.filter { entry -> entry.plexKind == activePlexFilter }
         }
@@ -1303,7 +1367,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
-    fun selectMusicView(view: ServerMusicView) {
+    fun switchMusicView(view: ServerMusicView) {
         if (view == musicView) return
         val library = segments.firstOrNull() ?: return
         val target = view.path(library)
@@ -1315,7 +1379,32 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         switchSeries(target)
     }
 
+    fun selectMusicView(view: ServerMusicView) {
+        val current = musicView ?: return
+        if (view == current) return
+        musicForward = view.ordinal > current.ordinal
+        pendingMusicView = view
+        musicTransition.targetState = false
+    }
+
+    LaunchedEffect(pendingMusicView, musicView) {
+        if (musicView == null) {
+            pendingMusicView = null
+            musicTransition.targetState = true
+            return@LaunchedEffect
+        }
+        val target = pendingMusicView ?: return@LaunchedEffect
+        snapshotFlow { musicTransition.isIdle && !musicTransition.currentState }.first { it }
+        switchMusicView(target)
+        pendingMusicView = null
+        musicTransition.targetState = true
+    }
+
     fun goUp() {
+        if (videoLibrary != null && activeVideoFilter == ServerVideoFilter.Categories && expandedGenre != null) {
+            expandedGenre = null
+            return
+        }
         // Exit photo-grid: parent listing, leave browser (alwaysExitToDir off from
         // History/Library), or clear virtual layer only.
         if (photoGrid) {
@@ -1950,6 +2039,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 
+    val libraryVideoQueue = remember(filteredEntries, showLibraryEpisodes, episodeSort) {
+        if (showLibraryEpisodes) {
+            episodeSort.order(filteredEntries.filterIsInstance<BrowseEntryRemote.VideoFile>())
+        } else {
+            emptyList()
+        }
+    }
+
     /** In-app Media3 player. */
     fun playVideo(fileName: String) {
         search.recordOpenedResult()
@@ -1968,7 +2065,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     remoteRelativeFile = remote,
                     displayName = actualName,
                     mimeType = mimeTypeForFileName(actualName),
-                    playlistRemoteFiles = (if (showingPlexEpisodes) visibleEntries.filter { showHiddenFiles || !it.isHidden } else entries)
+                    playlistRemoteFiles = (
+                        when {
+                            showLibraryEpisodes -> libraryVideoQueue
+                            showingPlexEpisodes -> visibleEntries.filter { showHiddenFiles || !it.isHidden }
+                            else -> entries
+                        }
+                        )
                         .filterIsInstance<BrowseEntryRemote.VideoFile>()
                         .map { WebDavGateway.joinRelative(relativeDir, it.fileName) },
                 )
@@ -2924,7 +3027,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
                             hideContentModes = virtual.hideContentModes,
-                            plexKinds = plexKinds,
+                            plexKinds = plexKinds.takeIf { videoLibrary == null },
                             plexRoot = plexRoot,
                             serverSort = source?.isVideoServer == true,
                             serverRecents = plexSource,
@@ -2995,7 +3098,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             LocalBrowseCoverAspectRatio provides plexCoverRatio,
         ) {
             var scanningMusic by remember(folderId) { mutableStateOf(false) }
-            PullToRefreshBox(
+            ServerBrowserRefreshBox(
+                musicTransition = musicTransition.takeIf { musicView != null },
+                forward = musicForward,
                 isRefreshing = refreshing || loading || scanningMusic || scanningDiscs || (plexEpisodesView && loadingPlexEpisodes),
                 onRefresh = {
                     refreshing = true
@@ -3008,19 +3113,19 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     .then(scrollToTop.fadeModifier()),
             ) {
                 when {
-                    !scannedDiscs.ready || (plexEpisodesView && loadingPlexEpisodes && plexEpisodes == null) ||
-                        (loading && (entries.isEmpty() || listedDir != relativeDir)) -> {
+                    (musicView == null && (!scannedDiscs.ready || loading && (entries.isEmpty() || listedDir != relativeDir))) ||
+                        (plexEpisodesView && loadingPlexEpisodes && plexEpisodes == null) -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularWavyProgressIndicator()
                         }
                     }
-                    musicView == null && error != null && displayEntries.isEmpty() -> {
+                    musicView == null && videoLibrary == null && error != null && displayEntries.isEmpty() -> {
                         BrowseEmptyHint(string(R.string.webdav_listing_error, error!!))
                     }
-                    musicView == null && displayEntries.isEmpty() && searchHits.isEmpty() && !searching -> {
+                    musicView == null && videoLibrary == null && displayEntries.isEmpty() && searchHits.isEmpty() && !searching -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
-                    musicView == null && discs.isEmpty() && comics.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
+                    musicView == null && videoLibrary == null && discs.isEmpty() && comics.isEmpty() && filteredEntries.isEmpty() && searchHits.isEmpty() && !searching &&
                         search.submittedKeyword.isEmpty() -> {
                         BrowseEmptyHint(stringResource(R.string.folder_empty))
                     }
@@ -3029,8 +3134,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val allowRemoteThumbs = listingSessionCurrent
                         val favoritesOnTop by Settings.browseFavoritesOnTop.collectAsState()
                         val virtualGalleryOnTop by Settings.browseVirtualGalleryOnTop.collectAsState()
-                        val browseSortMode = folderOrder.mode
-                        val browseSortAscending = folderOrder.ascending
+                        val sectionSort = when {
+                            showLibraryEpisodes -> episodeSort
+                            videoLibrary != null -> librarySort
+                            else -> null
+                        }
+                        val browseSortMode = sectionSort?.mode ?: folderOrder.mode
+                        val browseSortAscending = sectionSort?.ascending ?: folderOrder.ascending
                         val autoMode = effectiveContentMode == BrowseContentMode.Auto
                         val sections = remember(filteredEntries, effectiveContentMode, discNames, comics, visibleEntries) {
                             val rows = if (discNames.isEmpty()) filteredEntries else filteredEntries.filterNot { it.inDisc(discNames) }
@@ -3065,17 +3175,21 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             isVirtual = { it.virtual },
                             pinToFront = { it is BrowseEntryRemote.FolderGallery && it.relativeName.isEmpty() },
                         )
-                        val baseVideos = sections.videos
-                            .filterIsInstance<BrowseEntryRemote.VideoFile>()
-                            .sortedForBrowseFolderUi(
-                                browseSortMode,
-                                browseSortAscending,
-                                nameOf = { it.name },
-                                dateOf = { it.lastModifiedMs },
-                                sizeOf = { it.size },
-                                virtualOnTop = virtualGalleryOnTop,
-                                isVirtual = { it.virtual },
-                            )
+                        val baseVideos = if (showLibraryEpisodes) {
+                            libraryVideoQueue
+                        } else {
+                            sections.videos
+                                .filterIsInstance<BrowseEntryRemote.VideoFile>()
+                                .sortedForBrowseFolderUi(
+                                    browseSortMode,
+                                    browseSortAscending,
+                                    nameOf = { it.name },
+                                    dateOf = { it.lastModifiedMs },
+                                    sizeOf = { it.size },
+                                    virtualOnTop = virtualGalleryOnTop,
+                                    isVirtual = { it.virtual },
+                                )
+                        }
                         val baseDocuments = sections.documents.sortedForBrowseFolderUi(
                             browseSortMode,
                             browseSortAscending,
@@ -3112,6 +3226,19 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 includeMusic = (musicView != null || lastOpened == LastOpenedMode.Top) &&
                                     baseFiles.any { com.hippo.ehviewer.ui.music.isMusic(it.name) },
                             )
+                        }
+                        val sharedRecentDir = recentAlbumDir ?: dirKey
+                        val sharedRecentCandidates = when {
+                            recentAlbumDir != null -> remember(recentAlbums, sharedRecentDir, manualHiddenKeys, showHiddenFiles) {
+                                recentAlbums.withManualHidden(BrowseFolderId.webDav(sourceId, sharedRecentDir), manualHiddenKeys)
+                                    .filter { showHiddenFiles || !it.isHidden }
+                            }
+                            videoLibrary != null -> remember(displayEntries, folderId, manualHiddenKeys, showHiddenFiles, videoLibrary) {
+                                val kind = if (videoLibrary == MediaLibrary.TV) PlexKind.Show else PlexKind.Movie
+                                displayEntries.withManualHidden(folderId, manualHiddenKeys)
+                                    .filter { it.plexKind == kind && (showHiddenFiles || !it.isHidden) }
+                            }
+                            else -> null
                         }
                         val recency = remember(
                             lastOpened,
@@ -3155,7 +3282,21 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 recentSectionSize = if (serverRoot) baseDirs.size else tvSectionSize,
                             )
                         }
-                        val recentEntries = recency.recent
+                        val recentEntries = if (sharedRecentCandidates == null) {
+                            recency.recent
+                        } else {
+                            remember(lastOpened, sharedRecentCandidates, historyTimeByGid, sharedRecentDir) {
+                                browseRecency(
+                                    lastOpened,
+                                    sharedRecentCandidates,
+                                    historyTimeByGid.orEmpty(),
+                                    gidsOf = { remoteBrowseHistoryGids(it, sourceId, sharedRecentDir, smb = false) },
+                                    nameOf = { it.name },
+                                    minRecentEntries = SERVER_RECENT_MIN_SIZE,
+                                    recentSectionSize = sharedRecentCandidates.size.takeIf { videoLibrary == MediaLibrary.TV },
+                                ).recent
+                            }
+                        }
                         val dirs = if (serverRoot) {
                             baseDirs.sortedBy { entry ->
                                 when (entry.library) {
@@ -3172,7 +3313,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             baseDirs.map { sorted.getValue(it.folderSection).next() }
                         }
                         val galleries = recency.order(baseGalleries)
-                        val videos = recency.order(baseVideos, baseVideos.size + discs.size)
+                        val videos = if (showLibraryEpisodes) baseVideos else recency.order(baseVideos, baseVideos.size + discs.size)
                         val documents = recency.order(baseDocuments)
                         val folderSections = dirs.groupBy { it.folderSection }
                         val music = rememberMusicFolder(
@@ -3718,7 +3859,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
                         val serverLimit = browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns)
                         val serverRecent = if (plexSource && browseRecentOpen) {
-                            rememberLibraryStrip("dav-recent-$sourceId-$dirKey", browseRecentExpanded, recentEntries.size, serverLimit)
+                            rememberLibraryStrip("dav-recent-$sourceId-$sharedRecentDir", browseRecentExpanded, recentEntries.size, serverLimit)
                         } else {
                             null
                         }
@@ -3745,6 +3886,45 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 serverMusicQueue(server, library, albums, byAlbum)
                             }
                         }
+                        fun LazyGridScope.videoFilters(grid: Boolean) {
+                            if (videoLibrary == null || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
+                            val choices = if (videoLibrary == MediaLibrary.TV) {
+                                listOf(ServerVideoFilter.Series, ServerVideoFilter.Episodes, ServerVideoFilter.Categories)
+                            } else {
+                                listOf(ServerVideoFilter.Movies, ServerVideoFilter.Categories)
+                            }
+                            item(key = "library-video-filters", span = { GridItemSpan(maxLineSpan) }) {
+                                BrowseFilterButtons(
+                                    choices = choices,
+                                    active = activeVideoFilter,
+                                    label = ServerVideoFilter::label,
+                                    select = { videoFilter = it },
+                                    modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
+                                ) {
+                                    ServerLibraryActions(
+                                        sort = if (showLibraryEpisodes) episodeSort else librarySort,
+                                        onSort = { if (showLibraryEpisodes) episodeSort = it else librarySort = it },
+                                        onRefresh = {
+                                            refreshing = true
+                                            requestForceReload()
+                                        },
+                                    )
+                                }
+                            }
+                            if (showLibraryEpisodes && libraryEpisodes == null && libraryEpisodeError == null) {
+                                item(key = "library-episodes-loading", span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                        CircularWavyProgressIndicator()
+                                    }
+                                }
+                            } else if (filteredEntries.isEmpty()) {
+                                item(key = "library-video-empty", span = { GridItemSpan(maxLineSpan) }) {
+                                    val failure = if (showLibraryEpisodes) libraryEpisodeError else error
+                                    BrowseEmptyHint(failure?.let { string(R.string.webdav_listing_error, it) } ?: stringResource(R.string.folder_empty))
+                                }
+                            }
+                        }
+
                         fun LazyGridScope.musicFilters(grid: Boolean) {
                             val view = musicView ?: return
                             if (folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
@@ -3763,7 +3943,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             }
                             if (filteredEntries.isEmpty()) {
                                 item(key = "music-empty", span = { GridItemSpan(maxLineSpan) }) {
-                                    BrowseEmptyHint(error?.let { string(R.string.webdav_listing_error, it) } ?: stringResource(R.string.folder_empty))
+                                    if (loading) {
+                                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                            CircularWavyProgressIndicator()
+                                        }
+                                    } else {
+                                        BrowseEmptyHint(error?.let { string(R.string.webdav_listing_error, it) } ?: stringResource(R.string.folder_empty))
+                                    }
                                 }
                             }
                         }
@@ -3844,13 +4030,25 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             when (entry) {
                                 is BrowseEntryRemote.VideoFile -> ServerVideoPreview(entry, grid, modifier)
                                 is BrowseEntryRemote.Directory -> {
-                                    val path = dirRelative(entry.relativeName)
+                                    val fromAlbumTab = recentAlbumDir != null && recentAlbumDir != relativeDir
+                                    val path = WebDavGateway.joinRelative(sharedRecentDir, entry.relativeName)
+                                    val openAlbumFolder = {
+                                        val target = path.split('/')
+                                        collectionTrail = collectionTrail + (segments to target)
+                                        recordServerFolder(path, entry.name)
+                                        switchSeries(target)
+                                    }
+                                    val albumCover = if (fromAlbumTab) {
+                                        entry.coverFileName?.let { BrowseCover.WebDav(sourceId, WebDavGateway.joinRelative(path, it)) }
+                                    } else {
+                                        dirCoverFor(entry)
+                                    }
                                     val musicAlbumEntry = entry.caption?.musicAlbum == true
                                     val musicEntry = musicAlbumEntry || entry.caption?.musicArtist == true
                                     val albumTracks = if (musicAlbumEntry &&
                                         (autoMode || effectiveContentMode == BrowseContentMode.Music) && allowRemoteThumbs
                                     ) {
-                                        rememberServerAlbum(source, path, dirCoverFor(entry), albumRevision)
+                                        rememberServerAlbum(source, path, albumCover, albumRevision)
                                     } else {
                                         emptyList()
                                     }
@@ -3864,7 +4062,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     }
                                     val season = entry.plexKind == PlexKind.Season
                                     val cover = if (musicAlbumEntry || season || entry.relativeName in comics || browseFolderThumbs) {
-                                        dirCoverFor(entry)
+                                        albumCover
                                     } else {
                                         null
                                     }
@@ -3873,14 +4071,23 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         entry.plexKind == PlexKind.Show || season -> Icons.Default.Tv
                                         else -> entry.library.folderIcon()
                                     }
-                                    val baseActions = dirOverflow(
-                                        entry.relativeName,
-                                        entry.coverFileName,
-                                        entry.virtual,
-                                        entry.size,
-                                        entry.lastModifiedMs,
-                                        entry.caption?.relations,
-                                    )
+                                    val baseActions = if (fromAlbumTab) {
+                                        BrowseOverflowActions(
+                                            kind = BrowseOverflowKind.Common,
+                                            onOpenFolder = openAlbumFolder,
+                                            onUnsupported = ::notSupportedAction,
+                                        )
+                                            .forServerItem(path, entry.caption?.relations)
+                                    } else {
+                                        dirOverflow(
+                                            entry.relativeName,
+                                            entry.coverFileName,
+                                            entry.virtual,
+                                            entry.size,
+                                            entry.lastModifiedMs,
+                                            entry.caption?.relations,
+                                        )
+                                    }
                                     val (open, actions) = when {
                                         albumTracks.isNotEmpty() -> {
                                             val playAlbum: (MusicOpenMode) -> Unit = { mode ->
@@ -3894,7 +4101,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             }
                                             ({ playAlbum(musicPlayer.openMode) }) to baseActions.copy(
                                                 onPlay = { playAlbum(MusicOpenMode.PlayAlbum) },
-                                                onOpenFolder = { openDirectory(entry, false) },
+                                                onOpenFolder = if (fromAlbumTab) openAlbumFolder else ({ openDirectory(entry, false) }),
                                                 playlistSource = PlaylistSource { albumTracks },
                                                 onPreviewTracks = { musicAlbum = MusicAlbum(entry.name, albumTracks) },
                                                 onFavorite = { musicPlayer.addFavorite { albumTracks } },
@@ -3910,6 +4117,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                                 onOpenFolder = browse,
                                             )
                                         }
+                                        fromAlbumTab -> openAlbumFolder to baseActions
                                         else -> ({ openDirectory(entry, false) }) to baseActions
                                     }
                                     ServerPreviewCard(info, cover, icon, actions, open, grid, modifier)
@@ -4018,6 +4226,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
                         fun LazyGridScope.recentSection(grid: Boolean) {
                             if (!browseRecentOpen || recentEntries.isEmpty()) return
+                            if (recentAlbumDir != null && recentAlbumDir != relativeDir && folderSelect.selecting) return
                             if (serverRecent != null) {
                                 serverRecent.header(this, R.string.browse_recent)
                                 items(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
@@ -4128,40 +4337,73 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                             }
                         }
-                        fun LazyGridScope.contentSections(grid: Boolean): Boolean = browseFolderSections(
-                            grid = grid,
-                            music = music,
-                            mode = effectiveContentMode,
-                            openAlbum = { musicAlbum = it },
-                            discs = discs,
-                            videoTimes = if (videos.size + discs.size > RECENT_TOP_MIN_SIZE) recency.times else emptyMap(),
-                            discHistory = if (lastOpened == LastOpenedMode.Top && videos.size + discs.size > RECENT_TOP_MIN_SIZE) historyTimeByGid.orEmpty() else emptyMap(),
-                            discCover = { name ->
-                                if (browseFolderThumbs) discDirs[name]?.let { dir -> DiscCover(dirCoverFor(dir), allowRemoteThumbs, refreshToken) } else null
-                            },
-                            discOverflow = { item ->
-                                if (item.name.endsWith(".iso", true)) {
-                                    fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                        fun LazyGridScope.contentSections(grid: Boolean): Boolean {
+                            if (videoLibrary != null && !folderSelect.selecting && search.keyword.isBlank() && searchHits.isEmpty()) {
+                                val rows = if (videoLibrary == MediaLibrary.TV && !showLibraryEpisodes) {
+                                    folderSections[BrowseFolderSection.Series].orEmpty()
                                 } else {
-                                    dirOverflow(item.name, lastModifiedMs = item.lookup?.modified ?: 0L)
+                                    videos
                                 }
-                            },
-                            openDisc = { openedDisc = DiscBrowser(it) },
-                            albumPicks = ::picksFor,
-                            directories = folderSections[BrowseFolderSection.Directories].orEmpty(),
-                            serverFolders = folderSections,
-                            playAlbums = if (musicSource == null) null else { shuffle -> playServerMusic(ServerMusicView.Albums, shuffle) },
-                            serverTracks = plexSource && musicFiles.any { it.caption?.music != null },
-                            headerlessSection = musicView?.folderSection,
-                            galleries = galleries,
-                            videos = videos,
-                            documents = documents,
-                            collapsed = collapsedSections,
-                            toggle = toggleSection,
-                            animateItems = animateItems,
-                            key = ::browseEntryKey,
-                            render = renderBrowseRow,
-                        )
+                                if (activeVideoFilter == ServerVideoFilter.Categories) {
+                                    val categories = rows.flatMap { entry -> entry.serverGenres.map { it to entry } }
+                                        .groupBy({ it.first }, { it.second }).toSortedMap(compareBy<String> { it.lowercase() }.thenBy { it })
+                                    if (categories.isEmpty() && rows.isNotEmpty()) {
+                                        item(key = "library-categories-empty", span = { GridItemSpan(maxLineSpan) }) {
+                                            BrowseEmptyHint(stringResource(R.string.folder_empty))
+                                        }
+                                    }
+                                    categories.forEach { (genre, entries) ->
+                                        item(key = "category-$genre", span = { GridItemSpan(maxLineSpan) }) {
+                                            BrowseSectionHeader(genre, onClick = { expandedGenre = genre.takeUnless { it == expandedGenre } })
+                                        }
+                                        if (expandedGenre == genre) {
+                                            items(entries, key = { "genre-$genre-${browseEntryKey(it)}" }) { entry ->
+                                                renderBrowseRow(entry, grid, false, Modifier)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    items(rows, key = ::browseEntryKey) { entry ->
+                                        renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
+                                    }
+                                }
+                                return grid && rows.isNotEmpty()
+                            }
+                            return browseFolderSections(
+                                grid = grid,
+                                music = music,
+                                mode = effectiveContentMode,
+                                openAlbum = { musicAlbum = it },
+                                discs = discs,
+                                videoTimes = if (videos.size + discs.size > RECENT_TOP_MIN_SIZE) recency.times else emptyMap(),
+                                discHistory = if (lastOpened == LastOpenedMode.Top && videos.size + discs.size > RECENT_TOP_MIN_SIZE) historyTimeByGid.orEmpty() else emptyMap(),
+                                discCover = { name ->
+                                    if (browseFolderThumbs) discDirs[name]?.let { dir -> DiscCover(dirCoverFor(dir), allowRemoteThumbs, refreshToken) } else null
+                                },
+                                discOverflow = { item ->
+                                    if (item.name.endsWith(".iso", true)) {
+                                        fileOverflow(item.name, item.lookup?.size ?: 0L, item.lookup?.modified ?: 0L)
+                                    } else {
+                                        dirOverflow(item.name, lastModifiedMs = item.lookup?.modified ?: 0L)
+                                    }
+                                },
+                                openDisc = { openedDisc = DiscBrowser(it) },
+                                albumPicks = ::picksFor,
+                                directories = folderSections[BrowseFolderSection.Directories].orEmpty(),
+                                serverFolders = folderSections,
+                                playAlbums = if (musicSource == null) null else { shuffle -> playServerMusic(ServerMusicView.Albums, shuffle) },
+                                serverTracks = plexSource && musicFiles.any { it.caption?.music != null },
+                                headerlessSection = musicView?.folderSection,
+                                galleries = galleries,
+                                videos = videos,
+                                documents = documents,
+                                collapsed = collapsedSections,
+                                toggle = toggleSection,
+                                animateItems = animateItems,
+                                key = ::browseEntryKey,
+                                render = renderBrowseRow,
+                            )
+                        }
                         if ((lastOpened != LastOpenedMode.Off && historyTimeByGid == null && !photoGrid) || (!serverRootReady && !photoGrid)) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularWavyProgressIndicator()
@@ -4283,6 +4525,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 serverSections(grid = true)
                                 recentSection(grid = true)
                                 musicFilters(grid = true)
+                                videoFilters(grid = true)
                                 val followsGrid = contentSections(grid = true)
                                 collectionSections(grid = true)
                                 if (visibleFiles.isNotEmpty()) {
@@ -4338,6 +4581,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     serverSections(grid = false)
                                     recentSection(grid = false)
                                     musicFilters(grid = false)
+                                    videoFilters(grid = false)
                                     contentSections(grid = false)
                                     collectionSections(grid = false)
                                     if (visibleFiles.isNotEmpty()) {
