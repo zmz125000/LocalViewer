@@ -1,11 +1,15 @@
 package com.hippo.ehviewer.backup
 
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.ehviewer.core.data.model.asEntity
 import com.ehviewer.core.model.BaseGalleryInfo
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.SMB_FILE_TOKEN
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.stableGalleryId
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -43,6 +47,39 @@ class BackupArchiveTest {
         val expected = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(2, "Artist/track.flac"), "Live", key)
         assertTrue(HistorySourceMap(emptyMap(), emptyMap(), mapOf(1L to 2L)).remap(row))
         assertEquals(expected.gid, row.gid)
+    }
+
+    @Test
+    fun restoresSavedPathsAndSortsAgainstNewCatalogIds() {
+        val paths = stringPreferencesKey("saved_explorer_paths")
+        val sorts = stringSetPreferencesKey("server_library_sorts")
+        val covers = stringSetPreferencesKey("favorite_browse_thumbs")
+        val library = ServerLocation("pl", "19").segment("Shows")
+        val poster = HistoryThumbKey.plexPoster(4, library)
+        val values = preferencesOf(
+            paths to "webdav:4:$library\nwebdav:7:unrestored\nsmb:4:Music",
+            sorts to setOf("4/pl:19:0/titles=NameAscending", "7/nl:all:0/folder=1"),
+            covers to setOf("wf:4:$library\u0001$poster"),
+        )
+
+        val restored = HistorySourceMap(emptyMap(), mapOf(4L to 21L), mapOf(4L to 12L)).remapSettings(values)
+
+        assertEquals("webdav:12:$library\nsmb:21:Music", restored[paths])
+        assertEquals(setOf("12/pl:19:0/titles=NameAscending"), restored[sorts])
+        assertEquals(setOf("wf:12:$library\u0001${HistoryThumbKey.plexPoster(12, library)}"), restored[covers])
+    }
+
+    @Test
+    fun restoresNavidromeAlbumHistoryByServerAlbumId() {
+        val path = ServerLocation("n", "track", album = "album").segment("Song.flac")
+        val original = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(1, path), "Album", "album:Album").asEntity()
+        original.thumbKey = HistoryThumbKey.plexPoster(1, path)
+
+        assertTrue(HistorySourceMap(emptyMap(), emptyMap(), mapOf(1L to 12L)).remap(original))
+
+        assertEquals(stableGalleryId(12, "server-album:n:album"), original.gid)
+        assertEquals(LocalHistoryTarget.WebDavFile(12, path), LocalHistory.parse(original))
+        assertEquals(HistoryThumbKey.plexPoster(12, path), original.thumbKey)
     }
 
     @Test
