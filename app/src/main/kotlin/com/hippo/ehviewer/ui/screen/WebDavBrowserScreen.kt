@@ -1120,14 +1120,31 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     var rootRows by remember(sourceConnectionKey, rootFeeds) {
         mutableStateOf(source?.let { remoteCatalog.cachedRootVideos(it, rootFeeds) }.orEmpty())
     }
+    var rootCacheReady by remember(sourceConnectionKey, rootFeeds) {
+        mutableStateOf(rootFeeds.isEmpty() || rootFeeds.all { it in rootRows })
+    }
+    LaunchedEffect(sourceConnectionKey, rootFeeds) {
+        val src = source ?: return@LaunchedEffect
+        if (rootCacheReady || rootFeeds.isEmpty()) return@LaunchedEffect
+        val cached = withIOContext { remoteCatalog.loadCachedRootVideos(src, rootFeeds) }
+        if (cached.isNotEmpty()) rootRows = cached + rootRows
+        rootCacheReady = true
+    }
     val syncWatching = allowMediaSync(
         Settings.syncMediaHistory.collectAsState().value,
         Settings.saveHistory.collectAsState().value,
         Settings.saveVideoHistory.collectAsState().value,
     )
-    LaunchedEffect(lifecycleOwner, sourceConnectionKey, rootFeeds, refreshToken, syncWatching) {
+    val needWatchingHistory = syncWatching && rootFeeds.isNotEmpty()
+    val watchingHistory = if (needWatchingHistory) {
+        rememberHistoryTimeByGid(includeHidden = false)
+    } else {
+        null
+    }
+    val serverRootReady = !serverRoot || (rootCacheReady && (!needWatchingHistory || watchingHistory != null))
+    LaunchedEffect(lifecycleOwner, sourceConnectionKey, rootFeeds, refreshToken, syncWatching, serverRootReady) {
         val src = source ?: return@LaunchedEffect
-        if (rootFeeds.isEmpty()) return@LaunchedEffect
+        if (rootFeeds.isEmpty() || !serverRootReady) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!ensureLocalNetworkPermission()) return@repeatOnLifecycle
             val password = withIOContext { WebDavPasswordStore.get(src.id) }
@@ -1156,11 +1173,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 }
             }
         }
-    }
-    val watchingHistory = if (syncWatching && rootRows[null].orEmpty().isNotEmpty()) {
-        rememberHistoryTimeByGid(includeHidden = false)
-    } else {
-        null
     }
     val (watchingRows, addedRows) = remember(rootRows, rootFeeds, folderId, manualHiddenKeys, showHiddenFiles, syncWatching, watchingHistory) {
         fun visible(rows: List<BrowseEntryRemote.VideoFile>) = rows.withManualHidden(folderId, manualHiddenKeys)
@@ -3111,7 +3123,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             historyTimeByGid,
                             sourceId,
                             dirKey,
+                            plexSource,
                         ) {
+                            val tvSectionSize = if (plexSource) {
+                                val seasons = baseDirs.count { it.plexKind == PlexKind.Season }
+                                val series = baseDirs.count { it.plexKind == PlexKind.Show }
+                                seasons.takeIf { it > 0 } ?: series.takeIf { it > 0 }
+                            } else {
+                                null
+                            }
                             browseRecency(
                                 lastOpened,
                                 buildList {
@@ -3126,6 +3146,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     remoteBrowseHistoryGids(it, sourceId, dirKey, smb = false)
                                 },
                                 nameOf = { it.name },
+                                minRecentEntries = if (plexSource) SERVER_RECENT_MIN_SIZE else 0,
+                                recentSectionSize = tvSectionSize,
                             )
                         }
                         val recentEntries = recency.recent
@@ -4134,7 +4156,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             key = ::browseEntryKey,
                             render = renderBrowseRow,
                         )
-                        if (lastOpened != LastOpenedMode.Off && historyTimeByGid == null && !photoGrid) {
+                        if ((lastOpened != LastOpenedMode.Off && historyTimeByGid == null && !photoGrid) || (!serverRootReady && !photoGrid)) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularWavyProgressIndicator()
                             }

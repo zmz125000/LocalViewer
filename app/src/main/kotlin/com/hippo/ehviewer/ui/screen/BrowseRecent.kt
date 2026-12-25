@@ -62,6 +62,7 @@ fun <T> recentBrowseEntries(
 ): List<T> = browseRecency(LastOpenedMode.Recents, entries, historyTimeByGid, gidsOf, nameOf).recent
 
 internal const val RECENT_TOP_MIN_SIZE = 10
+internal const val SERVER_RECENT_MIN_SIZE = 5
 
 internal class BrowseRecency<T>(val recent: List<T> = emptyList(), val times: Map<T, Long> = emptyMap()) {
     // A stable second pass preserves the folder sort for equal or missing timestamps.
@@ -74,6 +75,8 @@ internal fun <T> browseRecency(
     historyTimeByGid: Map<Long, Long>,
     gidsOf: (T) -> List<Long>,
     nameOf: (T) -> String,
+    minRecentEntries: Int = 0,
+    recentSectionSize: Int? = null,
 ): BrowseRecency<T> {
     if (mode == LastOpenedMode.Off || entries.isEmpty() || historyTimeByGid.isEmpty()) return BrowseRecency()
     val times = buildMap {
@@ -83,6 +86,7 @@ internal fun <T> browseRecency(
         }
     }
     if (mode == LastOpenedMode.Top) return BrowseRecency(times = times)
+    if ((recentSectionSize ?: times.size) <= minRecentEntries) return BrowseRecency()
     return BrowseRecency(
         recent = times.keys.sortedWith { a, b ->
             val byTime = times.getValue(b).compareTo(times.getValue(a))

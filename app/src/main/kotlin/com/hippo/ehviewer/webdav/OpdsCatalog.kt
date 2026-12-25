@@ -5,6 +5,7 @@ import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.DirPresence
 import com.hippo.ehviewer.library.MediaLibrary
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.RemoteChild
@@ -242,7 +243,7 @@ private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicV
     return copy(name = view.segment, fileName = view.segment, url = endpoint.build(), library = null, location = null)
 }
 
-internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
+internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum, persistRootFeeds = true) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
 internal val videoLibraries = setOf(MediaLibrary.Movie, MediaLibrary.TV, MediaLibrary.Video)
 internal const val SERVER_HISTORY_LIMIT = 100
@@ -250,6 +251,7 @@ internal const val LATEST_VIDEO_LIMIT = 30
 
 internal class OpdsCatalog(
     private val onAlbum: suspend (WebDavSourceEntity, String, List<CatalogItem>) -> Unit = { _, _, _ -> },
+    private val persistRootFeeds: Boolean = false,
     private val fetch: suspend (WebDavSourceEntity, String, HttpUrl) -> Map<String, CatalogItem>,
 ) {
     private val collections = SeriesCollections(fetch)
@@ -314,6 +316,14 @@ internal class OpdsCatalog(
             if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
             val result = fetch(source, password, url)
             if (album) onAlbum(source, dir, result.values.toList())
+            val rootVideoRows = if (source.isVideoServer && (dir == PLEX_CONTINUE_WATCHING || latestUrl != null)) {
+                rootVideoRows(dir, result.values)
+            } else {
+                null
+            }
+            if (persistRootFeeds && rootVideoRows != null && synchronized(cache) { rootRows[key] != rootVideoRows }) {
+                NetworkFolderIndexCache.saveServerListing(source.id, config, rootFeedCachePath(dir), rootVideoRows)
+            }
             if (refresh && source.isFin && result.values.any { it.plexKind == PlexKind.Season }) {
                 collections.invalidate(source)
             }
@@ -327,8 +337,8 @@ internal class OpdsCatalog(
                     }
                 }
                 cache[key] = result
-                if (source.isVideoServer && (dir == PLEX_CONTINUE_WATCHING || latestUrl != null)) {
-                    rootRows[key] = rootVideoRows(dir, result.values)
+                if (rootVideoRows != null) {
+                    rootRows[key] = rootVideoRows
                     if (rootRows.size > 64) rootRows.remove(rootRows.keys.first())
                 }
                 if (refresh && allEpisodesUrl == null) cache.remove(episodesKey)
@@ -494,6 +504,21 @@ internal class OpdsCatalog(
             }
         }
     }
+
+    suspend fun loadCachedRootVideos(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote.VideoFile>> {
+        val config = WebDavGateway.sourceConfigKey(source)
+        val memory = cachedRootVideos(source, libraries)
+        return buildMap {
+            putAll(memory)
+            for (library in libraries) {
+                if (library in memory) continue
+                val rows = NetworkFolderIndexCache.loadWebDav(source.id, config, rootFeedCachePath(rootFeedDir(library))) ?: continue
+                put(library, rows.filterIsInstance<BrowseEntryRemote.VideoFile>())
+            }
+        }
+    }
+
+    private fun rootFeedCachePath(dir: String) = "@server-root-feed/$dir"
 
     suspend fun historyVideos(source: WebDavSourceEntity, password: String): List<BrowseEntryRemote.VideoFile> {
         require(source.isVideoServer)
