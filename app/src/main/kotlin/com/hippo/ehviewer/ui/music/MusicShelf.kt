@@ -53,11 +53,15 @@ import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseManualHidePersist
+import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey
 import com.hippo.ehviewer.library.filterRemoteByContentMode
 import com.hippo.ehviewer.library.resolveRelative
+import com.hippo.ehviewer.library.serverDisplayPath
+import com.hippo.ehviewer.library.serverHistoryKey
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.library.withManualHidden
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
@@ -99,7 +103,7 @@ private fun BrowseCover.location() = when (this) {
 @Serializable
 internal data class SavedSong(val file: MusicLocation, val entry: PlaylistEntry?, val cover: MusicLocation?, val playlist: MusicLocation?, val preferEmbedded: Boolean = false) {
     fun track() = MusicTrack(
-        file.path.substringAfterLast('/'),
+        file.path.substringAfterLast('/').serverLabel(),
         file.source(),
         0,
         0,
@@ -167,16 +171,18 @@ internal fun updateShelf(item: MusicBookmark, remove: Boolean = false) {
 internal fun saveMusicFolder(context: Context, parent: BrowseFolderId, child: String, localPath: String?, artist: Boolean) {
     val relative = listOf(parent.relativePath, child).filter(String::isNotEmpty).joinToString("/")
     val location = MusicLocation(parent.kind, parent.sourceId, localPath ?: relative)
-    val key = "$artist:${parent.kind}:${parent.sourceId}:$relative"
+    val key = "$artist:${parent.kind}:${parent.sourceId}:${if (parent.kind == BrowseFolderId.Kind.WebDav) serverHistoryKey(relative) else relative}"
     if (bookmarks(Settings.musicShelf.value).none { it.key == key }) {
-        updateShelf(MusicBookmark(key, child.substringAfterLast('/'), location, relative, artist))
+        updateShelf(MusicBookmark(key, child.substringAfterLast('/').serverLabel(), location, relative, artist))
     }
     Toast.makeText(context, R.string.music_saved, Toast.LENGTH_SHORT).show()
 }
 
 // The same file can contain several cue or SACD tracks. Metadata and playlist order are not part of identity.
-internal val SavedSong.pathKey get() = file to (entry?.startUs ?: 0L)
-private val MusicTrack.pathKey get() = source.location() to (entry?.startUs ?: 0L)
+private fun MusicLocation.identity() = if (kind == BrowseFolderId.Kind.WebDav) copy(path = serverHistoryKey(path)) else this
+
+internal val SavedSong.pathKey get() = file.identity() to (entry?.startUs ?: 0L)
+private val MusicTrack.pathKey get() = source.location()?.identity() to (entry?.startUs ?: 0L)
 
 internal fun toggleFavorite(song: SavedSong, label: String) {
     val favorites = bookmarks(Settings.musicShelf.value).withFavorites(label).first()
@@ -282,7 +288,15 @@ private suspend fun MusicBookmark.loadAlbums(): List<MusicAlbum> = withContext(D
         for ((dir, children) in files.groupBy { it.promotedMusic?.folder.orEmpty() }) {
             val key = MusicFolderKey(root.kind.name.lowercase(), root.id, listOf(relative, dir).filter(String::isNotEmpty).joinToString("/"))
             val artwork = if (dir.isEmpty()) cover else children.first().promotedMusic?.cover?.let { "$dir/$it" }
-            val tracks = children.map { MusicTrack(it.name, source(it.fileName), it.size, it.lastModifiedMs, artwork?.let(::source), folderKey = key) }
+            val tracks = children.map { file ->
+                val tags = file.caption?.musicTags()
+                val poster = if (tags != null && file.caption.poster) {
+                    BrowseCover.WebDav(root.id, HistoryThumbKey.plexPosterPath(WebDavGateway.joinRelative(relative, file.fileName)))
+                } else {
+                    artwork?.let(::source)
+                }
+                MusicTrack(file.name, source(file.fileName), file.size, file.lastModifiedMs, poster, folderKey = key, indexedTags = tags)
+            }
             val (lists, audio) = tracks.partition { isPlaylist(it.name) }
             val cueAlbums = if (audio.isEmpty()) emptyList() else lists.filter { it.name.endsWith(".cue", true) }.mapNotNull { it.scanCue(audio)?.album }
             val ripSources = cueAlbums.mapTo(mutableSetOf()) { it.tracks.first().source }
@@ -361,7 +375,7 @@ internal fun MusicShelf(player: MusicPlayer, modifier: Modifier) {
                         if (!artist) {
                             val count = row.songs?.size ?: row.lastTrackCount
                             Text(
-                                count?.let { stringResource(R.string.music_tracks, it) } ?: row.folder?.path.orEmpty(),
+                                count?.let { stringResource(R.string.music_tracks, it) } ?: row.folder?.path.orEmpty().serverDisplayPath(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

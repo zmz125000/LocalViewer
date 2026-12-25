@@ -31,7 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -41,6 +43,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.fork.SwipeToDismissBox
 import androidx.compose.material3.fork.rememberSwipeToDismissBoxState
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,14 +114,20 @@ import com.hippo.ehviewer.ui.openLocalFolderPhotoGrid
 import com.hippo.ehviewer.ui.openSmbFolderPhotoGrid
 import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
+import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.webdav.WebDavGateway
+import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isOpds
+import com.hippo.ehviewer.webdav.isVideoServer
+import com.hippo.ehviewer.webdav.remoteCatalog
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -166,6 +177,7 @@ internal fun <T> historyWindows(
     historyPages(limits, load).map { page -> page.copy(rows = folders + page.rows) }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Destination<RootGraph>
 @Composable
 fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Screen(navigator) {
@@ -490,6 +502,40 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         )
     }
 
+    val servers = remember(catalogSources) { catalogSources.values.filter { it.isVideoServer } }
+    val refreshEnabled = servers.isNotEmpty() && Settings.saveHistory.collectAsState().value && Settings.saveVideoHistory.collectAsState().value
+    val pullState = rememberPullToRefreshState()
+    var refreshing by remember { mutableStateOf(false) }
+    fun refreshHistory() {
+        if (!refreshEnabled || refreshing) return
+        refreshing = true
+        scrollScope.launch {
+            try {
+                if (!with(context) { ensureLocalNetworkPermission() }) return@launch
+                val failed = mutableListOf<String>()
+                for (server in servers) {
+                    if (!Settings.saveHistory.value || !Settings.saveVideoHistory.value) break
+                    try {
+                        withIOContext {
+                            val rows = remoteCatalog.historyVideos(server, WebDavPasswordStore.get(server.id))
+                            val current = WebDavRepository.load(server.id) ?: return@withIOContext
+                            if (WebDavGateway.sourceConfigKey(current) == WebDavGateway.sourceConfigKey(server)) {
+                                EhDB.importServerHistory(server.id, rows)
+                            }
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        failed += server.displayName
+                    }
+                }
+                if (failed.isNotEmpty()) snackbar(context.getString(R.string.history_server_error, failed.joinToString()))
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
     SearchBarScreen(
         onFilterChange = { keyword = it },
         onFocusChange = { searchFocused = it },
@@ -512,19 +558,27 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         },
         trailingIcon = {
-            IconButton(
-                onClick = {
-                    launch {
-                        awaitConfirmationOrCancel(
-                            confirmText = R.string.clear_all,
-                            text = { Text(text = stringResource(id = R.string.clear_all_history)) },
-                        )
-                        EhDB.clearHistoryInfo()
+            Row {
+                if (refreshEnabled) {
+                    IconButton(onClick = ::refreshHistory, enabled = !refreshing, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.history_server_refresh))
                     }
-                },
-                shapes = IconButtonDefaults.shapes(),
-            ) {
-                Icon(imageVector = Icons.Default.ClearAll, contentDescription = null)
+                }
+                IconButton(
+                    enabled = !refreshing,
+                    onClick = {
+                        launch {
+                            awaitConfirmationOrCancel(
+                                confirmText = R.string.clear_all,
+                                text = { Text(text = stringResource(id = R.string.clear_all_history)) },
+                            )
+                            EhDB.clearHistoryInfo()
+                        }
+                    },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(imageVector = Icons.Default.ClearAll, contentDescription = null)
+                }
             }
         },
     ) { paddingValues ->
@@ -587,7 +641,11 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         LaunchedEffect(directoryItems.isEmpty()) {
             if (directoryItems.isEmpty()) folderOffset = 0
         }
-        Column(Modifier.fillMaxSize().padding(top = topInset).nestedScroll(headerConnection)) {
+        Column(
+            Modifier.fillMaxSize().padding(top = topInset)
+                .pullToRefresh(isRefreshing = refreshing, state = pullState, enabled = refreshEnabled, onRefresh = ::refreshHistory)
+                .nestedScroll(headerConnection),
+        ) {
             Column(Modifier.scrollable(headerDrag, Orientation.Vertical)) {
                 if (directoryItems.isNotEmpty()) {
                     // Measure at most one viewport while keeping filters below the last folder.
@@ -728,6 +786,11 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
+        if (refreshEnabled || refreshing) {
+            Box(Modifier.fillMaxSize().padding(top = topInset), contentAlignment = Alignment.TopCenter) {
+                PullToRefreshDefaults.Indicator(state = pullState, isRefreshing = refreshing)
+            }
+        }
         if (directoryItems.isEmpty() && historyItems.isEmpty() && currentPage?.hasMore == false) {
             Column(
                 modifier = Modifier.padding(paddingValues).padding(horizontal = marginH).fillMaxSize(),
@@ -756,24 +819,8 @@ private val HISTORY_DIRECTORY_SECTION_GAP = 6.dp
 
 @Composable
 private fun HistoryFilters(selected: HistorySection, catalogs: Collection<HistorySection>, select: (HistorySection) -> Unit, scroll: ScrollState, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        for (section in HistorySection.entries) {
-            if ((section == HistorySection.Opds || section == HistorySection.Plex) && section !in catalogs) continue
-            val active = section == selected
-            val colors = MaterialTheme.colorScheme
-            TextButton(
-                onClick = { select(section) },
-                shape = ShapeDefaults.Medium,
-                colors = ButtonDefaults.textButtonColors(
-                    containerColor = if (active) colors.secondaryContainer else colors.surfaceContainer,
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-            ) {
-                Text(stringResource(section.label), color = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant)
-            }
-        }
+    val sections = HistorySection.entries.filter { section ->
+        (section != HistorySection.Opds && section != HistorySection.Plex) || section in catalogs
     }
+    BrowseFilterButtons(sections, selected, HistorySection::label, select, modifier, scroll)
 }

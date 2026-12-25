@@ -4,7 +4,13 @@ package com.hippo.ehviewer.library
  * Stable 64-bit id so read progress/history survive rescans when path is unchanged.
  */
 fun stableGalleryId(rootId: Long, relativePath: String): Long {
-    val key = "$rootId\u0000$relativePath"
+    // History, progress, recent sorting and restored backups use the same per-source key.
+    val identity = if (relativePath.substringBefore(':') in setOf("davf", "webdav-browse", "webdav") && ':' in relativePath) {
+        relativePath.substringBefore(':') + ":" + serverHistoryKey(relativePath.substringAfter(':'))
+    } else {
+        relativePath
+    }
+    val key = "$rootId\u0000$identity"
     var h = -0x340d631b7bdddcdbL // FNV offset basis
     for (c in key) {
         h = h xor c.code.toLong()

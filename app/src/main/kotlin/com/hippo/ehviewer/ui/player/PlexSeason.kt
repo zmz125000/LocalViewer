@@ -13,6 +13,8 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.WEBDAV_FILE_TOKEN
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.library.serverHistoryKey
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -30,7 +32,7 @@ internal class PlexSeason(
 ) {
     suspend fun markPlaying(episode: InternalVideoSource.WebDav) {
         val folderId = BrowseFolderId.webDav(folder.sourceId, folder.remotePath)
-        if (!BrowseManualHidePersist.isDirectlyHidden(folderId, episode.displayName)) {
+        if (!BrowseManualHidePersist.isDirectlyHidden(folderId, episode.remotePath.substringAfterLast('/'))) {
             val poster = HistoryThumbKey.plexPoster(folder.sourceId, folder.remotePath)
             LocalHistory.recordWebDavFile(folder.sourceId, folder.remotePath, title, poster, confirmedVideo = true, plexSeason = true)
         }
@@ -48,26 +50,25 @@ internal suspend fun InternalVideoSource.WebDav.plexSeason(): PlexSeason = withI
     require(source.isMediaServer)
     val password = WebDavPasswordStore.get(sourceId)
     val parent = remotePath.substringBeforeLast('/', "")
-    val season = remoteCatalog.list(source, password, parent, false)
-        .firstOrNull { it.name == displayName && it.plexKind == PlexKind.Season }
-    requireNotNull(season)
+    val season = remoteCatalog.item(source, password, remotePath)
+    require(season.plexKind == PlexKind.Season)
     val folder = BrowseFolderId.webDav(sourceId, remotePath)
     val showHidden = BrowseHiddenFilesPersist.effective(folder)
     val hidden = Settings.browseManualHiddenItems.value
     val entries = remoteCatalog.list(source, password, remotePath, false)
         .filter {
             !it.folder && it.plexKind == PlexKind.Episode &&
-                (showHidden || !BrowseManualHidePersist.isHiddenUnderFolder(folder, it.name, hidden))
+                (showHidden || !BrowseManualHidePersist.isHiddenUnderFolder(folder, it.address, hidden))
         }
         .sortedWith { a, b -> naturalCompare(a.name, b.name) }
     require(entries.isNotEmpty())
-    val episodes = entries.map { copy(remotePath = WebDavGateway.joinRelative(remotePath, it.name)) }
+    val episodes = entries.map { copy(remotePath = WebDavGateway.joinRelative(remotePath, it.address)) }
     val folderGid = progressGid()
     val recent = EhDB.lastOpened(episodes.map { it.progressGid() } + folderGid)
     val lastEpisode = EhDB.getVideoProgress(folderGid)?.lastDiscTitle()
     val current = episodes.firstOrNull { it.progressGid() == recent }
-        ?: episodes.firstOrNull { it.remotePath == lastEpisode }
+        ?: episodes.firstOrNull { lastEpisode != null && serverHistoryKey(it.remotePath) == serverHistoryKey(lastEpisode) }
         ?: episodes.first()
-    val title = parent.substringAfterLast('/').let { if (it.isBlank()) displayName else "$it · $displayName" }
+    val title = parent.substringAfterLast('/').serverLabel().let { if (it.isBlank()) season.name else "$it · ${season.name}" }
     PlexSeason(this@plexSeason, episodes, current, entries.map { it.caption?.title ?: it.name }, title)
 }

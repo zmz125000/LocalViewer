@@ -91,9 +91,11 @@ import com.hippo.ehviewer.library.safFolderLabel
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.isMusicHistoryItem
 import com.hippo.ehviewer.ui.music.musicDiscBadge
+import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.screen.HistorySection
 import com.hippo.ehviewer.ui.screen.OpdsSourceIcon
 import com.hippo.ehviewer.ui.screen.PlexSourceIcon
+import com.hippo.ehviewer.ui.screen.historyWebDavSourceId
 import okio.Path.Companion.toPath
 
 @Composable
@@ -128,6 +130,25 @@ internal fun historyIcon(
 @Composable
 internal fun rememberHistoryCoverKey(info: GalleryInfo, catalog: HistorySection? = null): String? {
     val stored = remember(info.gid, info.thumbKey, info.token, info.uploader, catalog) { historyCoverKey(info, catalog) }
+    if (catalog == HistorySection.Plex && stored != null && Settings.fetchHistoryPosters.collectAsState().value &&
+        Settings.saveHistory.collectAsState().value && Settings.downloadRemoteThumbs.collectAsState().value
+    ) {
+        val poster = remember(stored) { HistoryThumbKey.serverPosterTarget(stored) }
+        if (poster != null && poster.sourceId == info.historyWebDavSourceId() &&
+            (!LocalHistory.isBrowseDirectory(info) || Settings.browseFolderThumbs.collectAsState().value)
+        ) {
+            return androidx.compose.runtime.key(stored) {
+                androidx.compose.runtime.produceState(stored) {
+                    value = withIOContext {
+                        if (com.hippo.ehviewer.util.LocalNetworkPermission.isGranted() && !poster.isHiddenForFrameGrab() && !EhDB.isHistoryHidden(info.gid)) {
+                            com.hippo.ehviewer.ui.OpenFileExternally.cachePlexHistoryPoster(poster)
+                        }
+                        HistoryThumbKey.resolveReadablePath(stored) ?: stored
+                    }
+                }.value
+            }
+        }
+    }
     if (info.category != com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC) return stored
     return androidx.compose.runtime.key(info.gid, stored, info.uploader) {
         androidx.compose.runtime.produceState(stored) {
@@ -148,6 +169,12 @@ private fun historyCoverKey(info: GalleryInfo, catalog: HistorySection?): String
         if (video != null) return HistoryThumbKey.plexPoster(video.sourceId, video.remotePath)
     }
     if (stored != null) return stored
+    if (catalog == HistorySection.Plex && LocalHistory.isBrowseDirectory(info)) {
+        val folder = LocalHistory.parse(info) as? LocalHistoryTarget.WebDavBrowseFolder
+        if (folder != null && com.hippo.ehviewer.library.ServerLocation.parse(folder.relativePath)?.service in setOf("p", "j", "e")) {
+            return HistoryThumbKey.plexPoster(folder.sourceId, folder.relativePath)
+        }
+    }
     return when (val target = LocalHistory.parse(info)) {
         is LocalHistoryTarget.SmbStreamArchive ->
             HistoryThumbKey.smbArchive(target.sourceId, target.remotePath)

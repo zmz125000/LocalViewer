@@ -113,8 +113,13 @@ object LocalHistory {
             else -> error("Expected a music file")
         }
         val directory = location.substringBeforeLast('/', location.substringBefore(PATH_SEP, ""))
+        val track = (target as? LocalHistoryTarget.WebDavFile)?.let { ServerLocation.parse(it.remotePath) }
         return BaseGalleryInfo(
-            gid = stableGalleryId(0L, "music:$token:$directory$PATH_SEP$albumKey"),
+            gid = if (target is LocalHistoryTarget.WebDavFile && track != null && track.album.isNotEmpty()) {
+                stableGalleryId(target.sourceId, "server-album:${track.service}:${track.album}")
+            } else {
+                stableGalleryId(0L, "music:$token:$directory$PATH_SEP$albumKey")
+            },
             token = token,
             title = title,
             category = HISTORY_FILE_CATEGORY_MUSIC,
@@ -225,7 +230,7 @@ object LocalHistory {
         val fromPath = path.substringAfterLast('\u0000')
             .substringAfterLast('/')
             .substringAfterLast('\\')
-        return fromPath.ifEmpty { info.title.orEmpty() }
+        return (if (info.token == WEBDAV_FILE_TOKEN) fromPath.serverLabel() else fromPath).ifEmpty { info.title.orEmpty() }
     }
 
     /**
@@ -572,7 +577,7 @@ object LocalHistory {
         val info = BaseGalleryInfo(
             gid = gid,
             token = WEBDAV_BROWSE_TOKEN,
-            title = title.ifBlank { rel.substringAfterLast('/').ifEmpty { "WebDAV" } },
+            title = title.ifBlank { rel.substringAfterLast('/').ifEmpty { "WebDAV" } }.serverLabel(),
             thumbKey = resolveThumbKey(gid, thumbKey),
             category = 3,
             uploader = encodeWebDavBrowse(sourceId, rel),
@@ -1111,11 +1116,24 @@ object LocalHistory {
             else -> null
         }
         val gid = stableGalleryId(sourceId, "davf:$rel")
-        val hist = BaseGalleryInfo(
+        EhDB.putHistoryInfo(webDavFileInfo(sourceId, rel, name, resolveThumbKey(gid, cover), isVideo, discFolder, plexSeason))
+    }
+
+    internal fun webDavFileInfo(
+        sourceId: Long,
+        rel: String,
+        name: String,
+        cover: String?,
+        isVideo: Boolean,
+        discFolder: Boolean = false,
+        plexSeason: Boolean = false,
+    ): BaseGalleryInfo {
+        val gid = stableGalleryId(sourceId, "davf:$rel")
+        return BaseGalleryInfo(
             gid = gid,
             token = WEBDAV_FILE_TOKEN,
-            title = name,
-            thumbKey = resolveThumbKey(gid, cover),
+            title = name.serverLabel(),
+            thumbKey = cover,
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
             simpleTags = when {
                 plexSeason -> listOf(com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG)
@@ -1127,7 +1145,6 @@ object LocalHistory {
             pages = 0,
             favoriteSlot = NOT_FAVORITED,
         )
-        EhDB.putHistoryInfo(hist)
     }
 
     /**

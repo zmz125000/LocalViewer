@@ -26,7 +26,7 @@ data class BrowseFolderId(
         get() = when (kind) {
             Kind.Local -> BrowseFavorites.localFolderKey(sourceId, relativePath)
             Kind.Smb -> BrowseFavorites.smbFolderKey(sourceId, relativePath)
-            Kind.WebDav -> BrowseFavorites.webDavFolderKey(sourceId, relativePath)
+            Kind.WebDav -> BrowseFavorites.webDavFolderKey(sourceId, serverHistoryKey(relativePath))
         }
 
     companion object {
@@ -196,7 +196,7 @@ internal object BrowseLayoutPersist : FolderModePersist<Int>(
 // Signed field numbers preserve direction, including ascending/descending Name.
 internal object BrowseSortPersist : FolderModePersist<Int>(
     savedModes = Settings.persistBrowseSorts,
-    fromPref = { it.takeIf { field -> kotlin.math.abs(field) in 1..5 } },
+    fromPref = { it.takeIf { field -> kotlin.math.abs(field) in 1..6 } },
     toPref = { it },
     setDefault = { order ->
         val field = kotlin.math.abs(order)

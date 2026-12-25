@@ -1,24 +1,39 @@
 package com.hippo.ehviewer.ui.screen
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ShapeDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.util.thenIf
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseContentMode
+import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseVisibility
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.FolderPick
@@ -26,6 +41,24 @@ import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicFolder
 import com.hippo.ehviewer.ui.music.musicAlbums
+import com.hippo.ehviewer.ui.player.progressGid
+import com.hippo.ehviewer.webdav.ServerMusicView
+
+internal val BrowseEntryRemote.Directory.folderSection: BrowseFolderSection
+    get() = when {
+        library != null -> BrowseFolderSection.Directories
+        plexKind == PlexKind.Show -> BrowseFolderSection.Series
+        caption?.musicArtist == true -> BrowseFolderSection.Artists
+        caption?.musicAlbum == true -> BrowseFolderSection.Albums
+        else -> BrowseFolderSection.Directories
+    }
+
+internal val ServerMusicView.folderSection: BrowseFolderSection
+    get() = when (this) {
+        ServerMusicView.Albums -> BrowseFolderSection.Albums
+        ServerMusicView.Artists -> BrowseFolderSection.Artists
+        ServerMusicView.Tracks -> BrowseFolderSection.Music
+    }
 
 internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     grid: Boolean,
@@ -34,8 +67,14 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     openAlbum: (MusicAlbum) -> Unit,
     albumPicks: (List<F>) -> List<FolderPick>,
     directories: List<T>,
+    serverFolders: Map<BrowseFolderSection, List<T>> = emptyMap(),
+    serverTracks: Boolean = false,
+    headerlessSection: BrowseFolderSection? = null,
+    playAlbums: ((Boolean) -> Unit)? = null,
     galleries: List<T>,
     videos: List<T>,
+    videoTimes: Map<T, Long>,
+    discHistory: Map<Long, Long>,
     discs: List<com.hippo.ehviewer.ui.player.VideoDisc>,
     discCover: (String) -> DiscCover?,
     discOverflow: (com.hippo.ehviewer.ui.player.VideoDisc) -> com.hippo.ehviewer.ui.main.BrowseOverflowActions,
@@ -49,28 +88,21 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
 ): Boolean {
     var followsGrid = false
     fun header(id: BrowseFolderSection, key: String, title: Int): Boolean {
+        if (id == headerlessSection) {
+            followsGrid = grid
+            return true
+        }
         val compact = followsGrid
         item(key = key, span = { GridItemSpan(maxLineSpan) }) {
-            val audio = id == BrowseFolderSection.Music || id == BrowseFolderSection.Playlists
-            val buttons = audio && Settings.browseQuickButtons.collectAsState().value
-            Box {
-                BrowseSectionHeader(
-                    stringResource(title),
-                    modifier = Modifier.thenIf(buttons) { padding(end = 80.dp) },
-                    section = id,
-                    compactTop = compact && !Settings.gridCards.collectAsState().value,
-                    onClick = { toggle(id) },
-                )
-                if (buttons) {
-                    val player = LocalMusicPlayer.current
-                    val playlists = id == BrowseFolderSection.Playlists
-                    Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
-                        MusicPlaybackButtons(Modifier.width(36.dp).fillMaxHeight(), playlists || music.rows.isNotEmpty()) { shuffle ->
-                            player.playSection(music, playlists, shuffle)
-                        }
-                    }
-                }
+            val player = LocalMusicPlayer.current
+            val playlists = id == BrowseFolderSection.Playlists
+            val play: ((Boolean) -> Unit)? = when {
+                playlists || id == BrowseFolderSection.Music && music.musicFiles.isNotEmpty() ->
+                    { shuffle -> player.playSection(music, playlists, shuffle) }
+                id == BrowseFolderSection.Artists || id == BrowseFolderSection.Albums -> playAlbums
+                else -> null
             }
+            musicSectionHeader(title, id, compact, playlists || id != BrowseFolderSection.Music || music.rows.isNotEmpty(), play) { toggle(id) }
         }
         followsGrid = grid && id != BrowseFolderSection.Directories && id !in collapsed
         return id !in collapsed
@@ -86,17 +118,32 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     fun videosSection() {
         if (videos.isEmpty() && discs.isEmpty()) return
         if (!header(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos)) return
-        items(discs, key = { "disc-${it.root.identity}" }) {
-            DiscCell(it, grid, openDisc, discOverflow(it), discCover(it.name), Modifier.thenIf(animateItems) { animateItem() })
+        fun ordinaryVideos(rows: List<T>) {
+            items(rows, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
         }
-        items(videos, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
+        // Merge bundles into the sorted videos. A tie keeps the usual disc-first order.
+        var next = 0
+        val bundles = discs.map { it to (discHistory[it.root.progressGid()] ?: 0L) }.sortedByDescending { it.second }
+        for ((disc, time) in bundles) {
+            val start = next
+            while (next < videos.size && (videoTimes[videos[next]] ?: 0L) > time) next++
+            if (start < next) ordinaryVideos(videos.subList(start, next))
+            item(key = "disc-${disc.root.identity}") {
+                DiscCell(disc, grid, openDisc, discOverflow(disc), discCover(disc.name), Modifier.thenIf(animateItems) { animateItem() })
+            }
+        }
+        ordinaryVideos(videos.subList(next, videos.size))
     }
 
     section(BrowseFolderSection.Directories, "hdr-dirs", R.string.browse_directories, directories)
+    section(BrowseFolderSection.Series, "hdr-series", R.string.plex_shows, serverFolders[BrowseFolderSection.Series].orEmpty())
+    section(BrowseFolderSection.Artists, "hdr-artists", com.hippo.ehviewer.R.string.music_artists, serverFolders[BrowseFolderSection.Artists].orEmpty())
+    section(BrowseFolderSection.Albums, "hdr-albums", com.hippo.ehviewer.R.string.music_view_albums, serverFolders[BrowseFolderSection.Albums].orEmpty())
     if (music.awaitingInitialSort) return followsGrid
     if (mode != BrowseContentMode.Music) section(BrowseFolderSection.Galleries, "hdr-gal", R.string.browse_galleries, galleries)
     if (mode == BrowseContentMode.Auto) videosSection()
-    if (music.musicFiles.isNotEmpty() && header(BrowseFolderSection.Music, "music-header", com.hippo.ehviewer.R.string.music_title)) {
+    val musicTitle = if (serverTracks) com.hippo.ehviewer.R.string.music_view_tracks else com.hippo.ehviewer.R.string.music_title
+    if (music.musicFiles.isNotEmpty() && header(BrowseFolderSection.Music, "music-header", musicTitle)) {
         musicAlbums(music, grid, openAlbum, albumPicks, animateItems, key, render)
     }
     section(BrowseFolderSection.Playlists, "hdr-playlists", com.hippo.ehviewer.R.string.music_playlists, music.playlists)
@@ -104,4 +151,68 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     if (mode != BrowseContentMode.Auto) videosSection()
     section(BrowseFolderSection.Documents, "hdr-docs", R.string.browse_documents, documents)
     return followsGrid
+}
+
+@Composable
+private fun musicSectionHeader(
+    title: Int,
+    section: BrowseFolderSection?,
+    compact: Boolean,
+    enabled: Boolean,
+    play: ((Boolean) -> Unit)?,
+    click: () -> Unit,
+) {
+    val buttons = play != null && Settings.browseQuickButtons.collectAsState().value
+    Box {
+        BrowseSectionHeader(
+            stringResource(title),
+            modifier = Modifier.thenIf(buttons) { padding(end = 80.dp) },
+            section = section,
+            compactTop = compact && !Settings.gridCards.collectAsState().value,
+            onClick = click,
+        )
+        if (buttons) {
+            Row(Modifier.matchParentSize().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
+                MusicPlaybackButtons(Modifier.width(36.dp).fillMaxHeight(), enabled, play)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun <T> BrowseFilterButtons(
+    choices: Iterable<T>,
+    active: T,
+    label: (T) -> Int,
+    select: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(scroll),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val colors = MaterialTheme.colorScheme
+            for (choice in choices) {
+                val selected = choice == active
+                TextButton(
+                    onClick = { select(choice) },
+                    modifier = Modifier.semantics { this.selected = selected },
+                    shape = ShapeDefaults.Medium,
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text(stringResource(label(choice)), color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                }
+            }
+        }
+        trailing?.invoke()
+    }
 }

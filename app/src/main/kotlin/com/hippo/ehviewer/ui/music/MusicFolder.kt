@@ -222,6 +222,7 @@ internal class MusicFolder<T>(
     val sortTags: Map<T, MusicSortTags> = emptyMap(),
     tagOrder: Int = 0,
     val awaitingInitialSort: Boolean = false,
+    lastOpened: Map<in T, Long> = emptyMap<T, Long>(),
 ) {
     val cueAlbums = if (fileListing) emptyMap() else cuePreviews.mapNotNull { (file, preview) -> preview.album?.let { file to it } }.toMap()
 
@@ -235,7 +236,9 @@ internal class MusicFolder<T>(
         }
     }
     val discAlbums = tracks.filter { (file, track) -> track.isDisc || file in cueAlbums }.keys
-    val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in discAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList()
+    val playlists = tracks.filter { (file, track) -> isPlaylist(track.name) && file !in discAlbums && (fileListing || !track.name.endsWith(".cue", true) || file in cuePreviews) }.keys.toList().let { files ->
+        if (lastOpened.isEmpty()) files else files.sortedByDescending { lastOpened[it] ?: 0L }
+    }
     val musicFiles = tracks.filter { (file, track) -> file in discAlbums || (!isPlaylist(track.name) && track.source !in ripSources) }.keys.toList()
     fun playlistSource(file: T): PlaylistSource? {
         val track = tracks[file] ?: return null
@@ -271,6 +274,8 @@ internal class MusicFolder<T>(
                 left.compare(right, tagOrder)
             }
         }
+    }.let { rows ->
+        if (lastOpened.isEmpty()) rows else rows.sortedByDescending { group -> group.maxOfOrNull { lastOpened[it] ?: 0L } ?: 0L }
     }
 
     val queue = rows.flatten().filterNot { it in discAlbums }.map { tracks.getValue(it) }
@@ -449,6 +454,7 @@ internal fun <T> rememberMusicFolder(
     collectAlbumTags: Boolean = false,
     indexedTags: ((T) -> MusicTags?)? = null,
     trackCover: ((T) -> BrowseCover?)? = null,
+    lastOpened: Map<in T, Long> = emptyMap<T, Long>(),
 ): MusicFolder<T> {
     val promoted = remember(files) { files.mapNotNull { file -> promotion(file)?.let { file to it.folder } }.toMap() }
     val tracks = remember(files, source, covers, folderKey, fileFolder, indexedTags, trackCover) {
@@ -582,7 +588,7 @@ internal fun <T> rememberMusicFolder(
             }
         }
         val resolved = remember(displayed) { displayed?.let { tracks.withAlbumCovers(it) } ?: tracks }
-        remember(group, displayed, cuePreviews, sortTags, order, grouping) {
+        remember(group, displayed, cuePreviews, sortTags, order, grouping, lastOpened) {
             val groups = when {
                 !group -> initial
                 displayed != null -> displayed
@@ -598,6 +604,7 @@ internal fun <T> rememberMusicFolder(
             }
             MusicFolder(
                 resolved, groups, enabled, grouped, !ready || grouping, promoted, previews, fileListing, sortTags.orEmpty(), order,
+                lastOpened = lastOpened,
                 awaitingInitialSort = enteredWithTagSort && needTags && sortTags == null,
             )
         }

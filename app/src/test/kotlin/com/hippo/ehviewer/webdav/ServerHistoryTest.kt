@@ -1,0 +1,76 @@
+package com.hippo.ehviewer.webdav
+
+import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.library.HistoryThumbKey
+import com.hippo.ehviewer.library.LocalHistory
+import com.hippo.ehviewer.library.LocalHistoryTarget
+import com.hippo.ehviewer.library.ServerLocation
+import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.player.progressGid
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ServerHistoryTest {
+    @Test
+    fun manualHistoryRequestsOneHundredDistinctItemsPerServer() = runBlocking {
+        val catalog = OpdsCatalog { _, _, url ->
+            assertEquals("/hubs/continueWatching", url.encodedPath)
+            assertEquals("100", url.queryParameter("count"))
+            val xml = buildString {
+                append("<MediaContainer>")
+                for (id in listOf(1) + (1..105)) {
+                    append("""<Video ratingKey="$id" title="Movie $id" lastViewedAt="1750000000" viewOffset="12345"><Media><Part key="/$id.mkv"/></Media></Video>""")
+                }
+                append("</MediaContainer>")
+            }
+            parsePlex(url, xml.encodeToByteArray())
+        }
+        for (id in 1L..2L) {
+            val source = WebDavSourceEntity(id, "Test", linkedPlexUrl("server$id"), addedAt = 0)
+            val rows = catalog.historyVideos(source, "")
+            assertEquals(100, rows.size)
+            assertEquals("100", ServerLocation.parse(rows.last().fileName)?.id)
+            val first = rows.first()
+            assertEquals(1750000000000L, first.plexMetadata?.lastViewedAtMs)
+            assertEquals(12345L, first.plexMetadata?.viewOffsetMs)
+            val info = LocalHistory.webDavFileInfo(id, first.fileName, first.name, null, true)
+            assertEquals(LocalHistoryTarget.WebDavFile(id, first.fileName), LocalHistory.parse(info))
+            val original = InternalVideoSource.WebDav(id, "Films/" + ServerLocation("p", "1").segment("Original.mkv"))
+            assertEquals(original.progressGid(), info.gid)
+        }
+    }
+
+    @Test
+    fun finHistoryUsesUserResumeFeedAndConvertsTicks() = runBlocking {
+        for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
+            val source = WebDavSourceEntity(9, "Test", "https://server.example/proxy/${type.marker}", pathPrefix = "viewer", addedAt = 0)
+            val catalog = OpdsCatalog { server, _, url ->
+                assertEquals("/proxy/Users/viewer/Items/Resume", url.encodedPath)
+                assertEquals("Video", url.queryParameter("MediaTypes"))
+                val json = """{"Id":"ab12","Type":"Movie","Name":"Film","MediaSources":[{"Id":"src","Container":"mkv"}],
+                    "UserData":{"PlaybackPositionTicks":420000000,"LastPlayedDate":"2025-01-01T00:00:00Z"}}"""
+                linkedMapOf<String, CatalogItem>().apply { appendFin(server, Json.parseToJsonElement(json).jsonObject) }
+            }
+            val row = catalog.historyVideos(source, "").single()
+            assertEquals(42000L, row.plexMetadata?.viewOffsetMs)
+            assertEquals(1735689600000L, row.plexMetadata?.lastViewedAtMs)
+            assertEquals("ab12", ServerLocation.parse(row.fileName)?.id)
+        }
+    }
+
+    @Test
+    fun postersShareAnItemIdentityAcrossViewsButOrdinaryFilesKeepTheirPaths() {
+        val item = ServerLocation("p", "23")
+        val path = "Movies/" + item.segment("Name.mp4")
+        val other = "Continue Watching/" + item.segment("New.mp4")
+        assertEquals(serverPosterIdentity(HistoryThumbKey.plexPosterPath(path)), serverPosterIdentity(HistoryThumbKey.plexPosterPath(other)))
+        assertEquals(path, serverPosterIdentity(path))
+        assertEquals(InternalVideoSource.WebDav(5, path), HistoryThumbKey.serverPosterTarget(HistoryThumbKey.plexPoster(5, path)))
+        assertNull(HistoryThumbKey.serverPosterTarget(HistoryThumbKey.plexPoster(5, "regular/movie.mp4")))
+        assertNull(HistoryThumbKey.serverPosterTarget(HistoryThumbKey.webdav(5, path)))
+    }
+}

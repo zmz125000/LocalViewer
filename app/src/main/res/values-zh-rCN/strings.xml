@@ -34,6 +34,8 @@
     <string name="music_added_to_playlist">已添加到「%1$s」</string>
     <string name="music_already_in_playlist">已在「%1$s」中</string>
     <string name="music_saved">已保存到音乐</string>
+    <string name="music_view_albums">专辑</string>
+    <string name="music_view_tracks">曲目</string>
     <string name="music_artists">艺术家</string>
     <string name="video_scanning_discs">正在扫描视频光盘 · %1$d%%</string>
     <string name="iso_play_dsd">播放 (DSD)</string>
