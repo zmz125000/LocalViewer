@@ -105,6 +105,7 @@ object WebDavClient {
     private val connectionSource = AttributeKey<String>("WebDavConnectionSource")
     private val plexRequest = AttributeKey<Pair<String, String>>("LinkedPlex")
     private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, plex = true) }
+    private val opdsHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false) }
 
     private val connectionSignal = createClientPlugin("WebDavConnectionSignal") {
         on(Send) { request ->
@@ -992,7 +993,7 @@ object WebDavClient {
     // Never replay the Plex token across a redirect.
     private fun readClient(source: WebDavSourceEntity, sticky: Boolean = false) = when {
         source.isMediaServer -> linkedPlexHttp
-        source.isOpds -> noRedirectHttp(sticky)
+        source.isOpds -> opdsHttp
         else -> http(sticky)
     }
 

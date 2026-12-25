@@ -33,6 +33,7 @@ import com.hippo.ehviewer.library.buildLocalBrowseStack
 import com.hippo.ehviewer.library.isEbookFileName
 import com.hippo.ehviewer.library.isEpubFileName
 import com.hippo.ehviewer.library.isPdfFileName
+import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.library.libraryBrowseRelative
 import com.hippo.ehviewer.library.mimeTypeForFileName
 import com.hippo.ehviewer.library.parentRelativeOfFile
@@ -88,11 +89,10 @@ internal suspend fun readableHistorySource(context: Context, path: String?): Str
 }
 
 private fun historyFileMimeType(info: GalleryEntity, name: String, isVideo: Boolean): String {
-    val displayMime = mimeTypeForFileName(name)
-    if (!isVideo) return displayMime
-    return mimeTypeForFileName(LocalHistory.fileNameOfHistory(info)).takeIf { it.startsWith("video/") }
-        ?: displayMime.takeIf { it.startsWith("video/") }
-        ?: "video/*"
+    if (!isVideo) return mimeTypeForFileName(name)
+    val videoName = LocalHistory.fileNameOfHistory(info).takeIf(::isVideoFileName)
+        ?: name.takeIf(::isVideoFileName)
+    return videoName?.let(::mimeTypeForFileName) ?: "video/*"
 }
 
 /**
