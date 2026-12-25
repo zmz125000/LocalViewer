@@ -1507,6 +1507,7 @@
     <string name="plex_episodes">剧集</string>
     <string name="plex_collections">合集</string>
     <string name="plex_newly_added">最近添加</string>
+    <string name="plex_sort_added">添加日期</string>
     <string name="plex_continue_watching">继续观看</string>
     <string name="plex_added_date">添加于 %s</string>
     <string name="plex_movie_cover">电影封面</string>

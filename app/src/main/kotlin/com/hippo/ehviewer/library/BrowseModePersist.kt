@@ -197,7 +197,7 @@ internal object BrowseLayoutPersist : FolderModePersist<Int>(
 // Signed field numbers preserve direction, including ascending/descending Name.
 internal object BrowseSortPersist : FolderModePersist<Int>(
     savedModes = Settings.persistBrowseSorts,
-    fromPref = { it.takeIf { field -> kotlin.math.abs(field) in 1..5 } },
+    fromPref = { it.takeIf { field -> kotlin.math.abs(field) in 1..6 } },
     toPref = { it },
     setDefault = { order ->
         val field = kotlin.math.abs(order)

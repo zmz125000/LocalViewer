@@ -79,6 +79,7 @@ internal data class CatalogItem(
             hasGallery = library == MediaLibrary.Photo,
             presence = DirPresence.Navigable,
             library = library,
+            addedAtMs = plexMetadata?.addedAtMs ?: 0L,
             plexKind = plexKind.takeUnless { library == MediaLibrary.Music || library == MediaLibrary.Photo },
         )
         musicFolder -> BrowseEntryRemote.Directory(
@@ -89,13 +90,14 @@ internal data class CatalogItem(
             presence = DirPresence.Navigable,
             coverFileName = poster?.let { POSTER },
             lastModifiedMs = modified,
+            addedAtMs = plexMetadata?.addedAtMs ?: 0L,
             caption = CatalogCaption(name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum),
         )
-        caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, lastModifiedMs = modified, caption = caption)
+        caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, lastModifiedMs = modified, caption = caption)
         folder -> BrowseEntryRemote.Directory(name, relativeName = address, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
         caption?.movie == true -> BrowseEntryRemote.VideoFile(name, fileName = address, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption, plexMetadata = plexMetadata)
         name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") || isDocumentFileName(name) -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
-        else -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, caption = caption)
+        else -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, caption = caption)
     }
 }
 
@@ -251,13 +253,20 @@ internal class OpdsCatalog(
     private val locks = Array(16) { Mutex() }
     private val cache = LinkedHashMap<Pair<String, String>, Map<String, CatalogItem>>(32, 0.75f, true)
 
+    // Album thumbnails can churn through the ordinary 48-folder cache before
+    // the user gets back to the root. Retain only the rendered feed rows here.
+    private val rootRows = LinkedHashMap<Pair<String, String>, List<BrowseEntryRemote.VideoFile>>(16, 0.75f, true)
+
     fun cachedLibrary(source: WebDavSourceEntity, name: String): MediaLibrary? = synchronized(cache) {
         cache[WebDavGateway.sourceConfigKey(source) to ""]?.findLocation(name)?.library
     }
 
     fun invalidate(source: WebDavSourceEntity) {
         collections.invalidate(source)
-        synchronized(cache) { cache.keys.removeAll { it.first.startsWith("${source.id}|") } }
+        synchronized(cache) {
+            cache.keys.removeAll { it.first.startsWith("${source.id}|") }
+            rootRows.keys.removeAll { it.first.startsWith("${source.id}|") }
+        }
     }
 
     private suspend fun feed(
@@ -315,6 +324,10 @@ internal class OpdsCatalog(
                     }
                 }
                 cache[key] = result
+                if (source.isVideoServer && (dir == PLEX_CONTINUE_WATCHING || latestUrl != null)) {
+                    rootRows[key] = rootVideoRows(dir, result.values)
+                    if (rootRows.size > 64) rootRows.remove(rootRows.keys.first())
+                }
                 if (refresh && allEpisodesUrl == null) cache.remove(episodesKey)
                 if (cache.size > 48) cache.remove(cache.keys.first())
             }
@@ -439,9 +452,30 @@ internal class OpdsCatalog(
         return feed(source, password, dir, refresh).values.toList()
     }
 
+    private fun rootFeedDir(library: String?) = if (library == null) PLEX_CONTINUE_WATCHING else "$library/@latest"
+
+    private fun rootVideoRows(dir: String, items: Collection<CatalogItem>) = items.mapNotNull { item ->
+        if (item.location == null) return@mapNotNull null
+        val video = item.entry() as? BrowseEntryRemote.VideoFile ?: return@mapNotNull null
+        video.copy(fileName = "$dir/${video.fileName}")
+    }
+
+    // Seed Compose with the last successful refresh for each visible library. A missing
+    // feed and a successfully refreshed empty feed have different meanings.
+    fun cachedRootVideos(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote.VideoFile>> {
+        val config = WebDavGateway.sourceConfigKey(source)
+        return buildMap {
+            for (library in libraries) {
+                val dir = rootFeedDir(library)
+                val rows = synchronized(cache) { rootRows[config to dir] } ?: continue
+                put(library, rows)
+            }
+        }
+    }
+
     suspend fun rootVideos(source: WebDavSourceEntity, password: String, library: String?): List<BrowseEntryRemote.VideoFile> {
         require(source.isVideoServer)
-        val dir = if (library == null) PLEX_CONTINUE_WATCHING else "$library/@latest"
+        val dir = rootFeedDir(library)
         val url = library?.let {
             val section = item(source, password, it)
             require(section.library in videoLibraries)
@@ -459,11 +493,9 @@ internal class OpdsCatalog(
                     .build()
             }
         }
-        return feed(source, password, dir, refresh = true, latestUrl = url).values.mapNotNull { item ->
-            if (item.location == null) return@mapNotNull null
-            val video = item.entry() as? BrowseEntryRemote.VideoFile ?: return@mapNotNull null
-            video.copy(fileName = "$dir/${video.fileName}")
-        }
+        val items = feed(source, password, dir, refresh = true, latestUrl = url)
+        val key = WebDavGateway.sourceConfigKey(source) to dir
+        return synchronized(cache) { rootRows[key] } ?: rootVideoRows(dir, items.values)
     }
 
     suspend fun seriesCollections(source: WebDavSourceEntity, password: String, dir: String): List<SeriesCollection> {

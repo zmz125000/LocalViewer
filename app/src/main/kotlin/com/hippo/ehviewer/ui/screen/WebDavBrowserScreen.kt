@@ -683,7 +683,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             .sortedWith { a, b -> naturalCompare(a.name, b.name) }
     }
     val photoGridKey = if (photoGrid) "$sourceId|${photoGridDir.orEmpty()}" else null
-    val folderOrder = rememberFolderOrder(folderId, photoGrid, effectiveContentMode == BrowseContentMode.Music, emptySet(), filterPreview.sort)
+    val folderOrder = rememberFolderOrder(folderId, photoGrid, effectiveContentMode == BrowseContentMode.Music, emptySet(), filterPreview.sort, server = source?.isVideoServer == true)
     var photoList by remember(photoGridKey) { mutableStateOf(false) }
     val photoGridImages = remember(folderImages, photoGrid, folderOrder.mode, folderOrder.ascending) {
         if (!photoGrid) {
@@ -1097,7 +1097,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
     var rootRows by remember(sourceConnectionKey, rootFeeds) {
-        mutableStateOf(emptyMap<String?, List<BrowseEntryRemote.VideoFile>>())
+        mutableStateOf(source?.let { remoteCatalog.cachedRootVideos(it, rootFeeds) }.orEmpty())
     }
     LaunchedEffect(lifecycleOwner, sourceConnectionKey, rootFeeds, refreshToken) {
         val src = source ?: return@LaunchedEffect
@@ -1123,12 +1123,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             }
         }
     }
-    val (watchingRows, addedRows) = remember(rootRows, folderId, manualHiddenKeys, showHiddenFiles) {
+    val (watchingRows, addedRows) = remember(rootRows, rootFeeds, folderId, manualHiddenKeys, showHiddenFiles) {
         fun visible(rows: List<BrowseEntryRemote.VideoFile>) = rows.withManualHidden(folderId, manualHiddenKeys)
+            .filterIsInstance<BrowseEntryRemote.VideoFile>().distinctBy { serverHistoryKey(it.fileName) }
             .filter { showHiddenFiles || !it.isHidden }
-        val latest = rootRows.filterKeys { it != null }.values.flatten()
+        val latest = rootFeeds.filterNotNull().flatMap { rootRows[it].orEmpty() }
             .sortedByDescending { it.plexMetadata?.addedAtMs ?: 0L }
-            .distinctBy { serverHistoryKey(it.fileName) }
         visible(rootRows[null].orEmpty()) to visible(latest)
     }
     LaunchedEffect(lifecycleOwner, sourceConnectionKey) {
@@ -2805,6 +2805,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             hideContentModes = virtual.hideContentModes,
                             plexKinds = plexKinds,
                             plexRoot = plexRoot,
+                            serverSort = source?.isVideoServer == true,
                             musicView = musicView,
                             onMusicView = { view ->
                                 val target = view.path(segments.first())
@@ -2937,7 +2938,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         } else {
                             dirsRaw
                         }
-                        val gallerySort = rememberFolderOrder(folderId, gallery = true, preview = filterPreview.sort)
+                        val gallerySort = rememberFolderOrder(folderId, gallery = true, preview = filterPreview.sort, server = source?.isVideoServer == true)
                         val baseGalleries = sections.galleries.sortedForBrowseFolderUi(
                             gallerySort.mode,
                             gallerySort.ascending,
@@ -3547,10 +3548,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         )
                         fun LazyGridScope.serverSections(grid: Boolean) {
                             if (!plexRoot || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
-                            fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote>) {
+                            fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote.VideoFile>) {
                                 if (strip == null) return
                                 strip.header(this, label)
-                                items(rows.take(strip.visibleCount), key = { "$label-${browseEntryKey(it)}" }) { entry ->
+                                items(rows.take(strip.visibleCount), key = { "$label-${serverHistoryKey(it.fileName)}" }) { entry ->
                                     renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
                                 }
                             }

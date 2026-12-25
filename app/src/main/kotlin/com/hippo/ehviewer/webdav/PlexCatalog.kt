@@ -148,7 +148,7 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
         val ext = media.getAttribute("container").ifBlank { url.encodedPath.substringAfterLast('.', "") }.lowercase()
         if (!ext.all(Char::isLetterOrDigit) || !com.hippo.ehviewer.library.isImageFileName("image.$ext")) continue
         val name = unique(photo.getAttribute("title").removeSuffix(".$ext"), ".$ext")
-        items[name] = CatalogItem(name, url, false, location = ServerLocation.create("p", photo.getAttribute("ratingKey")), size = part.getAttribute("size").toLongOrNull() ?: 0)
+        items[name] = CatalogItem(name, url, false, plexMetadata = photo.plexMetadata(), location = ServerLocation.create("p", photo.getAttribute("ratingKey")), size = part.getAttribute("size").toLongOrNull() ?: 0)
     }
     for (track in root.children("Track")) {
         val media = track.children("Media").firstOrNull() ?: continue
@@ -175,6 +175,7 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
             url,
             false,
             location = ServerLocation.create("p", track.getAttribute("ratingKey"), album = track.getAttribute("parentRatingKey")),
+            plexMetadata = track.plexMetadata(),
             plexRatingKey = track.getAttribute("ratingKey").toLongOrNull(),
             poster = art,
             size = part.getAttribute("size").toLongOrNull() ?: 0L,

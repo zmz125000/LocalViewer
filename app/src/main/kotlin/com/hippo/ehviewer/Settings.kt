@@ -147,6 +147,8 @@ object Settings : DataStorePreferences(null) {
      * Default ascending (A→Z / oldest→newest / smallest→largest).
      */
     val browseSortAscending = boolPref("browse_sort_ascending", true)
+    val browseSortDirections = stringSetPref("browse_sort_directions", emptySet())
+    val serverFolderSort = intPref("server_folder_sort", 0)
 
     // Keep the previous toggle as the fallback for existing folder preferences.
     val browseRecentOpen = boolPref("browse_recent_open", true)

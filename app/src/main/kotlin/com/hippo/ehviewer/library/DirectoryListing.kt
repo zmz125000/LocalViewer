@@ -371,6 +371,7 @@ enum class MediaLibrary { Movie, TV, Music, Video, Photo }
 enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
 
 sealed interface BrowseEntryRemote : BrowseVisibility {
+    val addedAtMs: Long get() = 0L
     val plexKind: PlexKind? get() = null
     val caption: CatalogCaption? get() = null
     val name: String
@@ -436,6 +437,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val plexKind: PlexKind? = null,
         override val caption: CatalogCaption? = null,
         val plexMetadata: PlexMetadata? = null,
+        override val addedAtMs: Long = plexMetadata?.addedAtMs ?: 0L,
         val library: MediaLibrary? = null,
     ) : BrowseEntryRemote
 
@@ -485,6 +487,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val plexKind: PlexKind? = null,
         override val caption: CatalogCaption? = null,
         val plexMetadata: PlexMetadata? = null,
+        override val addedAtMs: Long = plexMetadata?.addedAtMs ?: 0L,
     ) : BrowseEntryRemote
 
     data class RegularFile(
@@ -497,6 +500,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val virtual: Boolean = false,
         val promotedMusic: PromotedMusic? = null,
         override val caption: CatalogCaption? = null,
+        override val addedAtMs: Long = 0L,
     ) : BrowseEntryRemote
 }
 
