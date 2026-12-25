@@ -309,6 +309,9 @@
     <string name="jellyfin_add">新增 Jellyfin</string>
     <string name="emby_add">新增 Emby</string>
     <string name="music_server_sync">向 Plex、Jellyfin 和 Emby 回報音樂播放進度</string>
+    <string name="history_server_covers">在歷史紀錄中取得缺少的 Plex、Jellyfin 和 Emby 封面</string>
+    <string name="history_server_refresh">從媒體伺服器重新整理繼續觀看</string>
+    <string name="history_server_error">無法從 %s 重新整理歷史紀錄</string>
     <string name="media_sync">與 Plex、Jellyfin 和 Emby 同步觀看紀錄和播放進度</string>
     <string name="opds_edit">編輯 OPDS</string>
     <string name="plex_edit">編輯 Plex</string>

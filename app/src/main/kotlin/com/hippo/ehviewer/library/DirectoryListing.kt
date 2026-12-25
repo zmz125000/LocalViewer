@@ -351,6 +351,7 @@ data class CatalogMusic(
 )
 
 data class PlexMetadata(
+    val lastViewedAtMs: Long = 0L,
     val addedAtMs: Long = 0L,
     val durationMs: Long = 0L,
     val viewOffsetMs: Long = 0L,

@@ -8,6 +8,7 @@ import com.hippo.ehviewer.image.hdr.withBufferedImageDownload
 import com.hippo.ehviewer.image.hdr.writeDownloadedThumbnail
 import com.hippo.ehviewer.library.CachePagePublish
 import com.hippo.ehviewer.library.OriginDiskCache
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.util.FileUtils
 import java.io.File
 import java.io.FileOutputStream
@@ -97,7 +98,8 @@ object WebDavCache {
 
     fun thumbCachePath(sourceId: Long, remoteRelativeFile: String): Path {
         val normalized = remoteRelativeFile.replace('\\', '/').trimStart('/')
-        val key = "davthumb:$sourceId:$normalized@$THUMB_DISK_EDGE.v$THUMB_FORMAT_VERSION"
+        val identity = serverPosterIdentity(normalized)
+        val key = "davthumb:$sourceId:$identity@$THUMB_DISK_EDGE.v$THUMB_FORMAT_VERSION"
         return thumbRoot / OriginDiskCache.thumbFileName(sha256Hex(key))
     }
 
@@ -350,4 +352,10 @@ object WebDavCache {
         val dig = MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
         return dig.joinToString("") { "%02x".format(it) }
     }
+}
+
+internal fun serverPosterIdentity(path: String): String {
+    if (!path.endsWith("/$POSTER")) return path
+    val location = ServerLocation.parse(path.removeSuffix("/$POSTER")) ?: return path
+    return "poster:${location.service}:${location.id}"
 }

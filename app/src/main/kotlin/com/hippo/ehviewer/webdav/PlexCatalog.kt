@@ -39,6 +39,7 @@ internal val plexContinueWatchingUrl = plexCatalogOrigin.newBuilder().addPathSeg
 private fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
     val resolution = media?.getAttribute("videoResolution").orEmpty()
     return PlexMetadata(
+        lastViewedAtMs = getAttribute("lastViewedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
         serverPath = part?.getAttribute("file").orEmpty().mediaFilePath(),
         releaseDate = getAttribute("originallyAvailableAt").ifBlank { getAttribute("year") },
         addedAtMs = getAttribute("addedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
@@ -94,7 +95,7 @@ internal suspend fun plexContinuePage(
     val root = catalogXml(bytes.decodeToString())
     require(root.localName == "MediaContainer")
     val missing = root.continueVideos().filter { it.playableMedia() == null }
-        .mapNotNull { it.videoId() }.distinct().take(LATEST_VIDEO_LIMIT).toList()
+        .mapNotNull { it.videoId() }.distinct().take(SERVER_HISTORY_LIMIT).toList()
     val details = if (missing.isEmpty()) {
         emptyMap()
     } else {
@@ -302,7 +303,14 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                 modified = releaseDate(video.getAttribute("originallyAvailableAt")),
                 plexKey = video.getAttribute("parentRatingKey"),
                 plexMetadata = video.plexMetadata(media, part).let { info ->
-                    row.getAttribute("viewOffset").toLongOrNull()?.takeIf { row !== video }?.let { info.copy(viewOffsetMs = it) } ?: info
+                    if (row === video) {
+                        info
+                    } else {
+                        info.copy(
+                            viewOffsetMs = row.getAttribute("viewOffset").toLongOrNull() ?: info.viewOffsetMs,
+                            lastViewedAtMs = row.plexMetadata().lastViewedAtMs.takeIf { it > 0 } ?: info.lastViewedAtMs,
+                        )
+                    }
                 },
                 plexRatingKey = id,
                 location = ServerLocation.create("p", id?.toString(), index),

@@ -1116,11 +1116,24 @@ object LocalHistory {
             else -> null
         }
         val gid = stableGalleryId(sourceId, "davf:$rel")
-        val hist = BaseGalleryInfo(
+        EhDB.putHistoryInfo(webDavFileInfo(sourceId, rel, name, resolveThumbKey(gid, cover), isVideo, discFolder, plexSeason))
+    }
+
+    internal fun webDavFileInfo(
+        sourceId: Long,
+        rel: String,
+        name: String,
+        cover: String?,
+        isVideo: Boolean,
+        discFolder: Boolean = false,
+        plexSeason: Boolean = false,
+    ): BaseGalleryInfo {
+        val gid = stableGalleryId(sourceId, "davf:$rel")
+        return BaseGalleryInfo(
             gid = gid,
             token = WEBDAV_FILE_TOKEN,
             title = name.serverLabel(),
-            thumbKey = resolveThumbKey(gid, cover),
+            thumbKey = cover,
             category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
             simpleTags = when {
                 plexSeason -> listOf(com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG)
@@ -1132,7 +1145,6 @@ object LocalHistory {
             pages = 0,
             favoriteSlot = NOT_FAVORITED,
         )
-        EhDB.putHistoryInfo(hist)
     }
 
     /**
