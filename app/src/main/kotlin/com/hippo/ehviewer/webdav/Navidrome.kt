@@ -3,6 +3,8 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.CatalogMusic
+import com.hippo.ehviewer.library.ServerItemRelations
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.mediaFilePath
 import java.io.IOException
 import java.security.MessageDigest
@@ -61,6 +63,9 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
         "getAlbum.view" -> response.getValue("album").jsonObject.rows("song")
         else -> error("Unknown Navidrome listing")
     }
+    val album = response["album"] as? JsonObject
+    val artist = response["artist"] as? JsonObject
+    val parentId = url.queryParameter("id").orEmpty()
     for (row in rows) {
         val id = row.field("id")
         if (id.isBlank()) continue
@@ -76,7 +81,15 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
         if (method != "getAlbum.view") {
             val name = unique(title)
             val child = if (method == "getArtists.view") "getArtist" else "getAlbum"
-            put(name, CatalogItem(name, endpoint(child, id).build(), true, poster = art, musicFolder = true, musicAlbum = child == "getAlbum"))
+            val relations = if (child == "getAlbum") {
+                ServerItemRelations(
+                    artistIds = listOfNotNull(row.field("artistId").ifBlank { parentId }.takeIf(String::isNotBlank)),
+                    artistName = row.field("artist").ifBlank { artist?.field("name").orEmpty() },
+                )
+            } else {
+                null
+            }
+            put(name, CatalogItem(name, endpoint(child, id).build(), true, poster = art, musicFolder = true, musicAlbum = child == "getAlbum", location = ServerLocation.create("n", id), relations = relations))
             continue
         }
         val tags = CatalogMusic(
@@ -92,6 +105,13 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
         val ext = musicExtension(row.field("suffix"), tags.path, "") ?: continue
         val name = unique(tags.trackLabel(title), ".$ext")
         val stream = endpoint("stream", id).addQueryParameter("format", "raw").build()
+        val albumId = row.field("albumId").ifBlank { parentId }
+        val relations = ServerItemRelations(
+            albumId = albumId,
+            albumName = tags.album.ifBlank { album?.field("name").orEmpty() },
+            artistIds = listOf(row.field("artistId"), album?.field("artistId").orEmpty()).filter(String::isNotBlank).distinct(),
+            artistName = tags.artist.ifBlank { tags.albumArtist },
+        )
         put(
             name,
             CatalogItem(
@@ -100,7 +120,8 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
                 false,
                 size = row.field("size").toLongOrNull() ?: 0L,
                 poster = art,
-                caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags),
+                location = ServerLocation.create("n", id, album = albumId),
+                caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags, relations = relations),
             ),
         )
     }

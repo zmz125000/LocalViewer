@@ -233,6 +233,10 @@ object NetworkFolderIndexCache {
      * Apply many WebDAV folder listings. Each key writes its own file; other folders
      * are left unchanged.
      */
+    internal suspend fun saveServerListing(sourceId: Long, configKey: String, dir: String, entries: List<BrowseEntryRemote>) {
+        save("webdav", sourceId, configKey, dir, entries, authoritative = true)
+    }
+
     suspend fun saveWebDavAll(
         sourceId: Long,
         configKey: String,

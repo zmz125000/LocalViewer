@@ -86,6 +86,18 @@ internal enum class ArtistOpenActions(val tap: ArtistAction, val hold: ArtistAct
     }
 }
 
+@Composable
+internal fun ArtistOpenActionsMenu() {
+    var artistActions by Settings.libraryArtistOpenActions.asMutableState()
+    ChoiceSubmenu(
+        title = stringResource(com.hippo.ehviewer.R.string.library_artist_open_actions),
+        selected = ArtistOpenActions.fromPref(artistActions),
+        choices = ArtistOpenActions.entries,
+        label = { "${stringResource(it.tap.label)} / ${stringResource(it.hold.label)}" },
+        onSelect = { artistActions = it.ordinal },
+    )
+}
+
 internal enum class LibraryQuickButtons(val pref: Int, val label: Int) {
     Off(0, R.string.settings_square_grid_off),
     Loops(1, R.string.library_photo_all),
@@ -478,7 +490,6 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
     var startup by Settings.libraryStartupMode.asMutableState()
     var quickButtons by Settings.libraryQuickButtons.asMutableState()
     var switchToMusic by Settings.librarySwitchToMusic.asMutableState()
-    var artistActions by Settings.libraryArtistOpenActions.asMutableState()
     var mediaPreview by Settings.libraryShowMedia.asMutableState()
     var mediaExpanded by Settings.libraryMediaExpanded.asMutableState()
     var videoPreview by Settings.libraryShowVideo.asMutableState()
@@ -676,13 +687,7 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
                 label = { stringResource(it.label) },
                 onSelect = { quickButtons = it.pref },
             )
-            ChoiceSubmenu(
-                title = stringResource(com.hippo.ehviewer.R.string.library_artist_open_actions),
-                selected = ArtistOpenActions.fromPref(artistActions),
-                choices = ArtistOpenActions.entries,
-                label = { "${stringResource(it.tap.label)} / ${stringResource(it.hold.label)}" },
-                onSelect = { artistActions = it.ordinal },
-            )
+            ArtistOpenActionsMenu()
             ChoiceSubmenu(
                 title = stringResource(com.hippo.ehviewer.R.string.library_switch),
                 selected = switchToMusic,

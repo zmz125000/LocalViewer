@@ -1471,10 +1471,17 @@
     <string name="plex_shows">テレビシリーズ</string>
     <string name="plex_seasons">シーズン</string>
     <string name="plex_episodes">エピソード</string>
+    <string name="plex_categories">カテゴリ</string>
+    <string name="plex_release_newest">公開日（新しい順）</string>
+    <string name="plex_release_oldest">公開日（古い順）</string>
     <string name="plex_collections">コレクション</string>
     <string name="plex_newly_added">最近追加された作品</string>
     <string name="plex_sort_added">追加日</string>
     <string name="plex_continue_watching">視聴を続ける</string>
     <string name="plex_added_date">追加日 %s</string>
     <string name="plex_movie_cover">映画ポスター</string>
+    <string name="plex_go_to_show">シリーズへ移動</string>
+    <string name="plex_go_to_season">シーズンへ移動</string>
+    <string name="plex_go_to_artist">アーティストへ移動</string>
+    <string name="plex_go_to_album">アルバムへ移動</string>
 </resources>

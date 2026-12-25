@@ -3,6 +3,7 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.progressGid
@@ -23,6 +24,20 @@ internal fun allowMediaSync(optIn: Boolean, history: Boolean, videoHistory: Bool
 internal val mediaSyncEnabled get() = allowMediaSync(Settings.syncMediaHistory.value, Settings.saveHistory.value, Settings.saveVideoHistory.value)
 
 internal val musicSyncEnabled get() = allowMediaSync(Settings.syncMusicHistory.value, Settings.saveHistory.value, Settings.saveFileHistory.value)
+
+internal suspend fun refreshServerHistory(
+    source: WebDavSourceEntity,
+    password: String,
+    automatic: Boolean = false,
+): List<BrowseEntryRemote.VideoFile> {
+    val rows = remoteCatalog.historyVideos(source, password)
+    val current = WebDavRepository.load(source.id) ?: return emptyList()
+    if (WebDavGateway.sourceConfigKey(current) != WebDavGateway.sourceConfigKey(source)) return emptyList()
+    if (Settings.saveHistory.value && Settings.saveVideoHistory.value && (!automatic || mediaSyncEnabled)) {
+        EhDB.importServerHistory(source.id, rows)
+    }
+    return rows
+}
 
 private fun syncEnabled(albumGid: Long?) = if (albumGid == null) mediaSyncEnabled else musicSyncEnabled
 

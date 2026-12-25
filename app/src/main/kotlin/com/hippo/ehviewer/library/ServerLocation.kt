@@ -14,7 +14,7 @@ internal data class ServerLocation(
     fun segment(label: String) = "~lv1~$service~$id~$partToken~$album~$label"
 
     companion object {
-        private val services = setOf("p", "pl", "j", "e")
+        private val services = setOf("p", "pl", "j", "e", "n")
         private val valid = Regex("[A-Za-z0-9_-]{1,128}")
 
         fun create(service: String, id: String?, part: Int = 0, album: String? = null, partId: Long? = null): ServerLocation? {
@@ -44,6 +44,11 @@ internal fun String.serverLabel(): String = if (startsWith("~lv1~") && ServerLoc
 internal fun String.serverDisplayPath(): String = if ("~lv1~" in this) split('/').joinToString("/") { it.serverLabel() } else this
 
 internal fun serverHistoryKey(path: String): String = ServerLocation.parse(path)?.let { "server:${it.identity}" } ?: path
+
+internal fun serverLibraryViewParent(path: String): String? {
+    if (path.substringAfter('/', "") !in setOf("@albums", "@tracks")) return null
+    return path.substringBefore('/').takeIf { ServerLocation.parse(it)?.service in setOf("pl", "j", "e") }
+}
 
 internal fun serverFolderKey(path: String): String {
     val view = path.substringAfterLast('/')

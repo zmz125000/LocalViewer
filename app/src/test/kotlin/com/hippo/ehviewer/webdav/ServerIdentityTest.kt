@@ -27,6 +27,30 @@ class ServerIdentityTest {
     private val plex = WebDavSourceEntity(id = 3, baseUrl = linkedPlexUrl("test"), displayName = "Home", addedAt = 0)
 
     @Test
+    fun serverItemsExposeRelatedFolderIds() {
+        val xml = """
+            <MediaContainer>
+                <Video type="episode" ratingKey="4" title="Episode" grandparentRatingKey="2" parentRatingKey="3">
+                    <Media><Part key="/episode.mkv"/></Media>
+                </Video>
+                <Directory type="album" ratingKey="7" title="Record" parentRatingKey="6" key="/library/metadata/7/children"/>
+                <Track ratingKey="8" title="Song" parentRatingKey="7" grandparentRatingKey="6">
+                    <Media container="flac"><Part key="/song.flac"/></Media>
+                </Track>
+            </MediaContainer>
+        """.trimIndent()
+        val rows = parsePlex(plexCatalogOrigin, xml.encodeToByteArray()).values.map { it.entry() }
+        val episode = rows.filterIsInstance<BrowseEntryRemote.VideoFile>().single().caption?.relations
+        assertEquals("2", episode?.showId)
+        assertEquals("3", episode?.seasonId)
+        val album = rows.filterIsInstance<BrowseEntryRemote.Directory>().single().caption?.relations
+        assertEquals(listOf("6"), album?.artistIds)
+        val track = rows.filterIsInstance<BrowseEntryRemote.RegularFile>().single().caption?.relations
+        assertEquals("7", track?.albumId)
+        assertEquals(listOf("6"), track?.artistIds)
+    }
+
+    @Test
     fun renamedEpisodeResolvesByIdAndCannotOpenReplacement() = runBlocking {
         var id = 17
         val catalog = OpdsCatalog { _, _, url ->
@@ -94,6 +118,18 @@ class ServerIdentityTest {
         val albums = SavedExplorerPaths.encode(kind, 3, "${library.segment("Music")}/@albums")
         assertTrue(SavedExplorerPaths.isSaved(kind, 3, "${library.segment("Renamed")}/@albums", listOf(albums)))
         assertFalse(SavedExplorerPaths.isSaved(kind, 3, "${library.segment("Renamed")}/@tracks", listOf(albums)))
+    }
+
+    @Test
+    fun browseHistoryIdentifiesEachLibraryAcrossItsMusicViews() {
+        for (service in listOf("pl", "j", "e")) {
+            val one = ServerLocation(service, "3").segment("Music")
+            val two = ServerLocation(service, "4").segment("Music")
+            val base = stableGalleryId(3, "webdav-browse:$one")
+            assertEquals(base, stableGalleryId(3, "webdav-browse:$one/@albums"))
+            assertEquals(base, stableGalleryId(3, "webdav-browse:$one/@tracks"))
+            assertNotEquals(base, stableGalleryId(3, "webdav-browse:$two/@albums"))
+        }
     }
 
     @Test

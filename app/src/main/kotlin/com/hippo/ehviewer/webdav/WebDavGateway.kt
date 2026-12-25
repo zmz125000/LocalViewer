@@ -101,6 +101,23 @@ object WebDavGateway {
         }
     }
 
+    private fun episodeCachePath(library: String) = "$library/@episodes"
+
+    internal fun cachedLibraryEpisodes(sourceId: Long, library: String): List<BrowseEntryRemote.VideoFile>? = BrowseSession.getWebDavListing(sourceId, episodeCachePath(library))?.filterIsInstance<BrowseEntryRemote.VideoFile>()
+
+    internal suspend fun loadCachedLibraryEpisodes(source: WebDavSourceEntity, library: String): List<BrowseEntryRemote.VideoFile>? = cachedLibraryEpisodes(source.id, library) ?: NetworkFolderIndexCache.loadWebDav(source.id, sourceConfigKey(source), episodeCachePath(library))
+        ?.filterIsInstance<BrowseEntryRemote.VideoFile>()
+
+    internal suspend fun refreshLibraryEpisodes(source: WebDavSourceEntity, password: String, library: String): List<BrowseEntryRemote.VideoFile> {
+        val rows = remoteCatalog.libraryEpisodes(source, password, library, refresh = true)
+        val path = episodeCachePath(library)
+        if (BrowseSession.getWebDavListing(source.id, path) != rows) {
+            NetworkFolderIndexCache.saveServerListing(source.id, sourceConfigKey(source), path, rows)
+            BrowseSession.putWebDavListing(source.id, path, rows, sessionCurrent = true)
+        }
+        return rows
+    }
+
     suspend fun listDirectory(
         source: WebDavSourceEntity,
         password: String,
@@ -112,6 +129,7 @@ object WebDavGateway {
         if (source.isCatalog) {
             return withIOContext {
                 remoteCatalog.list(source, password, relativeDir, !useCache || (source.isMediaServer && relativeDir == PLEX_CONTINUE_WATCHING)).map { it.entry() }.also {
+                    if (source.isVideoServer) NetworkFolderIndexCache.saveServerListing(source.id, sourceConfigKey(source), relativeDir, it)
                     BrowseSession.putWebDavListing(source.id, relativeDir, it, sessionCurrent = true)
                 }
             }
