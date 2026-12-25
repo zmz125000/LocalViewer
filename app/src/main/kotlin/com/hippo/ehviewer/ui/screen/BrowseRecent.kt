@@ -63,6 +63,7 @@ fun <T> recentBrowseEntries(
 
 internal const val RECENT_TOP_MIN_SIZE = 10
 internal const val SERVER_RECENT_MIN_SIZE = 5
+internal const val SERVER_ROOT_RECENT_MIN_SIZE = 15
 
 internal class BrowseRecency<T>(val recent: List<T> = emptyList(), val times: Map<T, Long> = emptyMap()) {
     // A stable second pass preserves the folder sort for equal or missing timestamps.

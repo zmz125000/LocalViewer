@@ -104,6 +104,7 @@ data class BrowseOverflowActions(
     val onAddAlbum: (() -> Unit)? = null,
     val onAddTrack: (() -> Unit)? = null,
     val playlistSource: PlaylistSource? = null,
+    val onPreviewTracks: (() -> Unit)? = null,
     val musicOnly: Boolean = false,
     val onPlay: (() -> Unit)? = null,
     val onPlayDisc: (() -> Unit)? = null,
@@ -395,6 +396,12 @@ fun BrowseItemOverflowButton(
             }
             for ((label, open) in actions.relatedFolders) {
                 DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { run(open) })
+            }
+            actions.onPreviewTracks?.let { preview ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(AppR.string.music_view_tracks)) },
+                    onClick = { run(preview) },
+                )
             }
             if (actions.onAddAlbum != null) {
                 if (iso == null) {

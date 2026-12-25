@@ -3124,6 +3124,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             sourceId,
                             dirKey,
                             plexSource,
+                            serverRoot,
                         ) {
                             val tvSectionSize = if (plexSource) {
                                 val seasons = baseDirs.count { it.plexKind == PlexKind.Season }
@@ -3146,8 +3147,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     remoteBrowseHistoryGids(it, sourceId, dirKey, smb = false)
                                 },
                                 nameOf = { it.name },
-                                minRecentEntries = if (plexSource) SERVER_RECENT_MIN_SIZE else 0,
-                                recentSectionSize = tvSectionSize,
+                                minRecentEntries = when {
+                                    serverRoot -> SERVER_ROOT_RECENT_MIN_SIZE
+                                    plexSource -> SERVER_RECENT_MIN_SIZE
+                                    else -> 0
+                                },
+                                recentSectionSize = if (serverRoot) baseDirs.size else tvSectionSize,
                             )
                         }
                         val recentEntries = recency.recent
@@ -3891,6 +3896,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                                 onPlay = { playAlbum(MusicOpenMode.PlayAlbum) },
                                                 onOpenFolder = { openDirectory(entry, false) },
                                                 playlistSource = PlaylistSource { albumTracks },
+                                                onPreviewTracks = { musicAlbum = MusicAlbum(entry.name, albumTracks) },
                                                 onFavorite = { musicPlayer.addFavorite { albumTracks } },
                                                 onAddAlbum = { playAlbum(MusicOpenMode.AddAlbum) },
                                             )
