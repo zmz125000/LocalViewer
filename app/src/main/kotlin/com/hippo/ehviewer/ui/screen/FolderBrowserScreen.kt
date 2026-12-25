@@ -3277,7 +3277,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             )
                         // In-memory only; resets when path/layout key changes. No prefs.
                         val animateItems by Settings.animateItems.collectAsState()
-                        val lastOpened = rememberLastOpened(folderId).mode
+                        val lastOpened = rememberLastOpened()
                         val browseRecentOpen = lastOpened == LastOpenedMode.Recents
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
                         val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(

@@ -402,8 +402,8 @@ internal fun BrowseViewModeMenu(
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
     val server = plexKinds != null
-    val lastOpened = rememberLastOpened(virtualGalleriesFolder, server)
-    val globalMode = if (server) Settings.serverLastOpened else Settings.browseLastOpened
+    val lastOpened = rememberLastOpened(server)
+    val globalMode = lastOpenedPreference(server)
     val historyHideFolders by Settings.historyHideFolders.collectAsState()
     val historyHideMode = remember(historyFolder, historyHideFolders) {
         historyFolder?.let { HistoryHidePersist.effective(it) } ?: HistoryHideMode.Off
@@ -610,27 +610,9 @@ internal fun BrowseViewModeMenu(
             sortItem(R.string.key_size, 3)
             ChoiceSubmenu(
                 title = stringResource(R.string.library_sort_last_open),
-                selected = lastOpened.mode,
+                selected = lastOpened,
                 choices = LastOpenedMode.entries,
                 label = { stringResource(it.label) },
-                choiceRow = { choice, select, dismiss ->
-                    ContentModeItem(
-                        stringResource(choice.label),
-                        when {
-                            lastOpened.locked == choice -> ModeMark.Lock
-                            sortFolder != null -> ModeMark.OpenLock
-                            else -> ModeMark.None
-                        },
-                        checked = lastOpened.global == choice,
-                        onClick = select,
-                        onToggleLock = sortFolder?.let { folder ->
-                            {
-                                Settings.persistLastOpened.value = toggleLastOpenedLock(Settings.persistLastOpened.value, folder.key, choice, server)
-                                dismiss()
-                            }
-                        },
-                    )
-                },
                 onSelect = { globalMode.value = it.value },
             )
             // Tap: hide this folder's tree from the History screen, still record it.

@@ -31,7 +31,7 @@ internal suspend fun Context.saveExplorerPath(kind: ExplorerWindows.Kind, source
         }
     }
     val key = SavedExplorerPaths.encode(kind, sourceId, path)
-    val message = if (pressedFolder != null && key in SavedExplorerPaths.keys()) {
+    val message = if (pressedFolder != null && SavedExplorerPaths.isSaved(kind, sourceId, path)) {
         SavedExplorerPaths.forget(key)
         R.string.browse_removed_from_saved_path
     } else {

@@ -61,7 +61,7 @@ internal data class CatalogItem(
     val location: ServerLocation? = null,
 ) {
     val address: String = location?.segment(name) ?: fileName
-    val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-$plexPartIndex" }
+    val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-${location?.partToken ?: plexPartIndex}" }
 
     fun pages() = List(count) { "${(it + 1).toString().padStart(6, '0')}.$extension" }
     fun page(name: String): String {
@@ -339,7 +339,13 @@ internal class OpdsCatalog(
     private fun metadataId(source: WebDavSourceEntity, dir: String): String? {
         if (!dir.startsWith("$PLEX_CONTINUE_WATCHING/")) return null
         val key = dir.substringAfter('/')
-        if (key.substringAfterLast('-', "").toIntOrNull()?.let { it >= 0 } != true) return null
+        val part = key.substringAfterLast('-', "")
+        val validPart = if (source.isPlex && part.startsWith("id")) {
+            (part.removePrefix("id").toLongOrNull() ?: 0) > 0
+        } else {
+            (part.toIntOrNull() ?: -1) >= 0
+        }
+        if (!validPart) return null
         val id = key.substringBeforeLast('-')
         return id.takeIf { if (source.isFin) it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) else (it.toLongOrNull() ?: 0) > 0 }
     }
@@ -384,7 +390,7 @@ internal class OpdsCatalog(
             if (ref.service == "pl" || (dir.isEmpty() && source.isFin)) {
                 return feed(source, password, "").findLocation(name) ?: throw IOException("Missing media library")
             }
-            val direct = "$PLEX_CONTINUE_WATCHING/${ref.id}-${ref.part}"
+            val direct = "$PLEX_CONTINUE_WATCHING/${ref.id}-${ref.partToken}"
             return feed(source, password, direct).findLocation(name) ?: throw IOException("Missing server item")
         }
         feed(source, password, dir)[name]?.let { return it }
@@ -409,10 +415,16 @@ internal class OpdsCatalog(
         if (dir.isNotEmpty()) {
             val name = path.substringAfterLast('/')
             if (source.isVideoServer && name.startsWith(PLEX_SUBTITLE_PREFIX)) {
-                val index = name.removePrefix(PLEX_SUBTITLE_PREFIX).toIntOrNull()
-                    ?: throw IOException("Invalid Plex subtitle")
-                return plexSubtitles(source, password, dir).getOrNull(index)?.url?.toString()
-                    ?: throw IOException("Missing Plex subtitle")
+                val selector = name.removePrefix(PLEX_SUBTITLE_PREFIX)
+                val subtitles = plexSubtitles(source, password, dir)
+                val subtitle = if (selector.startsWith("id")) {
+                    val id = selector.removePrefix("id").toLongOrNull() ?: throw IOException("Invalid server subtitle")
+                    subtitles.firstOrNull { it.streamId == id }
+                } else {
+                    val index = selector.toIntOrNull() ?: throw IOException("Invalid server subtitle")
+                    subtitles.getOrNull(index)
+                }
+                return subtitle?.url?.toString() ?: throw IOException("Missing server subtitle")
             }
             if (source.isMediaServer && path.substringAfterLast('/') == POSTER) {
                 return requireNotNull(item(source, password, dir).poster).toString()

@@ -1,17 +1,30 @@
 package com.hippo.ehviewer.ui.screen
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ShapeDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.util.thenIf
@@ -40,6 +53,13 @@ internal val BrowseEntryRemote.Directory.folderSection: BrowseFolderSection
         else -> BrowseFolderSection.Directories
     }
 
+internal val ServerMusicView.folderSection: BrowseFolderSection
+    get() = when (this) {
+        ServerMusicView.Albums -> BrowseFolderSection.Albums
+        ServerMusicView.Artists -> BrowseFolderSection.Artists
+        ServerMusicView.Tracks -> BrowseFolderSection.Music
+    }
+
 internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     grid: Boolean,
     music: MusicFolder<F>,
@@ -49,6 +69,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     directories: List<T>,
     serverFolders: Map<BrowseFolderSection, List<T>> = emptyMap(),
     serverTracks: Boolean = false,
+    headerlessSection: BrowseFolderSection? = null,
     playAlbums: ((Boolean) -> Unit)? = null,
     galleries: List<T>,
     videos: List<T>,
@@ -67,6 +88,10 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
 ): Boolean {
     var followsGrid = false
     fun header(id: BrowseFolderSection, key: String, title: Int): Boolean {
+        if (id == headerlessSection) {
+            followsGrid = grid
+            return true
+        }
         val compact = followsGrid
         item(key = key, span = { GridItemSpan(maxLineSpan) }) {
             val player = LocalMusicPlayer.current
@@ -154,15 +179,40 @@ private fun musicSectionHeader(
     }
 }
 
-internal fun LazyGridScope.serverMusicPreviews(
-    active: ServerMusicView,
-    select: (ServerMusicView) -> Unit,
-    play: (ServerMusicView, Boolean) -> Unit,
+@Composable
+internal fun <T> BrowseFilterButtons(
+    choices: Iterable<T>,
+    active: T,
+    label: (T) -> Int,
+    select: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+    trailing: (@Composable () -> Unit)? = null,
 ) {
-    for (view in listOf(ServerMusicView.Artists, ServerMusicView.Albums, ServerMusicView.Tracks)) {
-        if (view == active) continue
-        item(key = "music-preview-$view", span = { GridItemSpan(maxLineSpan) }) {
-            musicSectionHeader(view.label, null, false, true, { play(view, it) }) { select(view) }
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(scroll),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val colors = MaterialTheme.colorScheme
+            for (choice in choices) {
+                val selected = choice == active
+                TextButton(
+                    onClick = { select(choice) },
+                    modifier = Modifier.semantics { this.selected = selected },
+                    shape = ShapeDefaults.Medium,
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text(stringResource(label(choice)), color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                }
+            }
         }
+        trailing?.invoke()
     }
 }

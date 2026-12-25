@@ -312,7 +312,12 @@ internal object MusicHistory {
     ): List<MusicTrack> {
         val name = LocalHistory.fileNameOfHistory(info)
         val songs = audio.sortedWith { a, b -> naturalCompare(a.name, b.name) }
-        val recorded = songs.indexOfFirst { it.name == name }
+        val savedTrack = (LocalHistory.parse(info) as? LocalHistoryTarget.WebDavFile)?.let { ServerLocation.parse(it.remotePath) }
+        val recorded = if (savedTrack == null) {
+            songs.indexOfFirst { it.name == name }
+        } else {
+            songs.indexOfFirst { it.progressKey == savedTrack.identity }
+        }
         val anchor = songs.getOrNull(recorded)?.let { track ->
             val tags = read(track)
             track.embeddedAlbum(tags)?.let {

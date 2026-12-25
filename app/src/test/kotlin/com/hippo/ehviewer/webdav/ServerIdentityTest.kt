@@ -2,10 +2,14 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
+import com.hippo.ehviewer.library.SavedExplorerPaths
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.serverDisplayPath
+import com.hippo.ehviewer.library.serverHistoryKey
+import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.ui.music.progressKey
 import com.hippo.ehviewer.ui.music.serverAlbumTracks
 import com.hippo.ehviewer.ui.player.InternalVideoSource
@@ -14,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,6 +48,63 @@ class ServerIdentityTest {
         id = 18
         catalog.invalidate(plex)
         assertTrue(runCatching { catalog.item(plex, "", saved.remotePath) }.isFailure)
+    }
+
+    @Test
+    fun playbackResolvesPartsAndSubtitlesByIdAfterServerReordersThem() = runBlocking {
+        fun stream(id: Int) = """<Stream id="$id" streamType="3" codec="ass" key="/library/streams/$id"/>"""
+        fun part(id: Int, subtitles: String = "") = """<Part id="$id" key="/library/parts/$id/file.mkv">$subtitles</Part>"""
+        fun video(parts: String) = """<MediaContainer><Video ratingKey="17" title="Film"><Media container="mkv">$parts</Media></Video></MediaContainer>"""
+        val initial = parsePlex(plexCatalogOrigin, video(part(100, stream(200) + stream(201)) + part(101)).encodeToByteArray())
+        val original = initial.values.first()
+        val saved = "Movies/${original.address}"
+        val selector = original.plexSubtitles!!.first().selector(0)
+        var body = video(part(101) + part(100, stream(201) + stream(200)))
+        val catalog = OpdsCatalog { _, _, url ->
+            assertEquals("/library/metadata/17", url.encodedPath)
+            parsePlex(url, body.encodeToByteArray())
+        }
+        val after = catalog.item(plex, "", saved)
+        assertEquals(original.location?.identity, after.location?.identity)
+        assertEquals(1, after.plexPartIndex)
+        assertEquals(17L, after.plexRatingKey)
+        assertEquals("https://plex.tv/library/parts/100/file.mkv", catalog.readUrl(plex, "", saved))
+        assertEquals("https://plex.tv/library/streams/200", catalog.readUrl(plex, "", "$saved/$PLEX_SUBTITLE_PREFIX$selector"))
+
+        body = video(part(101) + part(100, stream(201)))
+        catalog.invalidate(plex)
+        assertTrue(runCatching { catalog.readUrl(plex, "", "$saved/$PLEX_SUBTITLE_PREFIX$selector") }.isFailure)
+    }
+
+    @Test
+    fun bookmarksAlbumCacheAndPhotoGalleryUseServerIdentityAcrossPaths() {
+        val id = ServerLocation("p", "14")
+        val old = "Library/Artist/${id.segment("Old")}"
+        val moved = "Other/@albums/${id.segment("New")}"
+        val kind = ExplorerWindows.Kind.WebDav
+        val saved = listOf(SavedExplorerPaths.encode(kind, 3, old))
+        assertTrue(SavedExplorerPaths.isSaved(kind, 3, moved, saved))
+        assertFalse(SavedExplorerPaths.isSaved(kind, 4, moved, saved))
+        assertFalse(SavedExplorerPaths.isSaved(kind, 3, moved.replace("~14~", "~15~"), saved))
+        assertEquals(serverHistoryKey(old), serverHistoryKey(moved))
+        assertEquals(stableGalleryId(3, "webdav:$old"), stableGalleryId(3, "webdav:$moved"))
+        assertNotEquals(stableGalleryId(3, "webdav:Library/Old"), stableGalleryId(3, "webdav:Library/New"))
+
+        val library = ServerLocation("pl", "3")
+        val albums = SavedExplorerPaths.encode(kind, 3, "${library.segment("Music")}/@albums")
+        assertTrue(SavedExplorerPaths.isSaved(kind, 3, "${library.segment("Renamed")}/@albums", listOf(albums)))
+        assertFalse(SavedExplorerPaths.isSaved(kind, 3, "${library.segment("Renamed")}/@tracks", listOf(albums)))
+    }
+
+    @Test
+    fun sourceIdentityChangesOnlyWhenServerOrAccountChanges() {
+        val account = plex.copy(pathPrefix = "1", username = "User")
+        assertFalse(changedVideoServerBinding(account, account.copy(username = "New name", displayName = "Upstairs")))
+        assertTrue(changedVideoServerBinding(account, account.copy(pathPrefix = "2")))
+        assertTrue(changedVideoServerBinding(account, account.copy(baseUrl = linkedPlexUrl("another-server"))))
+        val fin = plex.copy(baseUrl = "https://home.example/${MediaServer.Jellyfin.marker}", pathPrefix = "abc")
+        assertTrue(changedVideoServerBinding(fin, fin.copy(pathPrefix = "def")))
+        assertTrue(changedVideoServerBinding(fin, fin.copy(baseUrl = "https://other.example/${MediaServer.Jellyfin.marker}")))
     }
 
     @Test

@@ -271,6 +271,8 @@
     <string name="network_delete">削除</string>
     <string name="network_browse">ブラウズ</string>
     <string name="network_save">保存</string>
+    <string name="media_server_save_as_new">新しいソースとして保存</string>
+    <string name="media_server_saved_as_new">新しいソースとして保存しました。既存の履歴は元のソースに残ります。</string>
     <string name="smb_archive_not_supported">SMB 経由でのアーカイブの開封は未対応です</string>
     <string name="archive_downloading">アーカイブをダウンロード中…</string>
     <string name="archive_download_failed">アーカイブのダウンロードに失敗しました: %s</string>

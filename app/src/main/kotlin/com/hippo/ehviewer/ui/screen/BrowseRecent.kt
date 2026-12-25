@@ -3,14 +3,12 @@ package com.hippo.ehviewer.ui.screen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseEntryRemote
-import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.PlexKind
@@ -33,31 +31,15 @@ internal enum class LastOpenedMode(val value: Int, val label: Int) {
     Top(2, R.string.browse_last_opened_top),
 }
 
-internal data class LastOpenedSelection(val mode: LastOpenedMode, val locked: LastOpenedMode?, val global: LastOpenedMode)
+internal fun lastOpenedPreference(server: Boolean) = if (server) Settings.serverLastOpened else Settings.browseLastOpened
 
-private fun lastOpenedKey(key: String, server: Boolean) = if (server) "server:$key" else "browse:$key"
-
-internal fun lastOpenedSelection(global: Int, previous: Boolean, key: String?, saved: Set<String>, server: Boolean = false): LastOpenedSelection {
-    // Keep existing folder locks until their next edit.
-    fun lockFor(id: String) = LastOpenedMode.entries.firstOrNull { "$id=${it.value}" in saved }
-    val locked = key?.let { lockFor(lastOpenedKey(it, server)) ?: lockFor(it) }
-    val default = LastOpenedMode.entries.firstOrNull { it.value == global } ?: if (previous) LastOpenedMode.Recents else LastOpenedMode.Off
-    return LastOpenedSelection(locked ?: default, locked, default)
-}
-
-internal fun toggleLastOpenedLock(saved: Set<String>, key: String, mode: LastOpenedMode, server: Boolean = false): Set<String> {
-    val scoped = lastOpenedKey(key, server)
-    val entry = "$scoped=${mode.value}"
-    val rest = saved.filterNot { it.substringBeforeLast('=').let { id -> id == key || id == scoped } }.toSet()
-    return if (entry in saved || "$key=${mode.value}" in saved) rest else rest + entry
-}
+internal fun lastOpenedMode(value: Int, previous: Boolean): LastOpenedMode = LastOpenedMode.entries.firstOrNull { it.value == value } ?: if (previous) LastOpenedMode.Recents else LastOpenedMode.Off
 
 @Composable
-internal fun rememberLastOpened(folder: BrowseFolderId?, server: Boolean = false): LastOpenedSelection {
-    val global by (if (server) Settings.serverLastOpened else Settings.browseLastOpened).collectAsState()
+internal fun rememberLastOpened(server: Boolean = false): LastOpenedMode {
+    val mode by lastOpenedPreference(server).collectAsState()
     val previous by Settings.browseRecentOpen.collectAsState()
-    val saved by Settings.persistLastOpened.collectAsState()
-    return remember(global, previous, folder, saved, server) { lastOpenedSelection(global, previous, folder?.key, saved, server) }
+    return lastOpenedMode(mode, previous)
 }
 
 /**
@@ -90,6 +72,7 @@ internal fun <T> browseRecency(
     historyTimeByGid: Map<Long, Long>,
     gidsOf: (T) -> List<Long>,
     nameOf: (T) -> String,
+    showRecentWithTop: Boolean = false,
 ): BrowseRecency<T> {
     if (mode == LastOpenedMode.Off || entries.isEmpty() || historyTimeByGid.isEmpty()) return BrowseRecency()
     val times = buildMap {
@@ -98,12 +81,13 @@ internal fun <T> browseRecency(
             if (time > 0L) put(entry, time)
         }
     }
-    if (mode == LastOpenedMode.Top) return BrowseRecency(times = times)
+    if (mode == LastOpenedMode.Top && !showRecentWithTop) return BrowseRecency(times = times)
     return BrowseRecency(
         recent = times.keys.sortedWith { a, b ->
             val byTime = times.getValue(b).compareTo(times.getValue(a))
             if (byTime != 0) byTime else naturalCompare(nameOf(a), nameOf(b))
         },
+        times = if (mode == LastOpenedMode.Top) times else emptyMap(),
     )
 }
 

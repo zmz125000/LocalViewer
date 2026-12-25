@@ -52,7 +52,15 @@ private fun Element.plexMetadata(media: Element? = null, part: Element? = null):
     )
 }
 
-internal data class PlexSubtitle(val url: HttpUrl, val extension: String, val language: String, val title: String)
+internal data class PlexSubtitle(
+    val url: HttpUrl,
+    val extension: String,
+    val language: String,
+    val title: String,
+    val streamId: Long? = null,
+) {
+    fun selector(index: Int): String = streamId?.let { "id$it" } ?: index.toString()
+}
 
 internal const val PLEX_SUBTITLE_PREFIX = ".plex-subtitle-"
 
@@ -68,7 +76,9 @@ private fun Element.continueVideos(): Sequence<Element> {
         ?: hubs.firstOrNull {
             it.getAttribute("hubIdentifier").startsWith("home.continue", ignoreCase = true) ||
                 it.getAttribute("context") == "hub.home.continue" ||
-                it.getAttribute("key").substringBefore('?').endsWith("/continueWatching", ignoreCase = true)
+                it.getAttribute("key").substringBefore('?').let { key ->
+                    key.endsWith("/continueWatching", ignoreCase = true) || key.equals("/hubs/continueWatching/items", ignoreCase = true)
+                }
         }
         ?: hubs.singleOrNull()?.takeIf { it.getAttribute("hubIdentifier").isBlank() }
     return (hub ?: this).children("Video")
@@ -114,6 +124,27 @@ internal suspend fun plexContinuePage(
     return linkedMapOf<String, CatalogItem>().apply {
         appendPlexXml(base, root, 0, plexContinueWatchingUrl.encodedPath, details)
     }
+}
+
+internal suspend fun fetchPlexContinueWatching(
+    url: HttpUrl,
+    fetchPage: suspend (HttpUrl) -> Pair<HttpUrl, ByteArray>,
+): Map<String, CatalogItem> {
+    val (base, bytes) = fetchPage(url)
+    val featured = plexContinuePage(base, bytes) { fetchPage(it).second }
+    if (featured.isNotEmpty()) return featured
+
+    // Some servers leave the Continue Watching hub empty while On Deck
+    // still lists resumable items for the same user.
+    val onDeck = plexCatalogOrigin.newBuilder().addPathSegments("library/onDeck").build()
+    val (onDeckBase, onDeckBytes) = fetchPage(onDeck)
+    val candidates = linkedMapOf<String, CatalogItem>()
+    candidates.appendPlexPage(onDeckBase, onDeckBytes, 0, catalogPath = onDeck.encodedPath)
+    val limit = url.queryParameter("count")?.toIntOrNull()?.coerceIn(1, SERVER_HISTORY_LIMIT) ?: LATEST_VIDEO_LIMIT
+    return candidates.entries.asSequence()
+        .filter { (_, item) -> item.location != null && (item.plexMetadata?.viewOffsetMs ?: 0L) > 0L }
+        .take(limit)
+        .associate { (name, item) -> name to item }
 }
 
 // Keep one namespace across pages so equal titles do not replace earlier movies.
@@ -287,6 +318,9 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                     extension,
                     stream.getAttribute("languageTag").ifBlank { stream.getAttribute("languageCode") },
                     stream.getAttribute("title").ifBlank { stream.getAttribute("displayTitle") },
+                    stream.getAttribute("id").toLongOrNull()?.takeIf { it > 0 }
+                        ?: key.pathSegments.takeIf { it.size == 3 && it[0] == "library" && it[1] == "streams" }
+                            ?.last()?.substringBefore('.')?.toLongOrNull()?.takeIf { it > 0 },
                 )
             }
             items[name] = CatalogItem(
@@ -313,7 +347,14 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                     }
                 },
                 plexRatingKey = id,
-                location = ServerLocation.create("p", id?.toString(), index),
+                location = ServerLocation.create(
+                    "p",
+                    id?.toString(),
+                    index,
+                    partId = part.getAttribute("id").toLongOrNull()?.takeIf { it > 0 }
+                        ?: url.pathSegments.takeIf { it.size >= 3 && it[0] == "library" && it[1] == "parts" }
+                            ?.get(2)?.toLongOrNull()?.takeIf { it > 0 },
+                ),
                 plexPartIndex = index,
                 plexSubtitles = subtitles.takeIf { streams.isNotEmpty() },
                 poster = resolve(video.getAttribute("thumb")),

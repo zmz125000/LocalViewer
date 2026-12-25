@@ -819,24 +819,8 @@ private val HISTORY_DIRECTORY_SECTION_GAP = 6.dp
 
 @Composable
 private fun HistoryFilters(selected: HistorySection, catalogs: Collection<HistorySection>, select: (HistorySection) -> Unit, scroll: ScrollState, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        for (section in HistorySection.entries) {
-            if ((section == HistorySection.Opds || section == HistorySection.Plex) && section !in catalogs) continue
-            val active = section == selected
-            val colors = MaterialTheme.colorScheme
-            TextButton(
-                onClick = { select(section) },
-                shape = ShapeDefaults.Medium,
-                colors = ButtonDefaults.textButtonColors(
-                    containerColor = if (active) colors.secondaryContainer else colors.surfaceContainer,
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-            ) {
-                Text(stringResource(section.label), color = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant)
-            }
-        }
+    val sections = HistorySection.entries.filter { section ->
+        (section != HistorySection.Opds && section != HistorySection.Plex) || section in catalogs
     }
+    BrowseFilterButtons(sections, selected, HistorySection::label, select, modifier, scroll)
 }

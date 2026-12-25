@@ -49,11 +49,64 @@ class PlexCatalogTest {
     @Test
     fun continueWatchingAcceptsInlineAndUnnamedHubWithoutExtraRequests() = runBlocking {
         val video = """<Video ratingKey="42" title="Film"><Media><Part key="/film.mkv"/></Media></Video>"""
-        for (body in listOf(video, "<Hub>$video</Hub>", """<Hub hubIdentifier="home.continueWatching">$video</Hub>""")) {
+        for (body in listOf(
+            video,
+            "<Hub>$video</Hub>",
+            """<Hub hubIdentifier="home.continueWatching">$video</Hub>""",
+            """<Hub hubIdentifier="other" key="/hubs/continueWatching/items">$video</Hub>""",
+        )) {
             val xml = "<MediaContainer>$body</MediaContainer>".encodeToByteArray()
             val items = plexContinuePage(plexContinueWatchingUrl, xml) { error("Unexpected metadata request") }
             assertEquals(42L, items.values.single().plexRatingKey)
         }
+    }
+
+    @Test
+    fun emptyContinueHubUsesResumableOnDeckRowsForBrowseAndHistory() = runBlocking {
+        val catalogUrl = "https://server.example/proxy".toHttpUrl()
+        val requests = mutableListOf<String>()
+        val catalog = OpdsCatalog { _, _, url ->
+            fetchPlexContinueWatching(url) { request ->
+                requests += request.encodedPath
+                val body = when (request.encodedPath) {
+                    "/hubs/continueWatching" ->
+                        """<Hub key="/hubs/continueWatching/items" hubIdentifier="other" size="0"/>"""
+                    "/library/onDeck" ->
+                        """
+                        <Video ratingKey="2" type="movie" title="Unstarted">
+                            <Media><Part key="/proxy/unstarted.mkv"/></Media>
+                        </Video>
+                        <Video ratingKey="7" type="movie" title="Resumable" lastViewedAt="1750000000" viewOffset="12345">
+                            <Media><Part key="/proxy/resumable.mkv"/></Media>
+                        </Video>
+                    """
+                    else -> error(request.encodedPath)
+                }
+                catalogUrl.newBuilder().encodedPath("/proxy${request.encodedPath}").build() to
+                    "<MediaContainer>$body</MediaContainer>".encodeToByteArray()
+            }
+        }
+        val row = catalog.rootVideos(source, "", null).single()
+        assertEquals("Resumable.mkv", row.name)
+        assertEquals("https://plex.tv/resumable.mkv", catalog.readUrl(source, "", row.fileName))
+        val history = catalog.historyVideos(source, "").single()
+        assertEquals(row.fileName, history.fileName)
+        assertEquals(12345L, history.plexMetadata?.viewOffsetMs)
+        assertEquals(1750000000000L, history.plexMetadata?.lastViewedAtMs)
+        assertEquals(List(2) { listOf("/hubs/continueWatching", "/library/onDeck") }.flatten(), requests)
+    }
+
+    @Test
+    fun populatedContinueHubTakesPriorityOverOnDeck() = runBlocking {
+        val items = fetchPlexContinueWatching(plexContinueWatchingUrl) { request ->
+            assertEquals("/hubs/continueWatching", request.encodedPath)
+            request to """
+                <MediaContainer><Hub key="/hubs/continueWatching/items" hubIdentifier="other">
+                    <Video ratingKey="1" type="episode" title="Next"><Media><Part key="/next.mkv"/></Media></Video>
+                </Hub></MediaContainer>
+            """.trimIndent().encodeToByteArray()
+        }
+        assertEquals(1L, items.values.single().plexRatingKey)
     }
 
     @Test

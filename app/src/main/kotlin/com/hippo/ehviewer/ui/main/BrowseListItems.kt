@@ -2733,6 +2733,7 @@ private fun BrowseGridCellCard(
             ) {
                 thumb()
             }
+            // Min 2-line band so 1-line and 2-line rows stay compact; expands to 3 lines when needed.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
