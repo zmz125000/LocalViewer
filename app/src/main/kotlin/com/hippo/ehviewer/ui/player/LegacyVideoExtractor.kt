@@ -43,6 +43,38 @@ internal fun hasLegacyVideoHeader(bytes: ByteArray): Boolean {
     }
 }
 
+// RealMedia timestamps the first packet of each deinterleaved Cook group.
+// With zero packet duration the JNI fallback repeats that timestamp for the rest.
+internal class CookPacketClock private constructor(private val rate: Int, private val samples: Int) {
+    private var anchorUs = Long.MIN_VALUE
+    private var frames = 0L
+
+    fun reset() {
+        frames = 0
+    }
+
+    fun timestamp(timeUs: Long): Long {
+        if (frames == 0L || timeUs != anchorUs) {
+            anchorUs = timeUs
+            frames = 0
+        }
+        val offsetUs = frames * samples * 1_000_000L / rate
+        frames++
+        return anchorUs + offsetUs
+    }
+
+    companion object {
+        fun create(rate: Int, channels: Int, extra: ByteArray): CookPacketClock? {
+            // JNI adds 8 bytes before the Cook version and big-endian sample count.
+            if (rate <= 0 || channels !in 1..2 || extra.size < 14) return null
+            val total = ((extra[12].toInt() and 255) shl 8) or (extra[13].toInt() and 255)
+            val samples = total / channels
+            if (samples * channels != total || samples !in setOf(256, 512, 1024)) return null
+            return CookPacketClock(rate, samples)
+        }
+    }
+}
+
 // DTS-HD MA can temporarily decode as its lower-channel core after a random
 // seek. Start on a core + XLL access unit when available in the TS preroll.
 // Never wait past the target, even if the disc mislabels a core-only track.
@@ -214,6 +246,7 @@ internal class LegacyVideoExtractor(
     private val tracks = mutableMapOf<Int, TrackOutput>()
     private val h263Tracks = mutableSetOf<Int>()
     private val dtsHdTracks = mutableMapOf<Int, DtsHdSeekSync>()
+    private val cookClocks = mutableMapOf<Int, CookPacketClock>()
     private val mp3Tracks = mutableSetOf<Int>()
     private var handle = 0L
     private var avchd = false
@@ -340,6 +373,7 @@ internal class LegacyVideoExtractor(
     }
 
     override fun seek(position: Long, timeUs: Long) {
+        cookClocks.values.forEach { it.reset() }
         dtsHdTracks.values.forEach { it.seek(timeUs) }
         bitmapTracks.values.forEach { it.reset() }
         output.resetSubtitleParsers()
@@ -427,7 +461,11 @@ internal class LegacyVideoExtractor(
                     MimeTypes.AUDIO_MPEG
                 }
                 "aac" -> MimeTypes.AUDIO_AAC
-                "cook", "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
+                "cook" -> {
+                    CookPacketClock.create(first, second, extra)?.let { cookClocks[id] = it }
+                    "audio/x-lv-cook"
+                }
+                "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
                 else -> return
             }
             format.setSampleMimeType(mime).setSampleRate(first).setChannelCount(second)
@@ -483,7 +521,8 @@ internal class LegacyVideoExtractor(
         val size = bytes.size - offset
         track.sampleData(ParsableByteArray(bytes).apply { setPosition(offset) }, size)
         val sync = key || id in h263Tracks && isH263Intra(bytes)
-        track.sampleMetadata(timeUs, if (sync) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
+        val sampleUs = cookClocks[id]?.timestamp(timeUs) ?: timeUs
+        track.sampleMetadata(sampleUs, if (sync) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
     }
 
     private external fun open(size: Long, info: LongArray): Long
