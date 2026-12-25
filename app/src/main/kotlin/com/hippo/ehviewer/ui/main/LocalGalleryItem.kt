@@ -578,7 +578,7 @@ fun HistoryListItem(
     val listDecodePx = CoverThumb.listDecodePx()
     val browseFolderThumbs by Settings.browseFolderThumbs.collectAsState()
     val videoFolderCover by Settings.videoFolderCover.collectAsState()
-    val coverKey = rememberHistoryCoverKey(info, catalog)
+    val coverKey = if (previewCover == null) rememberHistoryCoverKey(info, catalog) else null
     // Browse dir may store a video cover key; pref off skips paint / resolve effect.
     val displayCoverKey = remember(coverKey, videoFolderCover, info.token) {
         directoryFolderDisplayCoverKey(info, coverKey, videoFolderCover)
@@ -811,11 +811,11 @@ fun HistorySquareGridItem(
     previewCover: (@Composable (MutableState<Boolean>) -> Unit)? = null,
     overflow: BrowseOverflowActions? = null,
     overflowExpanded: MutableState<Boolean>? = null,
+    placeholderIcon: ImageVector = historyIcon(info),
 ) {
-    val placeholderIcon = historyIcon(info)
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
-    val coverKey = rememberHistoryCoverKey(info)
+    val coverKey = if (previewCover == null) rememberHistoryCoverKey(info) else null
     val loaded = remember(info.gid, coverKey) { mutableStateOf(false) }
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
     ElevatedCard(

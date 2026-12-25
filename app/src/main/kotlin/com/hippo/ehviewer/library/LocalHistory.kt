@@ -574,18 +574,30 @@ object LocalHistory {
     ) {
         val rel = normalizeRel(relativePath)
         val gid = stableGalleryId(sourceId, "webdav-browse:$rel")
-        val info = BaseGalleryInfo(
-            gid = gid,
+        val info = webDavBrowseFolderInfo(sourceId, rel, title, thumbKey = resolveThumbKey(gid, thumbKey), pages = pages)
+        EhDB.putHistoryInfo(info)
+    }
+
+    internal fun webDavBrowseFolderInfo(
+        sourceId: Long,
+        rel: String,
+        title: String,
+        thumbKey: String? = null,
+        category: Int = 3,
+        pages: Int = 0,
+    ): BaseGalleryInfo {
+        val clean = normalizeRel(rel)
+        return BaseGalleryInfo(
+            gid = stableGalleryId(sourceId, "webdav-browse:$clean"),
             token = WEBDAV_BROWSE_TOKEN,
-            title = title.ifBlank { rel.substringAfterLast('/').ifEmpty { "WebDAV" } }.serverLabel(),
-            thumbKey = resolveThumbKey(gid, thumbKey),
-            category = 3,
-            uploader = encodeWebDavBrowse(sourceId, rel),
+            title = title.ifBlank { clean.substringAfterLast('/').ifEmpty { "WebDAV" } }.serverLabel(),
+            thumbKey = thumbKey,
+            category = category,
+            uploader = encodeWebDavBrowse(sourceId, clean),
             rating = -1f,
             pages = pages,
             favoriteSlot = NOT_FAVORITED,
         )
-        EhDB.putHistoryInfo(info)
     }
 
     /**
@@ -1127,6 +1139,7 @@ object LocalHistory {
         isVideo: Boolean,
         discFolder: Boolean = false,
         plexSeason: Boolean = false,
+        category: Int = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
     ): BaseGalleryInfo {
         val gid = stableGalleryId(sourceId, "davf:$rel")
         return BaseGalleryInfo(
@@ -1134,7 +1147,7 @@ object LocalHistory {
             token = WEBDAV_FILE_TOKEN,
             title = name.serverLabel(),
             thumbKey = cover,
-            category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+            category = category,
             simpleTags = when {
                 plexSeason -> listOf(com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG)
                 discFolder -> listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG)
