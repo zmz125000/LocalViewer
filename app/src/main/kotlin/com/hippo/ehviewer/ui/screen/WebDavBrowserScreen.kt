@@ -3679,7 +3679,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             zipMemberCover(dir.relativeName, fileName)?.let { return it }
                             return BrowseCover.WebDav(sourceId, remote)
                         }
-                        fun opdsCoverFor(relativeFile: String): BrowseCover = BrowseCover.WebDav(sourceId, WebDavGateway.joinRelative(relativeFile, OPDS_COVER))
+                        fun opdsCoverFor(relativeFile: String): BrowseCover = BrowseCover.WebDav(
+                            sourceId,
+                            WebDavGateway.joinRelative(relativeFile, OPDS_COVER),
+                            browserSource = source,
+                        )
 
                         fun archiveCoverFor(entry: BrowseEntryRemote.ArchiveGallery): BrowseCover? {
                             // ZIP/TAR/EPUB stream + solid RAR/7z + documents.
