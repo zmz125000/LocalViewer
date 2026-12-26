@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Explore
@@ -180,6 +178,8 @@ import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.LocalSquareGridModeOverride
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
+import com.hippo.ehviewer.ui.main.browseItems
+import com.hippo.ehviewer.ui.main.browseItemsIndexed
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.browseZipAsDirTypeLabel
 import com.hippo.ehviewer.ui.main.hiddenBadge
@@ -3343,7 +3343,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 }
                                 return
                             }
-                            items(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
+                            browseItems(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, true, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
@@ -3386,7 +3386,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             } else {
                                 recentEntries.take(previewLimit)
                             }
-                            items(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
+                            browseItems(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
@@ -3451,7 +3451,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     contentPadding = GalleryGridDefaults.listVerticalContentPadding(),
                                 ) {
                                     searchSection(grid = false)
-                                    items(photoGridImages, key = { "pg-${it.fileName}" }) { file ->
+                                    browseItems(photoGridImages, key = { "pg-${it.fileName}" }) { file ->
                                         BrowseFileRow(
                                             modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                             name = file.name,
@@ -3497,7 +3497,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 verticalArrangement = gridSpacing,
                             ) {
                                 searchSection(grid = true)
-                                itemsIndexed(photoGridImages, key = { _, file -> "pg-${file.fileName}" }) { index, file ->
+                                browseItemsIndexed(photoGridImages, key = { "pg-${it.fileName}" }) { index, file ->
                                     BrowsePhotoGridImageItem(
                                         modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
@@ -3558,7 +3558,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                         )
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
-                                        items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
+                                        browseItems(visibleFiles, key = { "f-${it.fileName}" }) { file ->
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3610,7 +3610,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             )
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
-                                            items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
+                                            browseItems(visibleFiles, key = { "f-${it.fileName}" }) { file ->
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),

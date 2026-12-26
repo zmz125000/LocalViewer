@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Explore
@@ -211,6 +210,8 @@ import com.hippo.ehviewer.ui.main.LocalSquareGridModeOverride
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
 import com.hippo.ehviewer.ui.main.browseFileIcon
+import com.hippo.ehviewer.ui.main.browseItems
+import com.hippo.ehviewer.ui.main.browseItemsIndexed
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.browseZipAsDirTypeLabel
 import com.hippo.ehviewer.ui.main.hiddenBadge
@@ -4122,7 +4123,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                                 return
                             }
-                            items(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
+                            browseItems(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, true, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
@@ -4518,7 +4519,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote>, albumParent: String? = null) {
                                 if (strip == null) return
                                 strip.header(this, label)
-                                items(rows.take(strip.visibleCount), key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" }) { entry ->
+                                browseItems(rows.take(strip.visibleCount), key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" }) { entry ->
                                     ServerRecentPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid), albumParent)
                                 }
                             }
@@ -4535,7 +4536,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             if (!browseRecentOpen || recentEntries.isEmpty()) return
                             if (recentAlbumDir != null && recentAlbumDir != relativeDir && folderSelect.selecting) return
                             if (serverRecent != null) {
-                                items(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
+                                browseItems(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
                                     val modifier = Modifier.thenIf(animateItems) { animateItem() }
                                     if (!folderSelect.selecting) {
                                         ServerRecentPreview(entry, grid, modifier.hiddenBadge(entry.isHidden, grid))
@@ -4583,7 +4584,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             } else {
                                 recentEntries.take(previewLimit)
                             }
-                            items(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
+                            browseItems(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
                                 val modifier = Modifier.thenIf(animateItems) { animateItem() }
                                 if (grid && usePlexMovieCovers) {
                                     CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
@@ -4612,7 +4613,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 item(key = "collection-header-$index", span = { GridItemSpan(maxLineSpan) }) {
                                     BrowseSectionHeader("${stringResource(R.string.plex_collections)} · ${group.name}")
                                 }
-                                items(shows, key = { "collection-$index-${it.path}" }) { link ->
+                                browseItems(shows, key = { "collection-$index-${it.path}" }) { link ->
                                     val show = link.entry
                                     val path = link.path
                                     val cover = show.coverFileName?.let { browserWebDavCover(WebDavGateway.joinRelative(path, it)) }
@@ -4685,7 +4686,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     }
                                 } else {
                                     val shown = if (showLibraryCategories && genre != null) genreRows[genre].orEmpty() else rows
-                                    items(shown, key = ::browseEntryKey) { entry ->
+                                    browseItems(shown, key = ::browseEntryKey) { entry ->
                                         renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
                                     }
                                 }
@@ -4764,7 +4765,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     contentPadding = GalleryGridDefaults.listVerticalContentPadding(),
                                 ) {
                                     searchSection(grid = false)
-                                    items(photoGridImages, key = { "pg-${it.fileName}" }) { file ->
+                                    browseItems(photoGridImages, key = { "pg-${it.fileName}" }) { file ->
                                         BrowseFileRow(
                                             modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                             name = file.name,
@@ -4810,7 +4811,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 verticalArrangement = gridSpacing,
                             ) {
                                 searchSection(grid = true)
-                                itemsIndexed(photoGridImages, key = { _, file -> "pg-${file.fileName}" }) { index, file ->
+                                browseItemsIndexed(photoGridImages, key = { file -> "pg-${file.fileName}" }) { index, file ->
                                     BrowsePhotoGridImageItem(
                                         modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
@@ -4874,7 +4875,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         )
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
-                                        items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
+                                        browseItems(visibleFiles, key = { "f-${it.fileName}" }) { file ->
                                             val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -4929,7 +4930,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             )
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
-                                            items(visibleFiles, key = { "f-${it.fileName}" }) { file ->
+                                            browseItems(visibleFiles, key = { "f-${it.fileName}" }) { file ->
                                                 val isImage = isImageFileName(file.fileName.substringAfterLast('/'))
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),

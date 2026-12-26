@@ -14,7 +14,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +51,6 @@ import com.hippo.ehviewer.webdav.finServerId
 import com.hippo.ehviewer.webdav.linkedPlexId
 import com.hippo.ehviewer.webdav.linkedPlexUrl
 import com.hippo.ehviewer.webdav.mediaServer
-import com.hippo.ehviewer.webdav.pingNavidrome
 import com.hippo.ehviewer.webdav.plexLink
 import com.hippo.ehviewer.webdav.validatedSourceUrl
 import com.hippo.ehviewer.webdav.verifyFinUser
@@ -520,81 +518,70 @@ private fun FinEditDialog(
         val port = 8096.takeIf { server != MediaServer.Navidrome && input != state.alternateServerUrl }
         runCatching { finBase(input, defaultHttpPort = port) }.getOrNull()?.takeUnless { it == base }
     }
-    val existingBinding = alternate != null && base?.toString() + server.marker == state.baseUrl &&
-        alternate.toString() == state.alternateServerUrl && user.trim() == state.username
-    var savedApproval by remember(state.baseUrl, state.alternateServerUrl, state.username, state.pathPrefix) {
-        mutableStateOf<Boolean?>(null)
-    }
-    LaunchedEffect(existingBinding, state.baseUrl, state.alternateServerUrl, state.username, state.pathPrefix) {
-        if (existingBinding && savedApproval == null) {
-            savedApproval = withIOContext {
-                MediaAccess.approved(state.baseUrl, state.alternateServerUrl, state.username, state.pathPrefix)
-            }
-        }
-    }
-    val approvalLoading = existingBinding && savedApproval == null
-    val previouslyTrusted = existingBinding && savedApproval == true
-    var trustOverride by remember(base, alternate, user) { mutableStateOf<Boolean?>(null) }
-    val trusted = trustOverride ?: previouslyTrusted
+    var testBeforeSave by remember { mutableStateOf(false) }
     val alternateValid = alternateUrl.isBlank() || alternate != null
     val error = stringResource(R.string.network_test_fail, server.name)
     fun submit(messages: SnackbarHostState?) {
         val root = base ?: return
-        if (busy || approvalLoading || !alternateValid) return
+        if (busy || !alternateValid) return
+        val test = messages != null || testBeforeSave
         busy = true
         failure = false
         scope.launch {
             try {
-                if (!with(context) { ensureLocalNetworkPermission() }) {
+                val address = root.toString() + server.marker
+                val username = user.trim()
+                val reuseCredentials = address == state.baseUrl && username == state.username && password.isEmpty() && state.password.isNotBlank()
+                val needsLogin = server != MediaServer.Navidrome && !reuseCredentials
+                if ((test || needsLogin) && !with(context) { ensureLocalNetworkPermission() }) {
                     failure = true
                     return@launch
                 }
-                val address = root.toString() + server.marker
-                val reuseCredentials = address == state.baseUrl && user.trim() == state.username && password.isEmpty() && state.password.isNotBlank()
-                val (id, token) = if (reuseCredentials) {
-                    state.pathPrefix to state.password
-                } else if (server == MediaServer.Navidrome) {
-                    pingNavidrome(root, user.trim(), password)
-                    "" to password
-                } else {
-                    finLogin(root, user.trim(), password)
-                }
+                val login = if (needsLogin) finLogin(root, username, password) else null
+                val id = login?.userId ?: state.pathPrefix
+                val token = login?.token ?: if (reuseCredentials) state.password else password
                 val alternateAddress = alternate?.toString().orEmpty()
-                val verify = alternate != null && trusted && (messages != null || !reuseCredentials || !previouslyTrusted)
-                val serverId = when {
-                    alternate == null -> ""
-                    server == MediaServer.Navidrome -> {
-                        if (verify) verifyNavidromeAlternate(root, alternate, user.trim(), token)
-                        ""
-                    }
-                    else -> {
-                        val expected = state.mediaServerId.takeIf { it.isNotBlank() && address == state.baseUrl } ?: finServerId(root)
-                        if (verify) {
-                            require(finServerId(alternate) == expected)
-                            verifyFinUser(alternate, id, token)
-                        }
-                        expected
+                var serverId = login?.serverId.orEmpty().ifEmpty {
+                    state.mediaServerId.takeIf { address == state.baseUrl }.orEmpty()
+                }
+                if (test && alternate != null) {
+                    if (server == MediaServer.Navidrome) {
+                        verifyNavidromeAlternate(root, alternate, username, token)
+                    } else {
+                        if (serverId.isBlank()) serverId = finServerId(root)
+                        require(finServerId(alternate) == serverId)
+                        verifyFinUser(alternate, id, token)
                     }
                 }
                 val value = state.copy(
                     displayName = name,
                     baseUrl = address,
                     pathPrefix = id,
-                    username = user.trim(),
+                    username = username,
                     password = token,
                     alternateServerUrl = alternateAddress,
-                    mediaServerId = serverId,
+                    mediaServerId = serverId.takeIf { alternate != null }.orEmpty(),
                 )
-                if (messages == null) {
+                if (messages != null) {
+                    onTest(value.copy(alternateServerUrl = "", mediaServerId = ""), token, messages)
+                } else {
+                    if (test) {
+                        val primary = WebDavSourceEntity(
+                            id = value.id,
+                            displayName = value.resolvedDisplayName(),
+                            baseUrl = address,
+                            pathPrefix = id,
+                            username = username,
+                            addedAt = 0L,
+                        )
+                        WebDavClient.testConnection(primary, token).getOrThrow()
+                    }
                     if (alternate != null) {
                         withIOContext {
-                            MediaAccess.setApproval(address, alternateAddress, user.trim(), id, trusted)
+                            MediaAccess.setApproval(address, alternateAddress, username, id, true)
                         }
                     }
                     onSave(value, token)
-                } else {
-                    // Explicit verification above already tested the alternate. Do not persist consent on Test.
-                    onTest(value.copy(alternateServerUrl = ""), token, messages)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -608,7 +595,7 @@ private fun FinEditDialog(
     val userChanged = if (server == MediaServer.Navidrome) user.trim() != state.username else !user.trim().equals(state.username, ignoreCase = true)
     val saveAsNew = state.id != 0L &&
         (base?.let { it.toString() + server.marker } != state.baseUrl || userChanged)
-    RemoteSourceForm(server.name, !busy && !approvalLoading && base != null && alternateValid && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
+    RemoteSourceForm(server.name, !busy && base != null && alternateValid && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 name,
@@ -642,11 +629,7 @@ private fun FinEditDialog(
                 Text(stringResource(R.string.media_http_warning), color = MaterialTheme.colorScheme.error)
             }
             if (alternate != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.trust_media_addresses), Modifier.weight(1f))
-                    Switch(checked = trusted, onCheckedChange = { trustOverride = it }, enabled = !busy && !approvalLoading)
-                }
-                if (!trusted) Text(stringResource(R.string.pending_media_address), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.media_alternate_credentials), style = MaterialTheme.typography.bodySmall)
             }
             OutlinedTextField(
                 user,
@@ -666,6 +649,12 @@ private fun FinEditDialog(
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.network_test), Modifier.weight(1f))
+                DarkSwitchTheme {
+                    Switch(checked = testBeforeSave, onCheckedChange = { testBeforeSave = it }, enabled = !busy)
+                }
+            }
             if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
             if (failure) Text(error, color = MaterialTheme.colorScheme.error)
         }
