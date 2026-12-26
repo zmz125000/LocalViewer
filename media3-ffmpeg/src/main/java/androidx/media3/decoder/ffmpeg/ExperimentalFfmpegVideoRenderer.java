@@ -35,6 +35,7 @@ import java.nio.ByteBuffer;
 /** Surface-only software fallback, loaded after the platform renderer by Media3. */
 @UnstableApi
 public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer {
+  private static final String MATROSKA_VFW_CODEC_ID = "V_MS/VFW/FOURCC";
   private int deinterlaceMode;
   private int fieldOrder;
   private int outputField;
@@ -123,9 +124,10 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
       ByteArrayOutputStream csd = new ByteArrayOutputStream();
       for (byte[] bytes : format.initializationData) csd.write(bytes, 0, bytes.length);
       String codecName = codec(format);
-      // Matroska VFW VC-1 stores decode timestamps, just like AVI.
+      // Matroska VFW blocks carry decode timestamps, just like AVI.
       boolean decodeTimeSlots = MimeTypes.VIDEO_AVI.equals(format.containerMimeType)
-          || (MimeTypes.VIDEO_MATROSKA.equals(format.containerMimeType) && "vc1".equals(codecName));
+          || (MimeTypes.VIDEO_MATROSKA.equals(format.containerMimeType)
+              && MATROSKA_VFW_CODEC_ID.equals(format.codecs));
       handle = open(codecName, format.width, format.height, csd.toByteArray(), decodeTimeSlots);
       if (handle == 0) throw new FfmpegDecoderException("Cannot open " + codec(format));
     }

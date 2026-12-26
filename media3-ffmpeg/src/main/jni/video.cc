@@ -19,7 +19,7 @@ struct Video {
   AVPacket *packet = av_packet_alloc();
   AVFrame *frame = av_frame_alloc();
   SwsContext *scale = nullptr;
-  // AVI and Matroska VFW VC-1 timestamps describe decode slots. Assign them in display order
+  // AVI and Matroska VFW timestamps describe decode slots. Assign them in display order
   // after the decoder reorders B frames, regardless of the video codec.
   bool decodeTimeSlots = false;
   // Packed DivX puts a reference picture and a B-picture in one AVI slot,
