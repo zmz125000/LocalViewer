@@ -82,7 +82,10 @@ object WebDavGateway {
     /** Subfolder PROPFIND / zip-root fan-out. Advanced → WebDAV concurrent listing. */
     internal fun peekConcurrency(): Int = Settings.webDavConcurrentListing.value.coerceIn(3, PEEK_CONCURRENCY_MAX)
 
-    fun sourceConfigKey(source: WebDavSourceEntity): String = "${source.id}|${source.baseUrl}|${source.pathPrefix}|${source.username}"
+    fun sourceConfigKey(source: WebDavSourceEntity): String {
+        val primary = "${source.id}|${source.baseUrl}|${source.pathPrefix}|${source.username}"
+        return if (source.hasAlternateMediaRoute) "$primary|${source.alternateServerUrl}|${source.mediaServerId}" else primary
+    }
 
     fun joinRelative(parent: String, child: String): String {
         val p = parent.replace('\\', '/').trim('/')

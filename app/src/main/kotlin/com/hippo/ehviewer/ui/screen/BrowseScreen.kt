@@ -319,6 +319,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     fun enterWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
+        com.hippo.ehviewer.webdav.MediaAccess.open(source)
         ExplorerWindows.prepareSpawn()
         BrowseSession.setWebDavSegments(source.id, emptyList())
         BrowseSession.setWebDavPhotoGrid(source.id, null)
@@ -796,6 +797,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         username = saved.username,
                         password = password,
                         easytierHost = saved.easytierHost,
+                        alternateServerUrl = saved.alternateServerUrl,
+                        mediaServerId = saved.mediaServerId,
                     )
                 }
                 webDavEditor = null

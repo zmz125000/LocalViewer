@@ -6,11 +6,15 @@ import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.MediaLibrary
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.music.MusicHistory
+import com.hippo.ehviewer.ui.music.progressKey
 import com.hippo.ehviewer.ui.music.serverAlbumTracks
+import com.hippo.ehviewer.ui.music.serverGenreQueue
 import com.hippo.ehviewer.ui.music.serverMusicQueue
+import com.hippo.ehviewer.ui.music.serverPlaylistQueue
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -137,6 +141,28 @@ class MusicCatalogTest {
     }
 
     @Test
+    fun navidromeRootFeedsCacheOrderedAlbumsSeparatelyById() = runBlocking {
+        val source = WebDavSourceEntity(id = 7, baseUrl = "https://test.example/music/#navidrome", displayName = "Music", addedAt = 0)
+        val catalog = OpdsCatalog { _, _, url ->
+            assertEquals("100", url.queryParameter("size"))
+            val rows = when (url.queryParameter("type")) {
+                "recent" -> """{"id":"2","name":"Record","coverArt":"art2"},{"id":"1","name":"Record"}"""
+                "newest" -> """{"id":"1","name":"Record"},{"id":"2","name":"Record","coverArt":"art2"}"""
+                else -> error("Unexpected album feed")
+            }
+            parseNavidrome(url, Json.parseToJsonElement("""{"albumList2":{"album":[$rows]}}""").jsonObject)
+        }
+        val recent = catalog.rootAlbums(source, "", NavidromeAlbumFeed.Recent)
+        val newest = catalog.rootAlbums(source, "", NavidromeAlbumFeed.Newest)
+        assertEquals(recent.map { ServerLocation.parse(it.relativeName)?.id }.reversed(), newest.map { ServerLocation.parse(it.relativeName)?.id })
+        assertEquals(listOf("2", "1"), recent.map { ServerLocation.parse(it.relativeName)?.id })
+        assertEquals(mapOf("recent" to recent, "newest" to newest), catalog.cachedRootEntries(source, listOf("recent", "newest")))
+        val cover = catalog.readUrl(source, "", "$NAVIDROME_ALBUMS_BY_ID/${recent.first().relativeName}/$POSTER").toHttpUrl()
+        assertEquals("/music/rest/getCoverArt.view", cover.encodedPath)
+        assertEquals("2", cover.queryParameter("id"))
+    }
+
+    @Test
     fun navidromeBrowsesArtistsAndStreamsOriginalTracks() = runBlocking {
         val src = WebDavSourceEntity(baseUrl = "https://test.example/music/#navidrome", displayName = "Music", addedAt = 0)
         var albumRequests = 0
@@ -231,6 +257,71 @@ class MusicCatalogTest {
     }
 
     @Test
+    fun genresAndPlaylistsUseCachedCatalogListings() = runBlocking {
+        val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
+        var albumCalls = 0
+        var playlistCalls = 0
+        val catalog = OpdsCatalog { _, _, url ->
+            val xml = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
+                "/library/sections/4/all" -> {
+                    if (url.queryParameter("type") == "10") {
+                        """<Track title="Record track" ratingKey="10" parentRatingKey="7"><Media container="flac"><Part key="/record.flac"/></Media></Track>"""
+                    } else {
+                        albumCalls++
+                        """
+                            <Directory key="/library/metadata/7/children" ratingKey="7" title="Record" type="album">
+                                <Genre tag="Jazz"/><Genre tag="Pop"/>
+                            </Directory>
+                        """
+                    }
+                }
+                "/playlists" -> {
+                    playlistCalls++
+                    """<Playlist title="Mix" playlistType="audio" ratingKey="8" key="/playlists/8/items"/>"""
+                }
+                "/playlists/8/items" ->
+                    """<Track title="Song" ratingKey="9"><Media container="flac"><Part key="/library/parts/10/file.flac"/></Media></Track>"""
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$xml</MediaContainer>".encodeToByteArray())
+        }
+        val library = catalog.list(source, "", "", false).single().address
+        val genres = ServerMusicView.Genres.path(library).joinToString("/")
+        val playlists = ServerMusicView.Playlists.path(library).joinToString("/")
+        val genreRows = catalog.list(source, "", genres, false)
+        val genre = genreRows.first()
+        val queue = serverGenreQueue(source, library, genreRows.map { "$genres/${it.address}" }, catalog, "")
+        assertEquals(listOf("p:10:0"), queue.map { it.progressKey })
+        assertEquals("Jazz", genre.name)
+        assertEquals("Record", catalog.list(source, "", "$genres/${genre.address}", false).single().name)
+        assertEquals(1, albumCalls)
+        val playlist = catalog.list(source, "", playlists, false).single()
+        assertEquals("Mix", playlist.name)
+        assertEquals("9", catalog.list(source, "", "$playlists/${playlist.address}", false).single().location?.id)
+        val playlistQueue = serverPlaylistQueue(source, listOf("$playlists/${playlist.address}"), catalog, "")
+        assertEquals(listOf("p:9:0"), playlistQueue.map { it.progressKey })
+        assertEquals(1, playlistCalls)
+    }
+
+    @Test
+    fun navidromePlaylistEntriesKeepServerOrderAndAlbumIds() {
+        val url = "https://music.example/rest/getPlaylist.view?id=playlist".toHttpUrl()
+        val response = Json.parseToJsonElement(
+            """
+            {"playlist":{"entry":[
+              {"id":"second","title":"Second","suffix":"flac","track":2,"albumId":"record"},
+              {"id":"first","title":"First","suffix":"flac","track":1,"albumId":"record"}
+            ]}}
+            """,
+        ).jsonObject
+        val tracks = parseNavidrome(url, response).values.toList()
+        assertEquals(listOf("second", "first"), tracks.map { it.location?.id })
+        assertEquals(listOf("record", "record"), tracks.map { it.location?.album })
+        assertEquals(listOf("second", "first"), tracks.map { it.url.queryParameter("id") })
+    }
+
+    @Test
     fun navidromeReportsPlaybackByTrackId() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val root = "http://127.0.0.1:${server.address.port}/music/"
@@ -245,7 +336,7 @@ class MusicCatalogTest {
         }
         server.start()
         try {
-            reportNavidromePlayback(source, "secret", "song-id", 1234, "stopped")
+            MediaAccess.test(source) { reportNavidromePlayback(source, "secret", "song-id", 1234, "stopped") }
             assertEquals(listOf("test", "song-id", "song", "1234", "stopped"), requests.single())
         } finally {
             server.stop(0)
@@ -266,7 +357,12 @@ class MusicCatalogTest {
         }
         server.start()
         try {
-            pingNavidrome(root, "A&B", "secret")
+            val source = WebDavSourceEntity(baseUrl = "$root#navidrome", displayName = "Test", username = "A&B", addedAt = 0)
+            val key = WebDavGateway.sourceConfigKey(source)
+            MediaAccess.test(source) { WebDavClient.refreshConnectionSignal(source, "secret") }
+            assertTrue(key in WebDavClient.connectedSources.value)
+            MediaAccess.test(source) { WebDavClient.refreshConnectionSignal(source, "wrong") }
+            assertTrue(key !in WebDavClient.connectedSources.value)
             assertTrue(runCatching { pingNavidrome(root, "A&B", "wrong") }.exceptionOrNull() is IOException)
         } finally {
             server.stop(0)

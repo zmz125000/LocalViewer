@@ -84,6 +84,7 @@ import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.webdav.PLEX_SUBTITLE_PREFIX
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavCache
+import com.hippo.ehviewer.webdav.MediaAccess
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -1293,7 +1294,7 @@ object OpenFileExternally {
         val (session, reused) = withIOContext {
             val source = WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
             val password = WebDavPasswordStore.get(sourceId)
-            val sizeBytes = WebDavClient.fileSizeOrNull(source, password, remoteRelativeFile, sticky = true)
+            val sizeBytes = WebDavClient.fileSizeOrNull(source, password, remoteRelativeFile, sticky = true, playback = true)
                 ?.takeIf { it > 0L }
                 ?: error("empty or unreachable file")
             val parentDir = parentRelative(remoteRelativeFile)
@@ -1524,6 +1525,7 @@ object OpenFileExternally {
                         stickySession = true,
                         knownSize = sizeBytes.takeIf { it > 0L } ?: -1L,
                         readahead = false,
+                        playback = video,
                     )
                 }
                 ExternalHttpStreamServer.ArchiveBody(
@@ -2553,6 +2555,7 @@ object OpenFileExternally {
     private suspend fun loadWebDavAccess(sourceId: Long) = withIOContext {
         val source =
             WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
+        MediaAccess.handOffPlayback(source)
         val password = WebDavPasswordStore.get(sourceId)
         source to password
     }
@@ -2591,6 +2594,7 @@ object OpenFileExternally {
                 stickySession = true,
                 knownSize = sizeBytes,
                 readahead = false,
+                playback = isVideo,
             )
         }
         val openSource = if (source.isPlex && remoteRelativeFile.substringAfterLast('/').startsWith(PLEX_SUBTITLE_PREFIX)) {

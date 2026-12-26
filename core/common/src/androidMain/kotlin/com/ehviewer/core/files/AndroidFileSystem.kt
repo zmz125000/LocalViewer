@@ -182,7 +182,7 @@ class AndroidFileSystem(context: Context) : FileSystem() {
             val uri = path.toUri()
             val isMediaUri = uri.authority == MediaStore.AUTHORITY
             val projection = if (isMediaUri) {
-                arrayOf(MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DATE_MODIFIED)
+                arrayOf(MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATE_ADDED)
             } else {
                 arrayOf(Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED)
             }
@@ -198,6 +198,7 @@ class AndroidFileSystem(context: Context) : FileSystem() {
                     isRegularFile = !isDirectory,
                     isDirectory = isDirectory,
                     lastModifiedAtMillis = lastModified,
+                    createdAtMillis = if (isMediaUri) c.getLongOrNull(2)?.times(1000) else null,
                 )
             }
         }.getOrNull()

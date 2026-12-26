@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.screen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import com.ehviewer.core.files.metadataOrNull
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
@@ -78,12 +79,16 @@ internal fun <T> browseRecency(
     nameOf: (T) -> String,
     minRecentEntries: Int = 0,
     recentSectionSize: Int? = null,
+    createdAt: (T) -> Long = { 0L },
 ): BrowseRecency<T> {
-    if (mode == LastOpenedMode.Off || entries.isEmpty() || historyTimeByGid.isEmpty()) return BrowseRecency()
+    if (mode == LastOpenedMode.Off || entries.isEmpty()) return BrowseRecency()
+    val now = System.currentTimeMillis()
     val times = buildMap {
         for (entry in entries) {
             val time = gidsOf(entry).maxOfOrNull { historyTimeByGid[it] ?: 0L } ?: 0L
-            if (time > 0L) put(entry, time)
+            val fresh = if (mode == LastOpenedMode.Recents) createdAt(entry) else 0L
+            val recent = maxOf(time, fresh.takeIf { it in (now - 86_400_000L + 1)..now } ?: 0L)
+            if (recent > 0L) put(entry, recent)
         }
     }
     if (mode == LastOpenedMode.Top) return BrowseRecency(times = times)
@@ -95,6 +100,32 @@ internal fun <T> browseRecency(
         },
     )
 }
+
+@Composable
+internal fun rememberLocalCreationTimes(entries: List<BrowseEntry>, enabled: Boolean): Map<BrowseEntry, Long> {
+    val times by produceState(emptyMap<BrowseEntry, Long>(), entries, enabled) {
+        value = if (!enabled) {
+            emptyMap()
+        } else {
+            withContext(Dispatchers.IO) {
+                entries.filterNot { it.virtual || it is BrowseEntry.Directory || it is BrowseEntry.FolderGallery }
+                    .mapNotNull { entry ->
+                        val path = when (entry) {
+                            is BrowseEntry.ArchiveGallery -> entry.path
+                            is BrowseEntry.VideoFile -> entry.path
+                            is BrowseEntry.RegularFile -> entry.path
+                            else -> return@mapNotNull null
+                        }
+                        val created = runCatching { path.metadataOrNull()?.createdAtMillis }.getOrNull()
+                        created?.takeIf { it > 0L }?.let { entry to it }
+                    }.toMap()
+            }
+        }
+    }
+    return times
+}
+
+internal fun remoteCreationTime(entry: BrowseEntryRemote): Long = if (entry.virtual || entry is BrowseEntryRemote.Directory || entry is BrowseEntryRemote.FolderGallery) 0L else entry.addedAtMs
 
 fun localBrowseHistoryGids(entry: BrowseEntry, ctx: LocalBrowseRecentContext): List<Long> {
     val rootId = ctx.rootId

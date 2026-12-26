@@ -48,14 +48,22 @@ class ServerLibraryTest {
             val roots = catalog.list(src, "", "", false).map { it.entry() as BrowseEntryRemote.Directory }
             assertEquals(MediaLibrary.entries, roots.mapNotNull { it.library })
             assertTrue(roots.filter { it.library != null }.none { it.coverFileName != null })
-            for (view in ServerMusicView.entries) {
+            for (view in src.musicViews()) {
                 val parts = view.path("Songs")
                 assertEquals(view, ServerMusicView.forPath(parts))
                 catalog.invalidate(src)
                 val url = catalog.item(src, "", parts.joinToString("/")).url
                 if (src.isPlex) {
-                    assertEquals("/library/sections/3/all", url.encodedPath)
-                    assertEquals(mapOf(ServerMusicView.Albums to "9", ServerMusicView.Tracks to "10")[view], url.queryParameter("type"))
+                    if (view == ServerMusicView.Playlists) {
+                        assertEquals("/playlists", url.encodedPath)
+                        assertEquals("audio", url.queryParameter("playlistType"))
+                    } else {
+                        assertEquals("/library/sections/3/all", url.encodedPath)
+                        assertEquals(
+                            mapOf(ServerMusicView.Albums to "9", ServerMusicView.Genres to "9", ServerMusicView.Tracks to "10")[view],
+                            url.queryParameter("type"),
+                        )
+                    }
                 } else {
                     assertEquals("3", url.queryParameter("ParentId"))
                     if (view == ServerMusicView.Artists) {
