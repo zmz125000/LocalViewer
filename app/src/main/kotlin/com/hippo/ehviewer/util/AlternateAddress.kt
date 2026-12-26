@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.util
 
 import android.os.Looper
+import com.hippo.ehviewer.easytier.EasyTierProxy
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.channels.SocketChannel
@@ -63,7 +64,12 @@ internal object AlternateAddress {
             val selected = try {
                 firstVerifiedRoute(listOf(primary, alternate)) { endpoint ->
                     runInterruptible(Dispatchers.IO) {
-                        SocketChannel.open().use { it.socket().connect(InetSocketAddress(endpoint.host, endpoint.port), 1_000) }
+                        val target = InetSocketAddress(endpoint.host, endpoint.port)
+                        if (EasyTierProxy.endpointFor(target.address) != null) {
+                            EasyTierProxy.socket().use { it.connect(target, 1_000) }
+                        } else {
+                            SocketChannel.open().use { it.socket().connect(target, 1_000) }
+                        }
                     }
                 }
             } catch (_: IOException) {
