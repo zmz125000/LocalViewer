@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.StrictMode
 import android.provider.Settings as AndroidSettings
 import android.util.Log
 import android.util.Rational
@@ -1428,7 +1429,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (rotateWithVideo) {
             applySystemOrientationForVideo(lastVideoSize)
         } else {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            requestPlayerOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
         }
     }
 
@@ -1454,11 +1455,12 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun rotateScreen() {
         manualScreenRotation = true
-        requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        val target = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         } else {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
+        requestPlayerOrientation(target)
     }
 
     private fun togglePlayback() {
@@ -2304,7 +2306,18 @@ class VideoPlayerActivity : AppCompatActivity() {
             videoSize.height > videoSize.width -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        if (requestedOrientation != target) requestedOrientation = target
+        requestPlayerOrientation(target)
+    }
+
+    private fun requestPlayerOrientation(target: Int) {
+        if (requestedOrientation == target) return
+        // The framework orientation request can report disk writes through Binder.
+        val oldPolicy = StrictMode.allowThreadDiskWrites()
+        try {
+            requestedOrientation = target
+        } finally {
+            StrictMode.setThreadPolicy(oldPolicy)
+        }
     }
 
     private fun finishForServerError(status: Int) {
