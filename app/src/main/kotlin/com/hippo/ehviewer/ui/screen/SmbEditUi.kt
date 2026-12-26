@@ -37,7 +37,7 @@ data class SmbEditorState(
     val displayName: String = "",
     val host: String = "",
     val port: String = "445",
-    /** Optional EasyTier virtual IP/hostname (connect-only when EasyTier is up). */
+    /** Optional alternate address for the same source. */
     val easytierHost: String = "",
     /**
      * Combined share + optional subpath, e.g. `Media` or `Media/Books`.
@@ -231,7 +231,7 @@ fun SmbEditDialog(
             OutlinedTextField(
                 value = easytierHost,
                 onValueChange = { easytierHost = it },
-                label = { Text(stringResource(R.string.network_easytier_host)) },
+                label = { Text(stringResource(R.string.alternate_address)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { shareFocus.requestFocus() }),

@@ -5,7 +5,6 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.easytier.EasyTierPath
 import com.hippo.ehviewer.easytier.EasyTierProxy
 import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseSession
@@ -80,6 +79,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Protocol
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
+import com.hippo.ehviewer.util.AlternateAddress
 
 /**
  * WebDAV browsing, downloads, and conditional uploads.
@@ -860,6 +860,7 @@ object WebDavClient {
         MediaAccess.reset()
         CleartextCalls.cancelAll()
         AlternateMediaRoute.invalidate()
+        AlternateAddress.invalidate()
         if (prev != 0L && now - prev < PATH_CHANGE_DEBOUNCE_MS) return
         logcat { "WebDavClient: network path changed ($reason) — reset browse + sticky clients" }
         connections.invalidate()
@@ -959,60 +960,10 @@ object WebDavClient {
         return s
     }
 
-    /**
-     * Replace host (and optional `:port`) in [baseUrl], keeping scheme/path/query.
-     * [hostOrHostPort] is host, `host:port`, or bare IPv4/IPv6 for EasyTier.
-     */
-    fun withHost(baseUrl: String, hostOrHostPort: String): String {
-        val base = normalizeBaseUrl(baseUrl)
-        val trimmed = hostOrHostPort.trim()
-        if (trimmed.isEmpty()) return base
-        return try {
-            val builder = URLBuilder().takeFrom(base)
-            val (host, port) = parseHostPort(trimmed)
-            builder.host = host
-            if (port != null) {
-                builder.port = port
-            }
-            val out = builder.buildString()
-            if (out.endsWith('/')) out else "$out/"
-        } catch (_: Exception) {
-            base
-        }
-    }
-
-    private fun parseHostPort(raw: String): Pair<String, Int?> {
-        val s = raw.trim()
-        if (s.startsWith('[')) {
-            // [ipv6] or [ipv6]:port
-            val end = s.indexOf(']')
-            if (end > 0) {
-                val host = s.substring(1, end)
-                val rest = s.substring(end + 1)
-                val port = rest.removePrefix(":").toIntOrNull()
-                return host to port
-            }
-        }
-        // host:port — only when a single colon and the tail is numeric (not bare IPv6)
-        val colon = s.lastIndexOf(':')
-        if (colon > 0 && s.indexOf(':') == colon) {
-            val port = s.substring(colon + 1).toIntOrNull()
-            if (port != null) {
-                return s.substring(0, colon) to port
-            }
-        }
-        return s to null
-    }
-
-    /**
-     * Base URL used for HTTP connect. Swaps host when EasyTier is up and
-     * [WebDavSourceEntity.easytierHost] is set; [WebDavSourceEntity.baseUrl] stays
-     * the stable identity for config/cache keys.
-     */
     fun connectBaseUrl(source: WebDavSourceEntity): String {
-        val alt = source.easytierHost.trim()
-        if (alt.isEmpty() || !EasyTierPath.isActive()) return source.baseUrl
-        return withHost(source.baseUrl, alt)
+        if (source.isCatalog || source.easytierHost.isBlank()) return source.baseUrl
+        val base = normalizeBaseUrl(source.baseUrl).toHttpUrl()
+        return AlternateAddress.webDavUrl(base, source.easytierHost).toString()
     }
 
     fun rootUrl(source: WebDavSourceEntity): Url {
