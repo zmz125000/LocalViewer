@@ -1424,9 +1424,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             }
         }
     }
-    LaunchedEffect(lifecycleOwner, sourceConnectionKey) {
+    LaunchedEffect(lifecycleOwner, sourceConnectionKey, if (plexSource) navigationAt.longValue else null) {
         val src = source ?: return@LaunchedEffect
-        if (src.isCatalog) return@LaunchedEffect
+        if (src.isCatalog && !src.isMediaServer) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!ensureLocalNetworkPermission()) return@repeatOnLifecycle
             // Cache hits need a real HTTP check too. Retry sequentially only while unreachable.
@@ -1439,6 +1439,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     WebDavClient.refreshConnectionSignal(src, password)
                 }
                 delay(15_000L)
+                if (src.isMediaServer && SystemClock.elapsedRealtime() - navigationAt.longValue >= 120_000L) break
             }
         }
     }
@@ -1558,7 +1559,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
 
     fun selectMusicView(view: ServerMusicView) {
-        if (view == musicView) return
+        if (view == musicView) {
+            navigationAt.longValue = SystemClock.elapsedRealtime()
+            return
+        }
         val library = segments.firstOrNull() ?: return
         val target = view.path(library)
         enterHopStack = listOf(target.size)
@@ -4141,6 +4145,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     active = activeVideoFilter,
                                     label = ServerVideoFilter::label,
                                     select = {
+                                        navigationAt.longValue = SystemClock.elapsedRealtime()
                                         if (it == ServerVideoFilter.Episodes && showLibraryEpisodes) episodeTabRefresh++
                                         if (it == ServerVideoFilter.Categories && showLibraryCategories && expandedGenre != null) {
                                             expandedGenre = null
@@ -4624,6 +4629,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     items(genreRows.keys.toList(), key = { "genre-$it" }) { name ->
                                         val modifier = Modifier.thenIf(animateItems) { animateItem() }
                                         val open = {
+                                            navigationAt.longValue = SystemClock.elapsedRealtime()
                                             expandedGenre = name
                                             scrollToTop.scroll()
                                         }

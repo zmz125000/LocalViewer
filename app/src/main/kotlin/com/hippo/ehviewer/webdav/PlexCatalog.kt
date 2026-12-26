@@ -177,7 +177,19 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
     bytes: ByteArray,
     start: Int,
     catalogPath: String? = null,
-): Int? = appendPlexXml(base, catalogXml(bytes.decodeToString()), start, catalogPath)
+    progressOnly: Boolean = false,
+): Int? {
+    val root = catalogXml(bytes.decodeToString())
+    // Newest playback first. Avoid walking the unplayed tail of a large library.
+    if (progressOnly) {
+        val rows = root.children("Video") + root.children("Track")
+        val hasProgress = rows.any {
+            (it.getAttribute("lastViewedAt").toLongOrNull() ?: 0L) > 0L || (it.getAttribute("viewOffset").toLongOrNull() ?: 0L) > 0L
+        }
+        if (!hasProgress) return null
+    }
+    return appendPlexXml(base, root, start, catalogPath)
+}
 
 private fun MutableMap<String, CatalogItem>.appendPlexXml(
     base: HttpUrl,

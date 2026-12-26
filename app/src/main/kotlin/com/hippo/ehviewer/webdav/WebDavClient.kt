@@ -166,6 +166,18 @@ object WebDavClient {
     /** Depth zero checks the source without enumerating or changing cached folder contents. */
     suspend fun refreshConnectionSignal(source: WebDavSourceEntity, password: String) = withIOContext {
         try {
+            if (source.isMediaServer) {
+                val key = WebDavGateway.sourceConfigKey(source)
+                when {
+                    source.isNavidrome -> connections.track(key) { pingNavidrome(source.finRoot, source.username, password) }
+                    source.isFin -> connections.track(key) {
+                        val url = source.finRoot.resolve("Users/${source.finUser}")!!
+                        serverRequest(finRequest(source.finRoot, url, password), readBody = false)
+                    }
+                    else -> catalogPage(source, password, plexCatalogOrigin.resolve("library/sections")!!, 0)
+                }
+                return@withIOContext
+            }
             if (source.isCatalog) return@withIOContext
             http().request(dirUrl(source, "")) {
                 method = PropFind
@@ -965,8 +977,11 @@ object WebDavClient {
 
     internal suspend fun fetchCatalog(source: WebDavSourceEntity, password: String, url: okhttp3.HttpUrl): Map<String, CatalogItem> {
         require(url.username.isEmpty() && url.password.isEmpty())
-        if (source.isNavidrome) return fetchNavidrome(source, password, url)
-        if (source.isFin) return fetchFin(source, password, url)
+        if (source.isNavidrome || source.isFin) {
+            return connections.track(WebDavGateway.sourceConfigKey(source)) {
+                if (source.isNavidrome) fetchNavidrome(source, password, url) else fetchFin(source, password, url)
+            }
+        }
         if (!source.isPlex) {
             val (resolved, bytes) = catalogPage(source, password, url, 0)
             return parseOpds(resolved, bytes)
@@ -979,8 +994,8 @@ object WebDavClient {
         var start = 0
         do {
             val (resolved, bytes) = catalogPage(source, password, url, start)
-            start = items.appendPlexPage(resolved, bytes, start, catalogPath = url.encodedPath) ?: break
-        } while (url.queryParameter("sort") !in listOf("addedAt:desc", "lastViewedAt:desc") && start < 1_000_000)
+            start = items.appendPlexPage(resolved, bytes, start, catalogPath = url.encodedPath, progressOnly = url.queryParameter("sort") == "lastViewedAt:desc") ?: break
+        } while (url.queryParameter("sort") != "addedAt:desc" && start < 1_000_000)
         return items
     }
 
@@ -991,7 +1006,6 @@ object WebDavClient {
             header("X-Plex-Container-Start", start.toString())
             val size = when (url.queryParameter("sort")) {
                 "addedAt:desc" -> LATEST_VIDEO_LIMIT
-                "lastViewedAt:desc" -> SERVER_HISTORY_LIMIT
                 else -> 250
             }
             header("X-Plex-Container-Size", size.toString())

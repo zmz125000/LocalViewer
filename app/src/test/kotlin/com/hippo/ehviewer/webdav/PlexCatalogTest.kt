@@ -285,6 +285,25 @@ class PlexCatalogTest {
     }
 
     @Test
+    fun progressPagesContinuePastOneHundredAndStopAtUnplayedItems() {
+        val items = linkedMapOf<String, CatalogItem>()
+        fun page(start: Int, played: Long): Int? {
+            val xml = buildString {
+                append("""<MediaContainer offset="$start" size="100" totalSize="1000">""")
+                for (id in start + 1..start + 100) {
+                    append("""<Video title="Episode $id" ratingKey="$id" lastViewedAt="$played"><Media><Part key="/$id.mp4"/></Media></Video>""")
+                }
+                append("</MediaContainer>")
+            }
+            return items.appendPlexPage(server.toHttpUrl(), xml.encodeToByteArray(), start, progressOnly = true)
+        }
+        assertEquals(100, page(0, 2))
+        assertEquals(200, page(100, 1))
+        assertEquals(null, page(200, 0))
+        assertEquals(200, items.size)
+    }
+
+    @Test
     fun containerPagesRetainDuplicateTitles() {
         val items = linkedMapOf<String, CatalogItem>()
         fun page(offset: Int) = items.appendPlexPage(server.toHttpUrl(), """<MediaContainer size="1" totalSize="2" offset="$offset"><Directory title="Test" key="/dir/$offset"/></MediaContainer>""".encodeToByteArray(), offset)

@@ -653,8 +653,8 @@ internal class OpdsCatalog(
         }
     }
 
-    // Series and album rows only describe the group. Fetch a bounded page of
-    // recently played children without walking every season or album.
+    // Series and album rows only describe the group. Fetch the played children in
+    // playback order without walking every season or album.
     internal suspend fun recentLibraryProgress(source: WebDavSourceEntity, password: String, dir: String) {
         val library = item(source, password, dir)
         val type = when (library.library) {

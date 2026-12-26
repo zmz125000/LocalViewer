@@ -289,7 +289,12 @@ class MusicCatalogTest {
         }
         server.start()
         try {
-            pingNavidrome(root, "A&B", "secret")
+            val source = WebDavSourceEntity(baseUrl = "$root#navidrome", displayName = "Test", username = "A&B", addedAt = 0)
+            val key = WebDavGateway.sourceConfigKey(source)
+            WebDavClient.refreshConnectionSignal(source, "secret")
+            assertTrue(key in WebDavClient.connectedSources.value)
+            WebDavClient.refreshConnectionSignal(source, "wrong")
+            assertTrue(key !in WebDavClient.connectedSources.value)
             assertTrue(runCatching { pingNavidrome(root, "A&B", "wrong") }.exceptionOrNull() is IOException)
         } finally {
             server.stop(0)
