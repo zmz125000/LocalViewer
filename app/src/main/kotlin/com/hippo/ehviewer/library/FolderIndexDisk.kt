@@ -461,6 +461,7 @@ private data class FolderIndexEntryFile(
             caption = caption,
             fileName = fileName ?: name,
             parentRelativeName = parentRelativeName.orEmpty(),
+            addedAtMs = addedAtMs,
             size = size,
             lastModifiedMs = lastModifiedMs,
             pageCount = pageCount,
@@ -541,6 +542,7 @@ private data class FolderIndexEntryFile(
             )
             is BrowseEntryRemote.ArchiveGallery -> FolderIndexEntryFile(
                 kind = KIND_ARCHIVE,
+                addedAtMs = entry.addedAtMs,
                 name = entry.name,
                 caption = entry.caption,
                 hidden = entry.hidden,

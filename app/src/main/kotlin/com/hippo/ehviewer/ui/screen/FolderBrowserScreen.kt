@@ -2781,6 +2781,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
 
     fun dirOverflow(dir: BrowseEntry.Directory) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Common,
+        folderModeTarget = folderId?.takeUnless { dir.virtual || stack.lastOrNull()?.isZipBrowse == true }?.let {
+            BrowseFolderId.local(it.sourceId, listOf(it.relativePath, dir.relativeName).filter(String::isNotEmpty).joinToString("/"))
+        },
         favorited = isDirFavorite(dir),
         onFavorite = { toggleDirFavorite(dir) },
         onSaveAs = { saveLocalFolder(dir.path, dir.name, dir.relativeName) },
@@ -2816,6 +2819,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
 
     fun folderGalleryOverflow(entry: BrowseEntry.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
+        folderModeTarget = stack.lastOrNull()?.takeUnless { it.isZipBrowse || entry.virtual }?.let { BrowseFolderId.local(it.rootId, folderGalleryRelative(entry, it)) },
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isFolderGalleryFavorite(entry),
         onFavorite = { toggleFolderGalleryFavorite(entry) },
@@ -3294,7 +3298,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             )
                         }
                         val recentFrame = stack.lastOrNull()
+                        val creationTimes = rememberLocalCreationTimes(baseGalleries + baseDocuments + baseVideos + baseFiles, lastOpened == LastOpenedMode.Recents && recentFrame?.zipInnerRel == null)
                         val recency = remember(
+                            creationTimes,
                             lastOpened,
                             baseDirs,
                             baseGalleries,
@@ -3326,6 +3332,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 historyTimeByGid.orEmpty(),
                                 gidsOf = { localBrowseHistoryGids(it, ctx) },
                                 nameOf = { it.name },
+                                createdAt = { creationTimes[it] ?: 0L },
                             )
                         }
                         val recentEntries = recency.recent
@@ -3429,6 +3436,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     ) { enterDir(entry, fromSearch = fromSearch) }
                                 } else if (grid) {
                                     BrowseDirectoryGridItem(
+                                        folderIcon = lockedFolderIcon(folderId?.let { BrowseFolderId.local(it.sourceId, listOf(it.relativePath, entry.relativeName).filter(String::isNotEmpty).joinToString("/")) }),
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },
@@ -3440,6 +3448,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     )
                                 } else {
                                     BrowseDirectoryRow(
+                                        folderIcon = lockedFolderIcon(folderId?.let { BrowseFolderId.local(it.sourceId, listOf(it.relativePath, entry.relativeName).filter(String::isNotEmpty).joinToString("/")) }),
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },

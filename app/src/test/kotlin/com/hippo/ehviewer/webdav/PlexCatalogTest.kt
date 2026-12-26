@@ -220,21 +220,21 @@ class PlexCatalogTest {
         assertEquals(23456, catalog.plexResumePosition(source, "", path))
         assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
         val feeds = listOf<String?>(null)
-        assertEquals(entry, catalog.cachedRootVideos(source, feeds)[null]?.single())
-        assertTrue(catalog.cachedRootVideos(source.copy(id = 55), feeds).isEmpty())
+        assertEquals(entry, catalog.cachedRootEntries(source, feeds)[null]?.single())
+        assertTrue(catalog.cachedRootEntries(source.copy(id = 55), feeds).isEmpty())
         // Unrelated metadata requests evict the ordinary catalog entry.
         for (id in 100..155) {
             runCatching { catalog.item(source, "", "$PLEX_CONTINUE_WATCHING/$id-0/Other.mkv") }
         }
-        assertEquals(entry, catalog.cachedRootVideos(source, feeds)[null]?.single())
+        assertEquals(entry, catalog.cachedRootEntries(source, feeds)[null]?.single())
         inHub = false
         assertTrue(catalog.rootVideos(source, "", null).isEmpty())
-        assertEquals(emptyList<BrowseEntryRemote.VideoFile>(), catalog.cachedRootVideos(source, feeds)[null])
+        assertEquals(emptyList<BrowseEntryRemote.VideoFile>(), catalog.cachedRootEntries(source, feeds)[null])
         assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
         assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
         assertEquals("/library/metadata/42", calls.last())
         catalog.invalidate(source)
-        assertTrue(catalog.cachedRootVideos(source, feeds).isEmpty())
+        assertTrue(catalog.cachedRootEntries(source, feeds).isEmpty())
     }
 
     @Test
@@ -282,6 +282,38 @@ class PlexCatalogTest {
         </MediaContainer>"""
         val rows = parsePlex(server.toHttpUrl(), xml.encodeToByteArray()).values.map { it.entry() }
         assertEquals(listOf(PlexKind.Show, PlexKind.Season, PlexKind.Collection, PlexKind.Video), rows.map { it.plexKind })
+    }
+
+    @Test
+    fun progressPagesContinuePastOneHundredAndStopAtUnplayedItems() {
+        val items = linkedMapOf<String, CatalogItem>()
+        fun page(start: Int, played: Long): Int? {
+            val xml = buildString {
+                append("""<MediaContainer offset="$start" size="100" totalSize="1000">""")
+                for (id in start + 1..start + 100) {
+                    append("""<Video title="Episode $id" ratingKey="$id" lastViewedAt="$played"><Media><Part key="/$id.mp4"/></Media></Video>""")
+                }
+                append("</MediaContainer>")
+            }
+            return items.appendPlexPage(server.toHttpUrl(), xml.encodeToByteArray(), start, progressOnly = true)
+        }
+        assertEquals(100, page(0, 2))
+        assertEquals(200, page(100, 1))
+        assertEquals(null, page(200, 0))
+        assertEquals(200, items.size)
+    }
+
+    @Test
+    fun onlyMissingArtworkMetadataQualifiesForPlexMarker() {
+        val xml = """
+            <MediaContainer>
+                <Video ratingKey="1" title="Missing"><Media><Part key="/one.mp4"/></Media></Video>
+                <Video ratingKey="2" title="Invalid" thumb="https://other.example/art"><Media><Part key="/two.mp4"/></Media></Video>
+                <Video ratingKey="3" title="Present" thumb="/art"><Media><Part key="/three.mp4"/></Media></Video>
+            </MediaContainer>
+        """
+        val rows = parsePlex(server.toHttpUrl(), xml.encodeToByteArray()).values.toList()
+        assertEquals(listOf(true, false, false), rows.map { it.plexPosterAbsent })
     }
 
     @Test
@@ -383,7 +415,7 @@ class PlexCatalogTest {
         for (library in libraries) {
             val video = catalog.rootVideos(source, "", library.address).single()
             assertEquals(123000L, video.plexMetadata?.addedAtMs)
-            assertEquals(video, catalog.cachedRootVideos(source, listOf(library.address))[library.address]?.single())
+            assertEquals(video, catalog.cachedRootEntries(source, listOf(library.address))[library.address]?.single())
             assertEquals("https://plex.tv/${library.location?.id}.mkv", catalog.readUrl(source, "", video.fileName))
         }
     }

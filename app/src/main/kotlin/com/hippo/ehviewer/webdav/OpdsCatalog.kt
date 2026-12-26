@@ -47,6 +47,7 @@ internal data class CatalogItem(
     val size: Long = 0L,
     val modified: Long = 0L,
     val poster: HttpUrl? = null,
+    val plexPosterAbsent: Boolean = false,
     val plexKind: PlexKind? = null,
     val plexKey: String = "",
     val plexMetadata: PlexMetadata? = null,
@@ -59,6 +60,9 @@ internal data class CatalogItem(
     val collectionTags: Map<String, String> = emptyMap(),
     val musicFolder: Boolean = false,
     val musicAlbum: Boolean = false,
+    val albumCount: Int? = null,
+    val albumGenre: String? = null,
+    val trackCount: Int? = null,
     val boxSet: Boolean = false,
     val library: MediaLibrary? = null,
     val location: ServerLocation? = null,
@@ -75,6 +79,15 @@ internal data class CatalogItem(
     }
 
     fun entry(): BrowseEntryRemote = when {
+        folder && fileName.startsWith("@playlist-") -> BrowseEntryRemote.Directory(
+            name,
+            relativeName = address,
+            hasVideo = false,
+            hasGallery = false,
+            presence = DirPresence.Navigable,
+            coverFileName = poster?.let { POSTER },
+            plexMetadata = plexMetadata,
+        )
         count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = if (poster != null) OPDS_COVER else "000001.$extension", imageFileNames = emptyList(), caption = caption)
         library != null -> BrowseEntryRemote.Directory(
             name,
@@ -95,7 +108,10 @@ internal data class CatalogItem(
             coverFileName = poster?.let { POSTER },
             lastModifiedMs = modified,
             addedAtMs = plexMetadata?.addedAtMs ?: 0L,
-            caption = CatalogCaption(name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum, relations = relations),
+            caption = CatalogCaption(
+                name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum,
+                albumCount = albumCount, trackCount = trackCount, genres = plexMetadata?.genres.orEmpty(), relations = relations,
+            ),
         )
         caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, lastModifiedMs = modified, caption = caption)
         folder -> BrowseEntryRemote.Directory(name, relativeName = address, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
@@ -208,10 +224,17 @@ internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
     return items
 }
 
+internal fun musicFilterSegment(kind: String, key: String, title: String): String {
+    val label = title.replace('/', ' ').replace('\\', ' ').filterNot(Char::isISOControl).trim()
+    return "@$kind-${key.encodeToByteArray().toHexString()}~$label"
+}
+
 internal enum class ServerMusicView(val segment: String) {
     Albums("@albums"),
     Artists(""),
     Tracks("@tracks"),
+    Genres("@genres"),
+    Playlists("@playlists"),
     ;
 
     fun path(library: String) = listOf(library, segment).filter(String::isNotEmpty)
@@ -225,16 +248,24 @@ internal enum class ServerMusicView(val segment: String) {
     }
 }
 
+internal fun WebDavSourceEntity.musicViews(): List<ServerMusicView> = if (isPlex || isNavidrome) ServerMusicView.entries else listOf(ServerMusicView.Albums, ServerMusicView.Artists, ServerMusicView.Tracks)
+
 private fun Map<String, CatalogItem>.findLocation(segment: String): CatalogItem? {
-    val ref = ServerLocation.parse(segment) ?: return get(segment)
+    val ref = ServerLocation.parse(segment) ?: return get(segment) ?: if (segment.startsWith("@playlist-")) {
+        values.firstOrNull { it.address.substringBefore('~') == segment.substringBefore('~') }
+    } else {
+        null
+    }
     val byName = get(segment.substringAfterLast('/').serverLabel())
     if (byName?.location?.identity == ref.identity) return byName
     return values.firstOrNull { it.location?.identity == ref.identity }
 }
 
 private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicView): CatalogItem {
-    val albums = view == ServerMusicView.Albums
-    val endpoint = if (source.isNavidrome) {
+    val albums = view == ServerMusicView.Albums || view == ServerMusicView.Genres
+    val endpoint = if (view == ServerMusicView.Playlists && source.isPlex) {
+        plexCatalogOrigin.resolve("playlists?playlistType=audio")!!.newBuilder()
+    } else if (source.isNavidrome) {
         source.navidromeMusicUrl(view, serverItemId).newBuilder()
     } else if (source.isPlex) {
         url.newBuilder().setQueryParameter("type", if (albums) "9" else "10")
@@ -246,7 +277,7 @@ private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicV
     return copy(name = view.segment, fileName = view.segment, url = endpoint.build(), library = null, location = null)
 }
 
-internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum, persistRootFeeds = true) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
+internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum, onListing = ::syncListingProgress, persistRootFeeds = true, posterMarkers = PlexPosterMarkers) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
 internal val videoLibraries = setOf(MediaLibrary.Movie, MediaLibrary.TV, MediaLibrary.Video)
 internal const val SERVER_HISTORY_LIMIT = 100
@@ -254,7 +285,9 @@ internal const val LATEST_VIDEO_LIMIT = 30
 
 internal class OpdsCatalog(
     private val onAlbum: suspend (WebDavSourceEntity, String, List<CatalogItem>) -> Unit = { _, _, _ -> },
+    private val onListing: suspend (WebDavSourceEntity, String, Collection<CatalogItem>) -> Unit = { _, _, _ -> },
     private val persistRootFeeds: Boolean = false,
+    private val posterMarkers: PlexPosterMarkers? = null,
     private val fetch: suspend (WebDavSourceEntity, String, HttpUrl) -> Map<String, CatalogItem>,
 ) {
     private val collections = SeriesCollections(fetch)
@@ -263,7 +296,7 @@ internal class OpdsCatalog(
 
     // Album thumbnails can churn through the ordinary 48-folder cache before
     // the user gets back to the root. Retain only the rendered feed rows here.
-    private val rootRows = LinkedHashMap<Pair<String, String>, List<BrowseEntryRemote.VideoFile>>(16, 0.75f, true)
+    private val rootRows = LinkedHashMap<Pair<String, String>, List<BrowseEntryRemote>>(16, 0.75f, true)
 
     fun cachedLibrary(source: WebDavSourceEntity, name: String): MediaLibrary? = synchronized(cache) {
         cache[WebDavGateway.sourceConfigKey(source) to ""]?.findLocation(name)?.library
@@ -292,6 +325,9 @@ internal class OpdsCatalog(
         if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
         val metadataId = if (source.isVideoServer) metadataId(source, dir) else null
         var album = false
+        val parts = dir.split('/')
+        val genreView = parts.getOrNull(1) == ServerMusicView.Genres.segment && parts.size in 2..3
+        var selectedGenre: String? = null
         val url = latestUrl ?: allEpisodesUrl ?: if (dir.isEmpty() && source.isNavidrome) {
             source.finRoot.resolve("rest/getMusicFolders.view")!!
         } else if (dir.isEmpty()) {
@@ -313,6 +349,7 @@ internal class OpdsCatalog(
             val parent = item(source, password, dir)
             require(parent.folder && parent.count == 0)
             album = parent.musicAlbum
+            selectedGenre = parent.albumGenre
             parent.url
         }
         val scopedAlbums = if (source.isNavidrome && url.pathSegments.last() == "getArtist.view") {
@@ -323,10 +360,25 @@ internal class OpdsCatalog(
         } else {
             null
         }
+        val genreAlbums = if (genreView) {
+            feed(source, password, ServerMusicView.Albums.path(parts.first()).joinToString("/"), refresh)
+        } else {
+            null
+        }
         return locks[key.hashCode() and 15].withLock {
             if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
-            val fetched = fetch(source, password, url)
+            val fetched = when {
+                genreAlbums == null -> fetch(source, password, url)
+                selectedGenre != null -> genreAlbums.filterValues { selectedGenre in it.plexMetadata?.genres.orEmpty() }
+                else -> genreAlbums.values.flatMap { it.plexMetadata?.genres.orEmpty() }.distinct().associate { genre ->
+                    val segment = musicFilterSegment("genre", genre, genre)
+                    segment to CatalogItem(genre, url, folder = true, fileName = segment, albumGenre = genre)
+                }
+            }
             val result = if (scopedAlbums == null) fetched else fetched.filterValues { it.location?.id in scopedAlbums }
+            if (source.isMediaServer && metadataId == null && latestUrl == null && dir != PLEX_CONTINUE_WATCHING) {
+                onListing(source, dir, result.values)
+            }
             if (album) onAlbum(source, dir, result.values.toList())
             val rootVideoRows = if (source.isVideoServer && (dir == PLEX_CONTINUE_WATCHING || latestUrl != null)) {
                 rootVideoRows(dir, result.values)
@@ -391,7 +443,7 @@ internal class OpdsCatalog(
                 ?: throw IOException("Missing Plex video")
         }
         if (source.isMediaServer && dir.isNotEmpty() && '/' !in dir) {
-            val view = ServerMusicView.entries.firstOrNull { it.segment == path.substringAfterLast('/') }
+            val view = source.musicViews().firstOrNull { it.segment == path.substringAfterLast('/') }
             if (view != null) {
                 val library = item(source, password, dir)
                 if (library.library == MediaLibrary.Music) return library.musicView(source, view)
@@ -417,7 +469,7 @@ internal class OpdsCatalog(
                 if (ref.service == "nl") {
                     return feed(source, password, "").findLocation(name) ?: throw IOException("Missing Navidrome library")
                 }
-                if (dir == NAVIDROME_ALBUMS_BY_ID || dir.endsWith("/${ServerMusicView.Albums.segment}")) {
+                if (dir == NAVIDROME_ALBUMS_BY_ID || dir.endsWith("/${ServerMusicView.Albums.segment}") || dir.split("/").getOrNull(1) == ServerMusicView.Genres.segment) {
                     return CatalogItem(name.serverLabel(), source.navidromeAlbumUrl(ref.id), folder = true, musicAlbum = true, location = ref)
                 }
                 if (dir.endsWith("/${ServerMusicView.Tracks.segment}") || ref.album.isNotEmpty()) {
@@ -433,7 +485,7 @@ internal class OpdsCatalog(
             val direct = "$PLEX_CONTINUE_WATCHING/${ref.id}-${ref.partToken}"
             return feed(source, password, direct).findLocation(name) ?: throw IOException("Missing server item")
         }
-        feed(source, password, dir)[name]?.let { return it }
+        feed(source, password, dir).findLocation(name)?.let { return it }
         // Older Jellyfin and Emby histories can point directly from the library to an album.
         if (source.isFin && dir.isNotEmpty() && '/' !in dir && item(source, password, dir).library == MediaLibrary.Music) {
             val albums = ServerMusicView.Albums.path(dir).joinToString("/")
@@ -467,7 +519,20 @@ internal class OpdsCatalog(
                 return subtitle?.url?.toString() ?: throw IOException("Missing server subtitle")
             }
             if (source.isMediaServer && path.substringAfterLast('/') == POSTER) {
-                return requireNotNull(item(source, password, dir).poster).toString()
+                if (source.isNavidrome && dir.substringBeforeLast('/') == NAVIDROME_ALBUMS_BY_ID) {
+                    val album = requireNotNull(ServerLocation.parse(dir)).also { require(it.service == "n") }
+                    return source.finRoot.resolve("rest/getCoverArt.view")!!.newBuilder()
+                        .addQueryParameter("id", album.id).addQueryParameter("size", "600").build().toString()
+                }
+                if (source.isPlex && posterMarkers?.contains(source, dir) == true) {
+                    val parent = dir.substringBeforeLast('/', "")
+                    val cached = synchronized(cache) { cache[WebDavGateway.sourceConfigKey(source) to parent] }
+                    val poster = cached?.findLocation(dir.substringAfterLast('/'))?.poster
+                    return poster?.toString() ?: throw IOException("Plex item has no artwork")
+                }
+                val item = item(source, password, dir)
+                if (source.isPlex && item.plexPosterAbsent) posterMarkers?.record(source, dir)
+                return item.poster?.toString() ?: throw IOException("Missing server artwork")
             }
             if (!source.isMediaServer) {
                 val parent = item(source, password, dir)
@@ -519,7 +584,7 @@ internal class OpdsCatalog(
 
     // Seed Compose with the last successful refresh for each visible library. A missing
     // feed and a successfully refreshed empty feed have different meanings.
-    fun cachedRootVideos(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote.VideoFile>> {
+    fun cachedRootEntries(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote>> {
         val config = WebDavGateway.sourceConfigKey(source)
         return buildMap {
             for (library in libraries) {
@@ -530,9 +595,9 @@ internal class OpdsCatalog(
         }
     }
 
-    suspend fun loadCachedRootVideos(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote.VideoFile>> {
+    suspend fun loadCachedRootEntries(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote>> {
         val config = WebDavGateway.sourceConfigKey(source)
-        val memory = cachedRootVideos(source, libraries)
+        val memory = cachedRootEntries(source, libraries)
         return buildMap {
             putAll(memory)
             for (library in libraries) {
@@ -542,12 +607,44 @@ internal class OpdsCatalog(
                 val rows = NetworkFolderIndexCache.loadWebDav(source.id, config, key)
                     ?: if (key != "@server-root-feed/$dir") NetworkFolderIndexCache.loadWebDav(source.id, config, "@server-root-feed/$dir") else null
                 if (rows == null) continue
-                put(library, rows.filterIsInstance<BrowseEntryRemote.VideoFile>())
+                val stored = synchronized(cache) {
+                    val existing = rootRows[config to key]
+                    if (existing != null) {
+                        existing
+                    } else {
+                        rootRows[config to key] = rows
+                        if (rootRows.size > 64) rootRows.remove(rootRows.keys.first())
+                        rows
+                    }
+                }
+                put(library, stored)
             }
         }
     }
 
     private fun rootFeedCachePath(dir: String) = "@server-root-feed/${serverLibraryIndexPath(dir)}"
+
+    suspend fun rootAlbums(source: WebDavSourceEntity, password: String, feed: NavidromeAlbumFeed): List<BrowseEntryRemote.Directory> {
+        require(source.isNavidrome)
+        val config = WebDavGateway.sourceConfigKey(source)
+        val path = rootFeedCachePath(rootFeedDir(feed.type))
+        val key = config to path
+        return locks[key.hashCode() and 15].withLock {
+            val rows = fetch(source, password, source.navidromeAlbumFeedUrl(feed)).values.asSequence()
+                .filter { it.location != null && it.musicAlbum }
+                .distinctBy { it.location?.id }
+                .map { it.entry() as BrowseEntryRemote.Directory }
+                .toList()
+            if (synchronized(cache) { rootRows[key] != rows }) {
+                if (persistRootFeeds) NetworkFolderIndexCache.saveServerListing(source.id, config, path, rows)
+                synchronized(cache) {
+                    rootRows[key] = rows
+                    if (rootRows.size > 64) rootRows.remove(rootRows.keys.first())
+                }
+            }
+            rows
+        }
+    }
 
     suspend fun historyVideos(source: WebDavSourceEntity, password: String): List<BrowseEntryRemote.VideoFile> {
         require(source.isVideoServer)
@@ -587,7 +684,7 @@ internal class OpdsCatalog(
         }
         val items = feed(source, password, dir, refresh = true, latestUrl = url)
         val key = WebDavGateway.sourceConfigKey(source) to rootFeedCachePath(dir)
-        return synchronized(cache) { rootRows[key] } ?: rootVideoRows(dir, items.values)
+        return synchronized(cache) { rootRows[key] }?.filterIsInstance<BrowseEntryRemote.VideoFile>() ?: rootVideoRows(dir, items.values)
     }
 
     suspend fun seriesCollections(source: WebDavSourceEntity, password: String, dir: String): List<SeriesCollection> {
@@ -610,6 +707,24 @@ internal class OpdsCatalog(
             }
             found
         }
+    }
+
+    // Series and album rows only describe the group. Fetch the played children in
+    // playback order without walking every season or album.
+    internal suspend fun recentLibraryProgress(source: WebDavSourceEntity, password: String, dir: String) {
+        val library = item(source, password, dir)
+        val type = when (library.library) {
+            MediaLibrary.TV -> "4"
+            MediaLibrary.Music -> "10"
+            else -> return
+        }
+        val url = library.url.newBuilder()
+            .setQueryParameter("type", type)
+            .setQueryParameter("sort", "lastViewedAt:desc")
+            .build()
+        val rows = fetch(source, password, url)
+        val path = if (library.library == MediaLibrary.Music) "$dir/@tracks" else dir
+        onListing(source, path, rows.values)
     }
 
     internal suspend fun recentLibrarySeries(source: WebDavSourceEntity, password: String, dir: String): List<BrowseEntryRemote> {
@@ -646,7 +761,7 @@ internal class OpdsCatalog(
                     setQueryParameter("sort", "addedAt:desc")
                 }
             }.build()
-            fetch(source, password, query)
+            fetch(source, password, query).also { onListing(source, dir, it.values) }
         } else {
             feed(source, password, dir, refresh = refresh, allEpisodesUrl = url)
         }
@@ -679,7 +794,7 @@ internal class OpdsCatalog(
         return (listOfNotNull(root) + parents.ifEmpty { listOf(namedSeason) }).joinToString("/")
     }
 
-    private fun videoParentSegments(entry: BrowseEntryRemote.VideoFile): List<String> {
+    internal fun videoParentSegments(entry: BrowseEntryRemote.VideoFile): List<String> {
         val service = ServerLocation.parse(entry.fileName)?.service ?: return emptyList()
         val relations = entry.caption?.relations ?: return emptyList()
         fun folder(id: String, title: String): String? = ServerLocation.create(service, id)?.segment(

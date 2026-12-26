@@ -640,6 +640,7 @@ object Settings : DataStorePreferences(null) {
 
     /** Show the connected SMB address and a short reason when a connection fails. */
     val smbConnectionNotices = boolPref("smb_connection_notices", false)
+    val plexConnectionNotices = boolPref("plex_connection_notices", false)
     val downloadDelay = intPref("download_delay_3", 1000)
     val timeoutSpeed = intPref("timeout_speed_level", 6)
 
@@ -705,7 +706,9 @@ object Settings : DataStorePreferences(null) {
      * Master history switch. When false, nothing is written and Privacy toggle clears
      * existing rows + device search history. Nested file/gallery prefs only apply when on.
      */
+    val fetchPlexMusicHistory = boolPref("fetch_plex_music_history", false)
     val syncMusicHistory = boolPref("sync_music_history", true)
+    val allowImplicitHttpConnections = boolPref("allow_implicit_http_connections", false)
     val fetchHistoryPosters = boolPref("fetch_history_posters", true)
     val syncMediaHistory = boolPref("sync_media_history", true)
     val saveHistory = boolPref("save_history", true)
@@ -889,6 +892,7 @@ object Settings : DataStorePreferences(null) {
      * Lives in app data, not [android.content.Context.getCacheDir]. Default off.
      * Turning this off deletes existing markers.
      */
+    val savePlexMarkers = boolPref("save_plex_markers", true).observed(::updateWhenSavePlexMarkersChanges)
     val saveFileMarkers = boolPref("save_file_markers", false).observed(::updateWhenSaveFileMarkersChanges)
 
     // Advanced

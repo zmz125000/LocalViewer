@@ -796,4 +796,31 @@ internal val ServerMusicView.label: Int
         ServerMusicView.Artists -> com.hippo.ehviewer.R.string.music_artists
         ServerMusicView.Albums -> com.hippo.ehviewer.R.string.music_view_albums
         ServerMusicView.Tracks -> com.hippo.ehviewer.R.string.music_view_tracks
+        ServerMusicView.Genres -> com.hippo.ehviewer.R.string.music_album_genres
+        ServerMusicView.Playlists -> com.hippo.ehviewer.R.string.music_playlists
     }
+
+internal val BrowseContentMode.folderModeLabel: Int
+    get() = when (this) {
+        BrowseContentMode.Auto -> R.string.browse_mode_auto
+        BrowseContentMode.Media -> R.string.browse_mode_media
+        BrowseContentMode.Galleries -> R.string.browse_mode_galleries
+        BrowseContentMode.Music -> com.hippo.ehviewer.R.string.music_title
+        BrowseContentMode.Video -> R.string.browse_mode_video
+        BrowseContentMode.Document -> R.string.browse_mode_document
+        BrowseContentMode.Folder -> R.string.browse_mode_folder
+    }
+
+@Composable
+internal fun lockedFolderIcon(folder: BrowseFolderId?): androidx.compose.ui.graphics.vector.ImageVector {
+    val revision by BrowseModePersist.revision.collectAsState()
+    return remember(folder, revision) {
+        val mode = folder?.let { BrowseModePersist.resolve(it) }?.takeIf { it.ownedHere }?.saved
+        when (mode) {
+            BrowseContentMode.Music -> com.hippo.ehviewer.library.MediaLibrary.Music
+            BrowseContentMode.Video -> com.hippo.ehviewer.library.MediaLibrary.Video
+            BrowseContentMode.Galleries -> com.hippo.ehviewer.library.MediaLibrary.Photo
+            else -> null
+        }.folderIcon()
+    }
+}
