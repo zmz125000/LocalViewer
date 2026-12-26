@@ -15,8 +15,10 @@
  */
 package com.hippo.ehviewer
 
+import androidx.room.deferredTransaction
 import androidx.room.execSQL
 import androidx.room.immediateTransaction
+import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import arrow.fx.coroutines.resource
 import arrow.fx.coroutines.resourceScope
@@ -36,6 +38,7 @@ import com.ehviewer.core.database.model.ProgressInfo
 import com.ehviewer.core.database.model.QuickSearch
 import com.ehviewer.core.database.roomDb
 import com.ehviewer.core.files.sendTo
+import com.ehviewer.core.model.BaseGalleryInfo
 import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.backup.saveBackupLocation
@@ -53,8 +56,11 @@ import com.hippo.ehviewer.library.RemovableHistory
 import com.hippo.ehviewer.library.SMB_BROWSE_TOKEN
 import com.hippo.ehviewer.library.SMB_FILE_TOKEN
 import com.hippo.ehviewer.library.ServerLocation
+import com.hippo.ehviewer.library.WEBDAV_ARCHIVE_TOKEN
 import com.hippo.ehviewer.library.WEBDAV_BROWSE_TOKEN
 import com.hippo.ehviewer.library.WEBDAV_FILE_TOKEN
+import com.hippo.ehviewer.library.WEBDAV_FOLDER_TOKEN
+import com.hippo.ehviewer.library.historyOwnedByWebDavSource
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.ui.player.mergeTitle
 import com.hippo.ehviewer.webdav.ServerAlbumProgress
@@ -324,7 +330,20 @@ object EhDB {
     internal suspend fun isHistoryHidden(gid: Long) = db.historyDao().isHidden(gid)
 
     val historyListFlow
-        get() = db.historyDao().joinListFlow()
+        get() = db.invalidationTracker.createFlow("HISTORY", "GALLERIES").map { readHistorySnapshot(db) }
+
+    private suspend fun readHistorySnapshot(database: EhDatabase): List<GalleryEntity> = database.useReaderConnection { connection ->
+        connection.deferredTransaction {
+            // Read one snapshot in smaller windows while cleanup can invalidate both tables.
+            val rows = mutableListOf<GalleryEntity>()
+            val pageSize = 128
+            do {
+                val page = database.historyDao().joinedPage(pageSize, rows.size)
+                rows.addAll(page)
+            } while (page.size == pageSize)
+            rows
+        }
+    }
 
     /** Raw HISTORY rows (gid + time) for sorting other lists by recency. */
     val historyTimeListFlow
@@ -496,6 +515,28 @@ object EhDB {
         deleteGalleryInfo(galleryInfo)
     }
 
+    internal suspend fun deleteWebDavHistory(sourceId: Long) {
+        val dao = db.historyDao()
+        db.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                val rows = dao.sourceRows(
+                    tokens = listOf(WEBDAV_BROWSE_TOKEN, WEBDAV_FOLDER_TOKEN, WEBDAV_ARCHIVE_TOKEN, WEBDAV_FILE_TOKEN),
+                    sourcePrefix = LocalHistory.webDavHistoryPrefix(sourceId).encodeToByteArray(),
+                    folderToken = WEBDAV_FOLDER_TOKEN,
+                    thumbPrefix = "dav-thumb:$sourceId:",
+                )
+                for (row in rows) {
+                    val info = BaseGalleryInfo(gid = row.gid, token = row.token, uploader = row.uploader, thumbKey = row.thumbKey)
+                    if (historyOwnedByWebDavSource(info, sourceId)) {
+                        dao.deleteByKey(row.gid)
+                        // Gallery metadata can still be referenced by a favorite or download.
+                        runCatching { db.galleryDao().deleteByKey(row.gid) }
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun clearHistoryInfo() {
         val dao = db.historyDao()
         val historyList = dao.list()
@@ -562,7 +603,7 @@ object EhDB {
         val copy = roomDb<EhDatabase>(snapshot.absolutePath) {}
         try {
             val history = copy.historyDao()
-            val rows = history.joinListFlow().first()
+            val rows = readHistorySnapshot(copy)
             val hidden = history.hiddenGidsFlow().first().toHashSet()
             val visible = HistoryHidePersist.withoutHiddenFolders(
                 rows.filterNot { it.gid in hidden },
