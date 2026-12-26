@@ -84,6 +84,7 @@ import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.webdav.PLEX_SUBTITLE_PREFIX
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavCache
+import com.hippo.ehviewer.webdav.MediaAccess
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -2554,6 +2555,7 @@ object OpenFileExternally {
     private suspend fun loadWebDavAccess(sourceId: Long) = withIOContext {
         val source =
             WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
+        MediaAccess.handOffPlayback(source)
         val password = WebDavPasswordStore.get(sourceId)
         source to password
     }

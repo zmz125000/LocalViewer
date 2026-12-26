@@ -50,12 +50,16 @@ internal val WebDavSourceEntity.isFin get() = isVideoServer && !isPlex
 
 private val safeId = Regex("[a-zA-Z0-9_-]{1,128}")
 private val apiClient by lazy {
-    OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
-        .callTimeout(15, TimeUnit.SECONDS).build()
+    OkHttpClient.Builder()
+        .addInterceptor(PlaybackHeaderTimeout(8_000, allRequests = true))
+        .eventListener(CleartextCalls)
+        .addNetworkInterceptor(localMediaHttpOnly)
+        .followRedirects(false).retryOnConnectionFailure(false)
+        .connectTimeout(4, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
 }
 
 private val quickMediaApi by lazy {
-    apiClient.newBuilder().connectTimeout(4, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
+    apiClient.newBuilder().connectTimeout(2, TimeUnit.SECONDS).callTimeout(3, TimeUnit.SECONDS).build()
 }
 
 internal fun finBase(input: String, defaultHttpPort: Int? = null): HttpUrl {
@@ -125,7 +129,7 @@ internal suspend fun finServerRequest(
     readBody: Boolean = true,
 ): String = AlternateMediaRoute.execute(source, retry = body == null) { root ->
     val target = url.atMediaRoot(source.finRoot, root)
-    serverRequest(finRequest(root, target, token, body), readBody, quick = source.hasAlternateMediaRoute)
+    serverRequest(finRequest(root, target, token, body), readBody)
 }
 
 internal fun finRequest(root: HttpUrl, url: HttpUrl, token: String?, body: JsonObject? = null): Request {

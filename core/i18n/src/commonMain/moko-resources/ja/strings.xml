@@ -287,6 +287,11 @@
     <string name="jellyfin_add">Jellyfin を追加</string>
     <string name="emby_add">Emby を追加</string>
     <string name="music_server_sync">Plex の音楽再生を同期</string>
+    <string name="allow_implicit_http_connections">暗黙的な HTTP 接続を許可</string>
+    <string name="allow_implicit_http_connections_summary">履歴のカバー取得など、ローカルの Emby、Jellyfin、Navidrome への暗号化されていない HTTP 通信をバックグラウンドで許可します。</string>
+    <string name="pending_media_address">オフの場合は接続せずに代替アドレスを保存します。</string>
+    <string name="trust_media_addresses">両方のアドレスを信頼し、認証情報の送信を許可する</string>
+    <string name="media_http_warning">HTTP は暗号化されません。信頼できるローカルネットワークでのみ使用してください。</string>
     <string name="history_server_covers">履歴で Plex のカバーを取得</string>
     <string name="history_server_refresh">メディアサーバーから視聴中の項目を更新</string>
     <string name="history_server_error">%s から履歴を更新できませんでした</string>

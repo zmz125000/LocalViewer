@@ -14,7 +14,16 @@ import splitties.init.appCtx
 internal object PlexRoutes {
     internal class Route(val url: HttpUrl, val token: String, val clientId: String, val serverId: String)
     private class CachedRoute(val route: Route?, val network: Long, val candidates: List<Candidate>)
-    private class Candidate(val route: Route, val priority: Int)
+    private data class Candidate(val route: Route, val priority: Int, val failures: Int = 0, val retryAt: Long = 0) {
+        fun failed(now: Long): Candidate {
+            val seconds = when (failures) {
+                0 -> 15
+                1 -> 60
+                else -> 300
+            }
+            return copy(failures = failures + 1, retryAt = now + seconds * 1_000_000_000L)
+        }
+    }
     private val routes = LinkedHashMap<Pair<String, String>, CachedRoute>(16, 0.75f, true)
     private val locks = Array(16) { Mutex() }
 
@@ -42,25 +51,33 @@ internal object PlexRoutes {
             // After a network change, verify identity again before sending credentials.
             // Transport failures leave the other HTTPS addresses available for failover.
             val previous = synchronized(routes) { routes[key] }
+            val now = System.nanoTime()
+            val history = previous?.takeIf { it.network == network }?.candidates.orEmpty().associateBy { it.route.url }
+            fun ready(candidate: Candidate) = candidate.failures == 0 || now - candidate.retryAt >= 0
             if (previous != null) {
-                val route = withTimeoutOrNull(1500L) { raceAddresses(previous.candidates, reachable) }
+                val cachedCandidates = previous.candidates.map {
+                    val old = it.route
+                    val fresh = Route(old.url, old.token, old.clientId, old.serverId)
+                    history[old.url]?.copy(route = fresh) ?: Candidate(fresh, it.priority)
+                }
+                val route = withTimeoutOrNull(1500L) { raceAddresses(cachedCandidates.filter(::ready), reachable) }
                 if (route != null) {
                     synchronized(routes) {
                         if (routes[key] === previous) {
-                            routes[key] = CachedRoute(route, network, previous.candidates)
+                            routes[key] = CachedRoute(route, network, cachedCandidates)
                             return@withLock route
                         }
                     }
                 }
             }
             val (server, clientId) = discovery(serverId, profileToken)
-            val candidates = server.addresses.map { address ->
-                Candidate(
-                    Route(address.url, server.token, clientId, serverId),
-                    priority = if (address.local) 0 else 1,
-                )
+            require(server.id == serverId)
+            val candidates = server.addresses.filter { it.url.isHttps }.distinctBy { it.url }.map { address ->
+                val route = Route(address.url, server.token, clientId, serverId)
+                history[address.url]?.copy(route = route) ?: Candidate(route, if (address.local) 0 else 1)
             }
-            val route = raceAddresses(candidates, reachable)
+            val eligible = candidates.filter(::ready).ifEmpty { listOfNotNull(candidates.minByOrNull { it.retryAt }) }
+            val route = raceAddresses(eligible, reachable)
                 ?: throw IOException("No reachable Plex server address")
             synchronized(routes) {
                 routes[key] = CachedRoute(route, network, candidates)
@@ -70,15 +87,25 @@ internal object PlexRoutes {
         }
     }
 
+    fun succeeded(route: Route) {
+        synchronized(routes) {
+            val entry = routes.entries.firstOrNull { it.value.route === route } ?: return
+            val cached = entry.value
+            if (cached.candidates.none { it.route === route && it.failures > 0 }) return
+            val candidates = cached.candidates.map { if (it.route === route) Candidate(route, it.priority) else it }
+            entry.setValue(CachedRoute(route, cached.network, candidates))
+        }
+    }
+
     fun invalidate(route: Route, unauthorized: Boolean = false) {
         synchronized(routes) {
             val entry = routes.entries.firstOrNull { it.value.route === route } ?: return
             val cached = entry.value
-            val remaining = cached.candidates.filterNot { it.route === route }
-            if (unauthorized || remaining.isEmpty()) {
+            if (unauthorized) {
                 routes.remove(entry.key)
             } else {
-                entry.setValue(CachedRoute(null, cached.network, remaining))
+                val candidates = cached.candidates.map { if (it.route === route) it.failed(System.nanoTime()) else it }
+                entry.setValue(CachedRoute(null, cached.network, candidates))
             }
         }
     }

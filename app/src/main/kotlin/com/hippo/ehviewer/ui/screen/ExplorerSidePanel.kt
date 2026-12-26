@@ -1741,6 +1741,7 @@ private fun openWebDavRoot(
 ) {
     val fromHistory = navTab.fromHistoryFlag()
     val fromLibrary = navTab.fromLibraryFlag()
+    com.hippo.ehviewer.webdav.MediaAccess.open(source)
     ExplorerWindows.prepareSpawn()
     BrowseSession.setWebDavSegments(source.id, emptyList())
     BrowseSession.setWebDavPhotoGrid(source.id, null)

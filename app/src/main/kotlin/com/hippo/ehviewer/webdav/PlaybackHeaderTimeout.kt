@@ -11,14 +11,15 @@ import okhttp3.Response
 /** The client interceptor strips this marker before any network request. */
 internal const val PLAYBACK_DEADLINE_HEADER = "X-LocalViewer-Playback-Deadline"
 
-internal class PlaybackHeaderTimeout(private val timeoutMs: Long) : Interceptor {
+internal class PlaybackHeaderTimeout(private val timeoutMs: Long, private val allRequests: Boolean = false) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (request.header(PLAYBACK_DEADLINE_HEADER) == null) return chain.proceed(request)
+        if (!allRequests && request.header(PLAYBACK_DEADLINE_HEADER) == null) return chain.proceed(request)
+        val remaining = if (allRequests) request.header(PLAYBACK_DEADLINE_HEADER)?.toLongOrNull() else null
         val waiting = AtomicBoolean(true)
         val deadline = deadlines.schedule({
             if (waiting.compareAndSet(true, false)) chain.call().cancel()
-        }, timeoutMs, TimeUnit.MILLISECONDS)
+        }, minOf(timeoutMs, remaining ?: timeoutMs), TimeUnit.MILLISECONDS)
         try {
             val response = try {
                 chain.proceed(request.newBuilder().removeHeader(PLAYBACK_DEADLINE_HEADER).build())

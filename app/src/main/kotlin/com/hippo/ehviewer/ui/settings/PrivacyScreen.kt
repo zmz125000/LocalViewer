@@ -120,6 +120,11 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                     state = context::shareToUpload.observed,
                 )
             }
+            SwitchPreference(
+                title = stringResource(R.string.allow_implicit_http_connections),
+                summary = stringResource(R.string.allow_implicit_http_connections_summary),
+                state = Settings.allowImplicitHttpConnections.asMutableState(),
+            )
             val saveHistory = Settings.saveHistory.asMutableState()
             var previousSaveHistory by remember { mutableStateOf(saveHistory.value) }
             SwitchPreference(

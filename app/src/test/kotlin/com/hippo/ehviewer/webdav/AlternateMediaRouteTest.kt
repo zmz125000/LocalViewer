@@ -21,7 +21,7 @@ class AlternateMediaRouteTest {
         )
         val visited = mutableListOf<String>()
         var failing = "primary.example"
-        suspend fun read() = AlternateMediaRoute.execute(source) {
+        suspend fun read() = AlternateMediaRoute.execute(source, approval = { true }) {
             visited += it.host
             if (it.host == failing) throw SocketTimeoutException()
             it.host
@@ -40,6 +40,11 @@ class AlternateMediaRouteTest {
     @Test
     fun aDifferentJellyfinServerNeverReceivesTheAuthenticatedRequest() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/jellyfin/System/Info/Public") { exchange ->
+            val bytes = """{"Id":"expected-server"}""".encodeToByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
         server.createContext("/alternate/System/Info/Public") { exchange ->
             val bytes = """{"Id":"another-server"}""".encodeToByteArray()
             exchange.sendResponseHeaders(200, bytes.size.toLong())
@@ -48,7 +53,7 @@ class AlternateMediaRouteTest {
         server.start()
         val source = WebDavSourceEntity(
             displayName = "Jellyfin",
-            baseUrl = "https://primary.example/jellyfin/#jellyfin",
+            baseUrl = "http://127.0.0.1:${server.address.port}/jellyfin/#jellyfin",
             alternateServerUrl = "http://127.0.0.1:${server.address.port}/alternate/",
             mediaServerId = "expected-server",
             addedAt = 0L,
@@ -56,13 +61,13 @@ class AlternateMediaRouteTest {
         val visited = mutableListOf<String>()
         try {
             val failure = runCatching {
-                AlternateMediaRoute.execute<Unit>(source) {
+                AlternateMediaRoute.execute<Unit>(source, approval = { true }, automatic = { true }) {
                     visited += it.host
                     throw SocketTimeoutException()
                 }
             }.exceptionOrNull()
             assertTrue(failure is IllegalArgumentException)
-            assertEquals(listOf("primary.example"), visited)
+            assertEquals(listOf("127.0.0.1"), visited)
         } finally {
             server.stop(0)
         }

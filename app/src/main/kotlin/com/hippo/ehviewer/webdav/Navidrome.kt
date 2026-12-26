@@ -32,6 +32,7 @@ internal fun navidromeAuth(user: String, password: String): Map<String, String> 
 }
 
 internal fun requireNavidromeEndpoint(root: HttpUrl, url: HttpUrl) {
+    require(url.queryParameterNames.none { it.lowercase() in setOf("u", "p", "s", "t", "apikey") })
     require(url.resolve("/") == root.resolve("/") && url.encodedPath.substringBeforeLast('/') == root.encodedPath + "rest")
 }
 
@@ -73,7 +74,7 @@ internal suspend fun verifyNavidromeAlternate(primary: HttpUrl, alternate: HttpU
 }
 
 private suspend fun navidromeRequest(source: WebDavSourceEntity, url: HttpUrl, password: String, retry: Boolean = true) = AlternateMediaRoute.execute(source, retry) { root ->
-    request(root, url.atMediaRoot(source.finRoot, root), source.username, password, quick = source.hasAlternateMediaRoute)
+    request(root, url.atMediaRoot(source.finRoot, root), source.username, password)
 }
 
 internal suspend fun pingNavidrome(source: WebDavSourceEntity, password: String) {

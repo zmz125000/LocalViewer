@@ -8,6 +8,30 @@ import org.junit.Test
 
 class PlexRoutesTest {
     @Test
+    fun skipsCleartextAndIgnoresStaleFailures() = runBlocking {
+        val addresses = listOf(
+            PlexAddress("http://bad.example".toHttpUrl(), true),
+            PlexAddress("https://lan.example".toHttpUrl(), true),
+            PlexAddress("https://wan.example".toHttpUrl(), false),
+        )
+        val probes = mutableListOf<String>()
+        suspend fun resolve(network: Long) = PlexRoutes.resolve(
+            "secure", "token", network,
+            reachable = { probes.add(it.url.host) },
+            discovery = { id, _ -> PlexServer(id, "Secure", "key", addresses) to "client" },
+        )
+        val old = resolve(1)
+        val current = resolve(2)
+        PlexRoutes.invalidate(old)
+        assertSame(current, resolve(2))
+        PlexRoutes.invalidate(current)
+        assertEquals("wan.example", resolve(2).url.host)
+        assertEquals(0, probes.count { it == "bad.example" })
+        assertEquals(2, probes.count { it == "lan.example" })
+        PlexRoutes.invalidate(resolve(2), unauthorized = true)
+    }
+
+    @Test
     fun reusesVerifiedRouteAndRechecksCandidatesBeforeRediscovery() = runBlocking {
         val local = PlexAddress("https://local.example".toHttpUrl(), true)
         val remote = PlexAddress("https://remote.example".toHttpUrl(), false)

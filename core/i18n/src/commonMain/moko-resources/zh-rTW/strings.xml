@@ -311,6 +311,11 @@
     <string name="jellyfin_add">新增 Jellyfin</string>
     <string name="emby_add">新增 Emby</string>
     <string name="music_server_sync">同步 Plex 音樂播放進度</string>
+    <string name="allow_implicit_http_connections">允許隱式 HTTP 連線</string>
+    <string name="allow_implicit_http_connections_summary">允許透過未加密的 HTTP 在背景存取本機 Emby、Jellyfin 和 Navidrome 伺服器，包括取得歷史封面。</string>
+    <string name="pending_media_address">關閉時只儲存備用位址，不會連線。</string>
+    <string name="trust_media_addresses">我信任這兩個位址並允許傳送驗證資訊</string>
+    <string name="media_http_warning">HTTP 未加密。請僅在可信任的區域網路中使用。</string>
     <string name="history_server_covers">在歷史紀錄中取得 Plex 封面</string>
     <string name="history_server_refresh">從媒體伺服器重新整理繼續觀看</string>
     <string name="history_server_error">無法從 %s 重新整理歷史紀錄</string>

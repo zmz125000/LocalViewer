@@ -212,6 +212,7 @@ private class RawWebDavArchiveByteSource(
                     sticky = stickySession,
                     readTimeoutMs = readTimeoutMs,
                     playback = playback,
+                    expectedSize = fileSize,
                 )
             }
         } catch (e: RemoteRangeNotSupportedException) {

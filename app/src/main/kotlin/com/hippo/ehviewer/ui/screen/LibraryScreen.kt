@@ -990,6 +990,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 )
             }
             is FavoriteBrowseSource.WebDav -> {
+                com.hippo.ehviewer.webdav.MediaAccess.open(fav.source)
                 openWebDavBrowseDir(
                     sourceId = fav.source.id,
                     remoteDir = "",

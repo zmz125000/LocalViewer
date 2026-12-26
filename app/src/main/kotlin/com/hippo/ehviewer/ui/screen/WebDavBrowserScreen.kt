@@ -305,7 +305,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val folderExitHistory = LocalFolderExitHistory.current
     DrawerHandle(false)
     val context = LocalContext.current
-    var source by remember { mutableStateOf<WebDavSourceEntity?>(null) }
+    var source by remember(sourceId) { mutableStateOf<WebDavSourceEntity?>(null) }
+    val access = remember(sourceId) { com.hippo.ehviewer.webdav.MediaAccess.consume(sourceId) }
+    DisposableEffect(access) { onDispose { access?.close() } }
+    suspend fun loadBrowserSource() = WebDavRepository.load(sourceId)?.also { access?.attach(it) }
 
     // Session-scoped path. Empty list = share root and is *not* "unset":
     // do not fall back to initialRelativePath when session is empty, or returning from
@@ -882,7 +885,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         searching = true
         searchHits = emptyList()
         try {
-            val src = source ?: withIOContext { WebDavRepository.load(sourceId) }?.also { source = it }
+            val src = source ?: withIOContext { loadBrowserSource() }?.also { source = it }
                 ?: return@LaunchedEffect
             val password = withIOContext { WebDavPasswordStore.get(src.id) }
             if (!ensureLocalNetworkPermission()) return@LaunchedEffect
@@ -950,7 +953,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         if (ram?.sessionCurrent == true && !isShallowIncompleteListing(ram.entries)) {
             return applyCachedListing(dir)
         }
-        val src = source ?: withIOContext { WebDavRepository.load(sourceId) }?.also { source = it }
+        val src = source ?: withIOContext { loadBrowserSource() }?.also { source = it }
             ?: return false
         val disk = NetworkFolderIndexCache.loadWebDav(
             sourceId,
@@ -1041,7 +1044,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         val force = forceNextLoad
         forceNextLoad = false
 
-        val src = withIOContext { WebDavRepository.load(sourceId) }?.also { source = it } ?: run {
+        val src = withIOContext { loadBrowserSource() }?.also { source = it } ?: run {
             error = "Source missing"
             entries = emptyList()
             listedDir = targetDir

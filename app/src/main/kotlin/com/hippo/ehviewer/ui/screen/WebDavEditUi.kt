@@ -35,6 +35,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.webdav.MediaAccess
 import com.hippo.ehviewer.webdav.MediaServer
 import com.hippo.ehviewer.webdav.OPDS_MARKER
 import com.hippo.ehviewer.webdav.PLEX_MARKER
@@ -490,6 +491,12 @@ private fun FinEditDialog(
         val port = 8096.takeIf { server != MediaServer.Navidrome && input != state.alternateServerUrl }
         runCatching { finBase(input, defaultHttpPort = port) }.getOrNull()?.takeUnless { it == base }
     }
+    val previouslyTrusted = remember(base, alternate, user) {
+        alternate != null && base?.toString() + server.marker == state.baseUrl &&
+            alternate.toString() == state.alternateServerUrl && user.trim() == state.username &&
+            MediaAccess.approved(state.baseUrl, state.alternateServerUrl, state.username, state.pathPrefix)
+    }
+    var trusted by remember(base, alternate, user) { mutableStateOf(previouslyTrusted) }
     val alternateValid = alternateUrl.isBlank() || alternate != null
     val error = stringResource(R.string.network_test_fail, server.name)
     fun submit(messages: SnackbarHostState?) {
@@ -514,7 +521,7 @@ private fun FinEditDialog(
                     finLogin(root, user.trim(), password)
                 }
                 val alternateAddress = alternate?.toString().orEmpty()
-                val verify = alternate != null && (messages != null || !reuseCredentials || alternateAddress != state.alternateServerUrl)
+                val verify = alternate != null && trusted && (messages != null || !reuseCredentials || !previouslyTrusted)
                 val serverId = when {
                     alternate == null -> ""
                     server == MediaServer.Navidrome -> {
@@ -539,7 +546,13 @@ private fun FinEditDialog(
                     alternateServerUrl = alternateAddress,
                     mediaServerId = serverId,
                 )
-                if (messages == null) onSave(value, token) else onTest(value, token, messages)
+                if (messages == null) {
+                    if (alternate != null) MediaAccess.setApproval(address, alternateAddress, user.trim(), id, trusted)
+                    onSave(value, token)
+                } else {
+                    // Explicit verification above already tested the alternate. Do not persist consent on Test.
+                    onTest(value.copy(alternateServerUrl = ""), token, messages)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -582,6 +595,16 @@ private fun FinEditDialog(
                 enabled = !busy,
                 isError = !alternateValid,
             )
+            if (base?.isHttps == false || alternate?.isHttps == false) {
+                Text(stringResource(R.string.media_http_warning), color = MaterialTheme.colorScheme.error)
+            }
+            if (alternate != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.trust_media_addresses), Modifier.weight(1f))
+                    Switch(checked = trusted, onCheckedChange = { trusted = it }, enabled = !busy)
+                }
+                if (!trusted) Text(stringResource(R.string.pending_media_address), style = MaterialTheme.typography.bodySmall)
+            }
             OutlinedTextField(
                 user,
                 { user = it },

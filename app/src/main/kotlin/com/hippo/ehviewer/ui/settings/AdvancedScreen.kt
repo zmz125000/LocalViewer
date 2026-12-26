@@ -139,6 +139,11 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                 }
             }
             SwitchPreference(
+                title = stringResource(R.string.allow_implicit_http_connections),
+                summary = stringResource(R.string.allow_implicit_http_connections_summary),
+                state = Settings.allowImplicitHttpConnections.asMutableState(),
+            )
+            SwitchPreference(
                 title = stringResource(id = R.string.settings_advanced_save_crash_log),
                 summary = stringResource(id = R.string.settings_advanced_save_crash_log_summary),
                 state = Settings.saveCrashLog.asMutableState(),

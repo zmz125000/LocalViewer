@@ -704,6 +704,7 @@ object Settings : DataStorePreferences(null) {
      */
     val fetchPlexMusicHistory = boolPref("fetch_plex_music_history", false)
     val syncMusicHistory = boolPref("sync_music_history", true)
+    val allowImplicitHttpConnections = boolPref("allow_implicit_http_connections", false)
     val fetchHistoryPosters = boolPref("fetch_history_posters", true)
     val syncMediaHistory = boolPref("sync_media_history", true)
     val saveHistory = boolPref("save_history", true)

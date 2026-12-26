@@ -2,11 +2,8 @@ package com.hippo.ehviewer.webdav
 
 import android.content.Context
 import java.util.UUID
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -15,7 +12,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 
 internal class PlexUser(val id: Long, val name: String, val locked: Boolean)
@@ -33,11 +29,7 @@ internal fun plexLink(context: Context): PlexLink {
 internal class PlexCode(val id: Long, val code: String, val seconds: Int)
 
 internal class PlexLink(val clientId: String) {
-    private companion object {
-        val http by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build() }
-    }
-
-    private suspend fun request(path: String, token: String? = null, form: FormBody? = null, xml: Boolean = false) = withContext(Dispatchers.IO) {
+    private suspend fun request(path: String, token: String? = null, form: FormBody? = null, xml: Boolean = false): String {
         val request = Request.Builder().url("https://plex.tv/$path")
             .header("X-Plex-Product", "LocalViewer")
             .header("X-Plex-Platform", "Android")
@@ -45,10 +37,7 @@ internal class PlexLink(val clientId: String) {
             .header("Accept", if (xml) "application/xml" else "application/json")
         if (token != null) request.header("X-Plex-Token", token)
         if (form != null) request.post(form)
-        http.newCall(request.build()).execute().use {
-            check(it.isSuccessful)
-            it.body.string()
-        }
+        return serverRequest(request.build())
     }
 
     suspend fun start(): PlexCode {
