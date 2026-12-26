@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
@@ -63,9 +64,20 @@ internal class PlexLink(val clientId: String) {
         return serverRequest(request.build())
     }
 
-    suspend fun start(): PlexCode {
-        val result = Json.parseToJsonElement(request("api/v2/pins", form = FormBody.Builder().add("strong", "false").build())).jsonObject
+    suspend fun start(inBrowser: Boolean = false): PlexCode {
+        val form = FormBody.Builder().add("strong", inBrowser.toString()).build()
+        val result = Json.parseToJsonElement(request("api/v2/pins", form = form)).jsonObject
         return PlexCode(result.getValue("id").jsonPrimitive.content.toLong(), result.getValue("code").jsonPrimitive.content, result["expiresIn"]?.jsonPrimitive?.content?.toIntOrNull() ?: 300)
+    }
+
+    fun signInUrl(code: PlexCode): HttpUrl {
+        val auth = "https://app.plex.tv/auth".toHttpUrl()
+        val parameters = auth.newBuilder()
+            .addQueryParameter("clientID", clientId)
+            .addQueryParameter("code", code.code)
+            .addQueryParameter("context[device][product]", plexClientHeaders.getValue("X-Plex-Product"))
+            .build()
+        return auth.newBuilder().encodedFragment("?${parameters.encodedQuery}").build()
     }
 
     suspend fun poll(id: Long) = Json.parseToJsonElement(request("api/v2/pins/$id")).jsonObject["authToken"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }

@@ -415,24 +415,35 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
             }
         }
     }
-    if (users.isEmpty()) {
-        TextButton(enabled = !busy, onClick = {
-            runStep {
-                val client = plexLink(context)
-                val link = client.start()
+    fun linkAccount(inBrowser: Boolean) {
+        runStep {
+            val client = plexLink(context)
+            val link = client.start(inBrowser)
+            if (inBrowser) {
+                browser.openUri(client.signInUrl(link).toString())
+            } else {
                 code = link.code
-                repeat(link.seconds) {
-                    delay(1000)
-                    val account = client.poll(link.id) ?: return@repeat
-                    val profiles = client.users(account)
-                    check(profiles.isNotEmpty())
-                    token = account
-                    users = profiles
-                    return@runStep
-                }
-                error("Expired")
             }
-        }) { Text(stringResource(R.string.plex_link)) }
+            repeat(link.seconds) {
+                delay(1000)
+                val account = client.poll(link.id) ?: return@repeat
+                val profiles = client.users(account)
+                check(profiles.isNotEmpty())
+                token = account
+                users = profiles
+                return@runStep
+            }
+            error("Expired")
+        }
+    }
+
+    if (users.isEmpty()) {
+        TextButton(enabled = !busy, onClick = { linkAccount(inBrowser = false) }) {
+            Text(stringResource(R.string.plex_link_with_code))
+        }
+        TextButton(enabled = !busy, onClick = { linkAccount(inBrowser = true) }) {
+            Text(stringResource(R.string.plex_sign_in))
+        }
         if (code.isNotEmpty()) {
             Text(code, style = MaterialTheme.typography.headlineMedium)
             TextButton(onClick = { runCatching { browser.openUri("https://plex.tv/link") } }) { Text("plex.tv/link") }
