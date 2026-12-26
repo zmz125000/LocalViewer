@@ -13,7 +13,7 @@ class SeriesCollectionsTest {
     @Test
     fun plexUsesShowTagsAndPreservesDuplicateTitlesAndSeasonListing() = runBlocking {
         val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="TV" type="show"/>"""
                 "/library/sections/2/all" ->
@@ -42,7 +42,7 @@ class SeriesCollectionsTest {
     @Test
     fun plexFallsBackToMetadataAndSectionFilter() = runBlocking {
         val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val a = """<Directory type="show" title="A" ratingKey="1" key="/library/metadata/1/children"/>"""
             val b = """<Directory type="show" title="B" ratingKey="2" key="/library/metadata/2/children"/>"""
             val body = when (url.encodedPath) {
@@ -69,7 +69,7 @@ class SeriesCollectionsTest {
         for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
             val source = WebDavSourceEntity(baseUrl = "https://test.example/proxy/${type.marker}", pathPrefix = "user", displayName = "Test", addedAt = 0)
             var reads = 0
-            val catalog = OpdsCatalog { src, _, url ->
+            val catalog = RemoteCatalog { src, _, url ->
                 assertTrue(url.encodedPath.startsWith("/proxy/Users/user/"))
                 linkedMapOf<String, CatalogItem>().apply {
                     fun add(id: String, kind: String = "Series") {

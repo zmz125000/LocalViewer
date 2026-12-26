@@ -18,7 +18,7 @@ import com.hippo.ehviewer.library.naturalCompare
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.webdav.CatalogItem
-import com.hippo.ehviewer.webdav.OpdsCatalog
+import com.hippo.ehviewer.webdav.RemoteCatalog
 import com.hippo.ehviewer.webdav.ServerMusicView
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -113,7 +113,7 @@ internal suspend fun serverArtistQueue(source: WebDavSourceEntity, dir: String):
 internal suspend fun serverPlaylistQueue(
     source: WebDavSourceEntity,
     paths: List<String>,
-    catalog: OpdsCatalog = remoteCatalog,
+    catalog: RemoteCatalog = remoteCatalog,
     password: String = WebDavPasswordStore.get(source.id),
 ): List<MusicTrack> = paths.flatMap { path ->
     serverTracks(source.id, path, null, catalog.list(source, password, path, false))
@@ -123,7 +123,7 @@ internal suspend fun serverGenreQueue(
     source: WebDavSourceEntity,
     library: String,
     paths: List<String>,
-    catalog: OpdsCatalog = remoteCatalog,
+    catalog: RemoteCatalog = remoteCatalog,
     password: String = WebDavPasswordStore.get(source.id),
 ): List<MusicTrack> {
     val albums = paths.flatMap { path -> catalog.list(source, password, path, false) }
@@ -140,7 +140,7 @@ internal suspend fun serverMusicQueue(
     library: String,
     albums: List<String>?,
     byAlbum: Boolean,
-    catalog: OpdsCatalog = remoteCatalog,
+    catalog: RemoteCatalog = remoteCatalog,
     password: String = WebDavPasswordStore.get(source.id),
 ): List<MusicTrack> {
     val dir = ServerMusicView.Tracks.path(library).joinToString("/")

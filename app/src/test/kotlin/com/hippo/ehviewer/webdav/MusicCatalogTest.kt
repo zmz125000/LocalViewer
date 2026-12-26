@@ -33,7 +33,7 @@ class MusicCatalogTest {
         val src = WebDavSourceEntity(id = 7, baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
         fun song(id: Int, album: Int, number: Int) = """<Track ratingKey="$id" parentRatingKey="$album" title="Song$id" index="$number" parentTitle="Same">
             <Media container="flac"><Part key="/$id.flac"/></Media></Track>"""
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
                 "/library/sections/4/all" -> {
@@ -55,7 +55,7 @@ class MusicCatalogTest {
     @Test
     fun plexAlbumUsesOriginalPartAndParentArtwork() = runBlocking {
         val src = WebDavSourceEntity(baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
                 "/library/sections/4/all" -> """<Directory key="/artist" title="Band" type="artist"/>"""
@@ -87,7 +87,7 @@ class MusicCatalogTest {
         val dir = "Music/Band/Record"
         val target = LocalHistoryTarget.WebDavFile(src.id, "$dir/02 Last.flac")
         val history = LocalHistory.musicAlbumInfo(target, "Record · Band", "album:Record\u0000Band")
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
                 "/library/sections/4/all" -> """<Directory key="/artist" title="Band" type="artist"/>"""
@@ -113,7 +113,7 @@ class MusicCatalogTest {
     fun finAlbumsUseStaticAudioStreamsUnderServerPrefix() = runBlocking {
         for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
             val src = WebDavSourceEntity(baseUrl = "https://test.example/base/${type.marker}", pathPrefix = "user", displayName = "Music", addedAt = 0)
-            val catalog = OpdsCatalog { server, _, url ->
+            val catalog = RemoteCatalog { server, _, url ->
                 val json = when (url.queryParameter("ParentId")) {
                     null -> """{"Type":"CollectionFolder","CollectionType":"music","Name":"Music","Id":"1"}"""
                     "1" -> """{"Type":"MusicAlbum","Name":"Record","Id":"2"}"""
@@ -143,7 +143,7 @@ class MusicCatalogTest {
     @Test
     fun navidromeRootFeedsCacheOrderedAlbumsSeparatelyById() = runBlocking {
         val source = WebDavSourceEntity(id = 7, baseUrl = "https://test.example/music/#navidrome", displayName = "Music", addedAt = 0)
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             assertEquals("100", url.queryParameter("size"))
             val rows = when (url.queryParameter("type")) {
                 "recent" -> """{"id":"2","name":"Record","coverArt":"art2"},{"id":"1","name":"Record"}"""
@@ -166,7 +166,7 @@ class MusicCatalogTest {
     fun navidromeBrowsesArtistsAndStreamsOriginalTracks() = runBlocking {
         val src = WebDavSourceEntity(baseUrl = "https://test.example/music/#navidrome", displayName = "Music", addedAt = 0)
         var albumRequests = 0
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             requireNavidromeEndpoint(src.finRoot, url)
             if (url.encodedPath.endsWith("getAlbum.view")) albumRequests++
             if (url.pathSegments.last() in setOf("getArtists.view", "getAlbumList2.view", "search3.view")) {
@@ -261,7 +261,7 @@ class MusicCatalogTest {
         val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
         var albumCalls = 0
         var playlistCalls = 0
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val xml = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
                 "/library/sections/4/all" -> {

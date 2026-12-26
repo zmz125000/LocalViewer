@@ -54,7 +54,7 @@ class ServerIdentityTest {
     @Test
     fun renamedEpisodeResolvesByIdAndCannotOpenReplacement() = runBlocking {
         var id = 17
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             assertEquals("/library/metadata/17", url.encodedPath)
             val xml = """<MediaContainer><Video ratingKey="$id" type="episode" title="New"><Media container="mkv">
                 <Part key="/new.mkv"/></Media></Video></MediaContainer>"""
@@ -85,7 +85,7 @@ class ServerIdentityTest {
         val saved = "Movies/${original.address}"
         val selector = original.plexSubtitles!!.first().selector(0)
         var body = video(part(101) + part(100, stream(201) + stream(200)))
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             assertEquals("/library/metadata/17", url.encodedPath)
             parsePlex(url, body.encodeToByteArray())
         }
@@ -198,7 +198,7 @@ class ServerIdentityTest {
             assertEquals("Same", dirs.first().name)
             assertNotEquals(dirs.first().relativeName, dirs.last().relativeName)
             assertEquals("Same", dirs.first().relativeName.serverDisplayPath())
-            val catalog = OpdsCatalog { _, _, url ->
+            val catalog = RemoteCatalog { _, _, url ->
                 val id = url.pathSegments.last()
                 assertEquals("/prefix/Users/viewer/Items/$id", url.encodedPath)
                 mapOf("New" to items.values.single { it.serverItemId == id }.copy(name = "New"))

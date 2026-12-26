@@ -60,7 +60,7 @@ class ServerHistoryTest {
     fun groupedLibrariesRequestRecentChildrenAndKeepTheTrackOffset() = runBlocking {
         val source = WebDavSourceEntity(3, "Test", linkedPlexUrl("server"), addedAt = 0)
         val imported = mutableMapOf<String, Collection<CatalogItem>>()
-        val catalog = OpdsCatalog(onListing = { _, path, items -> imported[path] = items }) { _, _, url ->
+        val catalog = RemoteCatalog(onListing = { _, path, items -> imported[path] = items }) { _, _, url ->
             val body = if (url.encodedPath == "/library/sections") {
                 """<Directory key="1" type="show" title="TV"/><Directory key="2" type="artist" title="Music"/>"""
             } else {
@@ -90,7 +90,7 @@ class ServerHistoryTest {
 
     @Test
     fun manualHistoryRequestsOneHundredDistinctItemsPerServer() = runBlocking {
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             assertEquals("/hubs/continueWatching", url.encodedPath)
             assertEquals("100", url.queryParameter("count"))
             val xml = buildString {
@@ -126,7 +126,7 @@ class ServerHistoryTest {
 
     @Test
     fun plexHistoryKeepsSectionAndParentIds() = runBlocking {
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val xml = when (url.encodedPath) {
                 "/library/sections" ->
                     """
@@ -149,7 +149,7 @@ class ServerHistoryTest {
 
     @Test
     fun episodeCanResolveItsSeasonFromAHubPath() = runBlocking {
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val xml = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="10" title="Shows" type="show"/>"""
                 "/library/metadata/87" ->
@@ -171,7 +171,7 @@ class ServerHistoryTest {
     fun finHistoryUsesUserResumeFeedAndConvertsTicks() = runBlocking {
         for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
             val source = WebDavSourceEntity(9, "Test", "https://server.example/proxy/${type.marker}", pathPrefix = "viewer", addedAt = 0)
-            val catalog = OpdsCatalog { server, _, url ->
+            val catalog = RemoteCatalog { server, _, url ->
                 assertEquals("/proxy/Users/viewer/Items/Resume", url.encodedPath)
                 assertEquals("Video", url.queryParameter("MediaTypes"))
                 val json = """{"Id":"ab12","Type":"Movie","Name":"Film","MediaSources":[{"Id":"src","Container":"mkv"}],
