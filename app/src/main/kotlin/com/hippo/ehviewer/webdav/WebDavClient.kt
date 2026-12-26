@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.webdav
 
 import android.net.TrafficStats
+import android.os.Looper
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
@@ -70,8 +71,10 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
@@ -134,6 +137,15 @@ object WebDavClient {
         CleartextCalls.cancelAll()
         AlternateMediaRoute.invalidate()
         AlternateAddress.invalidate()
+        // Eviction closes idle TLS sockets, which can send data during close.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) { evictMediaConnections() }
+        } else {
+            evictMediaConnections()
+        }
+    }
+
+    private fun evictMediaConnections() {
         plexHomeClient.connectionPool.evictAll()
         opdsConnections.evictAll()
         evictMediaApiConnections()
