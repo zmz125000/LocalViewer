@@ -47,6 +47,8 @@ import com.hippo.ehviewer.ui.main.MusicCaptionMode
 import com.hippo.ehviewer.ui.main.MusicGridCaption
 import com.hippo.ehviewer.ui.main.captionBelowNameHeight
 import com.hippo.ehviewer.ui.main.rememberHistoryCoverKey
+import com.hippo.ehviewer.ui.screen.HistorySection
+import com.hippo.ehviewer.ui.screen.historyWebDavSourceId
 
 @Composable
 internal fun AlbumHistoryList(
@@ -55,6 +57,7 @@ internal fun AlbumHistoryList(
     modifier: Modifier,
     listState: LazyListState,
     gridState: LazyGridState,
+    plexSourceIds: Set<Long>,
 ) {
     val openFolder = LocalOpenMusicFolder.current
 
@@ -86,7 +89,8 @@ internal fun AlbumHistoryList(
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                 .then(albumClick(album, grid = true)),
                         ) {
-                            MusicArt(rememberHistoryCoverKey(album), Modifier.matchParentSize(), cover = null)
+                            val catalog = if (album.historyWebDavSourceId() in plexSourceIds) HistorySection.Plex else null
+                            MusicArt(rememberHistoryCoverKey(album, catalog), Modifier.matchParentSize(), cover = null)
                             album.musicDiscBadge()?.let { MusicCoverBadge(it) }
                         }
                         MusicGridCaption(
