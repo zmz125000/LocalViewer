@@ -1502,7 +1502,8 @@
     <string name="easytier_proxy_starting">EasyTier 代理模式正在啟動…</string>
     <string name="easytier_proxy_stopped">EasyTier 代理模式已停止</string>
     <string name="import_backup">匯入備份</string>
-    <string name="plex_link">連結帳號</string>
+    <string name="plex_link_with_code">使用代碼連結帳號</string>
+    <string name="plex_sign_in">使用 Plex 登入</string>
     <string name="plex_user">選擇 Plex Home 使用者</string>
     <string name="plex_servers">尋找伺服器</string>
     <string name="plex_link_failed">無法連結 Plex。請檢查驗證碼、PIN 和伺服器存取權後重試。</string>

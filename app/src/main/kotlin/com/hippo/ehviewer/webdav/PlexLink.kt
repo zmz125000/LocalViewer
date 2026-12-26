@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.webdav
 
 import android.content.Context
+import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.BuildConfig
 import java.io.IOException
 import java.util.UUID
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
@@ -28,13 +30,27 @@ internal class PlexAddress(val url: HttpUrl, val local: Boolean)
 internal class PlexServer(val id: String, val name: String, val token: String, val addresses: List<PlexAddress>, val discovered: Boolean = false)
 internal class PlexProfile(val userId: Long, val name: String, val token: String, val servers: List<PlexServer>)
 
-internal fun plexLink(context: Context): PlexLink {
-    val prefs = context.getSharedPreferences("plex_link", Context.MODE_PRIVATE)
-    val id = prefs.getString("client", null) ?: UUID.randomUUID().toString().also {
-        prefs.edit().putString("client", it).apply()
+private val clientIdLock = Any()
+
+@Volatile
+private var cachedClientId: String? = null
+
+internal suspend fun plexLink(context: Context): PlexLink {
+    val id = cachedClientId ?: withIOContext {
+        synchronized(clientIdLock) {
+            cachedClientId ?: run {
+                val prefs = context.getSharedPreferences("plex_link", Context.MODE_PRIVATE)
+                val saved = prefs.getString("client", null) ?: UUID.randomUUID().toString().also {
+                    prefs.edit().putString("client", it).apply()
+                }
+                cachedClientId = saved
+                saved
+            }
+        }
     }
     return PlexLink(id)
 }
+
 internal class PlexCode(val id: Long, val code: String, val seconds: Int)
 
 internal class PlexLink(val clientId: String) {
@@ -48,9 +64,20 @@ internal class PlexLink(val clientId: String) {
         return serverRequest(request.build())
     }
 
-    suspend fun start(): PlexCode {
-        val result = Json.parseToJsonElement(request("api/v2/pins", form = FormBody.Builder().add("strong", "false").build())).jsonObject
+    suspend fun start(inBrowser: Boolean = false): PlexCode {
+        val form = FormBody.Builder().add("strong", inBrowser.toString()).build()
+        val result = Json.parseToJsonElement(request("api/v2/pins", form = form)).jsonObject
         return PlexCode(result.getValue("id").jsonPrimitive.content.toLong(), result.getValue("code").jsonPrimitive.content, result["expiresIn"]?.jsonPrimitive?.content?.toIntOrNull() ?: 300)
+    }
+
+    fun signInUrl(code: PlexCode): HttpUrl {
+        val auth = "https://app.plex.tv/auth".toHttpUrl()
+        val parameters = auth.newBuilder()
+            .addQueryParameter("clientID", clientId)
+            .addQueryParameter("code", code.code)
+            .addQueryParameter("context[device][product]", plexClientHeaders.getValue("X-Plex-Product"))
+            .build()
+        return auth.newBuilder().encodedFragment("?${parameters.encodedQuery}").build()
     }
 
     suspend fun poll(id: Long) = Json.parseToJsonElement(request("api/v2/pins/$id")).jsonObject["authToken"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }

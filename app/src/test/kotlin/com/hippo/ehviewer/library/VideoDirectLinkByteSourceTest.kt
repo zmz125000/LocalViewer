@@ -2,12 +2,15 @@ package com.hippo.ehviewer.library
 
 import com.hippo.ehviewer.library.videothumb.Ebml
 import com.hippo.ehviewer.ui.player.beginNetworkRead
+import com.hippo.ehviewer.webdav.MediaPolicyError
 import com.hippo.ehviewer.webdav.MediaServerHttpError
+import com.hippo.ehviewer.webdav.MediaServerReadError
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +28,22 @@ class VideoDirectLinkByteSourceTest {
             assertEquals(500, assertThrows(MediaServerHttpError::class.java) { read() }.status)
             video.beginNetworkRead(true, true, Long.MIN_VALUE, 0)
             assertEquals(500, assertThrows(MediaServerHttpError::class.java) { read() }.status)
+        }
+    }
+
+    @Test
+    fun mediaReadFailureRetainsItsCauseInBothReadPaths() {
+        val failure = MediaPolicyError("Media route rejected")
+        val source = object : ArchiveByteSource {
+            override val size = 1024L
+            override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int = throw MediaServerReadError(failure)
+            override fun close() = Unit
+        }
+        VideoDirectLinkByteSource(source, knownSize = source.size).use { video ->
+            fun read() = video.readAt(0L, ByteArray(16), 0, 16)
+            assertSame(failure, assertThrows(MediaServerReadError::class.java) { read() }.cause)
+            video.beginNetworkRead(true, true, Long.MIN_VALUE, 0)
+            assertSame(failure, assertThrows(MediaServerReadError::class.java) { read() }.cause)
         }
     }
 

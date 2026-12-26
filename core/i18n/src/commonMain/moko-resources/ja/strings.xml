@@ -1468,7 +1468,8 @@
     <string name="easytier_proxy_starting">EasyTier をプロキシモードで起動中…</string>
     <string name="easytier_proxy_stopped">EasyTier のプロキシモードを停止しました</string>
     <string name="import_backup">バックアップをインポート</string>
-    <string name="plex_link">アカウントをリンク</string>
+    <string name="plex_link_with_code">コードでアカウントをリンク</string>
+    <string name="plex_sign_in">Plex でサインイン</string>
     <string name="plex_user">Plex Home ユーザーを選択</string>
     <string name="plex_servers">サーバーを検索</string>
     <string name="plex_link_failed">Plex に接続できません。コード、PIN、サーバーへのアクセス権を確認してください。</string>

@@ -83,7 +83,7 @@ internal fun finBase(input: String, defaultHttpPort: Int? = null): HttpUrl {
 internal val WebDavSourceEntity.finRoot get() = finBase(baseUrl.substringBefore('#'))
 internal val WebDavSourceEntity.finUser get() = pathPrefix.also { require(it.matches(safeId)) }
 
-internal fun finAuthorization(token: String? = null): String {
+internal suspend fun finAuthorization(token: String? = null): String {
     val id = plexLink(appCtx).clientId
     val client = """MediaBrowser Client="LocalViewer", Device="Android", DeviceId="$id", Version="1.0""""
     if (token == null) return client
@@ -137,7 +137,7 @@ internal suspend fun finServerRequest(
     serverRequest(finRequest(root, target, token, body), readBody)
 }
 
-internal fun finRequest(root: HttpUrl, url: HttpUrl, token: String?, body: JsonObject? = null): Request {
+internal suspend fun finRequest(root: HttpUrl, url: HttpUrl, token: String?, body: JsonObject? = null): Request {
     require(url.resolve("/") == root.resolve("/") && url.encodedPath.startsWith(root.encodedPath))
     return Request.Builder().url(url).header("Authorization", finAuthorization(token))
         .header("Accept", "application/json").apply {

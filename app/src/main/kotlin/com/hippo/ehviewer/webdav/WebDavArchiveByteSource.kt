@@ -238,6 +238,7 @@ private class RawWebDavArchiveByteSource(
             if (playback && e is MediaServerHttpError) throw e
             // Stop the obsolete offset on seek instead of making the video window retry it.
             rethrowWebDavArchiveCancellation(e)
+            if (playback && source.isMediaServer && e is Exception) throw MediaServerReadError(e)
             logcat("WebDavArchive", e)
             -1
         }
@@ -279,6 +280,9 @@ private class RawWebDavArchiveByteSource(
         const val FAIL_FAST_MS = 1_500L
     }
 }
+
+/** Retain the server read failure through the playback buffer. */
+internal class MediaServerReadError(cause: Exception) : IOException(cause.message, cause)
 
 /** Preserve the video reader's abort signal, including cancellation wrapped by transport code. */
 internal fun rethrowWebDavArchiveCancellation(error: Throwable) {
