@@ -27,6 +27,7 @@ object WebDavRepository {
         pathPrefix: String,
         username: String,
         password: String,
+        easytierHost: String = "",
         alternateServerUrl: String = "",
         mediaServerId: String = "",
     ): Long = withIOContext {
@@ -37,6 +38,7 @@ object WebDavRepository {
                     runCatching { java.net.URI(normalized).host }.getOrNull().orEmpty().ifBlank { normalized }
                 },
                 baseUrl = normalized,
+                easytierHost = easytierHost.trim(),
                 pathPrefix = pathPrefix.trim().trim('/'),
                 username = username,
                 alternateServerUrl = alternateServerUrl,
@@ -52,11 +54,21 @@ object WebDavRepository {
     suspend fun update(source: WebDavSourceEntity, password: String?): Boolean = withIOContext {
         val normalized = source.copy(
             baseUrl = validatedSourceUrl(source.baseUrl),
+            easytierHost = source.easytierHost.trim(),
             pathPrefix = source.pathPrefix.trim().trim('/'),
         )
         val previous = load(source.id) ?: return@withIOContext false
         if (changedCatalogBinding(previous, normalized)) {
-            add(normalized.displayName, normalized.baseUrl, normalized.pathPrefix, normalized.username, requireNotNull(password), normalized.alternateServerUrl, normalized.mediaServerId)
+            add(
+                displayName = normalized.displayName,
+                baseUrl = normalized.baseUrl,
+                pathPrefix = normalized.pathPrefix,
+                username = normalized.username,
+                password = requireNotNull(password),
+                easytierHost = normalized.easytierHost,
+                alternateServerUrl = normalized.alternateServerUrl,
+                mediaServerId = normalized.mediaServerId,
+            )
             return@withIOContext true
         }
         WebDavClient.invalidateConnection(previous)

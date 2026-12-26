@@ -64,6 +64,7 @@ import com.hippo.ehviewer.library.probeNomediaDirectories
 import com.hippo.ehviewer.library.replaceSlimDirectFilesFromLive
 import com.hippo.ehviewer.library.selectCachedFolderListing
 import com.hippo.ehviewer.library.withHiddenFlags
+import com.hippo.ehviewer.util.AlternateAddress
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.PrivacyLog
 import java.io.IOException
@@ -1504,15 +1505,8 @@ object SmbGateway {
         return AuthenticationContext(user, password.toCharArray(), source.domain)
     }
 
-    /**
-     * TCP host used for connect / pool / circuit keys.
-     *
-     * Main (default channel): always [SmbSourceEntity.host].
-     * EasyTier channel overrides this to prefer [SmbSourceEntity.easytierHost] while the
-     * tunnel is up — keep all connect sites on [endpointHost] so merges stay one-line.
-     * Disk cache / [sourceConfigKey] identity stay on the regular host.
-     */
-    private fun endpointHost(source: SmbSourceEntity): String = source.host
+    private fun endpointHost(source: SmbSourceEntity): String =
+        AlternateAddress.smbHost(source.host, source.port, source.easytierHost)
 
     private fun credPrefix(source: SmbSourceEntity): String = buildString {
         append(endpointHost(source).trim().lowercase(Locale.US))
@@ -1815,6 +1809,7 @@ object SmbGateway {
      * never run on the main thread.
      */
     fun onNetworkPathChanged(reason: String) {
+        AlternateAddress.invalidate()
         SmbMdns.clear()
         val now = System.currentTimeMillis()
         val prev = lastPathChangeMs.getAndSet(now)

@@ -79,6 +79,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
+import com.hippo.ehviewer.util.AlternateAddress
 
 /**
  * WebDAV browsing, downloads, and conditional uploads.
@@ -882,6 +883,7 @@ object WebDavClient {
         MediaAccess.reset()
         CleartextCalls.cancelAll()
         AlternateMediaRoute.invalidate()
+        AlternateAddress.invalidate()
         if (prev != 0L && now - prev < PATH_CHANGE_DEBOUNCE_MS) return
         logcat { "WebDavClient: network path changed ($reason) — reset browse + sticky clients" }
         connections.invalidate()
@@ -981,15 +983,11 @@ object WebDavClient {
         return s
     }
 
-    /**
-     * Base URL used for HTTP connect.
-     *
-     * Main (default channel): always [WebDavSourceEntity.baseUrl].
-     * EasyTier channel overrides this to swap in [WebDavSourceEntity.easytierHost] while
-     * the tunnel is up. Keep call sites on [connectBaseUrl] so merges stay one-line.
-     * Cache / config identity stays on [WebDavSourceEntity.baseUrl].
-     */
-    fun connectBaseUrl(source: WebDavSourceEntity): String = source.baseUrl
+    fun connectBaseUrl(source: WebDavSourceEntity): String {
+        if (source.isCatalog || source.easytierHost.isBlank()) return source.baseUrl
+        val base = normalizeBaseUrl(source.baseUrl).toHttpUrl()
+        return AlternateAddress.webDavUrl(base, source.easytierHost).toString()
+    }
 
     fun rootUrl(source: WebDavSourceEntity): Url {
         val base = normalizeBaseUrl(connectBaseUrl(source))

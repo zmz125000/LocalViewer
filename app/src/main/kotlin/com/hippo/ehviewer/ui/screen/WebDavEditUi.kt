@@ -63,6 +63,8 @@ data class WebDavEditorState(
     val id: Long = 0,
     val displayName: String = "",
     val baseUrl: String = "",
+    /** Optional alternate address for the same source. */
+    val easytierHost: String = "",
     val pathPrefix: String = "",
     val username: String = "",
     val password: String = "",
@@ -82,6 +84,7 @@ fun WebDavSourceEntity.toEditorState(includePassword: Boolean = true) = WebDavEd
     id = id,
     displayName = displayName,
     baseUrl = baseUrl,
+    easytierHost = easytierHost,
     pathPrefix = pathPrefix,
     username = username,
     password = if (includePassword) WebDavPasswordStore.get(id) else "",
@@ -155,6 +158,7 @@ private fun UrlSourceEditDialog(
 ) {
     var displayName by remember(state.id) { mutableStateOf(state.displayName) }
     var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER)) }
+    var easytierHost by remember(state.id) { mutableStateOf(state.easytierHost) }
     var pathPrefix by remember(state.id) { mutableStateOf(state.pathPrefix) }
     var username by remember(state.id) { mutableStateOf(state.username) }
     var password by remember(state.id) { mutableStateOf(state.password) }
@@ -166,6 +170,7 @@ private fun UrlSourceEditDialog(
     }
     val focusManager = LocalFocusManager.current
     val baseFocus = remember { FocusRequester() }
+    val easytierHostFocus = remember { FocusRequester() }
     val pathFocus = remember { FocusRequester() }
     val userFocus = remember { FocusRequester() }
     val passFocus = remember { FocusRequester() }
@@ -177,6 +182,7 @@ private fun UrlSourceEditDialog(
         pathPrefix = if (opds) "" else pathPrefix,
         username = if (anonymous) "" else username,
         password = if (anonymous) "" else password,
+        easytierHost = if (opds) "" else easytierHost,
     )
 
     val validUrl = !opds || runCatching { validatedSourceUrl(current().baseUrl) }.isSuccess
@@ -216,11 +222,20 @@ private fun UrlSourceEditDialog(
                 modifier = Modifier.focusRequester(baseFocus),
                 done = opds && anonymous,
                 actions = KeyboardActions(
-                    onNext = { if (opds) userFocus.requestFocus() else pathFocus.requestFocus() },
+                    onNext = { if (opds) userFocus.requestFocus() else easytierHostFocus.requestFocus() },
                     onDone = { submit() },
                 ),
             )
             if (!opds) {
+                OutlinedTextField(
+                    value = easytierHost,
+                    onValueChange = { easytierHost = it },
+                    label = { Text(stringResource(R.string.alternate_address)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(easytierHostFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { pathFocus.requestFocus() }),
+                )
                 OutlinedTextField(
                     value = pathPrefix,
                     onValueChange = { pathPrefix = it },
@@ -295,6 +310,7 @@ private fun PlexEditDialog(
         baseUrl = selected?.second?.id?.let(::linkedPlexUrl) ?: state.baseUrl,
         // Media server sources store the linked account ID in pathPrefix.
         pathPrefix = selected?.first?.userId?.toString() ?: state.pathPrefix,
+        easytierHost = "",
         username = linkedUser,
         password = selected?.first?.token ?: state.password,
     )

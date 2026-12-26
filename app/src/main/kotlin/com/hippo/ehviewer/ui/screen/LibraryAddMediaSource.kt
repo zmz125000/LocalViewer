@@ -176,6 +176,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
                 launchIO {
                     val id = SmbRepository.add(
                         displayName = saved.resolvedDisplayName(),
+                        easytierHost = saved.easytierHost,
                         host = saved.host,
                         port = saved.port.toIntOrNull() ?: 445,
                         share = share,
@@ -201,6 +202,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
                 launchIO {
                     val id = WebDavRepository.add(
                         displayName = saved.resolvedDisplayName(),
+                        easytierHost = saved.easytierHost,
                         baseUrl = saved.baseUrl,
                         pathPrefix = saved.pathPrefix,
                         username = saved.username,
@@ -227,6 +229,7 @@ private fun testSmbSource(state: SmbEditorState, password: String, messages: Sna
         }
         val entity = SmbSourceEntity(
             id = state.id, displayName = state.resolvedDisplayName(), host = state.host.trim(),
+            easytierHost = state.easytierHost.trim(),
             port = state.port.toIntOrNull() ?: 445, share = share, pathPrefix = pathPrefix,
             username = state.username, domain = state.domain, addedAt = 0L,
         )
@@ -250,6 +253,7 @@ private fun testWebDavSource(state: WebDavEditorState, password: String, message
             id = state.id,
             displayName = state.resolvedDisplayName(),
             baseUrl = state.baseUrl.trim(),
+            easytierHost = state.easytierHost.trim(),
             pathPrefix = state.pathPrefix,
             username = state.username,
             alternateServerUrl = state.alternateServerUrl,
