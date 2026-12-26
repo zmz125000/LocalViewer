@@ -701,6 +701,7 @@ object Settings : DataStorePreferences(null) {
      * Master history switch. When false, nothing is written and Privacy toggle clears
      * existing rows + device search history. Nested file/gallery prefs only apply when on.
      */
+    val fetchPlexMusicHistory = boolPref("fetch_plex_music_history", false)
     val syncMusicHistory = boolPref("sync_music_history", true)
     val fetchHistoryPosters = boolPref("fetch_history_posters", true)
     val syncMediaHistory = boolPref("sync_media_history", true)

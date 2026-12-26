@@ -446,24 +446,6 @@ internal fun BrowseViewModeMenu(
             expanded = expanded,
             onDismissRequest = ::dismissMenu,
         ) {
-            if (!hideContentModes && !mediaServer && folder != null) {
-                ChoiceSubmenu(
-                    title = stringResource(com.hippo.ehviewer.R.string.browse_folder_mode),
-                    selected = match?.takeIf { it.ownedHere }?.saved ?: BrowseContentMode.Auto,
-                    choices = BrowseContentMode.entries,
-                    label = { stringResource(it.folderModeLabel) },
-                    onSelect = { mode ->
-                        filterPreview.mode = null
-                        filterPreview.explicitMode = null
-                        BrowseModePersist.set(folder, mode)
-                        if (mode == BrowseContentMode.Music) {
-                            BrowseVirtualGalleryPersist.setLock(folder, showVirtualGalleries)
-                            filterPreview.virtualGalleries = null
-                        }
-                    },
-                )
-                HorizontalDivider()
-            }
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
             if (!hideContentModes && !mediaServer) {
                 @Composable
@@ -818,7 +800,7 @@ internal val ServerMusicView.label: Int
         ServerMusicView.Playlists -> com.hippo.ehviewer.R.string.music_playlists
     }
 
-private val BrowseContentMode.folderModeLabel: Int
+internal val BrowseContentMode.folderModeLabel: Int
     get() = when (this) {
         BrowseContentMode.Auto -> R.string.browse_mode_auto
         BrowseContentMode.Media -> R.string.browse_mode_media

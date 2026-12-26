@@ -2340,6 +2340,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         lastModifiedMs: Long = 0L,
     ) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Common,
+        folderModeTarget = BrowseFolderId.smb(sourceId, dirRelative(name)).takeUnless { virtual },
         favorited = isDirFavorite(name),
         onFavorite = { toggleDirFavorite(name, coverFileName) },
         onSaveAs = { saveSmbFolder(name) },
@@ -2368,6 +2369,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
 
     fun folderGalleryOverflow(entry: BrowseEntryRemote.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
+        folderModeTarget = BrowseFolderId.smb(sourceId, dirRelative(entry.relativeName)).takeUnless { entry.virtual },
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isDirFavorite(entry.relativeName),
         onFavorite = { toggleDirFavorite(entry.relativeName, entry.coverFileName) },

@@ -10,8 +10,11 @@ import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.music.MusicHistory
+import com.hippo.ehviewer.ui.music.progressKey
 import com.hippo.ehviewer.ui.music.serverAlbumTracks
+import com.hippo.ehviewer.ui.music.serverGenreQueue
 import com.hippo.ehviewer.ui.music.serverMusicQueue
+import com.hippo.ehviewer.ui.music.serverPlaylistQueue
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -262,8 +265,16 @@ class MusicCatalogTest {
             val xml = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
                 "/library/sections/4/all" -> {
-                    albumCalls++
-                    """<Directory key="/library/metadata/7/children" ratingKey="7" title="Record" type="album"><Genre tag="Jazz"/></Directory>"""
+                    if (url.queryParameter("type") == "10") {
+                        """<Track title="Record track" ratingKey="10" parentRatingKey="7"><Media container="flac"><Part key="/record.flac"/></Media></Track>"""
+                    } else {
+                        albumCalls++
+                        """
+                            <Directory key="/library/metadata/7/children" ratingKey="7" title="Record" type="album">
+                                <Genre tag="Jazz"/><Genre tag="Pop"/>
+                            </Directory>
+                        """
+                    }
                 }
                 "/playlists" -> {
                     playlistCalls++
@@ -278,13 +289,18 @@ class MusicCatalogTest {
         val library = catalog.list(source, "", "", false).single().address
         val genres = ServerMusicView.Genres.path(library).joinToString("/")
         val playlists = ServerMusicView.Playlists.path(library).joinToString("/")
-        val genre = catalog.list(source, "", genres, false).single()
+        val genreRows = catalog.list(source, "", genres, false)
+        val genre = genreRows.first()
+        val queue = serverGenreQueue(source, library, genreRows.map { "$genres/${it.address}" }, catalog, "")
+        assertEquals(listOf("p:10:0"), queue.map { it.progressKey })
         assertEquals("Jazz", genre.name)
         assertEquals("Record", catalog.list(source, "", "$genres/${genre.address}", false).single().name)
         assertEquals(1, albumCalls)
         val playlist = catalog.list(source, "", playlists, false).single()
         assertEquals("Mix", playlist.name)
         assertEquals("9", catalog.list(source, "", "$playlists/${playlist.address}", false).single().location?.id)
+        val playlistQueue = serverPlaylistQueue(source, listOf("$playlists/${playlist.address}"), catalog, "")
+        assertEquals(listOf("p:9:0"), playlistQueue.map { it.progressKey })
         assertEquals(1, playlistCalls)
     }
 

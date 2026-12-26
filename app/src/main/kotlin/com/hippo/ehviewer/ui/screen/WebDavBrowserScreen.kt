@@ -236,7 +236,9 @@ import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.music.rememberServerAlbum
 import com.hippo.ehviewer.ui.music.rememberTags
 import com.hippo.ehviewer.ui.music.serverArtistQueue
+import com.hippo.ehviewer.ui.music.serverGenreQueue
 import com.hippo.ehviewer.ui.music.serverMusicQueue
+import com.hippo.ehviewer.ui.music.serverPlaylistQueue
 import com.hippo.ehviewer.ui.navToReader
 import com.hippo.ehviewer.ui.navToWebDavFolderReader
 import com.hippo.ehviewer.ui.player.DiscBrowser
@@ -256,6 +258,8 @@ import com.hippo.ehviewer.webdav.OPDS_COVER
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.POSTER
 import com.hippo.ehviewer.webdav.SERVER_HISTORY_LIMIT
+import com.hippo.ehviewer.webdav.SERVER_REFRESH_INTERVAL_MS
+import com.hippo.ehviewer.webdav.SERVER_REFRESH_WINDOW_MS
 import com.hippo.ehviewer.webdav.SeriesCollection
 import com.hippo.ehviewer.webdav.ServerMusicView
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -1358,7 +1362,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             val password = withIOContext { WebDavPasswordStore.get(src.id) }
             val requests = Semaphore(3)
             while (isActive) {
-                snapshotFlow { navigationAt.longValue }.first { SystemClock.elapsedRealtime() - it < 120_000L }
+                snapshotFlow { navigationAt.longValue }.first { SystemClock.elapsedRealtime() - it < SERVER_REFRESH_WINDOW_MS }
                 val started = SystemClock.elapsedRealtime()
                 coroutineScope {
                     for (library in rootFeeds) {
@@ -1386,7 +1390,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
                     }
                 }
-                delay((started + 20_000L - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                delay((started + SERVER_REFRESH_INTERVAL_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
             }
         }
     }
@@ -2833,6 +2837,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         relations: ServerItemRelations? = null,
     ) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Common,
+        folderModeTarget = BrowseFolderId.webDav(sourceId, dirRelative(name)).takeUnless { virtual || source?.isCatalog == true },
         favorited = isDirFavorite(name),
         onFavorite = { toggleDirFavorite(name, coverFileName) },
         onSaveAs = { saveWebDavFolder(name) },
@@ -2861,6 +2866,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
     fun folderGalleryOverflow(entry: BrowseEntryRemote.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
+        folderModeTarget = BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)).takeUnless { entry.virtual || source?.isCatalog == true },
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isDirFavorite(entry.relativeName),
         onFavorite = { toggleDirFavorite(entry.relativeName, entry.coverFileName) },
@@ -3700,7 +3706,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val artistActions by Settings.libraryArtistOpenActions.collectAsState { ArtistOpenActions.fromPref(it) }
                         fun openDirectory(entry: BrowseEntryRemote.Directory, fromSearch: Boolean, hold: Boolean = false) {
                             val server = source
-                            if (entry.caption?.musicArtist == true && server?.isMediaServer == true) {
+                            if (entry.relativeName.startsWith("@playlist-") && server?.isMediaServer == true) {
+                                if (hold) {
+                                    enterDir(entry.relativeName, fromSearch = fromSearch)
+                                } else {
+                                    val path = dirRelative(entry.relativeName)
+                                    musicPlayer.playServerSection(shuffle = false) { serverPlaylistQueue(server, listOf(path)) }
+                                }
+                            } else if (entry.caption?.musicArtist == true && server?.isMediaServer == true) {
                                 val action = if (hold) artistActions.hold else artistActions.tap
                                 when (action) {
                                     ArtistAction.Artist -> enterDir(entry.relativeName, fromSearch = fromSearch)
@@ -3790,15 +3803,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else if (grid) {
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
-                                        captionBelow = entry.folderSection != BrowseFolderSection.Directories,
+                                        captionBelow = entry.folderSection != BrowseFolderSection.Directories || entry.relativeName.startsWith("@playlist-"),
                                         musicDetails = entry.caption?.details,
-                                        folderIcon = entry.library.folderIcon(),
+                                        folderIcon = if (entry.relativeName.startsWith("@playlist-")) Icons.Default.MusicNote else entry.library.folderIcon(),
                                         name = entry.name,
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
                                         cover = cover,
-                                        showFolderThumb = browseFolderThumbs,
+                                        showFolderThumb = browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = canFetchCover(cover),
                                         overflow = dirOverflow(
@@ -3813,12 +3826,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else {
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
-                                        folderIcon = entry.library.folderIcon(),
+                                        folderIcon = if (entry.relativeName.startsWith("@playlist-")) Icons.Default.MusicNote else entry.library.folderIcon(),
                                         name = entry.name,
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
                                         cover = cover,
-                                        showFolderThumb = browseFolderThumbs,
+                                        showFolderThumb = browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = canFetchCover(cover),
                                         plexMetadata = entry.plexMetadata,
@@ -4130,8 +4143,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             val library = segments.firstOrNull() ?: return
                             val byAlbum = view != ServerMusicView.Tracks
                             val albums = if (byAlbum) albumRows?.map { dirRelative(it.relativeName) } else null
+                            val paths = folderSections[BrowseFolderSection.Directories].orEmpty().map { dirRelative(it.relativeName) }
                             musicPlayer.playServerSection(shuffle) {
-                                serverMusicQueue(server, library, albums, byAlbum)
+                                when (view) {
+                                    ServerMusicView.Genres -> serverGenreQueue(server, library, paths)
+                                    ServerMusicView.Playlists -> serverPlaylistQueue(server, paths)
+                                    else -> serverMusicQueue(server, library, albums, byAlbum)
+                                }
                             }
                         }
                         fun LazyGridScope.videoFilters(grid: Boolean) {
@@ -4188,10 +4206,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     select = ::selectMusicView,
                                     modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
                                 ) {
-                                    if (view != ServerMusicView.Genres && view != ServerMusicView.Playlists) {
-                                        MusicPlaybackButtons(Modifier.size(40.dp), filteredEntries.isNotEmpty()) { shuffle ->
-                                            playServerMusic(view, shuffle)
-                                        }
+                                    MusicPlaybackButtons(Modifier.size(40.dp), filteredEntries.isNotEmpty() && listedDir == relativeDir) { shuffle ->
+                                        playServerMusic(view, shuffle)
                                     }
                                 }
                             }

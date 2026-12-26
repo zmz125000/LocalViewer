@@ -92,6 +92,21 @@ internal suspend fun refreshServerHistory(
     return rows
 }
 
+internal const val SERVER_REFRESH_INTERVAL_MS = 20_000L
+internal const val SERVER_REFRESH_WINDOW_MS = 120_000L
+
+internal suspend fun refreshPlexAlbumHistory(source: WebDavSourceEntity) {
+    if (!source.isPlex || !musicSyncEnabled) return
+    val password = WebDavPasswordStore.get(source.id)
+    val libraries = remoteCatalog.list(source, password, "", false)
+    for (library in libraries) {
+        if (!musicSyncEnabled) return
+        if (library.library == com.hippo.ehviewer.library.MediaLibrary.Music) {
+            remoteCatalog.recentLibraryProgress(source, password, library.address)
+        }
+    }
+}
+
 private val syncedNavidromeSources = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
 internal suspend fun refreshNavidromeHistory(source: WebDavSourceEntity, password: String, automatic: Boolean = false) {

@@ -2781,6 +2781,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
 
     fun dirOverflow(dir: BrowseEntry.Directory) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Common,
+        folderModeTarget = folderId?.takeUnless { dir.virtual || stack.lastOrNull()?.isZipBrowse == true }?.let {
+            BrowseFolderId.local(it.sourceId, listOf(it.relativePath, dir.relativeName).filter(String::isNotEmpty).joinToString("/"))
+        },
         favorited = isDirFavorite(dir),
         onFavorite = { toggleDirFavorite(dir) },
         onSaveAs = { saveLocalFolder(dir.path, dir.name, dir.relativeName) },
@@ -2816,6 +2819,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
 
     fun folderGalleryOverflow(entry: BrowseEntry.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
+        folderModeTarget = stack.lastOrNull()?.takeUnless { it.isZipBrowse || entry.virtual }?.let { BrowseFolderId.local(it.rootId, folderGalleryRelative(entry, it)) },
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isFolderGalleryFavorite(entry),
         onFavorite = { toggleFolderGalleryFavorite(entry) },

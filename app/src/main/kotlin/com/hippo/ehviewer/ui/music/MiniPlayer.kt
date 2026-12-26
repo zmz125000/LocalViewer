@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.music
 
 import android.media.MediaRouter2
 import android.os.Build
+import android.os.SystemClock
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -90,8 +91,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
+import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
@@ -102,12 +107,22 @@ import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
 import com.hippo.ehviewer.ui.reader.displayLabel
 import com.hippo.ehviewer.ui.screen.HistorySection
+import com.hippo.ehviewer.ui.screen.historyWebDavSourceId
 import com.hippo.ehviewer.ui.screen.phonePanelWidth
+import com.hippo.ehviewer.util.LocalNetworkPermission
+import com.hippo.ehviewer.webdav.SERVER_REFRESH_INTERVAL_MS
+import com.hippo.ehviewer.webdav.SERVER_REFRESH_WINDOW_MS
+import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isPlex
+import com.hippo.ehviewer.webdav.refreshPlexAlbumHistory
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun BindMusicScroll(visible: Boolean) {
@@ -171,8 +186,45 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val historyListState = rememberLazyListState()
     val historyGridState = rememberLazyGridState()
     val historyLimit = remember { MutableStateFlow(MusicHistory.PAGE_SIZE) }
-    val historyPage = if (player.externalOpen) null else remember { MusicHistory.albumPages(historyLimit) }.collectAsState(initial = null).value
+    val storedHistoryPage = if (player.externalOpen) null else remember { MusicHistory.albumPages(historyLimit) }.collectAsState(initial = null).value
+    val sources by remember { WebDavRepository.sourcesFlow() }.collectAsState(initial = emptyList())
+    val plexSources = remember(sources) { sources.filter { it.isPlex } }
+    val plexSourceIds = remember(plexSources) { plexSources.mapTo(hashSetOf()) { it.id } }
+    val includePlexHistory by Settings.fetchPlexMusicHistory.collectAsState()
+    val syncMusic by Settings.syncMusicHistory.collectAsState()
+    val saveHistory by Settings.saveHistory.collectAsState()
+    val saveFileHistory by Settings.saveFileHistory.collectAsState()
+    val canRefreshPlex = includePlexHistory && syncMusic && saveHistory && saveFileHistory && plexSources.isNotEmpty()
+    val historyPage = remember(storedHistoryPage, includePlexHistory, plexSourceIds) {
+        storedHistoryPage?.let { page ->
+            if (includePlexHistory) page else page.copy(rows = page.rows.filterNot { it.historyWebDavSourceId() in plexSourceIds })
+        }
+    }
     val albums = historyPage?.rows
+    val historyOpen = expanded && !shelf && player.showAlbums && !player.externalOpen
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val context = LocalContext.current
+    LaunchedEffect(historyOpen, canRefreshPlex, plexSources, lifecycle) {
+        if (!historyOpen || !canRefreshPlex) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!LocalNetworkPermission.isGranted(context)) return@repeatOnLifecycle
+            withTimeoutOrNull(SERVER_REFRESH_WINDOW_MS) {
+                while (isActive) {
+                    val started = SystemClock.elapsedRealtime()
+                    for (source in plexSources) {
+                        try {
+                            withIOContext { refreshPlexAlbumHistory(source) }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            // Local history stays available while a server is offline.
+                        }
+                    }
+                    delay((started + SERVER_REFRESH_INTERVAL_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                }
+            }
+        }
+    }
     val useHistoryGrid by Settings.musicHistoryGrid.collectAsState()
     historyPage?.takeIf { it.hasMore }?.let { page ->
         val count = page.rows.size
@@ -191,9 +243,9 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             historyLimit.value = page.limit + MusicHistory.PAGE_SIZE
         }
     }
-    val hasHistory = !albums.isNullOrEmpty()
-    LaunchedEffect(albums?.isEmpty(), historyPage?.hasMore, player.showAlbums) {
-        if (player.showAlbums && historyPage?.hasMore == false && albums?.isEmpty() == true) {
+    val hasHistory = !albums.isNullOrEmpty() || canRefreshPlex
+    LaunchedEffect(albums?.isEmpty(), historyPage?.hasMore, player.showAlbums, canRefreshPlex) {
+        if (!canRefreshPlex && player.showAlbums && historyPage?.hasMore == false && albums?.isEmpty() == true) {
             player.showAlbums = false
             if (player.queue.isEmpty()) player.expanded = false
         }
@@ -470,7 +522,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         } else if (list == PlayerList.History) {
                             Column {
                                 if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                AlbumHistoryList(player, requireNotNull(albums), listModifier, historyListState, historyGridState)
+                                AlbumHistoryList(player, albums.orEmpty(), listModifier, historyListState, historyGridState)
                             }
                         } else {
                             BoxWithConstraints(listModifier) {
@@ -710,6 +762,8 @@ private fun PlayerSettings(player: MusicPlayer) {
             option(R.string.music_dop_volume, dopVolume) { dopVolume = !dopVolume }
             option(R.string.music_dock, player.docked) { toggleDocking(player::toggleDock) }
             option(R.string.music_auto_dock, player.autoDock) { toggleDocking(player::toggleAutoDock) }
+            var fetchPlexHistory by Settings.fetchPlexMusicHistory.asMutableState()
+            option(com.ehviewer.core.i18n.R.string.fetch_plex_music_history, fetchPlexHistory) { fetchPlexHistory = !fetchPlexHistory }
             var historyGrid by Settings.musicHistoryGrid.asMutableState()
             option(R.string.music_history_grid, historyGrid) { historyGrid = !historyGrid }
             var historyMask by Settings.historyDefaultFilter.asMutableState()

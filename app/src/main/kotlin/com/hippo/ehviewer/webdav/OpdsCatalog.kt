@@ -79,6 +79,15 @@ internal data class CatalogItem(
     }
 
     fun entry(): BrowseEntryRemote = when {
+        folder && fileName.startsWith("@playlist-") -> BrowseEntryRemote.Directory(
+            name,
+            relativeName = address,
+            hasVideo = false,
+            hasGallery = false,
+            presence = DirPresence.Navigable,
+            coverFileName = poster?.let { POSTER },
+            plexMetadata = plexMetadata,
+        )
         count > 0 -> BrowseEntryRemote.FolderGallery(name, name, count, coverFileName = if (poster != null) OPDS_COVER else "000001.$extension", imageFileNames = emptyList(), caption = caption)
         library != null -> BrowseEntryRemote.Directory(
             name,
@@ -242,7 +251,11 @@ internal enum class ServerMusicView(val segment: String) {
 internal fun WebDavSourceEntity.musicViews(): List<ServerMusicView> = if (isPlex || isNavidrome) ServerMusicView.entries else listOf(ServerMusicView.Albums, ServerMusicView.Artists, ServerMusicView.Tracks)
 
 private fun Map<String, CatalogItem>.findLocation(segment: String): CatalogItem? {
-    val ref = ServerLocation.parse(segment) ?: return get(segment)
+    val ref = ServerLocation.parse(segment) ?: return get(segment) ?: if (segment.startsWith("@playlist-")) {
+        values.firstOrNull { it.address.substringBefore('~') == segment.substringBefore('~') }
+    } else {
+        null
+    }
     val byName = get(segment.substringAfterLast('/').serverLabel())
     if (byName?.location?.identity == ref.identity) return byName
     return values.firstOrNull { it.location?.identity == ref.identity }
@@ -472,7 +485,7 @@ internal class OpdsCatalog(
             val direct = "$PLEX_CONTINUE_WATCHING/${ref.id}-${ref.partToken}"
             return feed(source, password, direct).findLocation(name) ?: throw IOException("Missing server item")
         }
-        feed(source, password, dir)[name]?.let { return it }
+        feed(source, password, dir).findLocation(name)?.let { return it }
         // Older Jellyfin and Emby histories can point directly from the library to an album.
         if (source.isFin && dir.isNotEmpty() && '/' !in dir && item(source, password, dir).library == MediaLibrary.Music) {
             val albums = ServerMusicView.Albums.path(dir).joinToString("/")

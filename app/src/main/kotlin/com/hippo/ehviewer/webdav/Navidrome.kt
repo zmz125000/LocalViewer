@@ -121,7 +121,9 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
             val id = row.field("id").takeIf(String::isNotBlank) ?: continue
             val name = navidromeLabel(row.field("name"))
             val segment = musicFilterSegment("playlist", id, name)
-            put(segment, CatalogItem(name, endpoint("getPlaylist", id).build(), folder = true, fileName = segment))
+            val poster = row.field("coverArt").takeIf(String::isNotBlank)
+                ?.let { endpoint("getCoverArt", it).addQueryParameter("size", "600").build() }
+            put(segment, CatalogItem(name, endpoint("getPlaylist", id).build(), folder = true, fileName = segment, poster = poster))
         }
         return@buildMap
     }

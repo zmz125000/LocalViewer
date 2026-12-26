@@ -57,6 +57,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.discTrack
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
+import com.hippo.ehviewer.ui.screen.folderModeLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -82,6 +83,7 @@ enum class BrowseOverflowPlacement {
 data class BrowseOverflowActions(
     val kind: BrowseOverflowKind = BrowseOverflowKind.Common,
     val serverItem: Boolean = false,
+    val folderModeTarget: com.hippo.ehviewer.library.BrowseFolderId? = null,
     val relatedFolders: Map<Int, () -> Unit> = emptyMap(),
     val favorited: Boolean = false,
     val onFavorite: (() -> Unit)? = null,
@@ -293,6 +295,19 @@ fun BrowseItemOverflowButton(
                 expanded = false
                 convertMenu = false
                 (action ?: actions.onUnsupported)()
+            }
+            val modeTarget = actions.folderModeTarget
+            if (modeTarget != null && !convertMenu) {
+                val modes = com.hippo.ehviewer.library.BrowseModePersist
+                val saved by com.hippo.ehviewer.Settings.persistBrowseModes.collectAsState()
+                val selected = remember(modeTarget, saved) { modes.resolve(modeTarget)?.effective }
+                ChoiceSubmenu(
+                    title = stringResource(com.hippo.ehviewer.R.string.browse_folder_mode),
+                    selected = selected ?: com.hippo.ehviewer.library.BrowseContentMode.Auto,
+                    choices = com.hippo.ehviewer.library.BrowseContentMode.entries,
+                    label = { stringResource(it.folderModeLabel) },
+                    onSelect = { mode -> modes.set(modeTarget, mode) },
+                )
             }
             if (convertMenu && canConvert) {
                 val convert = actions.convertStill
