@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -391,7 +392,7 @@ internal fun LibraryMusic(
     padding: PaddingValues,
     query: String,
     modifier: Modifier,
-    onAdd: () -> Unit,
+    onAdd: (() -> Unit)?,
     artistId: String?,
     setArtist: (String?) -> Unit,
     libraryState: LazyGridState,
@@ -584,7 +585,7 @@ private fun LibraryMusicContent(
     onHeaderClick: () -> Unit,
     onToggleGrouping: () -> Unit,
     onOpenArtist: (String) -> Unit,
-    onAdd: () -> Unit,
+    onAdd: (() -> Unit)?,
 ) {
     val snapshot = catalog.snapshot
     val files = snapshot?.files
@@ -656,6 +657,8 @@ private fun LibraryMusicContent(
         artistId != null -> artists.firstOrNull { it.first == artistId }?.second ?: unknown
         else -> stringResource(R.string.music_title)
     }
+    val addSource = onAdd?.takeIf { query.isBlank() && artistId == null }
+    val centerAddSource = recent.isEmpty() && mediaPreview == null && favoritesPreview == null
     val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
     val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
     Box(modifier.fillMaxSize()) {
@@ -695,7 +698,14 @@ private fun LibraryMusicContent(
                     alwaysShowPlayback = true,
                 )
             }
-            if (files == null || scanning) {
+            if (addSource != null && !centerAddSource) {
+                item(key = "add-music-source", span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                        LibraryAddSourceButton(addSource)
+                    }
+                }
+            }
+            if ((files == null || scanning) && addSource == null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
@@ -714,9 +724,9 @@ private fun LibraryMusicContent(
                 }
             }
         }
-        if (files != null && !scanning && !music.awaitingInitialSort && rows.isEmpty() && recent.isEmpty() && mediaPreview == null && favoritesPreview == null && query.isBlank() && artistId == null) {
+        if (addSource != null && centerAddSource) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                LibraryAddSourceButton(onAdd)
+                LibraryAddSourceButton(addSource)
             }
         }
     }
