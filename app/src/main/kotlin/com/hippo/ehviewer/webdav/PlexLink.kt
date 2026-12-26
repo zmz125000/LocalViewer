@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.webdav
 
 import android.content.Context
+import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.BuildConfig
 import java.io.IOException
 import java.util.UUID
@@ -28,13 +29,27 @@ internal class PlexAddress(val url: HttpUrl, val local: Boolean)
 internal class PlexServer(val id: String, val name: String, val token: String, val addresses: List<PlexAddress>, val discovered: Boolean = false)
 internal class PlexProfile(val userId: Long, val name: String, val token: String, val servers: List<PlexServer>)
 
-internal fun plexLink(context: Context): PlexLink {
-    val prefs = context.getSharedPreferences("plex_link", Context.MODE_PRIVATE)
-    val id = prefs.getString("client", null) ?: UUID.randomUUID().toString().also {
-        prefs.edit().putString("client", it).apply()
+private val clientIdLock = Any()
+
+@Volatile
+private var cachedClientId: String? = null
+
+internal suspend fun plexLink(context: Context): PlexLink {
+    val id = cachedClientId ?: withIOContext {
+        synchronized(clientIdLock) {
+            cachedClientId ?: run {
+                val prefs = context.getSharedPreferences("plex_link", Context.MODE_PRIVATE)
+                val saved = prefs.getString("client", null) ?: UUID.randomUUID().toString().also {
+                    prefs.edit().putString("client", it).apply()
+                }
+                cachedClientId = saved
+                saved
+            }
+        }
     }
     return PlexLink(id)
 }
+
 internal class PlexCode(val id: Long, val code: String, val seconds: Int)
 
 internal class PlexLink(val clientId: String) {

@@ -114,7 +114,7 @@ class MediaServerTest {
     }
 
     @Test
-    fun explicitMediaHttpStaysWithTheSavedOrigin() {
+    fun explicitMediaHttpStaysWithTheSavedOrigin() = runBlocking {
         val url = "http://192.168.1.8:8096/media/"
         assertEquals("https", finBase("192.168.1.8:8096/media/").scheme)
         val root = finBase(url)
