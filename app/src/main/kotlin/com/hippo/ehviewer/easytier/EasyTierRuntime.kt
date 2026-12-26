@@ -236,6 +236,7 @@ object EasyTierRuntime {
      * (covers app-only TUN timing and explicit start/stop/revoke).
      */
     private fun notifyPathChanged(reason: String) {
+        WebDavClient.onMediaRouteChanged()
         WebDavClient.resetClient()
         WebDavClient.resetStickyClient()
         runCatching { SmbGateway.onNetworkPathChanged(reason) }

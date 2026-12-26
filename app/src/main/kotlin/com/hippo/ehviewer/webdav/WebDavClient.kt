@@ -73,6 +73,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -121,7 +122,18 @@ object WebDavClient {
             .build()
     }
     private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, plex = true) }
-    private val opdsHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false) }
+    private val opdsConnections = ConnectionPool()
+    private val opdsHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, pool = opdsConnections) }
+
+    internal fun onMediaRouteChanged() {
+        playbackRoute.incrementAndGet()
+        CleartextCalls.cancelAll()
+        AlternateMediaRoute.invalidate()
+        AlternateAddress.invalidate()
+        plexHomeClient.connectionPool.evictAll()
+        opdsConnections.evictAll()
+        evictMediaApiConnections()
+    }
 
     private val connectionSignal = createClientPlugin("WebDavConnectionSignal") {
         on(Send) { request ->
@@ -770,11 +782,12 @@ object WebDavClient {
         expectSuccess = false
     }
 
-    private fun buildOkHttpClient(insecureTls: Boolean, replay: Boolean = true, plex: Boolean = false): HttpClient = HttpClient(OkHttp) {
+    private fun buildOkHttpClient(insecureTls: Boolean, replay: Boolean = true, plex: Boolean = false, pool: ConnectionPool? = null): HttpClient = HttpClient(OkHttp) {
         followRedirects = replay
         engine {
             if (plex) preconfigured = plexHomeClient
             config {
+                if (pool != null) connectionPool(pool)
                 if (!plex) {
                     socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
                     protocols(if (Settings.webDavHttp2.value) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1) else listOf(Protocol.HTTP_1_1))
@@ -882,9 +895,7 @@ object WebDavClient {
         old?.cancel()
         old?.close()
         MediaAccess.reset()
-        CleartextCalls.cancelAll()
-        AlternateMediaRoute.invalidate()
-        AlternateAddress.invalidate()
+        onMediaRouteChanged()
         if (prev != 0L && now - prev < PATH_CHANGE_DEBOUNCE_MS) return
         logcat { "WebDavClient: network path changed ($reason) — reset browse + sticky clients" }
         connections.invalidate()
