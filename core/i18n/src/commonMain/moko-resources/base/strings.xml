@@ -335,7 +335,13 @@
     <string name="plex_add">Add Plex</string>
     <string name="jellyfin_add">Add Jellyfin</string>
     <string name="emby_add">Add Emby</string>
+    <string name="fetch_plex_music_history">Show Plex music history</string>
     <string name="music_server_sync">Sync Plex music playback</string>
+    <string name="allow_implicit_http_connections">Allow implicit HTTP connections</string>
+    <string name="allow_implicit_http_connections_summary">Allow background requests, including history covers, to local Emby, Jellyfin and Navidrome servers over unencrypted HTTP.</string>
+    <string name="pending_media_address">Leave off to save the alternate without contacting it.</string>
+    <string name="trust_media_addresses">I trust both addresses to receive authentication data</string>
+    <string name="media_http_warning">HTTP is unencrypted. Use only on trusted local networks.</string>
     <string name="history_server_covers">Fetch Plex covers in history</string>
     <string name="history_server_refresh">Refresh Continue Watching from media servers</string>
     <string name="history_server_error">Could not refresh history from %s</string>
@@ -343,6 +349,7 @@
     <string name="opds_edit">Edit OPDS</string>
     <string name="plex_edit">Edit Plex</string>
     <string name="webdav_edit">Edit WebDAV</string>
+    <string name="alternate_server_url">Alternate server URL (optional)</string>
     <string name="webdav_base_url">Base URL</string>
     <string name="webdav_base_url_hint">https://host/remote.php/dav/files/user/</string>
     <string name="webdav_path_prefix">Path prefix (optional)</string>
@@ -758,6 +765,9 @@
     <string name="settings_smb_mdns">SMB mDNS</string>
     <string name="settings_smb_mdns_summary">Resolve .local and single-label SMB hosts on the LAN. IP addresses and other names still use system DNS.</string>
     <string name="settings_smb_connection_notices">SMB connection notices</string>
+    <string name="settings_plex_connection_notices">Plex connection notices</string>
+    <string name="settings_plex_connection_connected">Plex connected to %1$s</string>
+    <string name="settings_plex_connection_failed">Plex could not connect to %1$s (%2$s)</string>
     <string name="settings_smb_connection_notices_summary">Show the connected server IP and a reason when a connection fails.</string>
     <string name="settings_smb_connection_connected">SMB connected: %1$s</string>
     <string name="settings_smb_connection_failed">SMB connection to %1$s failed: %2$s</string>
@@ -948,6 +958,7 @@
     <string name="settings_privacy_library_recent_open_summary">Sort the Library list so recently opened galleries appear at the top. Turn off to keep title order only.</string>
     <string name="settings_privacy_library_show_recent">Library shows recents</string>
     <string name="settings_privacy_library_show_recent_summary">Show the Recents section on the Library screen. Turn off to hide it.</string>
+    <string name="settings_privacy_save_plex_markers">Save Plex markers</string>
     <string name="settings_privacy_save_file_markers">Save file markers</string>
     <string name="settings_privacy_save_file_markers_summary">Keep per-file skip notes in app data (for example video thumb failures). These are not stored in the cache. Turning this off deletes them.</string>
     <string name="history_disabled">History is turned off in Privacy settings</string>
@@ -1642,6 +1653,8 @@
     <string name="plex_newly_added">Newly Added</string>
     <string name="plex_sort_added">Date added</string>
     <string name="plex_continue_watching">Continue Watching</string>
+    <string name="music_recently_played">Recently Played</string>
+    <string name="music_recently_added">Recently Added</string>
     <string name="plex_added_date">Added %s</string>
     <string name="plex_movie_cover">Movie cover</string>
     <string name="plex_go_to_show">Go to show</string>

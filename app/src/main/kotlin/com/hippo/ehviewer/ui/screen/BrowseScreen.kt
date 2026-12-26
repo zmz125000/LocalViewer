@@ -310,6 +310,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     }
 
     fun openWebDav(source: com.ehviewer.core.database.model.WebDavSourceEntity) {
+        com.hippo.ehviewer.webdav.MediaAccess.open(source)
         ExplorerWindows.prepareSpawn()
         BrowseSession.setWebDavSegments(source.id, emptyList())
         BrowseSession.setWebDavPhotoGrid(source.id, null)
@@ -327,6 +328,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                     baseUrl = saved.baseUrl,
                     pathPrefix = saved.pathPrefix,
                     username = saved.username,
+                    alternateServerUrl = saved.alternateServerUrl,
+                    mediaServerId = saved.mediaServerId,
                     password = password,
                     easytierHost = saved.easytierHost,
                 )
@@ -340,6 +343,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         easytierHost = saved.easytierHost.trim(),
                         pathPrefix = saved.pathPrefix,
                         username = saved.username,
+                        alternateServerUrl = saved.alternateServerUrl,
+                        mediaServerId = saved.mediaServerId,
                         addedAt = existing?.addedAt
                             ?: Clock.System.now().toEpochMilliseconds(),
                         lastOkAt = existing?.lastOkAt,
@@ -366,6 +371,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 easytierHost = testState.easytierHost.trim(),
                 pathPrefix = testState.pathPrefix,
                 username = testState.username,
+                alternateServerUrl = testState.alternateServerUrl,
+                mediaServerId = testState.mediaServerId,
                 addedAt = 0L,
             )
             val result = WebDavClient.testConnection(entity, password)

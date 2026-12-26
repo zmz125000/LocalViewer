@@ -139,6 +139,11 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
                 }
             }
             SwitchPreference(
+                title = stringResource(R.string.allow_implicit_http_connections),
+                summary = stringResource(R.string.allow_implicit_http_connections_summary),
+                state = Settings.allowImplicitHttpConnections.asMutableState(),
+            )
+            SwitchPreference(
                 title = stringResource(id = R.string.settings_advanced_save_crash_log),
                 summary = stringResource(id = R.string.settings_advanced_save_crash_log_summary),
                 state = Settings.saveCrashLog.asMutableState(),
@@ -297,6 +302,10 @@ fun AnimatedVisibilityScope.AdvancedScreen(navigator: DestinationsNavigator) = S
             SwitchPreference(
                 title = stringResource(id = R.string.settings_smb_connection_notices),
                 state = Settings.smbConnectionNotices.asMutableState(),
+            )
+            SwitchPreference(
+                title = stringResource(id = R.string.settings_plex_connection_notices),
+                state = Settings.plexConnectionNotices.asMutableState(),
             )
             SimpleMenuPreferenceInt(
                 title = stringResource(id = R.string.settings_advanced_read_cache_size),

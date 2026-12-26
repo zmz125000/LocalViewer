@@ -50,8 +50,16 @@ internal val WebDavSourceEntity.isFin get() = isVideoServer && !isPlex
 
 private val safeId = Regex("[a-zA-Z0-9_-]{1,128}")
 private val apiClient by lazy {
-    OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
-        .callTimeout(15, TimeUnit.SECONDS).build()
+    OkHttpClient.Builder()
+        .addInterceptor(PlaybackHeaderTimeout(8_000, allRequests = true))
+        .eventListener(CleartextCalls)
+        .addNetworkInterceptor(localMediaHttpOnly)
+        .followRedirects(false).retryOnConnectionFailure(false)
+        .connectTimeout(4, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
+}
+
+private val quickMediaApi by lazy {
+    apiClient.newBuilder().connectTimeout(2, TimeUnit.SECONDS).callTimeout(3, TimeUnit.SECONDS).build()
 }
 
 internal fun finBase(input: String, defaultHttpPort: Int? = null): HttpUrl {
@@ -78,8 +86,8 @@ internal fun finAuthorization(token: String? = null): String {
     return """$client, Token="$token""""
 }
 
-internal suspend fun serverRequest(request: Request, readBody: Boolean = true) = suspendCancellableCoroutine<String> { result ->
-    val call = apiClient.newCall(request)
+internal suspend fun serverRequest(request: Request, readBody: Boolean = true, quick: Boolean = false) = suspendCancellableCoroutine<String> { result ->
+    val call = (if (quick) quickMediaApi else apiClient).newCall(request)
     result.invokeOnCancellation { call.cancel() }
     call.enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) = result.resumeWithException(e)
@@ -87,7 +95,7 @@ internal suspend fun serverRequest(request: Request, readBody: Boolean = true) =
         override fun onResponse(call: Call, response: Response) {
             val text = try {
                 response.use {
-                    if (!it.isSuccessful) throw IOException("Media server HTTP ${it.code}")
+                    if (!it.isSuccessful) throw MediaServerHttpError(it.code)
                     if (!readBody) return@use ""
                     if (it.body.source().request(8L * 1024 * 1024 + 1)) throw IOException("Media response too large")
                     it.body.string()
@@ -99,6 +107,29 @@ internal suspend fun serverRequest(request: Request, readBody: Boolean = true) =
             result.resume(text)
         }
     })
+}
+
+internal suspend fun finServerId(root: HttpUrl): String {
+    val request = Request.Builder().url(root.resolve("System/Info/Public")!!).build()
+    val body = Json.parseToJsonElement(serverRequest(request, quick = true)).jsonObject
+    return body.str("Id").also { require(it.matches(safeId)) }
+}
+
+internal suspend fun verifyFinUser(root: HttpUrl, id: String, token: String) {
+    require(id.matches(safeId))
+    val request = finRequest(root, root.resolve("Users/$id")!!, token)
+    serverRequest(request, readBody = false, quick = true)
+}
+
+internal suspend fun finServerRequest(
+    source: WebDavSourceEntity,
+    url: HttpUrl,
+    token: String,
+    body: JsonObject? = null,
+    readBody: Boolean = true,
+): String = AlternateMediaRoute.execute(source, retry = body == null) { root ->
+    val target = url.atMediaRoot(source.finRoot, root)
+    serverRequest(finRequest(root, target, token, body), readBody)
 }
 
 internal fun finRequest(root: HttpUrl, url: HttpUrl, token: String?, body: JsonObject? = null): Request {
@@ -161,7 +192,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
             }
             .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
             .addQueryParameter("Limit", if (latest) LATEST_VIDEO_LIMIT.toString() else "100").build()
-        val json = Json.parseToJsonElement(serverRequest(finRequest(root, page, token))).jsonObject
+        val json = Json.parseToJsonElement(finServerRequest(source, page, token)).jsonObject
         val items = json["Items"]?.jsonArray ?: JsonArray(listOf(json))
         for (item in items) result.appendFin(source, item.jsonObject, url.queryParameter("ParentId"))
         start += items.size

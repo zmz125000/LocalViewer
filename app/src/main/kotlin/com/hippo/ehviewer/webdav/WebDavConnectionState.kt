@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.webdav
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -10,6 +11,20 @@ internal class WebDavConnectionState {
     private var generation = 0L
     private val connected = MutableStateFlow<Set<String>>(emptySet())
     val sources = connected.asStateFlow()
+
+    // OkHttp catalog calls validate the server's response body, including Subsonic
+    // authentication errors delivered with HTTP 200, before reporting success.
+    suspend fun <T> track(source: String, block: suspend () -> T): T {
+        val request = begin(source)
+        return try {
+            block().also { response(request, 200) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            failed(request)
+            throw error
+        }
+    }
 
     @Synchronized
     fun begin(source: String) = Request(source, generation)

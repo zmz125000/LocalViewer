@@ -527,6 +527,8 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                             baseUrl = saved.baseUrl,
                             pathPrefix = saved.pathPrefix,
                             username = saved.username,
+                            alternateServerUrl = saved.alternateServerUrl,
+                            mediaServerId = saved.mediaServerId,
                             password = password,
                             easytierHost = saved.easytierHost,
                         )
@@ -540,6 +542,8 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                                 easytierHost = saved.easytierHost.trim(),
                                 pathPrefix = saved.pathPrefix,
                                 username = saved.username,
+                                alternateServerUrl = saved.alternateServerUrl,
+                                mediaServerId = saved.mediaServerId,
                                 addedAt = existing?.addedAt
                                     ?: Clock.System.now().toEpochMilliseconds(),
                                 lastOkAt = existing?.lastOkAt,
@@ -565,6 +569,8 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                         easytierHost = testState.easytierHost.trim(),
                         pathPrefix = testState.pathPrefix,
                         username = testState.username,
+                        alternateServerUrl = testState.alternateServerUrl,
+                        mediaServerId = testState.mediaServerId,
                         addedAt = 0L,
                     )
                     val result = WebDavClient.testConnection(entity, password)

@@ -41,6 +41,18 @@ class LastOpenedTest {
     }
 
     @Test
+    fun freshlyCreatedFilesShareRecentsWithHistory() {
+        val now = System.currentTimeMillis()
+        val files = listOf(1L, 2L, 3L, 4L)
+        val created = mapOf(1L to now - 100, 2L to now - 500, 3L to now - 90_000_000)
+        val history = mapOf(4L to now - 250, 1L to now - 1000)
+        fun recency(mode: LastOpenedMode, times: Map<Long, Long>) = browseRecency(mode, files, times, { listOf(it) }, { it.toString() }, createdAt = { created[it] ?: 0 })
+        assertEquals(listOf(1L, 4L, 2L), recency(LastOpenedMode.Recents, history).recent)
+        assertEquals(listOf(1L, 2L), recency(LastOpenedMode.Recents, emptyMap()).recent)
+        assertEquals(history, recency(LastOpenedMode.Top, history).times)
+    }
+
+    @Test
     fun serverRowsKeepLibraryRootsAndSeasonsInDirectories() {
         val show = CatalogItem("TV", plexCatalogOrigin, true, plexKind = PlexKind.Show)
         fun section(item: CatalogItem) = (item.entry() as BrowseEntryRemote.Directory).folderSection

@@ -2340,6 +2340,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         lastModifiedMs: Long = 0L,
     ) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Common,
+        folderModeTarget = BrowseFolderId.smb(sourceId, dirRelative(name)).takeUnless { virtual },
         favorited = isDirFavorite(name),
         onFavorite = { toggleDirFavorite(name, coverFileName) },
         onSaveAs = { saveSmbFolder(name) },
@@ -2368,6 +2369,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
 
     fun folderGalleryOverflow(entry: BrowseEntryRemote.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
+        folderModeTarget = BrowseFolderId.smb(sourceId, dirRelative(entry.relativeName)).takeUnless { entry.virtual },
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isDirFavorite(entry.relativeName),
         onFavorite = { toggleDirFavorite(entry.relativeName, entry.coverFileName) },
@@ -2913,6 +2915,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     remoteBrowseHistoryGids(it, sourceId, dirKey, smb = true)
                                 },
                                 nameOf = { it.name },
+                                createdAt = ::remoteCreationTime,
                             )
                         }
                         val recentEntries = recency.recent
@@ -3081,6 +3084,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     ) { enterDir(entry.relativeName, fromSearch = fromSearch) }
                                 } else if (grid) {
                                     BrowseDirectoryGridItem(
+                                        folderIcon = lockedFolderIcon(BrowseFolderId.smb(sourceId, dirRelative(entry.relativeName))),
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
@@ -3100,6 +3104,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     )
                                 } else {
                                     BrowseDirectoryRow(
+                                        folderIcon = lockedFolderIcon(BrowseFolderId.smb(sourceId, dirRelative(entry.relativeName))),
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },

@@ -120,6 +120,11 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                     state = context::shareToUpload.observed,
                 )
             }
+            SwitchPreference(
+                title = stringResource(R.string.allow_implicit_http_connections),
+                summary = stringResource(R.string.allow_implicit_http_connections_summary),
+                state = Settings.allowImplicitHttpConnections.asMutableState(),
+            )
             val saveHistory = Settings.saveHistory.asMutableState()
             var previousSaveHistory by remember { mutableStateOf(saveHistory.value) }
             SwitchPreference(
@@ -256,6 +261,10 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
             SwitchPreference(
                 title = stringResource(id = R.string.settings_privacy_save_file_markers),
                 state = Settings.saveFileMarkers.asMutableState(),
+            )
+            SwitchPreference(
+                title = stringResource(id = R.string.settings_privacy_save_plex_markers),
+                state = Settings.savePlexMarkers.asMutableState(),
             )
             val searchHistoryCleared = stringResource(id = R.string.search_history_cleared)
             Preference(

@@ -204,6 +204,8 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
                         baseUrl = saved.baseUrl,
                         pathPrefix = saved.pathPrefix,
                         username = saved.username,
+                        alternateServerUrl = saved.alternateServerUrl,
+                        mediaServerId = saved.mediaServerId,
                         password = password,
                     )
                     BrowseFavorites.addWebDav(id)
@@ -250,6 +252,8 @@ private fun testWebDavSource(state: WebDavEditorState, password: String, message
             baseUrl = state.baseUrl.trim(),
             pathPrefix = state.pathPrefix,
             username = state.username,
+            alternateServerUrl = state.alternateServerUrl,
+            mediaServerId = state.mediaServerId,
             addedAt = 0L,
         )
         val result = WebDavClient.testConnection(entity, password)
