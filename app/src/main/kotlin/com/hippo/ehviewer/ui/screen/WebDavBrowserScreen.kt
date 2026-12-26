@@ -528,6 +528,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         ),
     )
 
+    fun browserWebDavCover(remote: String) = BrowseCover.WebDav(
+        sourceId,
+        remote,
+        browserSource = source?.takeIf { it.isMediaServer },
+    )
+
     fun dirRelative(name: String): String = if (relativeDir.isEmpty()) name else WebDavGateway.joinRelative(relativeDir, name)
 
     fun openRemoteFolderInNewTab(name: String) {
@@ -1987,7 +1993,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         } else {
             WebDavGateway.joinRelative(relativeDir, file.fileName)
         }
-        return BrowseCover.WebDav(sourceId, remote)
+        return browserWebDavCover(remote)
     }
 
     fun openPdfInOtherApp(entry: BrowseEntryRemote.ArchiveGallery, usePreferredReader: Boolean = true) {
@@ -3575,7 +3581,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             indexedTags = { it.caption?.musicTags() },
                             trackCover = { file ->
                                 if (file.caption?.music != null && file.caption.poster) {
-                                    BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(file.fileName)))
+                                    browserWebDavCover(HistoryThumbKey.plexPosterPath(dirRelative(file.fileName)))
                                 } else {
                                     null
                                 }
@@ -3660,7 +3666,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     fileName,
                                 )
                             }
-                            return BrowseCover.WebDav(sourceId, remote)
+                            return browserWebDavCover(remote)
                         }
                         fun dirCoverFor(dir: BrowseEntryRemote.Directory): BrowseCover? {
                             val fileName = dir.coverFileName ?: return null
@@ -3674,15 +3680,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             }
                             if (isVideoFileName(leaf)) {
                                 if (zipMemberCover(dir.relativeName, fileName) != null) return null
-                                return BrowseCover.WebDav(sourceId, remote)
+                                return browserWebDavCover(remote)
                             }
                             zipMemberCover(dir.relativeName, fileName)?.let { return it }
-                            return BrowseCover.WebDav(sourceId, remote)
+                            return browserWebDavCover(remote)
                         }
-                        fun opdsCoverFor(relativeFile: String): BrowseCover = BrowseCover.WebDav(
-                            sourceId,
-                            WebDavGateway.joinRelative(relativeFile, OPDS_COVER),
-                            browserSource = source,
+                        fun catalogCoverFor(relativeFile: String): BrowseCover = browserWebDavCover(
+                            if (source?.isMediaServer == true) HistoryThumbKey.plexPosterPath(relativeFile)
+                            else WebDavGateway.joinRelative(relativeFile, OPDS_COVER),
                         )
 
                         fun archiveCoverFor(entry: BrowseEntryRemote.ArchiveGallery): BrowseCover? {
@@ -3700,7 +3705,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 entry.parentRelativeName,
                                 entry.fileName,
                             )
-                            return if (entry.caption?.poster == true) opdsCoverFor(remote) else BrowseCover.WebDavArchive(sourceId, remote)
+                            return if (entry.caption?.poster == true) catalogCoverFor(remote) else BrowseCover.WebDavArchive(sourceId, remote)
                         }
                         fun browseEntryKey(entry: BrowseEntryRemote): String = when (entry) {
                             is BrowseEntryRemote.Directory -> "d-${entry.relativeName}"
@@ -3740,7 +3745,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             val cover = when (entry) {
                                 is BrowseEntryRemote.Directory -> dirCoverFor(entry)
                                 is BrowseEntryRemote.VideoFile -> entry.caption?.takeIf { it.poster }?.let {
-                                    BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName)))
+                                    browserWebDavCover(HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName)))
                                 }
                                 else -> null
                             }
@@ -4003,7 +4008,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     val isImage = isImageFileName(
                                         entry.fileName.substringAfterLast('/'),
                                     )
-                                    val catalogCover = if (entry.caption?.poster == true) opdsCoverFor(dirRelative(entry.fileName)) else null
+                                    val catalogCover = if (entry.caption?.poster == true) catalogCoverFor(dirRelative(entry.fileName)) else null
                                     val song = music.tracks[entry]
                                     if (song != null) {
                                         MusicCell(
@@ -4299,7 +4304,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             val info = remember(sourceId, path, entry.name, season) {
                                 LocalHistory.webDavFileInfo(sourceId, path, entry.name, null, isVideo = true, plexSeason = season)
                             }
-                            val cover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(path)) else null
+                            val cover = if (entry.caption?.poster == true) browserWebDavCover(HistoryThumbKey.plexPosterPath(path)) else null
                             val actions = videoOverflow(entry.fileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption?.relations).let {
                                 if (season) it.copy(onPlay = open, onOpenFolder = { enterDir(entry.fileName) }) else it
                             }
@@ -4329,7 +4334,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         switchSeries(target)
                                     }
                                     val albumCover = if (fromAlbumTab) {
-                                        entry.coverFileName?.let { BrowseCover.WebDav(sourceId, WebDavGateway.joinRelative(path, it)) }
+                                        entry.coverFileName?.let { browserWebDavCover(WebDavGateway.joinRelative(path, it)) }
                                     } else {
                                         dirCoverFor(entry)
                                     }
@@ -4462,7 +4467,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         val cover = if (isImage) {
                                             imageCoverFor(entry)
                                         } else if (entry.caption?.poster == true) {
-                                            opdsCoverFor(path)
+                                            catalogCoverFor(path)
                                         } else {
                                             null
                                         }
@@ -4607,7 +4612,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 items(shows, key = { "collection-$index-${it.path}" }) { link ->
                                     val show = link.entry
                                     val path = link.path
-                                    val cover = show.coverFileName?.let { BrowseCover.WebDav(sourceId, WebDavGateway.joinRelative(path, it)) }
+                                    val cover = show.coverFileName?.let { browserWebDavCover(WebDavGateway.joinRelative(path, it)) }
                                     val open = {
                                         val target = path.split('/')
                                         collectionTrail = collectionTrail + (segments to target)
