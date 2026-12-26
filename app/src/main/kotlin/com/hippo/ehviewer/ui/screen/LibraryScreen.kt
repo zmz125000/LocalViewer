@@ -1298,6 +1298,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             showPhotos && photoStrip.canCollapse -> photoStrip::collapse
             else -> null
         }
+        val showAddSource = rootsLoaded && !hasLibrarySources && keyword.isBlank()
         val isEmpty = displayedGalleries.isEmpty() && strips.all { it.empty } && !showSectionHeader
         fun LazyGridScope.mediaListing(grid: Boolean) {
             if (showOtherMedia) mediaSection(otherMedia, if (previewVideos) videos else photos, video = previewVideos)
@@ -1305,7 +1306,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 item(key = "gal-hdr", span = { GridItemSpan(maxLineSpan) }) {
                     MediaHeader(Modifier.thenIf(animateItems) { animateItem() })
                 }
-            } else if (!isEmpty && keyword.isBlank()) {
+            } else if (!isEmpty && showAddSource) {
                 item(key = "add-source", span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                         LibraryAddSourceButton { showAddMediaSource = true }
@@ -1388,7 +1389,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (keyword.isBlank()) {
+                        if (showAddSource) {
                             LibraryAddSourceButton { showAddMediaSource = true }
                         }
                     }
@@ -1453,7 +1454,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 LibraryMusic(
                                     musicCatalog, listMode != 0, if (listMode == 0) listPadding else paddingValues, keyword,
                                     Modifier.nestedScroll(searchBarConnection),
-                                    onAdd = { showAddMediaSource = true },
+                                    onAdd = if (rootsLoaded && musicCatalog.key.sources.isEmpty()) ({ showAddMediaSource = true }) else null,
                                     artistId = id,
                                     setArtist = ::setArtist,
                                     libraryState = libraryState,
