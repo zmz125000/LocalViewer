@@ -58,6 +58,7 @@ internal val ServerMusicView.folderSection: BrowseFolderSection
         ServerMusicView.Albums -> BrowseFolderSection.Albums
         ServerMusicView.Artists -> BrowseFolderSection.Artists
         ServerMusicView.Tracks -> BrowseFolderSection.Music
+        ServerMusicView.Genres, ServerMusicView.Playlists -> BrowseFolderSection.Directories
     }
 
 internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(

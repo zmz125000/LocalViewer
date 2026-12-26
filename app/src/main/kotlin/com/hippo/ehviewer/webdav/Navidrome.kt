@@ -67,7 +67,8 @@ internal const val NAVIDROME_ALBUMS_BY_ID = "@navidrome-albums"
 internal fun WebDavSourceEntity.navidromeMusicUrl(view: ServerMusicView, libraryId: String? = null): HttpUrl = finRoot.resolve(
     when (view) {
         ServerMusicView.Artists -> "rest/getArtists.view"
-        ServerMusicView.Albums -> "rest/getAlbumList2.view?type=alphabeticalByName"
+        ServerMusicView.Albums, ServerMusicView.Genres -> "rest/getAlbumList2.view?type=alphabeticalByName"
+        ServerMusicView.Playlists -> "rest/getPlaylists.view"
         ServerMusicView.Tracks -> "rest/search3.view?query=&artistCount=0&albumCount=0"
     },
 )!!.newBuilder().apply {
@@ -119,7 +120,8 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
         for (row in (response["playlists"] as? JsonObject)?.rows("playlist").orEmpty()) {
             val id = row.field("id").takeIf(String::isNotBlank) ?: continue
             val name = navidromeLabel(row.field("name"))
-            put(id, CatalogItem(name, endpoint("getPlaylist", id).build(), folder = true))
+            val segment = musicFilterSegment("playlist", id, name)
+            put(segment, CatalogItem(name, endpoint("getPlaylist", id).build(), folder = true, fileName = segment))
         }
         return@buildMap
     }
@@ -208,6 +210,7 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
                 location = ServerLocation.create("n", id, album = albumId),
                 plexMetadata = PlexMetadata(
                     lastViewedAtMs = row.playedAt() ?: 0L,
+                    addedAtMs = runCatching { Instant.parse(row.field("created")).toEpochMilliseconds() }.getOrDefault(0L),
                     viewOffsetMs = row.field("bookmarkPosition").toLongOrNull() ?: 0L,
                 ),
                 caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags, relations = relations),

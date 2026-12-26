@@ -463,7 +463,7 @@ object WebDavClient {
         "<d:resourcetype/>" +
         "<d:getcontentlength/>" +
         "<d:getcontenttype/>" +
-        "<d:getlastmodified/>" +
+        "<d:getlastmodified/><d:creationdate/>" +
         "<d:ishidden/>" +
         "</d:prop>" +
         "</d:propfind>"
@@ -1585,6 +1585,7 @@ object WebDavClient {
         var displayName: String? = null
         var isCollection = false
         var contentLength: Long = 0L
+        var createdAtMs = 0L
         var lastModifiedMs: Long = 0L
         var hiddenFlag = false
         var inResponse = false
@@ -1595,6 +1596,7 @@ object WebDavClient {
             displayName = null
             isCollection = false
             contentLength = 0L
+            createdAtMs = 0L
             lastModifiedMs = 0L
             hiddenFlag = false
         }
@@ -1639,6 +1641,7 @@ object WebDavClient {
                 path = remainder,
                 size = if (isCollection) 0L else contentLength.coerceAtLeast(0L),
                 lastModifiedMs = lastModifiedMs.coerceAtLeast(0L),
+                createdAtMs = createdAtMs,
                 hidden = hiddenFlag || remainder.startsWith('.'),
                 readOnly = false,
             )
@@ -1662,6 +1665,10 @@ object WebDavClient {
                         }
                         inResponse && local.equals("getcontentlength", ignoreCase = true) -> {
                             contentLength = parser.nextText().trim().toLongOrNull() ?: 0L
+                        }
+                        inResponse && local.equals("creationdate", ignoreCase = true) -> {
+                            val date = parser.nextText().trim()
+                            createdAtMs = runCatching { java.time.Instant.parse(date).toEpochMilli() }.getOrElse { parseHttpDateMs(date) }
                         }
                         inResponse && local.equals("getlastmodified", ignoreCase = true) -> {
                             lastModifiedMs = parseHttpDateMs(parser.nextText().trim())

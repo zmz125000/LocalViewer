@@ -814,6 +814,8 @@ internal val ServerMusicView.label: Int
         ServerMusicView.Artists -> com.hippo.ehviewer.R.string.music_artists
         ServerMusicView.Albums -> com.hippo.ehviewer.R.string.music_view_albums
         ServerMusicView.Tracks -> com.hippo.ehviewer.R.string.music_view_tracks
+        ServerMusicView.Genres -> com.hippo.ehviewer.R.string.music_album_genres
+        ServerMusicView.Playlists -> com.hippo.ehviewer.R.string.music_playlists
     }
 
 private val BrowseContentMode.folderModeLabel: Int

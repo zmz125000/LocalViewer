@@ -39,14 +39,18 @@ internal data class ServerLocation(
     }
 }
 
-internal fun String.serverLabel(): String = if (startsWith("~lv1~") && ServerLocation.parse(this) != null) split('~', limit = 7).last() else this
+internal fun String.serverLabel(): String = when {
+    startsWith("~lv1~") && ServerLocation.parse(this) != null -> split('~', limit = 7).last()
+    startsWith("@genre-") || startsWith("@playlist-") -> substringAfter('~', this)
+    else -> this
+}
 
 internal fun String.serverDisplayPath(): String = if ("~lv1~" in this) split('/').joinToString("/") { it.serverLabel() } else this
 
 internal fun serverHistoryKey(path: String): String = ServerLocation.parse(path)?.let { "server:${it.identity}" } ?: path
 
 internal fun serverLibraryViewParent(path: String): String? {
-    if (path.substringAfter('/', "") !in setOf("@albums", "@tracks")) return null
+    if (path.substringAfter('/', "") !in setOf("@albums", "@tracks", "@genres", "@playlists")) return null
     return path.substringBefore('/').takeIf { ServerLocation.parse(it)?.service in setOf("pl", "j", "e", "nl") }
 }
 
@@ -60,7 +64,7 @@ internal fun serverLibraryIndexPath(path: String): String {
 
 internal fun serverFolderKey(path: String): String {
     val view = path.substringAfterLast('/')
-    return if (view in setOf("@albums", "@tracks", "@latest") && '/' in path) {
+    return if (view in setOf("@albums", "@tracks", "@genres", "@playlists", "@latest") && '/' in path) {
         "${serverHistoryKey(path.substringBeforeLast('/'))}/$view"
     } else {
         serverHistoryKey(path)

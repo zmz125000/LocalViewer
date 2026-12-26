@@ -45,9 +45,7 @@
     <string name="video_disc_error">Could not open disc playlist</string>
     <string name="music_reading_tags">Reading music tags · %1$d/%2$d</string>
     <string name="browse_folder_mode">Folder mode</string>
-    <string name="music_more_filters">More music filters</string>
-    <string name="music_all_genres">All genres</string>
-    <string name="music_album_genres">Album genres</string>
+    <string name="music_album_genres">Genres</string>
     <string name="music_playlists">Playlists</string>
     <string name="music_add_to_playlist">Add to playlist</string>
     <string name="music_create_playlist">Create playlist</string>

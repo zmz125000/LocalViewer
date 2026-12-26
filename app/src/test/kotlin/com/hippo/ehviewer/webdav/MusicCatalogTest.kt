@@ -254,6 +254,41 @@ class MusicCatalogTest {
     }
 
     @Test
+    fun genresAndPlaylistsUseCachedCatalogListings() = runBlocking {
+        val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)
+        var albumCalls = 0
+        var playlistCalls = 0
+        val catalog = OpdsCatalog { _, _, url ->
+            val xml = when (url.encodedPath) {
+                "/library/sections" -> """<Directory key="4" title="Music" type="artist"/>"""
+                "/library/sections/4/all" -> {
+                    albumCalls++
+                    """<Directory key="/library/metadata/7/children" ratingKey="7" title="Record" type="album"><Genre tag="Jazz"/></Directory>"""
+                }
+                "/playlists" -> {
+                    playlistCalls++
+                    """<Playlist title="Mix" playlistType="audio" ratingKey="8" key="/playlists/8/items"/>"""
+                }
+                "/playlists/8/items" ->
+                    """<Track title="Song" ratingKey="9"><Media container="flac"><Part key="/library/parts/10/file.flac"/></Media></Track>"""
+                else -> error(url.toString())
+            }
+            parsePlex(url, "<MediaContainer>$xml</MediaContainer>".encodeToByteArray())
+        }
+        val library = catalog.list(source, "", "", false).single().address
+        val genres = ServerMusicView.Genres.path(library).joinToString("/")
+        val playlists = ServerMusicView.Playlists.path(library).joinToString("/")
+        val genre = catalog.list(source, "", genres, false).single()
+        assertEquals("Jazz", genre.name)
+        assertEquals("Record", catalog.list(source, "", "$genres/${genre.address}", false).single().name)
+        assertEquals(1, albumCalls)
+        val playlist = catalog.list(source, "", playlists, false).single()
+        assertEquals("Mix", playlist.name)
+        assertEquals("9", catalog.list(source, "", "$playlists/${playlist.address}", false).single().location?.id)
+        assertEquals(1, playlistCalls)
+    }
+
+    @Test
     fun navidromePlaylistEntriesKeepServerOrderAndAlbumIds() {
         val url = "https://music.example/rest/getPlaylist.view?id=playlist".toHttpUrl()
         val response = Json.parseToJsonElement(

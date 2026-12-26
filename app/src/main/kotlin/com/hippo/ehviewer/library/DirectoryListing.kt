@@ -238,6 +238,7 @@ data class RemoteChild(
     /** MediaStore MIME when known; browse video tags can use video MIME without an extension. */
     val mimeType: String? = null,
     val mediaEntry: BrowseEntryRemote? = null,
+    val createdAtMs: Long = 0L,
 )
 
 /**
@@ -492,6 +493,7 @@ sealed interface BrowseEntryRemote : BrowseVisibility {
         override val manualHidden: Boolean = false,
         override val virtual: Boolean = false,
         override val caption: CatalogCaption? = null,
+        override val addedAtMs: Long = 0L,
     ) : BrowseEntryRemote
 
     /**
@@ -1212,6 +1214,7 @@ fun replaceSlimDirectFilesFromLive(
                         archives += entry.copy(
                             size = live.size,
                             lastModifiedMs = live.lastModifiedMs,
+                            addedAtMs = live.createdAtMs.takeIf { it > 0 } ?: entry.addedAtMs,
                             hidden = live.hidden || isDotHiddenName(entry.fileName),
                             pageCount = if (live.size == entry.size) {
                                 entry.pageCount
@@ -1233,6 +1236,7 @@ fun replaceSlimDirectFilesFromLive(
                         videos += entry.copy(
                             size = live.size,
                             lastModifiedMs = live.lastModifiedMs,
+                            addedAtMs = live.createdAtMs.takeIf { it > 0 } ?: entry.addedAtMs,
                             hidden = live.hidden || isDotHiddenName(path),
                         )
                     }
@@ -1249,6 +1253,7 @@ fun replaceSlimDirectFilesFromLive(
                         regularFiles += entry.copy(
                             size = live.size,
                             lastModifiedMs = live.lastModifiedMs,
+                            addedAtMs = live.createdAtMs.takeIf { it > 0 } ?: entry.addedAtMs,
                             hidden = live.hidden || isDotHiddenName(path),
                         )
                     }
@@ -1282,6 +1287,7 @@ fun replaceSlimDirectFilesFromLive(
             name = img.name,
             size = img.size,
             lastModifiedMs = img.lastModifiedMs,
+            addedAtMs = img.createdAtMs,
             hidden = img.hidden || isDotHiddenName(img.name),
         )
     }
@@ -1952,6 +1958,7 @@ fun classifyRemoteListingWithPeeks(
                     name = e.name,
                     size = e.size,
                     lastModifiedMs = e.lastModifiedMs,
+                    addedAtMs = e.createdAtMs,
                     hidden = fileHidden,
                 )
             }
@@ -1961,6 +1968,7 @@ fun classifyRemoteListingWithPeeks(
                     fileName = e.name,
                     size = e.size,
                     lastModifiedMs = e.lastModifiedMs,
+                    addedAtMs = e.createdAtMs,
                     hidden = e.hidden || isDotHiddenName(e.name),
                 )
             e.name.endsWith(".iso", true) || isBrowseVideoEntry(e.name, e.mimeType) ->
@@ -1968,6 +1976,7 @@ fun classifyRemoteListingWithPeeks(
                     name = e.name,
                     size = e.size,
                     lastModifiedMs = e.lastModifiedMs,
+                    addedAtMs = e.createdAtMs,
                     hidden = e.hidden || isDotHiddenName(e.name),
                 )
             isVideoFileName(e.name) ->
@@ -1976,6 +1985,7 @@ fun classifyRemoteListingWithPeeks(
                     name = e.name,
                     size = e.size,
                     lastModifiedMs = e.lastModifiedMs,
+                    addedAtMs = e.createdAtMs,
                     hidden = e.hidden || isDotHiddenName(e.name),
                 )
             else ->
@@ -1983,6 +1993,7 @@ fun classifyRemoteListingWithPeeks(
                     name = e.name,
                     size = e.size,
                     lastModifiedMs = e.lastModifiedMs,
+                    addedAtMs = e.createdAtMs,
                     hidden = e.hidden || isDotHiddenName(e.name),
                 )
         }

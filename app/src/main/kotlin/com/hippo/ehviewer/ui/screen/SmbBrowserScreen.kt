@@ -2913,6 +2913,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     remoteBrowseHistoryGids(it, sourceId, dirKey, smb = true)
                                 },
                                 nameOf = { it.name },
+                                createdAt = ::remoteCreationTime,
                             )
                         }
                         val recentEntries = recency.recent

@@ -230,7 +230,9 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
         if (playlist.getAttribute("playlistType") != "audio") continue
         val url = resolve(playlist.getAttribute("key")) ?: continue
         val name = unique(playlist.getAttribute("title"))
-        items[name] = CatalogItem(name, url, folder = true)
+        val id = playlist.getAttribute("ratingKey").ifBlank { url.encodedPath }
+        val segment = musicFilterSegment("playlist", id, name)
+        items[segment] = CatalogItem(name, url, folder = true, fileName = segment)
     }
     for (dir in root.children("Directory")) {
         val key = dir.getAttribute("key")

@@ -3294,7 +3294,9 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             )
                         }
                         val recentFrame = stack.lastOrNull()
+                        val creationTimes = rememberLocalCreationTimes(baseGalleries + baseDocuments + baseVideos + baseFiles, lastOpened == LastOpenedMode.Recents && recentFrame?.zipInnerRel == null)
                         val recency = remember(
+                            creationTimes,
                             lastOpened,
                             baseDirs,
                             baseGalleries,
@@ -3326,6 +3328,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 historyTimeByGid.orEmpty(),
                                 gidsOf = { localBrowseHistoryGids(it, ctx) },
                                 nameOf = { it.name },
+                                createdAt = { creationTimes[it] ?: 0L },
                             )
                         }
                         val recentEntries = recency.recent

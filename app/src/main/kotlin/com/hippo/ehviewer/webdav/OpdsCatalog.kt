@@ -61,6 +61,7 @@ internal data class CatalogItem(
     val musicFolder: Boolean = false,
     val musicAlbum: Boolean = false,
     val albumCount: Int? = null,
+    val albumGenre: String? = null,
     val trackCount: Int? = null,
     val boxSet: Boolean = false,
     val library: MediaLibrary? = null,
@@ -214,10 +215,17 @@ internal fun parseOpds(base: HttpUrl, bytes: ByteArray): Map<String, CatalogItem
     return items
 }
 
+internal fun musicFilterSegment(kind: String, key: String, title: String): String {
+    val label = title.replace('/', ' ').replace('\\', ' ').filterNot(Char::isISOControl).trim()
+    return "@$kind-${key.encodeToByteArray().toHexString()}~$label"
+}
+
 internal enum class ServerMusicView(val segment: String) {
     Albums("@albums"),
     Artists(""),
     Tracks("@tracks"),
+    Genres("@genres"),
+    Playlists("@playlists"),
     ;
 
     fun path(library: String) = listOf(library, segment).filter(String::isNotEmpty)
@@ -231,6 +239,8 @@ internal enum class ServerMusicView(val segment: String) {
     }
 }
 
+internal fun WebDavSourceEntity.musicViews(): List<ServerMusicView> = if (isPlex || isNavidrome) ServerMusicView.entries else listOf(ServerMusicView.Albums, ServerMusicView.Artists, ServerMusicView.Tracks)
+
 private fun Map<String, CatalogItem>.findLocation(segment: String): CatalogItem? {
     val ref = ServerLocation.parse(segment) ?: return get(segment)
     val byName = get(segment.substringAfterLast('/').serverLabel())
@@ -239,8 +249,10 @@ private fun Map<String, CatalogItem>.findLocation(segment: String): CatalogItem?
 }
 
 private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicView): CatalogItem {
-    val albums = view == ServerMusicView.Albums
-    val endpoint = if (source.isNavidrome) {
+    val albums = view == ServerMusicView.Albums || view == ServerMusicView.Genres
+    val endpoint = if (view == ServerMusicView.Playlists && source.isPlex) {
+        plexCatalogOrigin.resolve("playlists?playlistType=audio")!!.newBuilder()
+    } else if (source.isNavidrome) {
         source.navidromeMusicUrl(view, serverItemId).newBuilder()
     } else if (source.isPlex) {
         url.newBuilder().setQueryParameter("type", if (albums) "9" else "10")
@@ -300,6 +312,9 @@ internal class OpdsCatalog(
         if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
         val metadataId = if (source.isVideoServer) metadataId(source, dir) else null
         var album = false
+        val parts = dir.split('/')
+        val genreView = parts.getOrNull(1) == ServerMusicView.Genres.segment && parts.size in 2..3
+        var selectedGenre: String? = null
         val url = latestUrl ?: allEpisodesUrl ?: if (dir.isEmpty() && source.isNavidrome) {
             source.finRoot.resolve("rest/getMusicFolders.view")!!
         } else if (dir.isEmpty()) {
@@ -321,6 +336,7 @@ internal class OpdsCatalog(
             val parent = item(source, password, dir)
             require(parent.folder && parent.count == 0)
             album = parent.musicAlbum
+            selectedGenre = parent.albumGenre
             parent.url
         }
         val scopedAlbums = if (source.isNavidrome && url.pathSegments.last() == "getArtist.view") {
@@ -331,9 +347,21 @@ internal class OpdsCatalog(
         } else {
             null
         }
+        val genreAlbums = if (genreView) {
+            feed(source, password, ServerMusicView.Albums.path(parts.first()).joinToString("/"), refresh)
+        } else {
+            null
+        }
         return locks[key.hashCode() and 15].withLock {
             if (!refresh) synchronized(cache) { cache[key] }?.let { return it }
-            val fetched = fetch(source, password, url)
+            val fetched = when {
+                genreAlbums == null -> fetch(source, password, url)
+                selectedGenre != null -> genreAlbums.filterValues { selectedGenre in it.plexMetadata?.genres.orEmpty() }
+                else -> genreAlbums.values.flatMap { it.plexMetadata?.genres.orEmpty() }.distinct().associate { genre ->
+                    val segment = musicFilterSegment("genre", genre, genre)
+                    segment to CatalogItem(genre, url, folder = true, fileName = segment, albumGenre = genre)
+                }
+            }
             val result = if (scopedAlbums == null) fetched else fetched.filterValues { it.location?.id in scopedAlbums }
             if (source.isMediaServer && metadataId == null && latestUrl == null && dir != PLEX_CONTINUE_WATCHING) {
                 onListing(source, dir, result.values)
@@ -402,7 +430,7 @@ internal class OpdsCatalog(
                 ?: throw IOException("Missing Plex video")
         }
         if (source.isMediaServer && dir.isNotEmpty() && '/' !in dir) {
-            val view = ServerMusicView.entries.firstOrNull { it.segment == path.substringAfterLast('/') }
+            val view = source.musicViews().firstOrNull { it.segment == path.substringAfterLast('/') }
             if (view != null) {
                 val library = item(source, password, dir)
                 if (library.library == MediaLibrary.Music) return library.musicView(source, view)
@@ -428,7 +456,7 @@ internal class OpdsCatalog(
                 if (ref.service == "nl") {
                     return feed(source, password, "").findLocation(name) ?: throw IOException("Missing Navidrome library")
                 }
-                if (dir == NAVIDROME_ALBUMS_BY_ID || dir.endsWith("/${ServerMusicView.Albums.segment}")) {
+                if (dir == NAVIDROME_ALBUMS_BY_ID || dir.endsWith("/${ServerMusicView.Albums.segment}") || dir.split("/").getOrNull(1) == ServerMusicView.Genres.segment) {
                     return CatalogItem(name.serverLabel(), source.navidromeAlbumUrl(ref.id), folder = true, musicAlbum = true, location = ref)
                 }
                 if (dir.endsWith("/${ServerMusicView.Tracks.segment}") || ref.album.isNotEmpty()) {
@@ -670,17 +698,6 @@ internal class OpdsCatalog(
 
     // Series and album rows only describe the group. Fetch the played children in
     // playback order without walking every season or album.
-    internal suspend fun musicPlaylists(source: WebDavSourceEntity, password: String): List<CatalogItem> {
-        val url = if (source.isNavidrome) {
-            source.finRoot.resolve("rest/getPlaylists.view")!!
-        } else {
-            plexCatalogOrigin.resolve("playlists?playlistType=audio")!!
-        }
-        return fetch(source, password, url).values.toList()
-    }
-
-    internal suspend fun musicPlaylistTracks(source: WebDavSourceEntity, password: String, playlist: CatalogItem): List<CatalogItem> = fetch(source, password, playlist.url).values.toList()
-
     internal suspend fun recentLibraryProgress(source: WebDavSourceEntity, password: String, dir: String) {
         val library = item(source, password, dir)
         val type = when (library.library) {
