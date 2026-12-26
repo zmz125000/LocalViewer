@@ -49,4 +49,9 @@ data class WebDavSourceEntity(
 
     @ColumnInfo(name = "ALIST_DISABLED", defaultValue = "0")
     val alistDisabled: Boolean = false,
+    @ColumnInfo(name = "ALTERNATE_SERVER_URL", defaultValue = "")
+    val alternateServerUrl: String = "",
+
+    @ColumnInfo(name = "MEDIA_SERVER_ID", defaultValue = "")
+    val mediaServerId: String = "",
 )

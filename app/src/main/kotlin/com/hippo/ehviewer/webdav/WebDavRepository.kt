@@ -27,6 +27,8 @@ object WebDavRepository {
         pathPrefix: String,
         username: String,
         password: String,
+        alternateServerUrl: String = "",
+        mediaServerId: String = "",
     ): Long = withIOContext {
         val normalized = validatedSourceUrl(baseUrl)
         val id = dao.insert(
@@ -37,6 +39,8 @@ object WebDavRepository {
                 baseUrl = normalized,
                 pathPrefix = pathPrefix.trim().trim('/'),
                 username = username,
+                alternateServerUrl = alternateServerUrl,
+                mediaServerId = mediaServerId,
                 addedAt = Clock.System.now().toEpochMilliseconds(),
             ),
         )
@@ -52,7 +56,7 @@ object WebDavRepository {
         )
         val previous = load(source.id) ?: return@withIOContext false
         if (changedCatalogBinding(previous, normalized)) {
-            add(normalized.displayName, normalized.baseUrl, normalized.pathPrefix, normalized.username, requireNotNull(password))
+            add(normalized.displayName, normalized.baseUrl, normalized.pathPrefix, normalized.username, requireNotNull(password), normalized.alternateServerUrl, normalized.mediaServerId)
             return@withIOContext true
         }
         WebDavClient.invalidateConnection(previous)

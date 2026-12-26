@@ -45,12 +45,15 @@ import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.finBase
 import com.hippo.ehviewer.webdav.finLogin
+import com.hippo.ehviewer.webdav.finServerId
 import com.hippo.ehviewer.webdav.linkedPlexId
 import com.hippo.ehviewer.webdav.linkedPlexUrl
 import com.hippo.ehviewer.webdav.mediaServer
 import com.hippo.ehviewer.webdav.pingNavidrome
 import com.hippo.ehviewer.webdav.plexLink
 import com.hippo.ehviewer.webdav.validatedSourceUrl
+import com.hippo.ehviewer.webdav.verifyFinUser
+import com.hippo.ehviewer.webdav.verifyNavidromeAlternate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -62,6 +65,8 @@ data class WebDavEditorState(
     val pathPrefix: String = "",
     val username: String = "",
     val password: String = "",
+    val alternateServerUrl: String = "",
+    val mediaServerId: String = "",
 )
 
 fun WebDavEditorState.resolvedDisplayName(): String {
@@ -79,6 +84,8 @@ fun WebDavSourceEntity.toEditorState(includePassword: Boolean = true) = WebDavEd
     pathPrefix = pathPrefix,
     username = username,
     password = if (includePassword) WebDavPasswordStore.get(id) else "",
+    alternateServerUrl = alternateServerUrl,
+    mediaServerId = mediaServerId,
 )
 
 fun WebDavSourceEntity.toDuplicateEditorState() = toEditorState(includePassword = true).copy(
@@ -472,16 +479,22 @@ private fun FinEditDialog(
     var name by remember { mutableStateOf(state.displayName) }
     val savedUrl = state.baseUrl.substringBefore('#')
     var url by remember { mutableStateOf(savedUrl) }
+    var alternateUrl by remember { mutableStateOf(state.alternateServerUrl) }
     var user by remember { mutableStateOf(state.username) }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
     val implicitHttpPort = 8096.takeIf { server != MediaServer.Navidrome && (state.id == 0L || url.trim() != savedUrl) }
     val base = runCatching { finBase(url, defaultHttpPort = implicitHttpPort) }.getOrNull()
+    val alternate = alternateUrl.takeIf { it.isNotBlank() }?.let { input ->
+        val port = 8096.takeIf { server != MediaServer.Navidrome && input != state.alternateServerUrl }
+        runCatching { finBase(input, defaultHttpPort = port) }.getOrNull()?.takeUnless { it == base }
+    }
+    val alternateValid = alternateUrl.isBlank() || alternate != null
     val error = stringResource(R.string.network_test_fail, server.name)
     fun submit(messages: SnackbarHostState?) {
         val root = base ?: return
-        if (busy) return
+        if (busy || !alternateValid) return
         busy = true
         failure = false
         scope.launch {
@@ -491,7 +504,8 @@ private fun FinEditDialog(
                     return@launch
                 }
                 val address = root.toString() + server.marker
-                val (id, token) = if (address == state.baseUrl && user == state.username && password.isEmpty() && state.password.isNotBlank()) {
+                val reuseCredentials = address == state.baseUrl && user.trim() == state.username && password.isEmpty() && state.password.isNotBlank()
+                val (id, token) = if (reuseCredentials) {
                     state.pathPrefix to state.password
                 } else if (server == MediaServer.Navidrome) {
                     pingNavidrome(root, user.trim(), password)
@@ -499,7 +513,32 @@ private fun FinEditDialog(
                 } else {
                     finLogin(root, user.trim(), password)
                 }
-                val value = state.copy(displayName = name, baseUrl = address, pathPrefix = id, username = user.trim(), password = token)
+                val alternateAddress = alternate?.toString().orEmpty()
+                val verify = alternate != null && (messages != null || !reuseCredentials || alternateAddress != state.alternateServerUrl)
+                val serverId = when {
+                    alternate == null -> ""
+                    server == MediaServer.Navidrome -> {
+                        if (verify) verifyNavidromeAlternate(root, alternate, user.trim(), token)
+                        ""
+                    }
+                    else -> {
+                        val expected = state.mediaServerId.takeIf { it.isNotBlank() && address == state.baseUrl } ?: finServerId(root)
+                        if (verify) {
+                            require(finServerId(alternate) == expected)
+                            verifyFinUser(alternate, id, token)
+                        }
+                        expected
+                    }
+                }
+                val value = state.copy(
+                    displayName = name,
+                    baseUrl = address,
+                    pathPrefix = id,
+                    username = user.trim(),
+                    password = token,
+                    alternateServerUrl = alternateAddress,
+                    mediaServerId = serverId,
+                )
                 if (messages == null) onSave(value, token) else onTest(value, token, messages)
             } catch (e: CancellationException) {
                 throw e
@@ -513,7 +552,7 @@ private fun FinEditDialog(
     val userChanged = if (server == MediaServer.Navidrome) user.trim() != state.username else !user.trim().equals(state.username, ignoreCase = true)
     val saveAsNew = state.id != 0L &&
         (base?.let { it.toString() + server.marker } != state.baseUrl || userChanged)
-    RemoteSourceForm(server.name, !busy && base != null && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
+    RemoteSourceForm(server.name, !busy && base != null && alternateValid && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 name,
@@ -534,6 +573,14 @@ private fun FinEditDialog(
                 },
                 enabled = !busy,
                 isError = url.isNotBlank() && base == null,
+            )
+            SourceUrlField(
+                alternateUrl,
+                { alternateUrl = it },
+                stringResource(R.string.alternate_server_url),
+                "https://server.example/",
+                enabled = !busy,
+                isError = !alternateValid,
             )
             OutlinedTextField(
                 user,

@@ -41,11 +41,11 @@ internal fun navidromeLabel(name: String) = name.replace('/', ' ').replace('\\',
 private fun JsonObject.field(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull.orEmpty()
 private fun JsonObject.rows(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
-private suspend fun request(root: HttpUrl, url: HttpUrl, user: String, password: String): JsonObject {
+private suspend fun request(root: HttpUrl, url: HttpUrl, user: String, password: String, quick: Boolean = false): JsonObject {
     requireNavidromeEndpoint(root, url)
     val builder = url.newBuilder()
     navidromeAuth(user, password).forEach { (key, value) -> builder.addQueryParameter(key, value) }
-    val body = serverRequest(Request.Builder().url(builder.build()).build())
+    val body = serverRequest(Request.Builder().url(builder.build()).build(), quick = quick)
     val response = Json.parseToJsonElement(body).jsonObject["subsonic-response"]?.jsonObject
     if (response == null || response.field("status") != "ok") throw IOException("Navidrome request failed")
     return response
@@ -53,6 +53,31 @@ private suspend fun request(root: HttpUrl, url: HttpUrl, user: String, password:
 
 internal suspend fun pingNavidrome(root: HttpUrl, user: String, password: String) {
     request(root, root.resolve("rest/ping.view")!!, user, password)
+}
+
+internal suspend fun verifyNavidromeAlternate(primary: HttpUrl, alternate: HttpUrl, user: String, password: String) {
+    suspend fun firstAlbum(root: HttpUrl): String? {
+        val url = root.resolve("rest/getAlbumList2.view?type=alphabeticalByName&size=1")!!
+        val response = request(root, url, user, password, quick = true)
+        val albums = response["albumList2"] as? JsonObject ?: throw IOException("Missing Navidrome album list")
+        return albums.rows("album").firstOrNull()?.field("id")?.takeIf { it.isNotBlank() }
+    }
+    val album = firstAlbum(primary)
+    if (album == null) {
+        require(firstAlbum(alternate) == null) { "Alternate Navidrome library does not match" }
+    } else {
+        val url = alternate.resolve("rest/getAlbum.view")!!.newBuilder().addQueryParameter("id", album).build()
+        val result = request(alternate, url, user, password, quick = true)
+        require((result["album"] as? JsonObject)?.field("id") == album) { "Alternate Navidrome library does not match" }
+    }
+}
+
+private suspend fun navidromeRequest(source: WebDavSourceEntity, url: HttpUrl, password: String, retry: Boolean = true) = AlternateMediaRoute.execute(source, retry) { root ->
+    request(root, url.atMediaRoot(source.finRoot, root), source.username, password, quick = source.hasAlternateMediaRoute)
+}
+
+internal suspend fun pingNavidrome(source: WebDavSourceEntity, password: String) {
+    navidromeRequest(source, source.finRoot.resolve("rest/ping.view")!!, password)
 }
 
 internal enum class NavidromeAlbumFeed(val type: String) {
@@ -84,7 +109,7 @@ private fun HttpUrl.navidromePage() = when (pathSegments.last()) {
 }
 
 internal suspend fun fetchNavidrome(source: WebDavSourceEntity, password: String, url: HttpUrl): Map<String, CatalogItem> {
-    suspend fun fetch(target: HttpUrl) = request(source.finRoot, target, source.username, password)
+    suspend fun fetch(target: HttpUrl) = navidromeRequest(source, target, password)
     val page = url.navidromePage()
     if (page == null || (url.pathSegments.last() == "getAlbumList2.view" && url.queryParameter("size") != null)) {
         return parseNavidrome(url, fetch(url))
@@ -230,7 +255,7 @@ internal suspend fun reportNavidromePlayback(source: WebDavSourceEntity, passwor
         .addQueryParameter("positionMs", position.toString())
         .addQueryParameter("state", state)
         .build()
-    request(source.finRoot, url, source.username, password)
+    navidromeRequest(source, url, password, retry = false)
 }
 
 internal data class NavidromeHistoryAlbum(val id: String, val title: String, val playedAt: Long, val track: CatalogItem)
@@ -256,7 +281,7 @@ internal suspend fun navidromeBookmarks(source: WebDavSourceEntity, password: St
     if (!musicSyncEnabled) return emptyList()
     val root = source.finRoot
     return try {
-        parseNavidromeBookmarks(root, request(root, root.resolve("rest/getBookmarks.view")!!, source.username, password))
+        parseNavidromeBookmarks(root, navidromeRequest(source, root.resolve("rest/getBookmarks.view")!!, password))
     } catch (_: IOException) {
         // Some Subsonic servers expose recent albums without bookmarks.
         emptyList()
@@ -265,7 +290,7 @@ internal suspend fun navidromeBookmarks(source: WebDavSourceEntity, password: St
 
 internal suspend fun navidromeRecentAlbums(source: WebDavSourceEntity, password: String): List<NavidromeHistoryAlbum> {
     val root = source.finRoot
-    suspend fun fetch(url: HttpUrl) = request(root, url, source.username, password)
+    suspend fun fetch(url: HttpUrl) = navidromeRequest(source, url, password)
     val url = root.resolve("rest/getAlbumList2.view?type=recent&size=$SERVER_HISTORY_LIMIT")!!
     val recent = (fetch(url)["albumList2"] as? JsonObject)?.rows("album").orEmpty()
     return buildList {

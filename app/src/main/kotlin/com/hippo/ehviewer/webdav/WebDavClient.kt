@@ -99,6 +99,7 @@ object WebDavClient {
     private val connections = WebDavConnectionState()
     val connectedSources = connections.sources
     private val connectionSource = AttributeKey<String>("WebDavConnectionSource")
+    private val alternateMediaSource = AttributeKey<WebDavSourceEntity>("AlternateMediaSource")
     private val plexRequest = AttributeKey<Pair<String, String>>("LinkedPlex")
     private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, plex = true) }
     private val opdsHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false) }
@@ -110,7 +111,33 @@ object WebDavClient {
             val playback = request.headers[PLAYBACK_DEADLINE_HEADER] != null
             try {
                 val plex = request.attributes.getOrNull(plexRequest)
-                val call = if (plex == null) {
+                val direct = request.attributes.getOrNull(alternateMediaSource)
+                val call = if (direct != null) {
+                    val url = request.url.buildString().toHttpUrl()
+                    try {
+                        AlternateMediaRoute.execute(direct, retryable = { alternateMediaFailure(it) || isRetryableTransport(it) }) { root ->
+                            request.url.takeFrom(url.atMediaRoot(direct.finRoot, root).toString())
+                            if (!playback) {
+                                request.timeout {
+                                    connectTimeoutMillis = PLAYBACK_CONNECT_MS
+                                    socketTimeoutMillis = 8_000
+                                    requestTimeoutMillis = 12_000
+                                }
+                            }
+                            proceed(request).also {
+                                val status = it.response.status.value
+                                if (status in setOf(502, 503, 504)) {
+                                    it.response.bodyAsChannel().cancel(null)
+                                    throw MediaServerHttpError(status)
+                                }
+                            }
+                        }
+                    } catch (error: Exception) {
+                        coroutineContext.ensureActive()
+                        if (playback && isRetryableTransport(error)) throw MediaPlaybackSendFailed(error)
+                        throw error
+                    }
+                } else if (plex == null) {
                     proceed(request)
                 } else {
                     val path = request.url.buildString().toHttpUrl()
@@ -148,7 +175,7 @@ object WebDavClient {
                             send()
                         } catch (error: Exception) {
                             coroutineContext.ensureActive()
-                            if (playback && isRetryableTransport(error)) throw PlexPlaybackSendFailed(error)
+                            if (playback && isRetryableTransport(error)) throw MediaPlaybackSendFailed(error)
                             throw error
                         }
                     } else {
@@ -167,6 +194,7 @@ object WebDavClient {
     }
 
     fun invalidateConnection(source: WebDavSourceEntity) {
+        AlternateMediaRoute.invalidate(source)
         remoteCatalog.invalidate(source)
         connections.invalidate(WebDavGateway.sourceConfigKey(source))
     }
@@ -177,10 +205,10 @@ object WebDavClient {
             if (source.isMediaServer) {
                 val key = WebDavGateway.sourceConfigKey(source)
                 when {
-                    source.isNavidrome -> connections.track(key) { pingNavidrome(source.finRoot, source.username, password) }
+                    source.isNavidrome -> connections.track(key) { pingNavidrome(source, password) }
                     source.isFin -> connections.track(key) {
                         val url = source.finRoot.resolve("Users/${source.finUser}")!!
-                        serverRequest(finRequest(source.finRoot, url, password), readBody = false)
+                        finServerRequest(source, url, password, readBody = false)
                     }
                     else -> probePlexConnection(source, password, key)
                 }
@@ -794,6 +822,7 @@ object WebDavClient {
         old?.close()
         if (prev != 0L && now - prev < PATH_CHANGE_DEBOUNCE_MS) return
         logcat { "WebDavClient: network path changed ($reason) — reset browse + sticky clients" }
+        AlternateMediaRoute.invalidate()
         connections.invalidate()
         resetClient()
         BrowseSession.invalidateAllWebDavListings()
@@ -826,15 +855,15 @@ object WebDavClient {
         }
     }
 
-    private class PlexPlaybackSendFailed(cause: Exception) : IOException(cause)
+    private class MediaPlaybackSendFailed(cause: Exception) : IOException(cause)
 
     private fun isRetryableTransport(t: Throwable): Boolean {
         var cur: Throwable? = t
         while (cur != null) {
             when (cur) {
                 is RemoteRangeNotSupportedException -> return false
-                // Plex has already retried before returning the final send error.
-                is PlexPlaybackSendFailed -> return false
+                // The media route handler has already retried the send.
+                is MediaPlaybackSendFailed -> return false
                 is SocketException,
                 is SocketTimeoutException,
                 is ConnectException,
@@ -989,6 +1018,7 @@ object WebDavClient {
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.readCredentials(source: WebDavSourceEntity, password: String) {
+        if (source.hasAlternateMediaRoute) attributes.put(alternateMediaSource, source)
         if (source.isNavidrome) {
             val target = url.buildString().toHttpUrl()
             requireNavidromeEndpoint(source.finRoot, target)

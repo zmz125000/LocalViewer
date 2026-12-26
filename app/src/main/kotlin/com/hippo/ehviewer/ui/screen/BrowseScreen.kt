@@ -314,6 +314,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                     baseUrl = saved.baseUrl,
                     pathPrefix = saved.pathPrefix,
                     username = saved.username,
+                    alternateServerUrl = saved.alternateServerUrl,
+                    mediaServerId = saved.mediaServerId,
                     password = password,
                 )
             } else {
@@ -325,6 +327,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                         baseUrl = saved.baseUrl.trim(),
                         pathPrefix = saved.pathPrefix,
                         username = saved.username,
+                        alternateServerUrl = saved.alternateServerUrl,
+                        mediaServerId = saved.mediaServerId,
                         addedAt = existing?.addedAt
                             ?: Clock.System.now().toEpochMilliseconds(),
                         lastOkAt = existing?.lastOkAt,
@@ -350,6 +354,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 baseUrl = testState.baseUrl.trim(),
                 pathPrefix = testState.pathPrefix,
                 username = testState.username,
+                alternateServerUrl = testState.alternateServerUrl,
+                mediaServerId = testState.mediaServerId,
                 addedAt = 0L,
             )
             val result = WebDavClient.testConnection(entity, password)
