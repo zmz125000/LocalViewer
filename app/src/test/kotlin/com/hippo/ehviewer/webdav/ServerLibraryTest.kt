@@ -24,7 +24,7 @@ class ServerLibraryTest {
     fun rootKindsAndMusicViewsAreSharedAcrossServices() = runBlocking {
         for (service in listOf(MediaServer.Plex, MediaServer.Jellyfin, MediaServer.Emby)) {
             val src = source(service)
-            val catalog = OpdsCatalog { _, _, url ->
+            val catalog = RemoteCatalog { _, _, url ->
                 if (src.isPlex) {
                     assertEquals("/library/sections", url.encodedPath)
                     val xml = """<MediaContainer>
@@ -84,7 +84,7 @@ class ServerLibraryTest {
         for (service in listOf(MediaServer.Plex, MediaServer.Jellyfin, MediaServer.Emby)) {
             val src = source(service)
             var recentOnly = false
-            val catalog = OpdsCatalog { _, _, url ->
+            val catalog = RemoteCatalog { _, _, url ->
                 if (src.isPlex) {
                     val xml = when (url.encodedPath) {
                         "/library/sections" -> """<Directory key="1" title="Shows" type="show"/>"""
@@ -164,7 +164,7 @@ class ServerLibraryTest {
     fun alternateViewsResolveFilesAfterCacheClearAndPreserveOldAlbumPaths() = runBlocking {
         for (service in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
             val src = source(service)
-            val catalog = OpdsCatalog { server, _, url ->
+            val catalog = RemoteCatalog { server, _, url ->
                 val json = when {
                     url.encodedPath.endsWith("/Views") -> """{"Id":"1","Name":"Audio","Type":"UserView","CollectionType":"music"}"""
                     url.encodedPath.endsWith("/AlbumArtists") -> """{"Id":"2","Name":"Band","Type":"MusicArtist"}"""
