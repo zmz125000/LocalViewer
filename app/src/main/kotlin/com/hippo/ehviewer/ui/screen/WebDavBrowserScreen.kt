@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
@@ -253,6 +254,7 @@ import com.hippo.ehviewer.webdav.NAVIDROME_ALBUMS_BY_ID
 import com.hippo.ehviewer.webdav.NavidromeAlbumFeed
 import com.hippo.ehviewer.webdav.OPDS_COVER
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
+import com.hippo.ehviewer.webdav.POSTER
 import com.hippo.ehviewer.webdav.SERVER_HISTORY_LIMIT
 import com.hippo.ehviewer.webdav.SeriesCollection
 import com.hippo.ehviewer.webdav.ServerMusicView
@@ -264,6 +266,7 @@ import com.hippo.ehviewer.webdav.allowMediaSync
 import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
+import com.hippo.ehviewer.webdav.isPlex
 import com.hippo.ehviewer.webdav.isVideoServer
 import com.hippo.ehviewer.webdav.refreshNavidromeHistory
 import com.hippo.ehviewer.webdav.refreshServerHistory
@@ -1214,6 +1217,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     // Resume after Manage-sources edit or app background: soft refresh current path only.
     // Must not call a free-floating reload that races path changes (see LaunchedEffect above).
     val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
     val syncWatching = allowMediaSync(
         Settings.syncMediaHistory.collectAsState().value,
         Settings.saveHistory.collectAsState().value,
@@ -3283,6 +3287,18 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val dirKey = listedDir ?: relativeDir
                         val scrollDir = recentAlbumDir ?: dirKey
                         val allowRemoteThumbs = listingSessionCurrent
+                        val allowPlexPosters = source?.isPlex == true && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+                            LocalNetworkPermission.isGranted(context)
+
+                        // Plex posters resolve by server ID even when the listing came from disk.
+                        fun canFetchCover(cover: BrowseCover?): Boolean = if (source?.isPlex == true && cover is BrowseCover.WebDav &&
+                            cover.remoteRelativeFile.endsWith("/$POSTER")
+                        ) {
+                            allowPlexPosters
+                        } else {
+                            allowRemoteThumbs
+                        }
+
                         val favoritesOnTop by Settings.browseFavoritesOnTop.collectAsState()
                         val virtualGalleryOnTop by Settings.browseVirtualGalleryOnTop.collectAsState()
                         val sectionSort = when {
@@ -3677,10 +3693,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
                         val renderEntry: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
                             val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
+                            val cover = when (entry) {
+                                is BrowseEntryRemote.Directory -> dirCoverFor(entry)
+                                is BrowseEntryRemote.VideoFile -> entry.caption?.takeIf { it.poster }?.let {
+                                    BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName)))
+                                }
+                                else -> null
+                            }
                             val albumTracks = if (entry is BrowseEntryRemote.Directory && entry.caption?.musicAlbum == true &&
                                 (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting && allowRemoteThumbs
                             ) {
-                                rememberServerAlbum(source, dirRelative(entry.relativeName), dirCoverFor(entry), albumRevision)
+                                rememberServerAlbum(source, dirRelative(entry.relativeName), cover, albumRevision)
                             } else {
                                 emptyList()
                             }
@@ -3699,7 +3722,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else if (entry.plexKind == PlexKind.Season) {
                                     val play = { playPlexSeason(entry.relativeName) }
                                     val browse = { enterDir(entry.relativeName, fromSearch = fromSearch) }
-                                    val cover = dirCoverFor(entry)
                                     val actions = dirOverflow(entry.relativeName, entry.coverFileName).copy(
                                         kind = BrowseOverflowKind.Video,
                                         onPlay = play,
@@ -3714,7 +3736,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             onCaptionClick = browse,
                                             overflow = actions,
                                             folderCover = cover,
-                                            allowRemoteFetch = allowRemoteThumbs,
+                                            allowRemoteFetch = canFetchCover(cover),
                                             thumbRetryKey = refreshToken,
                                         ) { MusicCoverBadge(disc = false) }
                                     } else {
@@ -3726,7 +3748,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             onCaptionClick = browse,
                                             overflow = actions,
                                             folderCover = cover,
-                                            allowRemoteFetch = allowRemoteThumbs,
+                                            allowRemoteFetch = canFetchCover(cover),
                                             thumbRetryKey = refreshToken,
                                             plexMetadata = entry.plexMetadata,
                                             typeLabel = stringResource(R.string.plex_seasons),
@@ -3738,7 +3760,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         comics.getValue(entry.relativeName),
                                         grid,
                                         itemMod,
-                                        dirCoverFor(entry),
+                                        cover,
                                         entry.lastModifiedMs,
                                         dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption?.relations),
                                     ) { enterDir(entry.relativeName, fromSearch = fromSearch) }
@@ -3752,10 +3774,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
-                                        cover = dirCoverFor(entry),
+                                        cover = cover,
                                         showFolderThumb = browseFolderThumbs,
                                         thumbRetryKey = refreshToken,
-                                        allowRemoteFetch = allowRemoteThumbs,
+                                        allowRemoteFetch = canFetchCover(cover),
                                         overflow = dirOverflow(
                                             entry.relativeName,
                                             entry.coverFileName,
@@ -3772,10 +3794,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         name = entry.name,
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
-                                        cover = dirCoverFor(entry),
+                                        cover = cover,
                                         showFolderThumb = browseFolderThumbs,
                                         thumbRetryKey = refreshToken,
-                                        allowRemoteFetch = allowRemoteThumbs,
+                                        allowRemoteFetch = canFetchCover(cover),
                                         plexMetadata = entry.plexMetadata,
                                         lastModifiedMs = entry.lastModifiedMs,
                                         sizeBytes = entry.size,
@@ -3867,7 +3889,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName))) else null,
+                                        folderCover = cover,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,
                                             remoteRelativeFile = joinRemoteArchivePath(
@@ -3877,7 +3899,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             ),
                                             knownSizeBytes = entry.size,
                                         ),
-                                        allowRemoteFetch = allowRemoteThumbs,
+                                        allowRemoteFetch = canFetchCover(cover),
+                                        thumbRetryKey = refreshToken,
                                         onClick = { openVideoPrimary(entry.fileName) },
                                         onLongClick = if (source?.isVideoServer == true) {
                                             null
@@ -3896,7 +3919,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseVideoRow(
                                         modifier = itemMod,
                                         name = entry.name,
-                                        folderCover = if (entry.caption?.poster == true) BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(dirRelative(entry.fileName))) else null,
+                                        folderCover = cover,
                                         thumbnailSource = VideoThumbnailSource.WebDav(
                                             sourceId = sourceId,
                                             remoteRelativeFile = joinRemoteArchivePath(
@@ -3906,7 +3929,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             ),
                                             knownSizeBytes = entry.size,
                                         ),
-                                        allowRemoteFetch = allowRemoteThumbs,
+                                        allowRemoteFetch = canFetchCover(cover),
+                                        thumbRetryKey = refreshToken,
                                         onClick = { openVideoPrimary(entry.fileName) },
                                         onLongClick = if (source?.isVideoServer == true) {
                                             null
@@ -4182,7 +4206,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             Modifier.fillMaxSize(),
                                             decodeSizePx = GalleryGridDefaults.gridDecodePx(),
                                             retryKey = refreshToken,
-                                            allowRemoteFetch = allowRemoteThumbs,
+                                            allowRemoteFetch = canFetchCover(cover),
                                             photoGridThumb = photoGridThumb,
                                             placeholderIcon = placeholderIcon,
                                             loaded = loaded,
@@ -4203,7 +4227,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                             cover,
                                             it,
                                             retryKey = refreshToken,
-                                            allowRemoteFetch = allowRemoteThumbs,
+                                            allowRemoteFetch = canFetchCover(cover),
                                             photoGridThumb = photoGridThumb,
                                             placeholderIcon = placeholderIcon,
                                         )
