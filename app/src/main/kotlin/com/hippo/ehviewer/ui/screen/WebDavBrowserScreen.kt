@@ -1434,17 +1434,18 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         if (src.isCatalog && !src.isMediaServer) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!ensureLocalNetworkPermission()) return@repeatOnLifecycle
-            // Cache hits need a real HTTP check too. Retry sequentially only while unreachable.
-            // Recheck on each resume because HTTP has no persistent session to inspect.
+            // Cached listings and healthy-looking connections still need a live check.
+            val interval = if (src.isMediaServer) SERVER_REFRESH_INTERVAL_MS else 15_000L
             var first = true
             while (isActive) {
-                if (first || sourceConnectionKey !in WebDavClient.connectedSources.value) {
+                val started = SystemClock.elapsedRealtime()
+                if (first || src.isMediaServer || sourceConnectionKey !in WebDavClient.connectedSources.value) {
                     first = false
                     val password = withIOContext { WebDavPasswordStore.get(src.id) }
                     WebDavClient.refreshConnectionSignal(src, password)
                 }
-                delay(15_000L)
-                if (src.isMediaServer && SystemClock.elapsedRealtime() - navigationAt.longValue >= 120_000L) break
+                delay((started + interval - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                if (src.isMediaServer && SystemClock.elapsedRealtime() - navigationAt.longValue >= SERVER_REFRESH_WINDOW_MS) break
             }
         }
     }

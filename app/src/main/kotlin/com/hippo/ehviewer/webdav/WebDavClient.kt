@@ -174,7 +174,9 @@ object WebDavClient {
                         val url = source.finRoot.resolve("Users/${source.finUser}")!!
                         serverRequest(finRequest(source.finRoot, url, password), readBody = false)
                     }
-                    else -> catalogPage(source, password, plexCatalogOrigin.resolve("library/sections")!!, 0)
+                    else -> connections.track(key) {
+                        catalogPage(source, password, plexCatalogOrigin.resolve("library/sections")!!, 0, signalConnection = false)
+                    }
                 }
                 return@withIOContext
             }
@@ -195,7 +197,7 @@ object WebDavClient {
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            // The HTTP hook publishes failure; a probe never changes the listing or shows an error.
+            // Connection tracking publishes failure without changing the listing or showing an error.
         }
     }
 
@@ -999,8 +1001,14 @@ object WebDavClient {
         return items
     }
 
-    private suspend fun catalogPage(source: WebDavSourceEntity, password: String, url: okhttp3.HttpUrl, start: Int): Pair<okhttp3.HttpUrl, ByteArray> = readClient(source).prepareGet(url.toString()) {
-        attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
+    private suspend fun catalogPage(
+        source: WebDavSourceEntity,
+        password: String,
+        url: okhttp3.HttpUrl,
+        start: Int,
+        signalConnection: Boolean = true,
+    ): Pair<okhttp3.HttpUrl, ByteArray> = readClient(source).prepareGet(url.toString()) {
+        if (signalConnection) attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
         readCredentials(source, password)
         if (source.isPlex) {
             header("X-Plex-Container-Start", start.toString())
