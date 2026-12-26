@@ -160,7 +160,7 @@ object WebDavClient {
                         read?.failed = { AlternateMediaRoute.failed(source, root, version) }
                     }) { root ->
                         val target = url.atMediaRoot(source.finRoot, root)
-                        request.url.takeFrom(target.toString())
+                        request.url.replaceMediaUrl(target)
                         if (source.isNavidrome) {
                             requireNavidromeEndpoint(root, target)
                             navidromeAuth(source.username, password).forEach { (key, value) -> request.url.parameters.append(key, value) }
@@ -190,7 +190,7 @@ object WebDavClient {
                             .build()
                         val session = request.attributes.getOrNull(plexDirectPlayback)?.sessionFor(route, path, remainingMs())
                         if (playbackRoute.get() != network) throw SocketException("Network changed during Plex discovery")
-                        request.url.takeFrom(target.toString())
+                        request.url.replaceMediaUrl(target)
                         request.headers.remove("X-Plex-Session-Identifier")
                         request.headers.remove("X-Plex-Client-Profile-Extra")
                         if (session != null) {
