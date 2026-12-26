@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.webdav
 
+import android.net.TrafficStats
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import java.io.IOException
 import java.net.DatagramPacket
@@ -12,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Dns
 import okhttp3.HttpUrl
+
+private const val PLEX_GDM_TRAFFIC_TAG = 0x47444D // "GDM"
 
 internal data class PlexHint(val id: String, val ip: String, val port: Int)
 
@@ -43,6 +46,8 @@ internal suspend fun discoverPlex(): List<PlexHint> = withContext(Dispatchers.IO
 
 private fun queryGdm(): List<PlexHint> {
     val hints = mutableListOf<PlexHint>()
+    val previousTag = TrafficStats.getThreadStatsTag()
+    TrafficStats.setThreadStatsTag(PLEX_GDM_TRAFFIC_TAG)
     try {
         MulticastSocket(null).use { socket ->
             socket.timeToLive = 1
@@ -72,6 +77,8 @@ private fun queryGdm(): List<PlexHint> {
         // Multicast is optional.
     } catch (_: SecurityException) {
         // LAN access may have been revoked.
+    } finally {
+        if (previousTag == -1) TrafficStats.clearThreadStatsTag() else TrafficStats.setThreadStatsTag(previousTag)
     }
     return hints.distinctBy { it.id }
 }
