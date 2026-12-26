@@ -188,6 +188,7 @@ internal class AttachmentSkippingMatroskaExtractor(
 
     private class MatroskaWithAttachmentSeek(subtitles: SubtitleParser.Factory, private val videoOnly: Boolean) : MatroskaExtractor(subtitles) {
         private var attachmentEnd = -1L
+        private var zlibCompression = false
 
         var segment = -1L
         var cluster = -1L
@@ -196,6 +197,7 @@ internal class AttachmentSkippingMatroskaExtractor(
 
         override fun startMasterElement(id: Int, contentPosition: Long, contentSize: Long) {
             when (id) {
+                TRACK_ENTRY_ID -> zlibCompression = false
                 0x18538067 -> segment = contentPosition
                 // Media3 can resume at the cluster payload, before its Timestamp.
                 0x1F43B675 -> cluster = contentPosition
@@ -205,12 +207,21 @@ internal class AttachmentSkippingMatroskaExtractor(
 
         override fun integerElement(id: Int, value: Long) {
             if (id == 0x2AD7B1) scaleNs = value
+            if (id == CONTENT_COMPRESSION_ALGORITHM_ID && value == 0L) {
+                zlibCompression = true
+                return
+            }
             super.integerElement(id, value)
         }
 
         override fun endMasterElement(id: Int) {
             if (id != TRACK_ENTRY_ID) return super.endMasterElement(id)
             val track = getCurrentTrack(id)
+            // PgsParser already inflates zlib samples. Keep the original packets and
+            // delegate other codecs back to Media3's compression validation.
+            if (zlibCompression && track.codecId != "S_HDMV/PGS") {
+                super.integerElement(CONTENT_COMPRESSION_ALGORITHM_ID, 0L)
+            }
             if (track.type == C.TRACK_TYPE_VIDEO) {
                 if (video < 0) video = track.number.toLong()
                 val original = track.codecId
@@ -268,6 +279,7 @@ internal class AttachmentSkippingMatroskaExtractor(
     private companion object {
         const val ATTACHMENTS_ID = 0x1941A469
         const val TRACK_ENTRY_ID = 0xAE
+        const val CONTENT_COMPRESSION_ALGORITHM_ID = 0x4254
         const val MIN_ATTACHMENT_SEEK_BYTES = 64 * 1024
     }
 }
