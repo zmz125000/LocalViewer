@@ -640,6 +640,7 @@ object Settings : DataStorePreferences(null) {
 
     /** Show the connected SMB address and a short reason when a connection fails. */
     val smbConnectionNotices = boolPref("smb_connection_notices", false)
+    val plexConnectionNotices = boolPref("plex_connection_notices", false)
     val downloadDelay = intPref("download_delay_3", 1000)
     val timeoutSpeed = intPref("timeout_speed_level", 6)
 

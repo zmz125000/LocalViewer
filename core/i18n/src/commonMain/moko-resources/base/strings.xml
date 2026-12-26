@@ -757,6 +757,9 @@
     <string name="settings_smb_mdns">SMB mDNS</string>
     <string name="settings_smb_mdns_summary">Resolve .local and single-label SMB hosts on the LAN. IP addresses and other names still use system DNS.</string>
     <string name="settings_smb_connection_notices">SMB connection notices</string>
+    <string name="settings_plex_connection_notices">Plex connection notices</string>
+    <string name="settings_plex_connection_connected">Plex connected to %1$s</string>
+    <string name="settings_plex_connection_failed">Plex could not connect to %1$s (%2$s)</string>
     <string name="settings_smb_connection_notices_summary">Show the connected server IP and a reason when a connection fails.</string>
     <string name="settings_smb_connection_connected">SMB connected: %1$s</string>
     <string name="settings_smb_connection_failed">SMB connection to %1$s failed: %2$s</string>

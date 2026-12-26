@@ -174,9 +174,7 @@ object WebDavClient {
                         val url = source.finRoot.resolve("Users/${source.finUser}")!!
                         serverRequest(finRequest(source.finRoot, url, password), readBody = false)
                     }
-                    else -> connections.track(key) {
-                        catalogPage(source, password, plexCatalogOrigin.resolve("library/sections")!!, 0, signalConnection = false)
-                    }
+                    else -> probePlexConnection(source, password, key)
                 }
                 return@withIOContext
             }
@@ -918,6 +916,36 @@ object WebDavClient {
         return "Basic $token"
     }
 
+    private suspend fun probePlexConnection(source: WebDavSourceEntity, password: String, key: String) {
+        try {
+            val host = connections.track(key) {
+                linkedPlexHttp.prepareGet(plexCatalogOrigin.resolve("library/sections")!!.toString()) {
+                    readCredentials(source, password)
+                    timeout {
+                        connectTimeoutMillis = 4_000
+                        socketTimeoutMillis = 4_000
+                        requestTimeoutMillis = 6_000
+                    }
+                }.execute { response ->
+                    if (response.status.value !in 200..299) throw PlexProbeHttpFailure(response.status.value)
+                    response.call.request.url.host
+                }
+            }
+            PlexConnectionNotices.show(key, source.displayName, host)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            val reason = when (error) {
+                is PlexProbeHttpFailure -> "HTTP ${error.status}"
+                else -> error.javaClass.simpleName
+            }
+            PlexConnectionNotices.show(key, source.displayName, host = null, reason = reason)
+            throw error
+        }
+    }
+
+    private class PlexProbeHttpFailure(val status: Int) : IOException("Plex HTTP $status")
+
     private suspend fun probePlexRoute(route: PlexRoutes.Route): Boolean {
         val url = route.url.newBuilder().addPathSegment("identity").build()
         return linkedPlexHttp.prepareGet(url.toString()) {
@@ -1001,14 +1029,8 @@ object WebDavClient {
         return items
     }
 
-    private suspend fun catalogPage(
-        source: WebDavSourceEntity,
-        password: String,
-        url: okhttp3.HttpUrl,
-        start: Int,
-        signalConnection: Boolean = true,
-    ): Pair<okhttp3.HttpUrl, ByteArray> = readClient(source).prepareGet(url.toString()) {
-        if (signalConnection) attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
+    private suspend fun catalogPage(source: WebDavSourceEntity, password: String, url: okhttp3.HttpUrl, start: Int): Pair<okhttp3.HttpUrl, ByteArray> = readClient(source).prepareGet(url.toString()) {
+        attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
         readCredentials(source, password)
         if (source.isPlex) {
             header("X-Plex-Container-Start", start.toString())
