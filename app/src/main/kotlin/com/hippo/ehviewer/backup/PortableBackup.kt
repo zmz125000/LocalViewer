@@ -110,7 +110,7 @@ internal object PortableBackup {
         val dao = db.webDavSourceDao()
         val sources = if (cloud) dao.listCloudSources() else dao.list().filter { it.alistStorageId == null }
         sources.forEach {
-            rows.put(JSONArray(listOf(it.id, it.displayName, it.baseUrl, it.easytierHost, it.pathPrefix, it.username, it.addedAt, it.alistStorageId ?: 0L, it.alistDisabled, if (cloud) "" else WebDavPasswordStore.getForBackup(it.id))))
+            rows.put(JSONArray(listOf(it.id, it.displayName, it.baseUrl, it.easytierHost, it.pathPrefix, it.username, it.addedAt, it.alistStorageId ?: 0L, it.alistDisabled, if (cloud) "" else WebDavPasswordStore.getForBackup(it.id), it.alternateServerUrl, it.mediaServerId)))
         }
         return rows
     }
@@ -224,7 +224,7 @@ internal object PortableBackup {
         // Older cloud builds could also include managed mounts in the regular sources part.
         val regularRows = data?.getJSONArray("dav")?.rows().orEmpty().filter { it.getLong(7) == 0L }
         val dav = (regularRows + cloudRows).map {
-            WebDavSourceEntity(it.getLong(0), it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5), it.getLong(6), alistStorageId = it.getLong(7).takeIf { id -> id != 0L }, alistDisabled = it.getBoolean(8)) to it.getString(9)
+            WebDavSourceEntity(it.getLong(0), it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5), it.getLong(6), alistStorageId = it.getLong(7).takeIf { id -> id != 0L }, alistDisabled = it.getBoolean(8), alternateServerUrl = it.optString(10), mediaServerId = it.optString(11)) to it.getString(9)
         }
         require(roots.map { it.id }.toSet().size == roots.size)
         require(smb.map { it.first.id }.toSet().size == smb.size)
@@ -261,7 +261,7 @@ internal object PortableBackup {
                     dav.forEach { (item, password) ->
                         if (item.isCatalog) validatedSourceUrl(item.baseUrl)
                         val existing = existingCatalogs[item.catalogBinding()]?.firstOrNull {
-                            it.easytierHost == item.easytierHost &&
+                            it.easytierHost == item.easytierHost && it.alternateServerUrl == item.alternateServerUrl && it.mediaServerId == item.mediaServerId &&
                                 runCatching { WebDavPasswordStore.getForBackup(it.id) }.getOrNull() == password
                         }
                         val id = existing?.id ?: davDao.insert(item.copy(id = 0)).also {

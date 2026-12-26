@@ -2998,6 +2998,7 @@ object SmbGateway {
             path = name,
             size = size,
             lastModifiedMs = lastModifiedMs,
+            createdAtMs = info.creationTime.toEpochMillis(),
             hidden = hidden,
             readOnly = readOnly,
         )
@@ -3275,6 +3276,7 @@ object SmbGateway {
             path = name,
             size = size,
             lastModifiedMs = lastModifiedMs,
+            createdAtMs = info.creationTime.toEpochMillis(),
             hidden = hidden,
             readOnly = readOnly,
         )

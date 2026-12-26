@@ -32,6 +32,8 @@ object WebDavRepository {
         password: String,
         easytierHost: String = "",
         alistStorageId: Long? = null,
+        alternateServerUrl: String = "",
+        mediaServerId: String = "",
     ): Long = withIOContext {
         val normalized = validatedSourceUrl(baseUrl)
         val id = dao.insert(
@@ -43,6 +45,8 @@ object WebDavRepository {
                 easytierHost = easytierHost.trim(),
                 pathPrefix = pathPrefix.trim().trim('/'),
                 username = username,
+                alternateServerUrl = alternateServerUrl,
+                mediaServerId = mediaServerId,
                 addedAt = Clock.System.now().toEpochMilliseconds(),
                 alistStorageId = alistStorageId,
             ),
@@ -67,6 +71,8 @@ object WebDavRepository {
                 username = normalized.username,
                 password = requireNotNull(password),
                 easytierHost = normalized.easytierHost,
+                alternateServerUrl = normalized.alternateServerUrl,
+                mediaServerId = normalized.mediaServerId,
             )
             return@withIOContext true
         }

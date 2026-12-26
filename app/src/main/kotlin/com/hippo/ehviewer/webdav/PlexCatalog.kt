@@ -177,7 +177,19 @@ internal fun MutableMap<String, CatalogItem>.appendPlexPage(
     bytes: ByteArray,
     start: Int,
     catalogPath: String? = null,
-): Int? = appendPlexXml(base, catalogXml(bytes.decodeToString()), start, catalogPath)
+    progressOnly: Boolean = false,
+): Int? {
+    val root = catalogXml(bytes.decodeToString())
+    // Newest playback first. Avoid walking the unplayed tail of a large library.
+    if (progressOnly) {
+        val rows = root.children("Video") + root.children("Track")
+        val hasProgress = rows.any {
+            (it.getAttribute("lastViewedAt").toLongOrNull() ?: 0L) > 0L || (it.getAttribute("viewOffset").toLongOrNull() ?: 0L) > 0L
+        }
+        if (!hasProgress) return null
+    }
+    return appendPlexXml(base, root, start, catalogPath)
+}
 
 private fun MutableMap<String, CatalogItem>.appendPlexXml(
     base: HttpUrl,
@@ -214,6 +226,20 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
         while (name in items || (sections && name == PLEX_CONTINUE_WATCHING)) name = "$label (${++suffix})$extension"
         return name
     }
+    for (playlist in root.children("Playlist")) {
+        if (playlist.getAttribute("playlistType") != "audio") continue
+        val url = resolve(playlist.getAttribute("key")) ?: continue
+        val name = unique(playlist.getAttribute("title"))
+        val id = playlist.getAttribute("ratingKey").ifBlank { url.encodedPath }
+        val segment = musicFilterSegment("playlist", id, name)
+        items[segment] = CatalogItem(
+            name,
+            url,
+            folder = true,
+            fileName = segment,
+            poster = resolve(playlist.getAttribute("composite")) ?: resolve(playlist.getAttribute("thumb")),
+        )
+    }
     for (dir in root.children("Directory")) {
         val key = dir.getAttribute("key")
         val library = if (sections) {
@@ -247,6 +273,10 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             location = if (sections) ServerLocation.create("pl", key) else ServerLocation.create("p", dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') }),
             library = library,
             musicAlbum = dir.getAttribute("type") == "album",
+            albumCount = dir.getAttribute("type").takeIf { it == "artist" }?.let {
+                dir.getAttribute("childCount").toIntOrNull()
+            },
+            trackCount = dir.getAttribute("leafCount").toIntOrNull(),
             relations = if (dir.getAttribute("type") == "album") {
                 ServerItemRelations(
                     artistIds = listOfNotNull(dir.getAttribute("parentRatingKey").takeIf(String::isNotBlank)),
@@ -260,6 +290,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             poster = resolve(dir.getAttribute("thumb")),
             modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
             plexMetadata = dir.plexMetadata(),
+            plexPosterAbsent = !sections && dir.getAttribute("thumb").isBlank(),
             collectionTags = dir.children("Collection").mapNotNull { tag ->
                 val name = tag.getAttribute("tag").takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 name to tag.getAttribute("id").ifBlank { tag.getAttribute("filter").substringAfter("collection=", "") }
@@ -304,6 +335,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             plexMetadata = track.plexMetadata(),
             plexRatingKey = track.getAttribute("ratingKey").toLongOrNull(),
             poster = art,
+            plexPosterAbsent = track.getAttribute("thumb").isBlank() && track.getAttribute("parentThumb").isBlank(),
             size = part.getAttribute("size").toLongOrNull() ?: 0L,
             caption = CatalogCaption(
                 title,
@@ -415,6 +447,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                 plexPartIndex = index,
                 plexSubtitles = subtitles.takeIf { streams.isNotEmpty() },
                 poster = resolve(video.getAttribute("thumb")),
+                plexPosterAbsent = video.getAttribute("thumb").isBlank(),
             )
         }
     }

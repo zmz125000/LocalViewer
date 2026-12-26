@@ -234,6 +234,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     /** Gallery id of the file currently loaded. Same row as reader progress. */
     private var progressGid = 0L
+    private var seasonTrackFolder: InternalVideoSource.WebDav? = null
     private var discProgressKey: String? = null
 
     /** Non-zero until stored progress and track choices have been applied. */
@@ -2286,9 +2287,27 @@ class VideoPlayerActivity : AppCompatActivity() {
         discProgressKey = key
         progressGid = gid
         pendingResumeGid = gid
+        seasonTrackFolder = null
         readProgressJob = playbackReads.launch {
             val saved = try {
-                val local = progressIo.withLock { member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key) }
+                val folder = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason?.folder
+                    ?: (source as? InternalVideoSource.WebDav)?.let { resolveTrackSeason(it) }
+                if (progressGid == gid) seasonTrackFolder = folder
+                val seasonGid = folder?.progressGid()
+                val local = progressIo.withLock {
+                    val episode = member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key)
+                    val season = seasonGid?.let { EhDB.getVideoProgress(it) }
+                    if (season == null) {
+                        episode
+                    } else {
+                        ProgressInfo(
+                            gid,
+                            episode?.page ?: 0,
+                            episode?.audioTrack ?: season.audioTrack,
+                            episode?.subtitleTrack ?: season.subtitleTrack,
+                        )
+                    }
+                }
                 val offset = if (mediaSyncEnabled && source is InternalVideoSource.WebDav) {
                     try {
                         kotlinx.coroutines.withTimeoutOrNull(3500) { source.serverResume() }
@@ -2368,6 +2387,22 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private suspend fun resolveTrackSeason(episode: InternalVideoSource.WebDav): InternalVideoSource.WebDav? {
+        val location = com.hippo.ehviewer.library.ServerLocation.parse(episode.remotePath)
+        if (location?.service !in setOf("p", "j", "e")) return null
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(1500) {
+                val source = WebDavRepository.load(episode.sourceId) ?: return@withTimeoutOrNull null
+                val password = WebDavPasswordStore.get(episode.sourceId)
+                remoteCatalog.seasonPathForEpisode(source, password, episode.remotePath)?.let { episode.copy(remotePath = it) }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun markPlexEpisodePlaying() {
         val season = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason ?: return
         val episode = currentSource() as? InternalVideoSource.WebDav ?: return
@@ -2403,10 +2438,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             if (subtitleChoiceFromHistory) savedSubtitleTrack else videoTrackKey(exo, C.TRACK_TYPE_TEXT),
         )
         val source = currentSource()
+        val seasonFolder = seasonTrackFolder
         lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withNonCancellableContext {
                 progressIo.withLock {
                     runCatching {
+                        if (seasonFolder != null) EhDB.saveSeasonTracks(seasonFolder, progress)
                         if (source != null && session?.plexSeason != null) {
                             DiscMember(source, null).save(progress)
                             return@runCatching

@@ -40,7 +40,7 @@ internal fun CatalogCaption.musicTags() = music?.let {
     )
 }
 
-private fun serverTracks(sourceId: Long, dir: String, cover: BrowseCover?, items: List<CatalogItem>): List<MusicTrack> {
+internal fun serverTracks(sourceId: Long, dir: String, cover: BrowseCover?, items: List<CatalogItem>): List<MusicTrack> {
     val key = MusicFolderKey("webdav", sourceId, dir)
     return items.mapNotNull { item ->
         val tags = item.caption?.musicTags() ?: return@mapNotNull null
@@ -108,6 +108,29 @@ internal suspend fun serverArtistQueue(source: WebDavSourceEntity, dir: String):
         val path = WebDavGateway.joinRelative(dir, album.address)
         serverAlbumTracks(source.id, path, null, remoteCatalog.list(source, password, path, false))
     }
+}
+
+internal suspend fun serverPlaylistQueue(
+    source: WebDavSourceEntity,
+    paths: List<String>,
+    catalog: OpdsCatalog = remoteCatalog,
+    password: String = WebDavPasswordStore.get(source.id),
+): List<MusicTrack> = paths.flatMap { path ->
+    serverTracks(source.id, path, null, catalog.list(source, password, path, false))
+}
+
+internal suspend fun serverGenreQueue(
+    source: WebDavSourceEntity,
+    library: String,
+    paths: List<String>,
+    catalog: OpdsCatalog = remoteCatalog,
+    password: String = WebDavPasswordStore.get(source.id),
+): List<MusicTrack> {
+    val albums = paths.flatMap { path -> catalog.list(source, password, path, false) }
+        .filter { it.musicAlbum }
+        .distinctBy { it.location?.identity ?: it.address }
+        .map { WebDavGateway.joinRelative(ServerMusicView.Albums.path(library).joinToString("/"), it.address) }
+    return serverMusicQueue(source, library, albums, byAlbum = true, catalog, password)
 }
 
 // A library-wide track feed avoids fetching every album separately. Artist and
