@@ -254,6 +254,23 @@ class MusicCatalogTest {
     }
 
     @Test
+    fun navidromePlaylistEntriesKeepServerOrderAndAlbumIds() {
+        val url = "https://music.example/rest/getPlaylist.view?id=playlist".toHttpUrl()
+        val response = Json.parseToJsonElement(
+            """
+            {"playlist":{"entry":[
+              {"id":"second","title":"Second","suffix":"flac","track":2,"albumId":"record"},
+              {"id":"first","title":"First","suffix":"flac","track":1,"albumId":"record"}
+            ]}}
+            """,
+        ).jsonObject
+        val tracks = parseNavidrome(url, response).values.toList()
+        assertEquals(listOf("second", "first"), tracks.map { it.location?.id })
+        assertEquals(listOf("record", "record"), tracks.map { it.location?.album })
+        assertEquals(listOf("second", "first"), tracks.map { it.url.queryParameter("id") })
+    }
+
+    @Test
     fun navidromeReportsPlaybackByTrackId() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val root = "http://127.0.0.1:${server.address.port}/music/"

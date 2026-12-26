@@ -339,6 +339,9 @@ data class CatalogCaption(
     val music: CatalogMusic? = null,
     val musicAlbum: Boolean = false,
     val musicArtist: Boolean = false,
+    val albumCount: Int? = null,
+    val trackCount: Int? = null,
+    val genres: List<String> = emptyList(),
     val relations: ServerItemRelations? = null,
 )
 

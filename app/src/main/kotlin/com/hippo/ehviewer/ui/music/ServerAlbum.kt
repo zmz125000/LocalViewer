@@ -40,7 +40,7 @@ internal fun CatalogCaption.musicTags() = music?.let {
     )
 }
 
-private fun serverTracks(sourceId: Long, dir: String, cover: BrowseCover?, items: List<CatalogItem>): List<MusicTrack> {
+internal fun serverTracks(sourceId: Long, dir: String, cover: BrowseCover?, items: List<CatalogItem>): List<MusicTrack> {
     val key = MusicFolderKey("webdav", sourceId, dir)
     return items.mapNotNull { item ->
         val tags = item.caption?.musicTags() ?: return@mapNotNull null

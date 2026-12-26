@@ -446,6 +446,24 @@ internal fun BrowseViewModeMenu(
             expanded = expanded,
             onDismissRequest = ::dismissMenu,
         ) {
+            if (!hideContentModes && !mediaServer && folder != null) {
+                ChoiceSubmenu(
+                    title = stringResource(com.hippo.ehviewer.R.string.browse_folder_mode),
+                    selected = match?.takeIf { it.ownedHere }?.saved ?: BrowseContentMode.Auto,
+                    choices = BrowseContentMode.entries,
+                    label = { stringResource(it.folderModeLabel) },
+                    onSelect = { mode ->
+                        filterPreview.mode = null
+                        filterPreview.explicitMode = null
+                        BrowseModePersist.set(folder, mode)
+                        if (mode == BrowseContentMode.Music) {
+                            BrowseVirtualGalleryPersist.setLock(folder, showVirtualGalleries)
+                            filterPreview.virtualGalleries = null
+                        }
+                    },
+                )
+                HorizontalDivider()
+            }
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
             if (!hideContentModes && !mediaServer) {
                 @Composable
@@ -797,3 +815,28 @@ internal val ServerMusicView.label: Int
         ServerMusicView.Albums -> com.hippo.ehviewer.R.string.music_view_albums
         ServerMusicView.Tracks -> com.hippo.ehviewer.R.string.music_view_tracks
     }
+
+private val BrowseContentMode.folderModeLabel: Int
+    get() = when (this) {
+        BrowseContentMode.Auto -> R.string.browse_mode_auto
+        BrowseContentMode.Media -> R.string.browse_mode_media
+        BrowseContentMode.Galleries -> R.string.browse_mode_galleries
+        BrowseContentMode.Music -> com.hippo.ehviewer.R.string.music_title
+        BrowseContentMode.Video -> R.string.browse_mode_video
+        BrowseContentMode.Document -> R.string.browse_mode_document
+        BrowseContentMode.Folder -> R.string.browse_mode_folder
+    }
+
+@Composable
+internal fun lockedFolderIcon(folder: BrowseFolderId?): androidx.compose.ui.graphics.vector.ImageVector {
+    val revision by BrowseModePersist.revision.collectAsState()
+    return remember(folder, revision) {
+        val mode = folder?.let { BrowseModePersist.resolve(it) }?.takeIf { it.ownedHere }?.saved
+        when (mode) {
+            BrowseContentMode.Music -> com.hippo.ehviewer.library.MediaLibrary.Music
+            BrowseContentMode.Video -> com.hippo.ehviewer.library.MediaLibrary.Video
+            BrowseContentMode.Galleries -> com.hippo.ehviewer.library.MediaLibrary.Photo
+            else -> null
+        }.folderIcon()
+    }
+}

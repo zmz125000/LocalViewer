@@ -60,6 +60,8 @@ internal data class CatalogItem(
     val collectionTags: Map<String, String> = emptyMap(),
     val musicFolder: Boolean = false,
     val musicAlbum: Boolean = false,
+    val albumCount: Int? = null,
+    val trackCount: Int? = null,
     val boxSet: Boolean = false,
     val library: MediaLibrary? = null,
     val location: ServerLocation? = null,
@@ -96,7 +98,10 @@ internal data class CatalogItem(
             coverFileName = poster?.let { POSTER },
             lastModifiedMs = modified,
             addedAtMs = plexMetadata?.addedAtMs ?: 0L,
-            caption = CatalogCaption(name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum, relations = relations),
+            caption = CatalogCaption(
+                name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum,
+                albumCount = albumCount, trackCount = trackCount, genres = plexMetadata?.genres.orEmpty(), relations = relations,
+            ),
         )
         caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, lastModifiedMs = modified, caption = caption)
         folder -> BrowseEntryRemote.Directory(name, relativeName = address, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (plexKind == null) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
@@ -665,6 +670,17 @@ internal class OpdsCatalog(
 
     // Series and album rows only describe the group. Fetch the played children in
     // playback order without walking every season or album.
+    internal suspend fun musicPlaylists(source: WebDavSourceEntity, password: String): List<CatalogItem> {
+        val url = if (source.isNavidrome) {
+            source.finRoot.resolve("rest/getPlaylists.view")!!
+        } else {
+            plexCatalogOrigin.resolve("playlists?playlistType=audio")!!
+        }
+        return fetch(source, password, url).values.toList()
+    }
+
+    internal suspend fun musicPlaylistTracks(source: WebDavSourceEntity, password: String, playlist: CatalogItem): List<CatalogItem> = fetch(source, password, playlist.url).values.toList()
+
     internal suspend fun recentLibraryProgress(source: WebDavSourceEntity, password: String, dir: String) {
         val library = item(source, password, dir)
         val type = when (library.library) {

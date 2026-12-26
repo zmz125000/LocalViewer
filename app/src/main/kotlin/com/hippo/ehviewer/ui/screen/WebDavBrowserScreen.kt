@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Photo
@@ -37,6 +38,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -420,6 +423,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 }?.library
         }
     }
+    var albumGenre by remember(sourceId, segments.firstOrNull()) { mutableStateOf<String?>(null) }
+    var musicPlaylist by remember(sourceId, segments.firstOrNull()) {
+        mutableStateOf<Pair<String, List<com.hippo.ehviewer.webdav.CatalogItem>>?>(null)
+    }
     val musicView = if (libraryType == MediaLibrary.Music) ServerMusicView.forPath(segments) else null
     val videoLibrary = libraryType?.takeIf { segments.size == 1 && it in setOf(MediaLibrary.TV, MediaLibrary.Movie) }
     val mainVideoFilter = if (videoLibrary == MediaLibrary.TV) ServerVideoFilter.Series else ServerVideoFilter.Movies
@@ -653,9 +660,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             refreshingEpisodes = false
         }
     }
-    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys, showLibraryEpisodes, libraryEpisodes) {
-        val rows = if (showLibraryEpisodes) libraryEpisodes.orEmpty() else displayEntries
-        rows.withManualHidden(folderId, manualHiddenKeys)
+    val visibleEntries = remember(displayEntries, folderId, manualHiddenKeys, showLibraryEpisodes, libraryEpisodes, musicView, albumGenre, musicPlaylist) {
+        val rows = when {
+            showLibraryEpisodes -> libraryEpisodes.orEmpty()
+            musicView == ServerMusicView.Tracks && musicPlaylist != null -> musicPlaylist?.second.orEmpty().map { it.entry() }
+            else -> displayEntries
+        }
+        val genre = albumGenre.takeIf { musicView == ServerMusicView.Albums }
+        val matching = if (genre == null) rows else rows.filter { genre in it.caption?.genres.orEmpty() }
+        matching.withManualHidden(folderId, manualHiddenKeys)
     }
     var scanningDiscs by remember(folderId) { mutableStateOf(false) }
     val discEntries = remember(visibleEntries, contentMode, showHiddenFiles, showVirtualGalleries) {
@@ -4128,8 +4141,18 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             val library = segments.firstOrNull() ?: return
                             val byAlbum = view != ServerMusicView.Tracks
                             val albums = if (byAlbum) albumRows?.map { dirRelative(it.relativeName) } else null
+                            val playlist = musicPlaylist?.second.takeIf { view == ServerMusicView.Tracks }
                             musicPlayer.playServerSection(shuffle) {
-                                serverMusicQueue(server, library, albums, byAlbum)
+                                if (playlist == null) {
+                                    serverMusicQueue(server, library, albums, byAlbum)
+                                } else {
+                                    com.hippo.ehviewer.ui.music.serverTracks(
+                                        sourceId,
+                                        ServerMusicView.Tracks.path(library).joinToString("/"),
+                                        null,
+                                        playlist,
+                                    )
+                                }
                             }
                         }
                         fun LazyGridScope.videoFilters(grid: Boolean) {
@@ -4183,11 +4206,114 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     choices = listOf(ServerMusicView.Albums, ServerMusicView.Artists, ServerMusicView.Tracks),
                                     active = view,
                                     label = ServerMusicView::label,
-                                    select = ::selectMusicView,
+                                    select = {
+                                        albumGenre = null
+                                        musicPlaylist = null
+                                        selectMusicView(it)
+                                    },
                                     modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
                                 ) {
                                     MusicPlaybackButtons(Modifier.size(40.dp), filteredEntries.isNotEmpty()) { shuffle ->
                                         playServerMusic(view, shuffle)
+                                    }
+                                    val server = musicSource?.takeIf { it.isPlex || it.isNavidrome }
+                                    if (server != null) {
+                                        val library = segments.first()
+                                        var more by remember { mutableStateOf(false) }
+                                        var genres by remember { mutableStateOf<List<String>?>(null) }
+                                        var playlists by remember { mutableStateOf<List<com.hippo.ehviewer.webdav.CatalogItem>?>(null) }
+                                        Box {
+                                            IconButton(onClick = {
+                                                genres = null
+                                                playlists = null
+                                                more = true
+                                            }) {
+                                                Icon(Icons.Default.MoreVert, stringResource(com.hippo.ehviewer.R.string.music_more_filters))
+                                            }
+                                            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                                val genreChoices = genres
+                                                val playlistChoices = playlists
+                                                when {
+                                                    genreChoices != null -> {
+                                                        DropdownMenuItem(
+                                                            text = { Text(stringResource(com.hippo.ehviewer.R.string.music_all_genres)) },
+                                                            onClick = {
+                                                                albumGenre = null
+                                                                selectMusicView(ServerMusicView.Albums)
+                                                                more = false
+                                                            },
+                                                        )
+                                                        for (genre in genreChoices) {
+                                                            DropdownMenuItem(text = { Text(genre) }, onClick = {
+                                                                selectMusicView(ServerMusicView.Albums)
+                                                                albumGenre = genre
+                                                                more = false
+                                                            })
+                                                        }
+                                                    }
+                                                    playlistChoices != null -> {
+                                                        if (playlistChoices.isEmpty()) {
+                                                            DropdownMenuItem(text = { Text(stringResource(R.string.folder_empty)) }, onClick = {}, enabled = false)
+                                                        }
+                                                        for (playlist in playlistChoices) {
+                                                            DropdownMenuItem(text = { Text(playlist.name) }, onClick = {
+                                                                more = false
+                                                                launch {
+                                                                    try {
+                                                                        val tracks = withIOContext {
+                                                                            val password = WebDavPasswordStore.get(sourceId)
+                                                                            remoteCatalog.musicPlaylistTracks(server, password, playlist)
+                                                                        }
+                                                                        selectMusicView(ServerMusicView.Tracks)
+                                                                        albumGenre = null
+                                                                        musicPlaylist = playlist.name to tracks
+                                                                    } catch (e: CancellationException) {
+                                                                        throw e
+                                                                    } catch (e: Exception) {
+                                                                        logcat(e)
+                                                                    }
+                                                                }
+                                                            })
+                                                        }
+                                                    }
+                                                    else -> {
+                                                        DropdownMenuItem(
+                                                            text = { Text(albumGenre ?: stringResource(com.hippo.ehviewer.R.string.music_album_genres)) },
+                                                            onClick = {
+                                                                launch {
+                                                                    if (!ensureLocalNetworkPermission()) return@launch
+                                                                    try {
+                                                                        genres = withIOContext {
+                                                                            val path = ServerMusicView.Albums.path(library).joinToString("/")
+                                                                            remoteCatalog.list(server, WebDavPasswordStore.get(sourceId), path, false)
+                                                                                .flatMap { it.plexMetadata?.genres.orEmpty() }.distinct().sorted()
+                                                                        }
+                                                                    } catch (e: CancellationException) {
+                                                                        throw e
+                                                                    } catch (e: Exception) {
+                                                                        logcat(e)
+                                                                    }
+                                                                }
+                                                            },
+                                                        )
+                                                        DropdownMenuItem(text = { Text(musicPlaylist?.first ?: stringResource(com.hippo.ehviewer.R.string.music_playlists)) }, onClick = {
+                                                            launch {
+                                                                if (!ensureLocalNetworkPermission()) return@launch
+                                                                try {
+                                                                    playlists = withIOContext {
+                                                                        remoteCatalog.musicPlaylists(server, WebDavPasswordStore.get(sourceId))
+                                                                    }
+                                                                } catch (e: CancellationException) {
+                                                                    throw e
+                                                                } catch (e: Exception) {
+                                                                    logcat(e)
+                                                                }
+                                                            }
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -4215,6 +4341,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             modifier: Modifier,
                             photoGridThumb: Boolean = false,
                             onOpenBundle: (() -> Unit)? = null,
+                            itemCount: Int? = null,
                         ) {
                             val menu = remember { mutableStateOf(false) }
                             val openMenu = { menu.value = true }
@@ -4238,6 +4365,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     overflowExpanded = menu,
                                     placeholderIcon = placeholderIcon,
                                     onCaptionClick = onOpenBundle,
+                                    itemCount = itemCount,
                                 )
                             } else {
                                 HistoryListItem(
@@ -4380,7 +4508,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         fromAlbumTab -> openAlbumFolder to baseActions
                                         else -> ({ openDirectory(entry, false) }) to baseActions
                                     }
-                                    ServerPreviewCard(info, cover, icon, actions, open, grid, modifier, onOpenBundle = actions.onOpenFolder.takeIf { season })
+                                    ServerPreviewCard(
+                                        info, cover, icon, actions, open, grid, modifier,
+                                        onOpenBundle = actions.onOpenFolder.takeIf { season },
+                                        itemCount = entry.caption?.takeIf { it.musicArtist }?.albumCount,
+                                    )
                                 }
                                 is BrowseEntryRemote.RegularFile -> {
                                     val path = dirRelative(entry.fileName)
@@ -4921,7 +5053,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
 }
 
-private fun MediaLibrary?.folderIcon() = when (this) {
+internal fun MediaLibrary?.folderIcon() = when (this) {
     MediaLibrary.Movie -> Icons.Default.Movie
     MediaLibrary.TV -> Icons.Default.Tv
     MediaLibrary.Music -> Icons.Default.MusicNote

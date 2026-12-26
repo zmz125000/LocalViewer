@@ -49,7 +49,9 @@ internal class PlexSeason(
             BaseGalleryInfo(gid = gid, token = WEBDAV_FILE_TOKEN, title = title, uploader = "${folder.sourceId}\u0000${folder.remotePath}"),
         )
         // Keep a single pointer. Episode positions stay under their own file identities.
-        EhDB.putVideoProgress(ProgressInfo(gid, 0).mergeTitle(episode.remotePath, null))
+        val saved = EhDB.getVideoProgress(gid)
+        val pointer = ProgressInfo(gid, 0).mergeTitle(episode.remotePath, null)
+        EhDB.putVideoProgress(ProgressInfo(gid, 0, saved?.audioTrack, saved?.subtitleTrack, pointer.discTitles))
     }
 }
 

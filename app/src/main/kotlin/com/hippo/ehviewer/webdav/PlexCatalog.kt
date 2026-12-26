@@ -226,6 +226,12 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
         while (name in items || (sections && name == PLEX_CONTINUE_WATCHING)) name = "$label (${++suffix})$extension"
         return name
     }
+    for (playlist in root.children("Playlist")) {
+        if (playlist.getAttribute("playlistType") != "audio") continue
+        val url = resolve(playlist.getAttribute("key")) ?: continue
+        val name = unique(playlist.getAttribute("title"))
+        items[name] = CatalogItem(name, url, folder = true)
+    }
     for (dir in root.children("Directory")) {
         val key = dir.getAttribute("key")
         val library = if (sections) {
@@ -259,6 +265,10 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             location = if (sections) ServerLocation.create("pl", key) else ServerLocation.create("p", dir.getAttribute("ratingKey").ifBlank { key.substringAfter("/metadata/", "").substringBefore('/') }),
             library = library,
             musicAlbum = dir.getAttribute("type") == "album",
+            albumCount = dir.getAttribute("type").takeIf { it == "artist" }?.let {
+                dir.getAttribute("childCount").toIntOrNull()
+            },
+            trackCount = dir.getAttribute("leafCount").toIntOrNull(),
             relations = if (dir.getAttribute("type") == "album") {
                 ServerItemRelations(
                     artistIds = listOfNotNull(dir.getAttribute("parentRatingKey").takeIf(String::isNotBlank)),

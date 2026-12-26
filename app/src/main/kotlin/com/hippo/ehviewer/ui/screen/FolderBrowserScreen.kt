@@ -3429,6 +3429,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     ) { enterDir(entry, fromSearch = fromSearch) }
                                 } else if (grid) {
                                     BrowseDirectoryGridItem(
+                                        folderIcon = lockedFolderIcon(folderId?.let { BrowseFolderId.local(it.sourceId, listOf(it.relativePath, entry.relativeName).filter(String::isNotEmpty).joinToString("/")) }),
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },
@@ -3440,6 +3441,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     )
                                 } else {
                                     BrowseDirectoryRow(
+                                        folderIcon = lockedFolderIcon(folderId?.let { BrowseFolderId.local(it.sourceId, listOf(it.relativePath, entry.relativeName).filter(String::isNotEmpty).joinToString("/")) }),
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry, fromSearch = fromSearch) },

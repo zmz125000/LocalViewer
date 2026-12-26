@@ -115,18 +115,27 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
         }
         return@buildMap
     }
+    if (method == "getPlaylists.view") {
+        for (row in (response["playlists"] as? JsonObject)?.rows("playlist").orEmpty()) {
+            val id = row.field("id").takeIf(String::isNotBlank) ?: continue
+            val name = navidromeLabel(row.field("name"))
+            put(id, CatalogItem(name, endpoint("getPlaylist", id).build(), folder = true))
+        }
+        return@buildMap
+    }
     val page = url.navidromePage()
     val rows = when (method) {
         "getArtists.view" -> response.getValue("artists").jsonObject.rows("index").flatMap { it.rows("artist") }
         "getArtist.view" -> response.getValue("artist").jsonObject.rows("album")
         "getAlbum.view" -> response.getValue("album").jsonObject.rows("song")
+        "getPlaylist.view" -> response.getValue("playlist").jsonObject.rows("entry")
         "getSong.view" -> listOfNotNull(response["song"] as? JsonObject)
         else -> requireNotNull(page).let { (response[it.container] as? JsonObject)?.rows(it.rows).orEmpty() }
     }
     val album = response["album"] as? JsonObject
     val artist = response["artist"] as? JsonObject
     val parentId = url.queryParameter("id").orEmpty()
-    val tracks = method in setOf("getAlbum.view", "search3.view", "getSong.view")
+    val tracks = method in setOf("getAlbum.view", "search3.view", "getSong.view", "getPlaylist.view")
     for (row in rows) {
         val id = row.field("id")
         if (id.isBlank()) continue
@@ -151,7 +160,18 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
             } else {
                 null
             }
-            put(name, CatalogItem(name, endpoint(child, id).build(), true, poster = art, musicFolder = true, musicAlbum = child == "getAlbum", location = ServerLocation.create("n", id), relations = relations))
+            put(
+                name,
+                CatalogItem(
+                    name, endpoint(child, id).build(), true, poster = art, musicFolder = true, musicAlbum = child == "getAlbum",
+                    location = ServerLocation.create("n", id), relations = relations,
+                    albumCount = row.field("albumCount").toIntOrNull(),
+                    trackCount = row.field("songCount").toIntOrNull(),
+                    plexMetadata = PlexMetadata(
+                        genres = (row.rows("genres").map { it.field("name") } + row.field("genre")).filter(String::isNotBlank).distinct(),
+                    ),
+                ),
+            )
             continue
         }
         val tags = CatalogMusic(

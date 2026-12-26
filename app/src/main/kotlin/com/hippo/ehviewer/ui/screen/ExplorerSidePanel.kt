@@ -1029,9 +1029,25 @@ private fun ExplorerWindowList(
                 )
             }
             items(saved, key = { "s-${it.key}" }) { item ->
+                val source = webDav.firstOrNull { item.kind == ExplorerWindows.Kind.WebDav && it.id == item.sourceId }
+                val library by produceState<com.hippo.ehviewer.library.MediaLibrary?>(null, source, item.relativePath) {
+                    if (source == null) return@produceState
+                    val path = item.relativePath
+                    if (path.isEmpty() || '/' in path && com.hippo.ehviewer.library.serverLibraryViewParent(path) == null) return@produceState
+                    val root = path.substringBefore('/')
+                    value = com.ehviewer.core.util.withIOContext {
+                        com.hippo.ehviewer.webdav.remoteCatalog.cachedLibrary(source, root)
+                            ?: com.hippo.ehviewer.library.NetworkFolderIndexCache.loadWebDav(
+                                source.id,
+                                com.hippo.ehviewer.webdav.WebDavGateway.sourceConfigKey(source),
+                                "",
+                            )?.filterIsInstance<com.hippo.ehviewer.library.BrowseEntryRemote.Directory>()
+                                ?.firstOrNull { com.hippo.ehviewer.library.serverHistoryKey(it.relativeName) == com.hippo.ehviewer.library.serverHistoryKey(root) }?.library
+                    }
+                }
                 ExplorerPathRow(
                     title = item.title,
-                    leadingIcon = if (choosingUpload && item.kind != ExplorerWindows.Kind.Local) Icons.Default.FileDownload else explorerSourceIcon(item.kind),
+                    leadingIcon = if (choosingUpload && item.kind != ExplorerWindows.Kind.Local) Icons.Default.FileDownload else library?.folderIcon() ?: explorerSourceIcon(item.kind),
                     subtitle = windowSubtitle(item.sourceName, item.relativePath),
                     active = false,
                     onClick = {

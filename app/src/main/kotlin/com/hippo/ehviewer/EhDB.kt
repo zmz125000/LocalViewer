@@ -93,6 +93,22 @@ object EhDB {
 
     suspend fun putVideoProgress(progress: ProgressInfo) = db.progressDao().upsert(progress)
 
+    internal suspend fun saveSeasonTracks(
+        season: com.hippo.ehviewer.ui.player.InternalVideoSource.WebDav,
+        episode: ProgressInfo,
+    ) {
+        val info = LocalHistory.webDavFileInfo(season.sourceId, season.remotePath, season.displayName, null, isVideo = true, plexSeason = true)
+        db.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                if (db.galleryDao().load(info.gid) == null) putGalleryInfo(info.asEntity())
+                val saved = getVideoProgress(info.gid)
+                if (saved == null || saved.audioTrack != episode.audioTrack || saved.subtitleTrack != episode.subtitleTrack) {
+                    putVideoProgress(ProgressInfo(info.gid, saved?.page ?: 0, episode.audioTrack, episode.subtitleTrack, saved?.discTitles))
+                }
+            }
+        }
+    }
+
     /**
      * Progress rows have a FK to GALLERIES. Upsert is a no-op (logged) if the gallery
      * entity is missing — can happen when local/SMB galleries were never written to history.
@@ -414,7 +430,9 @@ object EhDB {
                     if (last?.hidden == true || (last?.time ?: 0) >= time || HistoryHidePersist.blocksWrite(bundle)) continue
                     if (com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(bundle)) continue
                     if (db.galleryDao().load(bundle.gid) == null) putGalleryInfo(bundle.asEntity())
-                    putVideoProgress(ProgressInfo(bundle.gid, 0).mergeTitle(row.fileName, null))
+                    val savedBundle = getVideoProgress(bundle.gid)
+                    val pointer = ProgressInfo(bundle.gid, 0).mergeTitle(row.fileName, null)
+                    putVideoProgress(ProgressInfo(bundle.gid, 0, savedBundle?.audioTrack, savedBundle?.subtitleTrack, pointer.discTitles))
                     history.upsert(HistoryInfo(bundle.gid, time))
                 }
             }

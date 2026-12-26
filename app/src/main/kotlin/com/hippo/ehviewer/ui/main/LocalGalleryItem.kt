@@ -820,6 +820,7 @@ fun HistorySquareGridItem(
     overflowExpanded: MutableState<Boolean>? = null,
     placeholderIcon: ImageVector = historyIcon(info),
     onCaptionClick: (() -> Unit)? = null,
+    itemCount: Int? = null,
 ) {
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -855,7 +856,7 @@ fun HistorySquareGridItem(
                     expandedState = overflowExpanded,
                 )
             }
-            if (showPages && LocalHistory.showsPageProgress(info)) {
+            if (itemCount != null || showPages && LocalHistory.showsPageProgress(info)) {
                 Badge(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -865,7 +866,9 @@ fun HistorySquareGridItem(
                     val savedPage by remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0)
                     val readProgress = if (showProgress) savedPage else 0
                     Text(
-                        text = if (readProgress > 0) {
+                        text = if (itemCount != null) {
+                            itemCount.toString()
+                        } else if (readProgress > 0) {
                             "${readProgress + 1}/${info.pages}"
                         } else {
                             "${info.pages}"

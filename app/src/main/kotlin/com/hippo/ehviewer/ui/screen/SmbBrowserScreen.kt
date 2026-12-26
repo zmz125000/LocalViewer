@@ -3081,6 +3081,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     ) { enterDir(entry.relativeName, fromSearch = fromSearch) }
                                 } else if (grid) {
                                     BrowseDirectoryGridItem(
+                                        folderIcon = lockedFolderIcon(BrowseFolderId.smb(sourceId, dirRelative(entry.relativeName))),
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
@@ -3100,6 +3101,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     )
                                 } else {
                                     BrowseDirectoryRow(
+                                        folderIcon = lockedFolderIcon(BrowseFolderId.smb(sourceId, dirRelative(entry.relativeName))),
                                         modifier = itemMod,
                                         name = entry.name,
                                         onClick = { enterDir(entry.relativeName, fromSearch = fromSearch) },
