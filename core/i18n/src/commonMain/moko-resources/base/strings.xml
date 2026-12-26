@@ -767,6 +767,11 @@
     <string name="settings_plex_connection_notices">Plex connection notices</string>
     <string name="settings_plex_connection_connected">Plex connected to %1$s</string>
     <string name="settings_plex_connection_failed">Plex could not connect to %1$s (%2$s)</string>
+    <string name="plex_notice_gdm_found">Plex GDM found %1$s</string>
+    <string name="plex_notice_gdm_not_found">Plex GDM found no matching server</string>
+    <string name="plex_notice_server_urls">Plex HTTPS URLs received: %1$d</string>
+    <string name="plex_notice_no_server_urls">Plex returned no HTTPS URLs for this server</string>
+    <string name="plex_notice_server_urls_failed">Plex server URL lookup failed (%1$s)</string>
     <string name="settings_smb_connection_notices_summary">Show the connected server IP and a reason when a connection fails.</string>
     <string name="settings_smb_connection_connected">SMB connected: %1$s</string>
     <string name="settings_smb_connection_failed">SMB connection to %1$s failed: %2$s</string>
