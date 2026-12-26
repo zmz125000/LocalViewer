@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.InetAddresses
 import android.net.IpPrefix
+import android.net.TrafficStats
 import androidx.core.content.ContextCompat
 import com.hippo.ehviewer.webdav.WebDavClient
 import java.io.DataInputStream
@@ -19,6 +20,8 @@ import java.nio.channels.AsynchronousSocketChannel
 import java.util.concurrent.TimeUnit
 
 internal object EasyTierProxy {
+    private const val PROXY_STARTUP_TRAFFIC_TAG = 0x455450 // "ETP"
+
     private data class Session(
         val endpoint: InetSocketAddress,
         val virtualNetwork: IpPrefix,
@@ -31,8 +34,20 @@ internal object EasyTierProxy {
     private var session: Session? = null
     val active get() = session != null
 
-    fun allocate(): InetSocketAddress = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use {
-        it.localSocketAddress as InetSocketAddress
+    fun allocate(): InetSocketAddress = withStartupTrafficTag {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use {
+            it.localSocketAddress as InetSocketAddress
+        }
+    }
+
+    private inline fun <T> withStartupTrafficTag(block: () -> T): T {
+        val previousTag = TrafficStats.getThreadStatsTag()
+        TrafficStats.setThreadStatsTag(PROXY_STARTUP_TRAFFIC_TAG)
+        try {
+            return block()
+        } finally {
+            if (previousTag == -1) TrafficStats.clearThreadStatsTag() else TrafficStats.setThreadStatsTag(previousTag)
+        }
     }
 
     @Synchronized
@@ -41,7 +56,7 @@ internal object EasyTierProxy {
         ContextCompat.startForegroundService(context, Intent(context, EasyTierProxyService::class.java))
     }
 
-    fun awaitReady(endpoint: InetSocketAddress) {
+    fun awaitReady(endpoint: InetSocketAddress) = withStartupTrafficTag {
         // Native instance startup is asynchronous. Verify the portal before publishing routes.
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (session?.endpoint == endpoint) {
@@ -52,7 +67,7 @@ internal object EasyTierProxy {
                     it.getOutputStream().write(greeting)
                     checkGreeting(DataInputStream(it.getInputStream()).readUnsignedShort())
                 }
-                return
+                return@withStartupTrafficTag
             } catch (e: IOException) {
                 if (System.nanoTime() >= deadline) throw e
                 Thread.sleep(100)
