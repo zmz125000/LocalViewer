@@ -479,7 +479,11 @@ sealed class BrowseCover {
     /** Local archive or document — first page via [ArchiveCoverCache] (ZIP/TAR, solid RAR/7z, PDF/EPUB). */
     data class LocalArchive(val archivePath: Path) : BrowseCover()
     data class Smb(val sourceId: Long, val remoteRelativeFile: String) : BrowseCover()
-    data class WebDav(val sourceId: Long, val remoteRelativeFile: String) : BrowseCover()
+    data class WebDav(
+        val sourceId: Long,
+        val remoteRelativeFile: String,
+        val browserSource: com.ehviewer.core.database.model.WebDavSourceEntity? = null,
+    ) : BrowseCover()
 
     /** Remote archive/document cover (ZIP/TAR stream, solid sequential page 0, or PDF/EPUB extract). */
     data class SmbArchive(val sourceId: Long, val remoteRelativeFile: String) : BrowseCover()
@@ -2191,7 +2195,7 @@ fun BrowseCoverThumb(
                 repeat(3) { attempt ->
                     try {
                         localPath = withIOContext {
-                            val source = WebDavRepository.load(cover.sourceId) ?: error("WebDAV source missing")
+                            val source = cover.browserSource ?: WebDavRepository.load(cover.sourceId) ?: error("WebDAV source missing")
                             val password = WebDavPasswordStore.get(cover.sourceId)
                             WebDavCache.ensureBrowseThumb(
                                 cover.sourceId,
