@@ -2,6 +2,7 @@ package com.hippo.ehviewer.webdav
 
 import android.content.Context
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
@@ -58,9 +59,23 @@ internal class PlexLink(val clientId: String) {
         return PlexProfile(user.id, user.name, access, servers(access))
     }
 
-    suspend fun servers(token: String) = coroutineScope {
-        val discovery = async { discoverPlex() }
-        val servers = parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", token))
+    suspend fun servers(token: String, noticeServerId: String? = null) = coroutineScope {
+        val discovery = async {
+            discoverPlex().also { hints ->
+                noticeServerId?.let { id -> PlexConnectionNotices.gdm(id, hints.firstOrNull { it.id == id }) }
+            }
+        }
+        val servers = try {
+            parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", token))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            noticeServerId?.let { PlexConnectionNotices.serverUrlsFailed(it, error) }
+            throw error
+        }
+        noticeServerId?.let { id ->
+            PlexConnectionNotices.serverUrls(id, servers.firstOrNull { it.id == id }?.addresses?.size ?: 0)
+        }
         val hints = discovery.await().associateBy { it.id }
         servers.map { server ->
             val hint = hints[server.id] ?: return@map server

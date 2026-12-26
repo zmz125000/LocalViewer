@@ -2,6 +2,7 @@ package com.hippo.ehviewer.library
 
 import com.hippo.ehviewer.smb.SmbArchiveByteSource
 import com.hippo.ehviewer.smb.SmbReadCancelledException
+import com.hippo.ehviewer.webdav.MediaServerHttpError
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -297,6 +298,8 @@ class VideoDirectLinkByteSource(
             demand.readAt(absolute, scratch, 0, fetch)
         } catch (e: SmbReadCancelledException) {
             throw e
+        } catch (e: MediaServerHttpError) {
+            throw e
         } catch (_: Throwable) {
             -1
         }
@@ -326,6 +329,8 @@ class VideoDirectLinkByteSource(
         val n = try {
             demand.readAt(absolute, buf, off, need)
         } catch (e: SmbReadCancelledException) {
+            throw e
+        } catch (e: MediaServerHttpError) {
             throw e
         } catch (_: Throwable) {
             -1
@@ -487,7 +492,7 @@ class VideoDirectLinkByteSource(
         future.get()
     } catch (e: java.util.concurrent.ExecutionException) {
         val cause = e.cause
-        if (cause is SmbReadCancelledException) throw cause
+        if (cause is SmbReadCancelledException || cause is MediaServerHttpError) throw cause
         null
     } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
@@ -534,6 +539,8 @@ class VideoDirectLinkByteSource(
                     source.readAt(from, readBuf, 0, pipeline)
                 }
             } catch (e: SmbReadCancelledException) {
+                throw e
+            } catch (e: MediaServerHttpError) {
                 throw e
             } catch (_: Throwable) {
                 -1

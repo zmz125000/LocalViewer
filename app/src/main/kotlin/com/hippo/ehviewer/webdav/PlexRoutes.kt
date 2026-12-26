@@ -29,7 +29,7 @@ internal object PlexRoutes {
 
     private suspend fun discover(serverId: String, profileToken: String): Pair<PlexServer, String> {
         val link = plexLink(appCtx)
-        val server = link.servers(profileToken).firstOrNull { it.id == serverId }
+        val server = link.servers(profileToken, noticeServerId = serverId).firstOrNull { it.id == serverId }
             ?: throw IOException("Plex server is unavailable for this profile")
         return server to link.clientId
     }

@@ -16,7 +16,9 @@ class PlexRoutesTest {
         )
         val probes = mutableListOf<String>()
         suspend fun resolve(network: Long) = PlexRoutes.resolve(
-            "secure", "token", network,
+            "secure",
+            "token",
+            network,
             reachable = { probes.add(it.url.host) },
             discovery = { id, _ -> PlexServer(id, "Secure", "key", addresses) to "client" },
         )
