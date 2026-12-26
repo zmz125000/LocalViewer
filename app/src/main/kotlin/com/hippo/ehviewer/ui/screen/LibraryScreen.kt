@@ -414,7 +414,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     LaunchedEffect(historyRows, keyword, historyHideFolders, activeManualHidden, historyReady) {
         if (historyHideFolders.isEmpty() && activeManualHidden.isEmpty()) {
             filteredRecent = null
-            if (historyReady) LibraryStripMemory.storeRecents(quickRecent)
+            if (historyReady && keyword.isBlank()) LibraryStripMemory.storeRecents(quickRecent)
             return@LaunchedEffect
         }
         // Keep the painted strip while HISTORY has not emitted yet.
@@ -427,15 +427,15 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             visibleLibraryRecents(rows, query, stored, manual)
         }
         filteredRecent = next
-        LibraryStripMemory.storeRecents(next)
+        if (query.isBlank()) LibraryStripMemory.storeRecents(next)
     }
-    val hiddenRecent = filteredRecent
-    val recentHistory = when {
+    val cachedRecent = LibraryStripMemory.recents().takeIf { keyword.isBlank() }
+    val resolvedRecent = when {
         historyHideFolders.isEmpty() && activeManualHidden.isEmpty() ->
-            if (historyReady) quickRecent else LibraryStripMemory.recents()
-        hiddenRecent != null -> hiddenRecent
-        else -> LibraryStripMemory.recents()
+            if (historyReady) quickRecent else cachedRecent
+        else -> filteredRecent ?: cachedRecent
     }
+    val recentHistory = resolvedRecent.orEmpty()
     val hiddenRecents = rememberHiddenHistoryIndicators(recentHistory)
     val indicatorMode by Settings.hiddenIndicator.collectAsState()
     fun hiddenPath(folder: BrowseFolderId) = BrowseManualHidePersist.hasDotHiddenSegment(folder.relativePath) ||
@@ -1037,6 +1037,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     }
 
     val libraryShowRecent by Settings.libraryShowRecent.collectAsState()
+    val waitingForInitialRecent = libraryShowRecent && keyword.isBlank() && resolvedRecent == null
     val libraryRecentExpanded by Settings.libraryRecentExpanded.collectAsState()
     val libraryFavoritesExpanded by Settings.libraryFavoritesExpanded.collectAsState()
     val recentQuery = keyword.trim()
@@ -1322,6 +1323,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
 
         @Composable
         fun VisualLibrary() {
+            // Recents sit above the media grid. Resolve the initial strip before laying out
+            // photos so the grid's first visible item stays in the same place.
+            if (waitingForInitialRecent) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularWavyProgressIndicator()
+                }
+                return
+            }
             val album = previewAlbum
             if (album != null && previewIndex != null) {
                 BackHandler { previewAlbum = null }
