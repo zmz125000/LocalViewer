@@ -149,7 +149,9 @@ internal suspend fun finRequest(root: HttpUrl, url: HttpUrl, token: String?, bod
 private fun JsonObject.str(key: String) = get(key)?.jsonPrimitive?.contentOrNull.orEmpty()
 private fun JsonObject.num(key: String) = str(key).toLongOrNull() ?: 0L
 
-internal suspend fun finLogin(root: HttpUrl, user: String, password: String): Pair<String, String> {
+internal data class FinLogin(val userId: String, val token: String, val serverId: String)
+
+internal suspend fun finLogin(root: HttpUrl, user: String, password: String): FinLogin {
     val request = finRequest(
         root,
         root.resolve("Users/AuthenticateByName")!!,
@@ -163,7 +165,8 @@ internal suspend fun finLogin(root: HttpUrl, user: String, password: String): Pa
     val id = result.getValue("User").jsonObject.str("Id")
     val token = result.str("AccessToken")
     require(id.matches(safeId) && token.isNotBlank())
-    return id to token
+    val serverId = result.str("ServerId").ifEmpty { result.getValue("User").jsonObject.str("ServerId") }
+    return FinLogin(id, token, serverId.takeIf { it.matches(safeId) }.orEmpty())
 }
 
 internal fun WebDavSourceEntity.finItems(parent: String, episodes: Boolean = false): HttpUrl {

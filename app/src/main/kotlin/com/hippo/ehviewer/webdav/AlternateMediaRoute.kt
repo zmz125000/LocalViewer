@@ -75,7 +75,12 @@ internal object AlternateMediaRoute {
 
     private suspend fun verify(source: WebDavSourceEntity, root: HttpUrl) {
         if (source.isFin) {
-            require(source.mediaServerId.isNotBlank() && finServerId(root) == source.mediaServerId) {
+            val primary = source.finRoot
+            val actual = finServerId(root)
+            val expected = source.mediaServerId.ifBlank {
+                if (root == primary) actual else finServerId(primary)
+            }
+            require(actual == expected) {
                 "Address belongs to a different media server"
             }
         } else {
