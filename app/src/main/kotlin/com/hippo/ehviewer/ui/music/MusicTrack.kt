@@ -42,7 +42,7 @@ internal data class MusicTrack(
 ) {
     val useFolderCover get() = cover != null && !preferEmbedded
 
-    fun open(sticky: Boolean = false, readahead: Boolean = true): ArchiveByteSource = when (source) {
+    fun open(sticky: Boolean = false, readahead: Boolean = true, playback: Boolean = false): ArchiveByteSource = when (source) {
         is BrowseCover.Local -> openLocalArchiveByteSource(source.path) ?: throw IOException(name)
         is BrowseCover.Smb -> SmbArchiveByteSource(
             runBlocking { SmbRepository.load(source.sourceId) } ?: throw IOException(name),
@@ -63,6 +63,7 @@ internal data class MusicTrack(
             pipeline = false,
             readahead = readahead,
             stickySession = sticky,
+            playback = playback,
             readTimeoutMs = if (sticky && readahead) MUSIC_READ_TIMEOUT_MS else null,
             knownSize = size.takeIf { it > 0 } ?: -1L,
             preferSequential = sticky,
@@ -72,7 +73,7 @@ internal data class MusicTrack(
     }
 
     fun playbackSource(sticky: Boolean = true, dop: Boolean = false, pcmRates: List<Int> = emptyList(), nativeDsd: Boolean = false, pcmChannels: List<Int> = emptyList()): ArchiveByteSource {
-        val raw = open(sticky)
+        val raw = open(sticky, playback = true)
         try {
             return when (name.substringAfterLast('.').lowercase()) {
                 "dsf" -> DsfPcmSource(raw, dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels)

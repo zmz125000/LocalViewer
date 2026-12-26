@@ -49,6 +49,7 @@ class WebDavArchiveByteSource(
      */
     readahead: Boolean = true,
     readTimeoutMs: Long? = null,
+    playback: Boolean = false,
 ) : ArchiveByteSource {
     private val inner: ArchiveByteSource = run {
         val zipMember = ZipAsDirListing.zipMemberPath(remoteRelativeFile)
@@ -65,6 +66,7 @@ class WebDavArchiveByteSource(
                     stickySession = stickySession,
                     readahead = readahead,
                     readTimeoutMs = readTimeoutMs,
+                    playback = playback,
                 )
             }
         } else {
@@ -75,6 +77,7 @@ class WebDavArchiveByteSource(
                 stickySession,
                 knownSize,
                 readTimeoutMs,
+                playback,
             )
             if (readahead) {
                 ReadAheadArchiveByteSource(
@@ -111,6 +114,7 @@ private class RawWebDavArchiveByteSource(
     private val stickySession: Boolean = false,
     knownSize: Long = -1L,
     private val readTimeoutMs: Long? = null,
+    private val playback: Boolean = false,
 ) : ArchiveByteSource {
     private val remote = RemoteArchiveOpen.normalizeRemoteRelative(remoteRelativeFile)
 
@@ -165,12 +169,13 @@ private class RawWebDavArchiveByteSource(
     private fun resolveSizeWithRetry(): Long? = try {
         withTrackedJob {
             var last: Long? = null
-            repeat(SIZE_ATTEMPTS) { attempt ->
+            val attempts = if (playback && source.isMediaServer) 1 else SIZE_ATTEMPTS
+            repeat(attempts) { attempt ->
                 if (closed.get()) return@withTrackedJob null
-                val size = WebDavClient.fileSizeOrNull(source, password, remote, sticky = stickySession)
+                val size = WebDavClient.fileSizeOrNull(source, password, remote, sticky = stickySession, playback = playback)
                 last = size
                 if (size != null && size > 0L) return@withTrackedJob size
-                if (attempt < SIZE_ATTEMPTS - 1) {
+                if (attempt < attempts - 1) {
                     delay(SIZE_BACKOFF_MS * (attempt + 1))
                 }
             }
@@ -206,6 +211,7 @@ private class RawWebDavArchiveByteSource(
                     toRead,
                     sticky = stickySession,
                     readTimeoutMs = readTimeoutMs,
+                    playback = playback,
                 )
             }
         } catch (e: RemoteRangeNotSupportedException) {

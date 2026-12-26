@@ -28,6 +28,7 @@ import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
+import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
@@ -106,6 +107,7 @@ object WebDavClient {
         on(Send) { request ->
             val key = request.attributes.getOrNull(connectionSource)
             val signal = key?.let(connections::begin)
+            val playback = request.headers[PLAYBACK_DEADLINE_HEADER] != null
             try {
                 val plex = request.attributes.getOrNull(plexRequest)
                 val call = if (plex == null) {
@@ -142,7 +144,13 @@ object WebDavClient {
                     }
                     if (first == null || first.response.status == HttpStatusCode.Unauthorized) {
                         first?.response?.bodyAsChannel()?.cancel(null)
-                        send()
+                        try {
+                            send()
+                        } catch (error: Exception) {
+                            coroutineContext.ensureActive()
+                            if (playback && isRetryableTransport(error)) throw PlexPlaybackSendFailed(error)
+                            throw error
+                        }
                     } else {
                         first
                     }
@@ -473,6 +481,9 @@ object WebDavClient {
     private const val LIST_REQUEST_MS = 45_000L
     private const val LIST_SOCKET_MS = 45_000L
 
+    private const val PLAYBACK_CONNECT_MS = 4_000L
+    private const val PLAYBACK_HEADERS_MS = 8_000L
+
     // Page / thumb GET — large studio files over LAN/VPN.
     private const val DL_CONNECT_MS = 30_000L
     private const val DL_REQUEST_MS = 120_000L
@@ -497,10 +508,11 @@ object WebDavClient {
     private var downloadSlotsCap = -1
     private var downloadSlots = Semaphore(4)
     private val mediaServerDownloadSlots = Semaphore(4)
+    private val mediaServerPlaybackSlots = Semaphore(2)
 
     /** Parallel page / Range GET fan-out. Advanced → WebDAV concurrent downloads. */
-    private fun downloadGate(source: WebDavSourceEntity): Semaphore {
-        if (source.isMediaServer) return mediaServerDownloadSlots
+    private fun downloadGate(source: WebDavSourceEntity, playback: Boolean = false): Semaphore {
+        if (source.isMediaServer) return if (playback) mediaServerPlaybackSlots else mediaServerDownloadSlots
         val cap = Settings.webDavDownloadSlots.value.coerceIn(DOWNLOAD_SLOTS_MIN, DOWNLOAD_SLOTS_MAX)
         if (cap == downloadSlotsCap) return downloadSlots
         synchronized(downloadSlotsLock) {
@@ -689,7 +701,10 @@ object WebDavClient {
                 readTimeout(DL_SOCKET_MS, TimeUnit.MILLISECONDS)
                 writeTimeout(DL_SOCKET_MS, TimeUnit.MILLISECONDS)
                 callTimeout(0, TimeUnit.MILLISECONDS)
-                if (plex) dns(PlexDns)
+                if (plex) {
+                    dns(PlexDns)
+                    addInterceptor(PlaybackHeaderTimeout(PLAYBACK_HEADERS_MS))
+                }
                 retryOnConnectionFailure(replay)
                 followRedirects(replay)
                 followSslRedirects(replay)
@@ -811,12 +826,15 @@ object WebDavClient {
         }
     }
 
+    private class PlexPlaybackSendFailed(cause: Exception) : IOException(cause)
+
     private fun isRetryableTransport(t: Throwable): Boolean {
         var cur: Throwable? = t
         while (cur != null) {
             when (cur) {
-                // Permanent capability failure — do not reset pool or re-send Range.
                 is RemoteRangeNotSupportedException -> return false
+                // Plex has already retried before returning the final send error.
+                is PlexPlaybackSendFailed -> return false
                 is SocketException,
                 is SocketTimeoutException,
                 is ConnectException,
@@ -1241,6 +1259,7 @@ object WebDavClient {
         password: String,
         relativeFilePath: String,
         sticky: Boolean = false,
+        playback: Boolean = false,
     ): Long? = withIOContext {
         ZipAsDirListing.zipMemberPath(relativeFilePath)?.let { (zipRel, member) ->
             return@withIOContext runCatching {
@@ -1251,6 +1270,7 @@ object WebDavClient {
                     pipeline = false,
                     stickySession = sticky,
                     readahead = false,
+                    playback = playback,
                 ).use { zip ->
                     ZipMemberByteSource.uncompressedSize(zip, member)
                 }
@@ -1266,31 +1286,36 @@ object WebDavClient {
             val item = remoteCatalog.item(source, password, relativeFilePath)
             if (item.caption?.movie == true && item.size > 0L) return@withIOContext item.size
         }
-        fileStatOrNull(source, password, relativeFilePath, sticky)?.size?.takeIf { it > 0L }
-            ?.let { return@withIOContext it }
+        val prioritize = playback && source.isMediaServer
+        if (!prioritize) {
+            fileStatOrNull(source, password, relativeFilePath, sticky)?.size?.takeIf { it > 0L }
+                ?.let { return@withIOContext it }
+        }
         runCatching {
-            downloadGate(source).withPermit {
+            downloadGate(source, prioritize).withPermit {
                 withTransportRetry(source, sticky) {
                     val url = readUrl(source, password, relativeFilePath)
-                    // Fallback: 1-byte Range — works when HEAD is unsupported/broken after restart.
-                    val response = readClient(source, sticky).prepareGet(url) {
+                    suspend fun probe(method: HttpMethod): Long? = readClient(source, sticky).prepareRequest(url) {
+                        this.method = method
                         timeout {
-                            connectTimeoutMillis = LIST_CONNECT_MS
+                            connectTimeoutMillis = if (prioritize) PLAYBACK_CONNECT_MS else LIST_CONNECT_MS
                             requestTimeoutMillis = LIST_REQUEST_MS
                             socketTimeoutMillis = LIST_SOCKET_MS
                         }
+                        if (prioritize) header(PLAYBACK_DEADLINE_HEADER, "1")
                         attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                         readCredentials(source, password)
-                        header(HttpHeaders.Range, "bytes=0-0")
-                    }.execute { resp ->
-                        val code = resp.status.value
-                        if (code != 206 && code !in 200..299) return@execute null
-                        parseContentRangeTotal(resp.headers[HttpHeaders.ContentRange])
-                            ?: parseContentRangeTotal(resp.headers["Content-Range"])
-                            ?: resp.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-                            ?: resp.headers["Content-Length"]?.toLongOrNull()
+                        if (method == HttpMethod.Get) header(HttpHeaders.Range, "bytes=0-0")
+                    }.execute { response ->
+                        val code = response.status.value
+                        if (code !in 200..299) return@execute null
+                        val size = parseContentRangeTotal(response.headers[HttpHeaders.ContentRange])
+                            ?: response.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.takeUnless { prioritize && code == 206 }
+                        size?.takeIf { it > 0L }
                     }
-                    response?.takeIf { it > 0L }
+
+                    // Use a one-byte range first and accept HEAD if the server omits the range total.
+                    probe(HttpMethod.Get) ?: if (prioritize) probe(HttpMethod.Head) else null
                 }
             }
         }.onFailure {
@@ -1480,17 +1505,20 @@ object WebDavClient {
         len: Int,
         sticky: Boolean = false,
         readTimeoutMs: Long? = null,
+        playback: Boolean = false,
     ): Int = withIOContext {
-        downloadGate(source).withPermit {
+        val prioritize = playback && source.isMediaServer
+        downloadGate(source, prioritize).withPermit {
             withTransportRetry(source, sticky) {
                 val url = readUrl(source, password, relativeFilePath)
                 val end = fileOffset + len - 1
                 readClient(source, sticky).prepareGet(url) {
                     timeout {
-                        connectTimeoutMillis = readTimeoutMs ?: DL_CONNECT_MS
+                        connectTimeoutMillis = if (prioritize) PLAYBACK_CONNECT_MS else readTimeoutMs ?: DL_CONNECT_MS
                         requestTimeoutMillis = DL_REQUEST_MS
                         socketTimeoutMillis = readTimeoutMs ?: DL_SOCKET_MS
                     }
+                    if (prioritize) header(PLAYBACK_DEADLINE_HEADER, "1")
                     attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                     readCredentials(source, password)
                     header(HttpHeaders.Range, "bytes=$fileOffset-$end")
