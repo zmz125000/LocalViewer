@@ -946,6 +946,7 @@
     <string name="settings_privacy_library_recent_open_summary">Sort the Library list so recently opened galleries appear at the top. Turn off to keep title order only.</string>
     <string name="settings_privacy_library_show_recent">Library shows recents</string>
     <string name="settings_privacy_library_show_recent_summary">Show the Recents section on the Library screen. Turn off to hide it.</string>
+    <string name="settings_privacy_save_plex_markers">Save Plex markers</string>
     <string name="settings_privacy_save_file_markers">Save file markers</string>
     <string name="settings_privacy_save_file_markers_summary">Keep per-file skip notes in app data (for example video thumb failures). These are not stored in the cache. Turning this off deletes them.</string>
     <string name="history_disabled">History is turned off in Privacy settings</string>

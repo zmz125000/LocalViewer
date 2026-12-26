@@ -885,6 +885,7 @@ object Settings : DataStorePreferences(null) {
      * Lives in app data, not [android.content.Context.getCacheDir]. Default off.
      * Turning this off deletes existing markers.
      */
+    val savePlexMarkers = boolPref("save_plex_markers", true).observed(::updateWhenSavePlexMarkersChanges)
     val saveFileMarkers = boolPref("save_file_markers", false).observed(::updateWhenSaveFileMarkersChanges)
 
     // Advanced

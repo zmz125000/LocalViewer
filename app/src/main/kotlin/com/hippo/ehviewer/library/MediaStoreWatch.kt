@@ -29,7 +29,7 @@ import splitties.init.appCtx
  * Live library updates for MediaStore images and videos.
  *
  * The in-process [android.database.ContentObserver] is armed only while the
- * library screen is resumed, for at most one minute at a time. Leaving the
+ * library screen is resumed, for at most two minutes at a time. Leaving the
  * library (another tab, reader, or app background) drops it immediately.
  * Returning re-registers and one catch-up applies rows missed while idle.
  * Deletes and bulk dumps fall back to [LocalLibrary.startupMaintenance]
@@ -87,7 +87,7 @@ object MediaStoreWatch {
     private const val JOB_ID = 71021
 
     /** One wait per notification burst. Idle does not wake on this interval. */
-    private const val COALESCE_MS = 800L
+    private const val COALESCE_MS = 5_000L
     private const val LIBRARY_ACTIVE_MS = 60_000L
 
     /**
@@ -125,7 +125,7 @@ object MediaStoreWatch {
     private var liveWindowOpen = false
 
     private val idleHandler = Handler(Looper.getMainLooper())
-    private val pauseAfterMinute = Runnable {
+    private val pauseAfterWindow = Runnable {
         if (libraryResumed) {
             liveWindowOpen = false
             stop()
@@ -137,8 +137,8 @@ object MediaStoreWatch {
 
     private fun renewLiveWindow() {
         liveWindowOpen = true
-        idleHandler.removeCallbacks(pauseAfterMinute)
-        idleHandler.postDelayed(pauseAfterMinute, LIBRARY_ACTIVE_MS)
+        idleHandler.removeCallbacks(pauseAfterWindow)
+        idleHandler.postDelayed(pauseAfterWindow, LIBRARY_ACTIVE_MS)
     }
 
     @Volatile
@@ -233,7 +233,7 @@ object MediaStoreWatch {
     fun onLibraryHidden() {
         libraryResumed = false
         liveWindowOpen = false
-        idleHandler.removeCallbacks(pauseAfterMinute)
+        idleHandler.removeCallbacks(pauseAfterWindow)
         unregisterObservers()
         synchronized(gate) {
             pendingUris.clear()

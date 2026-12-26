@@ -257,6 +257,10 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                 title = stringResource(id = R.string.settings_privacy_save_file_markers),
                 state = Settings.saveFileMarkers.asMutableState(),
             )
+            SwitchPreference(
+                title = stringResource(id = R.string.settings_privacy_save_plex_markers),
+                state = Settings.savePlexMarkers.asMutableState(),
+            )
             val searchHistoryCleared = stringResource(id = R.string.search_history_cleared)
             Preference(
                 title = stringResource(id = R.string.clear_search_history),

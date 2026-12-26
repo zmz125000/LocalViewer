@@ -272,6 +272,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             poster = resolve(dir.getAttribute("thumb")),
             modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
             plexMetadata = dir.plexMetadata(),
+            plexPosterAbsent = !sections && dir.getAttribute("thumb").isBlank(),
             collectionTags = dir.children("Collection").mapNotNull { tag ->
                 val name = tag.getAttribute("tag").takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 name to tag.getAttribute("id").ifBlank { tag.getAttribute("filter").substringAfter("collection=", "") }
@@ -316,6 +317,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             plexMetadata = track.plexMetadata(),
             plexRatingKey = track.getAttribute("ratingKey").toLongOrNull(),
             poster = art,
+            plexPosterAbsent = track.getAttribute("thumb").isBlank() && track.getAttribute("parentThumb").isBlank(),
             size = part.getAttribute("size").toLongOrNull() ?: 0L,
             caption = CatalogCaption(
                 title,
@@ -427,6 +429,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                 plexPartIndex = index,
                 plexSubtitles = subtitles.takeIf { streams.isNotEmpty() },
                 poster = resolve(video.getAttribute("thumb")),
+                plexPosterAbsent = video.getAttribute("thumb").isBlank(),
             )
         }
     }

@@ -68,6 +68,14 @@ suspend fun updateWhenLibraryLiveUpdateChanges(enabled: Boolean) {
     }
 }
 
+suspend fun updateWhenSavePlexMarkersChanges(enabled: Boolean) {
+    if (!enabled) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.hippo.ehviewer.webdav.PlexPosterMarkers.clear()
+        }
+    }
+}
+
 suspend fun updateWhenSaveFileMarkersChanges(enabled: Boolean) {
     if (!enabled) {
         withIOContext { VideoThumbnail.clearFailureMarkers() }

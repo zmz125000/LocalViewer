@@ -304,6 +304,19 @@ class PlexCatalogTest {
     }
 
     @Test
+    fun onlyMissingArtworkMetadataQualifiesForPlexMarker() {
+        val xml = """
+            <MediaContainer>
+                <Video ratingKey="1" title="Missing"><Media><Part key="/one.mp4"/></Media></Video>
+                <Video ratingKey="2" title="Invalid" thumb="https://other.example/art"><Media><Part key="/two.mp4"/></Media></Video>
+                <Video ratingKey="3" title="Present" thumb="/art"><Media><Part key="/three.mp4"/></Media></Video>
+            </MediaContainer>
+        """
+        val rows = parsePlex(server.toHttpUrl(), xml.encodeToByteArray()).values.toList()
+        assertEquals(listOf(true, false, false), rows.map { it.plexPosterAbsent })
+    }
+
+    @Test
     fun containerPagesRetainDuplicateTitles() {
         val items = linkedMapOf<String, CatalogItem>()
         fun page(offset: Int) = items.appendPlexPage(server.toHttpUrl(), """<MediaContainer size="1" totalSize="2" offset="$offset"><Directory title="Test" key="/dir/$offset"/></MediaContainer>""".encodeToByteArray(), offset)

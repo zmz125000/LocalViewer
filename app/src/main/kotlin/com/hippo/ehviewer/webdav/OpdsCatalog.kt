@@ -47,6 +47,7 @@ internal data class CatalogItem(
     val size: Long = 0L,
     val modified: Long = 0L,
     val poster: HttpUrl? = null,
+    val plexPosterAbsent: Boolean = false,
     val plexKind: PlexKind? = null,
     val plexKey: String = "",
     val plexMetadata: PlexMetadata? = null,
@@ -246,7 +247,7 @@ private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicV
     return copy(name = view.segment, fileName = view.segment, url = endpoint.build(), library = null, location = null)
 }
 
-internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum, onListing = ::syncListingProgress, persistRootFeeds = true) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
+internal val remoteCatalog = OpdsCatalog(onAlbum = ::cacheServerAlbum, onListing = ::syncListingProgress, persistRootFeeds = true, posterMarkers = PlexPosterMarkers) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
 internal val videoLibraries = setOf(MediaLibrary.Movie, MediaLibrary.TV, MediaLibrary.Video)
 internal const val SERVER_HISTORY_LIMIT = 100
@@ -256,6 +257,7 @@ internal class OpdsCatalog(
     private val onAlbum: suspend (WebDavSourceEntity, String, List<CatalogItem>) -> Unit = { _, _, _ -> },
     private val onListing: suspend (WebDavSourceEntity, String, Collection<CatalogItem>) -> Unit = { _, _, _ -> },
     private val persistRootFeeds: Boolean = false,
+    private val posterMarkers: PlexPosterMarkers? = null,
     private val fetch: suspend (WebDavSourceEntity, String, HttpUrl) -> Map<String, CatalogItem>,
 ) {
     private val collections = SeriesCollections(fetch)
@@ -476,7 +478,15 @@ internal class OpdsCatalog(
                     return source.finRoot.resolve("rest/getCoverArt.view")!!.newBuilder()
                         .addQueryParameter("id", album.id).addQueryParameter("size", "600").build().toString()
                 }
-                return requireNotNull(item(source, password, dir).poster).toString()
+                if (source.isPlex && posterMarkers?.contains(source, dir) == true) {
+                    val parent = dir.substringBeforeLast('/', "")
+                    val cached = synchronized(cache) { cache[WebDavGateway.sourceConfigKey(source) to parent] }
+                    val poster = cached?.findLocation(dir.substringAfterLast('/'))?.poster
+                    return poster?.toString() ?: throw IOException("Plex item has no artwork")
+                }
+                val item = item(source, password, dir)
+                if (source.isPlex && item.plexPosterAbsent) posterMarkers?.record(source, dir)
+                return item.poster?.toString() ?: throw IOException("Missing server artwork")
             }
             if (!source.isMediaServer) {
                 val parent = item(source, password, dir)
