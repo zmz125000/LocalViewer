@@ -7,13 +7,12 @@ import java.io.InterruptedIOException
 import java.net.ProtocolException
 import java.net.SocketException
 import java.net.UnknownHostException
-import java.util.concurrent.TimeUnit
+import com.hippo.ehviewer.util.RouteLifetime
+import com.hippo.ehviewer.util.firstVerifiedRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
@@ -47,14 +46,10 @@ internal fun alternateMediaFailure(error: Throwable): Boolean {
 
 /** Select a connection without changing the canonical URL used by catalog callers. */
 internal object AlternateMediaRoute {
-    private class Route(val root: HttpUrl, val selectedAt: Long, val version: Long) {
-        var refreshAt = selectedAt + refreshAge
-    }
+    private class Route(val root: HttpUrl, val lifetime: RouteLifetime, val version: Long)
     private val routes = LinkedHashMap<String, Route>(16, 0.75f, true)
     private val locks = Array(16) { Mutex() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val refreshAge = TimeUnit.MINUTES.toNanos(25)
-    private val expiryAge = TimeUnit.MINUTES.toNanos(30)
     private var generation = 0L
     private var nextVersion = 0L
 
@@ -109,12 +104,12 @@ internal object AlternateMediaRoute {
             val root = if (configured.size == 1 && source.mediaServerId.isBlank()) {
                 candidates.single()
             } else {
-                firstVerified(source, candidates, probe)
+                firstVerifiedRoute(candidates) { probe(source, it) }
             }
             return synchronized(routes) {
                 if (generation != version || !allowed(root)) throw MediaPolicyError("Media route changed")
                 if (refreshing != null && routes[key] !== refreshing) throw MediaPolicyError("Media route changed")
-                Route(root, System.nanoTime(), refreshing?.takeIf { it.root == root }?.version ?: ++nextVersion).also {
+                Route(root, RouteLifetime(), refreshing?.takeIf { it.root == root }?.version ?: ++nextVersion).also {
                     routes[key] = it
                     if (routes.size > 32) routes.remove(routes.keys.first())
                 }
@@ -123,13 +118,13 @@ internal object AlternateMediaRoute {
 
         val lock = locks[key.hashCode() and 15]
         fun cached() = synchronized(routes) {
-            routes[key]?.takeIf { allowed(it.root) && System.nanoTime() - it.selectedAt < expiryAge }
+            routes[key]?.takeIf { allowed(it.root) && !it.lifetime.expired(System.nanoTime()) }
         }
         val route = cached()?.also { current ->
             val refresh = synchronized(routes) {
-                if (System.nanoTime() < current.refreshAt || !lock.tryLock()) false else {
-                    current.refreshAt = System.nanoTime() + TimeUnit.MINUTES.toNanos(1)
-                    true
+                if (!lock.tryLock()) false else if (current.lifetime.startRefresh(System.nanoTime())) true else {
+                    lock.unlock()
+                    false
                 }
             }
             if (refresh) {
@@ -165,38 +160,6 @@ internal object AlternateMediaRoute {
             currentCoroutineContext().ensureActive()
             if (!retry || !alternateMediaFailure(error) || configured.none { it != route.root && allowed(it) }) throw error
             attempt(lock.withLock { cached()?.takeIf { it.root != route.root } ?: select(route.root) })
-        }
-    }
-
-    private suspend fun firstVerified(
-        source: WebDavSourceEntity,
-        candidates: List<HttpUrl>,
-        probe: suspend (WebDavSourceEntity, HttpUrl) -> Unit,
-    ): HttpUrl = coroutineScope {
-        val results = Channel<Result<HttpUrl>>(candidates.size)
-        val jobs = candidates.map { root ->
-            launch {
-                val result = try {
-                    probe(source, root)
-                    Result.success(root)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    Result.failure(error)
-                }
-                results.send(result)
-            }
-        }
-        try {
-            var failure: Throwable = IOException("No reachable media server address")
-            repeat(candidates.size) {
-                val result = results.receive()
-                result.getOrNull()?.let { return@coroutineScope it }
-                failure = result.exceptionOrNull() ?: failure
-            }
-            throw failure
-        } finally {
-            jobs.forEach { it.cancel() }
         }
     }
 }
