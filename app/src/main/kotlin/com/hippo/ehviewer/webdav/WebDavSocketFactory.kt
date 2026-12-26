@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.webdav
 
 import android.net.TrafficStats
+import android.os.Build
 import java.net.InetAddress
 import java.net.Socket
 import javax.net.SocketFactory
@@ -10,6 +11,7 @@ internal class WebDavSocketFactory(private val trafficTag: Int) : SocketFactory(
     private val delegate = getDefault()
 
     private fun tagged(create: () -> Socket): Socket {
+        if (Build.VERSION.SDK_INT == 0) return create()
         val previous = TrafficStats.getThreadStatsTag()
         TrafficStats.setThreadStatsTag(trafficTag)
         return try {
