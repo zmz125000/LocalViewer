@@ -215,7 +215,7 @@ object WebDavGateway {
                     ?.let { return it.entries }
             }
             return withIOContext {
-                remoteCatalog.list(source, password, relativeDir, !useCache || (source.isMediaServer && relativeDir == PLEX_CONTINUE_WATCHING)).map { it.entry() }.also {
+                remoteCatalog.list(source, password, relativeDir, !useCache || (source.isMediaServer && relativeDir == PLEX_CONTINUE_WATCHING)).map { it.entry(opds = source.isOpds) }.also {
                     if (source.isMediaServer) NetworkFolderIndexCache.saveServerListing(source.id, sourceConfigKey(source), relativeDir, it)
                     BrowseSession.putWebDavListing(source.id, relativeDir, it, sessionCurrent = true)
                 }
