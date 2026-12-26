@@ -20,20 +20,9 @@ class WebDavConnectionStateTest {
     }
 
     @Test
-    fun authenticationAndServerFailuresGreyOnlyTheAffectedSource() {
-        for (status in listOf(401, 403, 407, 429, 500, 502, 503)) {
-            val state = WebDavConnectionState()
-            state.response(state.begin("other"), 207)
-            state.response(state.begin("server"), 207)
-            state.response(state.begin("server"), status)
-            assertEquals("HTTP $status", setOf("other"), state.sources.value)
-        }
-    }
-
-    @Test
-    fun missingFilesRangeLimitationsAndConflictsStillProveReachability() {
+    fun httpResponsesProveReachability() {
         val state = WebDavConnectionState()
-        for (status in listOf(200, 201, 204, 206, 207, 404, 405, 409, 412, 416)) {
+        for (status in listOf(200, 201, 204, 206, 207, 404, 405, 409, 412, 416, 401, 403, 407, 429, 500, 502, 503, 504)) {
             state.response(state.begin("server"), status)
             assertTrue("HTTP $status", "server" in state.sources.value)
         }

@@ -76,6 +76,7 @@ import kotlinx.coroutines.sync.withPermit
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -107,6 +108,18 @@ object WebDavClient {
     private val noReplay = AttributeKey<Boolean>("NoMediaReplay")
 
     private val plexRequest = AttributeKey<Pair<String, String>>("LinkedPlex")
+    private val plexDirectPlayback = AttributeKey<PlexDirectPlay>("PlexDirectPlayback")
+    // Derive Ktor and native playback clients from the same TLS configuration and pool.
+    internal val plexHomeClient by lazy {
+        OkHttpClient.Builder()
+            .socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
+            .dns(PlexDns)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
     private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, plex = true) }
     private val opdsHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false) }
 
@@ -159,19 +172,24 @@ object WebDavClient {
                         if (playbackRoute.get() != network) throw SocketException("Network changed during Plex discovery")
                         require(route.url.isHttps)
                         read?.failed = { PlexRoutes.invalidate(route) }
-                        read?.succeeded = { PlexRoutes.succeeded(route) }
                         val target = route.url.newBuilder()
                             .encodedPath(route.url.encodedPath.trimEnd('/') + path.encodedPath)
                             .encodedQuery(path.encodedQuery)
                             .build()
+                        val session = request.attributes.getOrNull(plexDirectPlayback)?.sessionFor(route, path, remainingMs())
+                        if (playbackRoute.get() != network) throw SocketException("Network changed during Plex discovery")
                         request.url.takeFrom(target.toString())
+                        request.headers.remove("X-Plex-Session-Identifier")
+                        request.headers.remove("X-Plex-Client-Profile-Extra")
+                        if (session != null) {
+                            request.headers["X-Plex-Session-Identifier"] = session.id
+                            request.headers["X-Plex-Client-Profile-Extra"] = session.profile
+                        }
                         request.headers["X-Plex-Token"] = route.token
                         request.headers["X-Plex-Client-Identifier"] = route.clientId
                         beforeSend()
                         return try {
                             proceed(request).also {
-                                it.checkGateway()
-                                if (read == null && it.response.status.value in 200..299) PlexRoutes.succeeded(route)
                                 if (it.response.status == HttpStatusCode.Unauthorized) PlexRoutes.invalidate(route, unauthorized = true)
                             }
                         } catch (error: Throwable) {
@@ -201,7 +219,11 @@ object WebDavClient {
                 }
             } catch (error: Throwable) {
                 // Navigation and leaving the foreground cancel work without implying a disconnect.
-                if (error !is CancellationException) signal?.let(connections::failed)
+                if (error is MediaServerHttpError) {
+                    signal?.let { connections.response(it, error.status) }
+                } else if (error !is CancellationException) {
+                    signal?.let(connections::failed)
+                }
                 throw error
             }
         }
@@ -751,9 +773,12 @@ object WebDavClient {
     private fun buildOkHttpClient(insecureTls: Boolean, replay: Boolean = true, plex: Boolean = false): HttpClient = HttpClient(OkHttp) {
         followRedirects = replay
         engine {
+            if (plex) preconfigured = plexHomeClient
             config {
-                socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
-                protocols(if (Settings.webDavHttp2.value) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1) else listOf(Protocol.HTTP_1_1))
+                if (!plex) {
+                    socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
+                    protocols(if (Settings.webDavHttp2.value) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1) else listOf(Protocol.HTTP_1_1))
+                }
                 dispatcher(
                     Dispatcher(taggedExecutor("webdav-okhttp")).apply {
                         maxRequests = 32
@@ -765,7 +790,6 @@ object WebDavClient {
                 writeTimeout(DL_SOCKET_MS, TimeUnit.MILLISECONDS)
                 callTimeout(0, TimeUnit.MILLISECONDS)
                 if (plex) {
-                    dns(PlexDns)
                     eventListener(CleartextCalls)
                     addNetworkInterceptor(localMediaHttpOnly)
                     addInterceptor(PlaybackHeaderTimeout(PLAYBACK_HEADERS_MS, allRequests = true))
@@ -876,14 +900,14 @@ object WebDavClient {
         if (source.isMediaServer) {
             // Sends handle their own retry. Only replay a buffered, uncommitted body.
             return try {
-                block().also { read?.succeeded?.invoke() }
+                block()
             } catch (failure: Exception) {
                 coroutineContext.ensureActive()
                 if (read == null || read.writing || !alternateMediaFailure(failure)) throw failure
                 read.failed()
                 if (!read.canReplay) throw failure
                 try {
-                    block().also { read.succeeded() }
+                    block()
                 } catch (second: Exception) {
                     coroutineContext.ensureActive()
                     if (alternateMediaFailure(second)) read.failed()
@@ -1019,7 +1043,7 @@ object WebDavClient {
                         requestTimeoutMillis = 6_000
                     }
                 }.execute { response ->
-                    if (response.status.value !in 200..299) throw PlexProbeHttpFailure(response.status.value)
+                    if (response.status.value !in 200..299) throw MediaServerHttpError(response.status.value)
                     response.call.request.url.host
                 }
             }
@@ -1028,15 +1052,13 @@ object WebDavClient {
             throw error
         } catch (error: Exception) {
             val reason = when (error) {
-                is PlexProbeHttpFailure -> "HTTP ${error.status}"
+                is MediaServerHttpError -> "HTTP ${error.status}"
                 else -> error.javaClass.simpleName
             }
             PlexConnectionNotices.show(key, source.displayName, host = null, reason = reason)
             throw error
         }
     }
-
-    private class PlexProbeHttpFailure(val status: Int) : IOException("Plex HTTP $status")
 
     private suspend fun probePlexRoute(route: PlexRoutes.Route): Boolean {
         val url = route.url.newBuilder().addPathSegment("identity").build()
@@ -1047,6 +1069,7 @@ object WebDavClient {
                 socketTimeoutMillis = 3000
             }
             header(HttpHeaders.Accept, "application/xml")
+            plexClientHeaders.forEach { (name, value) -> headers[name] = value }
             header("X-Plex-Client-Identifier", route.clientId)
         }.execute {
             if (it.status != HttpStatusCode.OK) return@execute false
@@ -1084,7 +1107,7 @@ object WebDavClient {
         } else if (source.isPlex) {
             val serverId = source.baseUrl.linkedPlexId() ?: error("Link this Plex source again")
             attributes.put(plexRequest, serverId to password)
-            header("X-Plex-Product", "LocalViewer")
+            plexClientHeaders.forEach { (name, value) -> headers[name] = value }
         } else {
             if (source.isOpds) {
                 attributes.put(opdsCredentialOrigin, source.opdsBaseUrl.toHttpUrl())
@@ -1094,6 +1117,14 @@ object WebDavClient {
     }
 
     private suspend fun readUrl(source: WebDavSourceEntity, password: String, path: String): Url = if (source.isCatalog) Url(remoteCatalog.readUrl(source, password, path)) else absoluteUrl(source, path)
+
+    internal suspend fun preparePlexAudioTranscode(source: WebDavSourceEntity, token: String, remotePath: String): PlexAudioTranscode? {
+        val serverId = source.baseUrl.linkedPlexId() ?: return null
+        val network = playbackRoute.get()
+        val route = PlexRoutes.resolve(serverId, token, network, ::probePlexRoute)
+        if (playbackRoute.get() != network) throw SocketException("Network changed during Plex discovery")
+        return PlexAudioTranscode.prepare(route, remotePath)
+    }
 
     internal suspend fun reportPlex(source: WebDavSourceEntity, token: String, url: HttpUrl) {
         require(source.isPlex)
@@ -1170,7 +1201,11 @@ object WebDavClient {
         runCatching {
             if (source.isMediaServer) {
                 MediaAccess.test(source) { remoteCatalog.list(source, password, "", true) }
-            } else if (source.isCatalog) remoteCatalog.list(source, password, "", true) else propfindChildren(source, password, relativeDir = "")
+            } else if (source.isCatalog) {
+                remoteCatalog.list(source, password, "", true)
+            } else {
+                propfindChildren(source, password, relativeDir = "")
+            }
             Unit
         }
     }
@@ -1355,12 +1390,14 @@ object WebDavClient {
      *
      * @param sticky Use the external-FUSE HTTP client (survives [onAppBackgrounded]).
      */
-    suspend fun fileSizeOrNull(
+    @PublishedApi
+    internal suspend fun fileSizeOrNull(
         source: WebDavSourceEntity,
         password: String,
         relativeFilePath: String,
         sticky: Boolean = false,
         playback: Boolean = false,
+        directPlay: PlexDirectPlay? = null,
     ): Long? = withIOContext {
         ZipAsDirListing.zipMemberPath(relativeFilePath)?.let { (zipRel, member) ->
             return@withIOContext runCatching {
@@ -1406,9 +1443,11 @@ object WebDavClient {
                         if (prioritize) header(PLAYBACK_DEADLINE_HEADER, "1")
                         attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                         readCredentials(source, password)
+                        directPlay?.let { attributes.put(plexDirectPlayback, it) }
                         if (method == HttpMethod.Get) header(HttpHeaders.Range, "bytes=0-0")
                     }.execute { response ->
                         val code = response.status.value
+                        if (playback && code in 500..599) throw MediaServerHttpError(code)
                         if (code !in 200..299) return@execute null
                         val size = parseContentRangeTotal(response.headers[HttpHeaders.ContentRange])
                             ?: response.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.takeUnless { prioritize && code == 206 }
@@ -1420,7 +1459,7 @@ object WebDavClient {
                 }
             }
         }.onFailure {
-            if (it is kotlinx.coroutines.CancellationException) throw it
+            if (it is kotlinx.coroutines.CancellationException || playback && it is MediaServerHttpError) throw it
             logcat("WebDavSize", it)
         }.getOrNull()
     }
@@ -1596,7 +1635,8 @@ object WebDavClient {
      * @return bytes copied into [buf]
      * @throws RemoteRangeNotSupportedException when the server ignores Range at nonzero offset
      */
-    suspend fun readRange(
+    @PublishedApi
+    internal suspend fun readRange(
         source: WebDavSourceEntity,
         password: String,
         relativeFilePath: String,
@@ -1608,6 +1648,7 @@ object WebDavClient {
         readTimeoutMs: Long? = null,
         playback: Boolean = false,
         expectedSize: Long? = null,
+        directPlay: PlexDirectPlay? = null,
     ): Int = withIOContext {
         val prioritize = playback && source.isMediaServer
         downloadGate(source, prioritize).withPermit {
@@ -1624,10 +1665,12 @@ object WebDavClient {
                     if (prioritize) header(PLAYBACK_DEADLINE_HEADER, "1")
                     attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                     readCredentials(source, password, read, minOf(readTimeoutMs ?: Long.MAX_VALUE, if (prioritize) 15_000L else 30_000L))
+                    directPlay?.let { attributes.put(plexDirectPlayback, it) }
                     header(HttpHeaders.Range, "bytes=$fileOffset-$end")
                     read.validator?.let { header(HttpHeaders.IfRange, it) }
                 }.execute { response ->
                     val code = response.status.value
+                    if (playback && code in 500..599) throw MediaServerHttpError(code)
                     if (source.isMediaServer && code in 200..299) {
                         read.validateResponse(response, relativeFilePath, fileOffset, end, expectedSize)
                     }
