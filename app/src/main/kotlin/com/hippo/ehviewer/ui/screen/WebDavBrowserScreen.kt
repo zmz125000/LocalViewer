@@ -250,6 +250,7 @@ import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.NAVIDROME_ALBUMS_BY_ID
+import com.hippo.ehviewer.webdav.NavidromeAlbumFeed
 import com.hippo.ehviewer.webdav.OPDS_COVER
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.SERVER_HISTORY_LIMIT
@@ -966,7 +967,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     var rootFeedManualRefresh by remember(sourceConnectionKey) { mutableIntStateOf(0) }
 
     fun requestForceReload(manual: Boolean = false) {
-        if (manual && serverRoot) rootFeedManualRefresh++
+        if (manual && (serverRoot || (plexRoot && source?.isNavidrome == true))) rootFeedManualRefresh++
         if (manual && videoLibrary == MediaLibrary.TV) manualEpisodeRefresh++
         forceNextLoad = true
         activeListingRequest = null
@@ -1262,11 +1263,16 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             .filterIsInstance<BrowseEntryRemote.Directory>()
             .filter { it.library in videoLibraries && (showHiddenFiles || !it.isHidden) }
     }
-    val rootFeeds = remember(sourceConnectionKey, serverLibraries != null, rootLibraries, syncWatching) {
-        if (source?.isVideoServer == true && serverLibraries != null) {
-            (if (syncWatching) listOf(null) else emptyList()) + rootLibraries.map { it.relativeName }
-        } else {
-            emptyList()
+    val navidromeSource = source?.isNavidrome == true
+    val rootFeeds = remember(sourceConnectionKey, serverLibraries != null, rootLibraries, syncWatching, syncNavidrome) {
+        when {
+            navidromeSource ->
+                NavidromeAlbumFeed.entries
+                    .filter { it != NavidromeAlbumFeed.Recent || syncNavidrome }
+                    .map { it.type }
+            source?.isVideoServer == true && serverLibraries != null ->
+                (if (syncWatching) listOf(null) else emptyList()) + rootLibraries.map { it.relativeName }
+            else -> emptyList()
         }
     }
     val rootTvLibraries = remember(rootLibraries) {
@@ -1293,7 +1299,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
     var rootRows by remember(sourceConnectionKey, rootFeeds) {
-        mutableStateOf(source?.let { remoteCatalog.cachedRootVideos(it, rootFeeds) }.orEmpty())
+        mutableStateOf(source?.let { remoteCatalog.cachedRootEntries(it, rootFeeds) }.orEmpty())
     }
     var rootCacheReady by remember(sourceConnectionKey, rootFeeds) {
         mutableStateOf(rootFeeds.isEmpty() || rootFeeds.all { it in rootRows })
@@ -1301,7 +1307,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     LaunchedEffect(sourceConnectionKey, rootFeeds) {
         val src = source ?: return@LaunchedEffect
         if (rootCacheReady || rootFeeds.isEmpty()) return@LaunchedEffect
-        val cached = withIOContext { remoteCatalog.loadCachedRootVideos(src, rootFeeds) }
+        val cached = withIOContext { remoteCatalog.loadCachedRootEntries(src, rootFeeds) }
         if (cached.isNotEmpty()) rootRows = cached + rootRows
         rootCacheReady = true
     }
@@ -1312,7 +1318,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     } else {
         null
     }
-    val serverRootReady = !serverRoot || (rootCacheReady && sourceVideoHistory != null)
+    val serverRootReady = when {
+        serverRoot -> rootCacheReady && sourceVideoHistory != null
+        plexRoot && navidromeSource -> rootCacheReady
+        else -> true
+    }
     val navigationAt = remember(sourceConnectionKey) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(navigationAt, relativeDir) {
         navigationAt.longValue = SystemClock.elapsedRealtime()
@@ -1334,10 +1344,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             try {
                                 val rows = requests.withPermit {
                                     withIOContext {
-                                        if (library == null) {
-                                            refreshServerHistory(src, password)
-                                        } else {
-                                            remoteCatalog.rootVideos(src, password, library)
+                                        when {
+                                            navidromeSource -> remoteCatalog.rootAlbums(
+                                                src,
+                                                password,
+                                                NavidromeAlbumFeed.entries.first { it.type == library },
+                                            )
+                                            library == null -> refreshServerHistory(src, password)
+                                            else -> remoteCatalog.rootVideos(src, password, library)
                                         }
                                     }
                                 }
@@ -1359,8 +1373,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             .filterIsInstance<BrowseEntryRemote.VideoFile>().distinctBy { serverHistoryKey(it.fileName) }
             .filter { showHiddenFiles || !it.isHidden }
         val latest = rootFeeds.filterNotNull().flatMap { rootRows[it].orEmpty() }
+            .filterIsInstance<BrowseEntryRemote.VideoFile>()
             .sortedByDescending { it.plexMetadata?.addedAtMs ?: 0L }
-        val hubMetadata = (latest + rootRows[null].orEmpty()).associateBy { serverHistoryKey(it.fileName) }
+        val hubMetadata = (latest + rootRows[null].orEmpty().filterIsInstance<BrowseEntryRemote.VideoFile>()).associateBy { serverHistoryKey(it.fileName) }
         val watching = sourceVideoHistory.orEmpty().mapNotNull { history ->
             val path = LocalHistory.webDavHistoryPath(sourceId, history.uploader)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val name = history.title?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/').serverLabel()
@@ -1374,6 +1389,19 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             )
         }
         visible(watching) to visible(latest)
+    }
+    val navidromeRootAlbums = remember(navidromeSource, rootRows, rootFeeds, sourceId, manualHiddenKeys, showHiddenFiles) {
+        if (!navidromeSource) {
+            emptyMap()
+        } else {
+            val albumFolder = BrowseFolderId.webDav(sourceId, NAVIDROME_ALBUMS_BY_ID)
+            NavidromeAlbumFeed.entries.associateWith { feed ->
+                rootRows[feed.type].takeIf { feed.type in rootFeeds }.orEmpty()
+                    .withManualHidden(albumFolder, manualHiddenKeys)
+                    .filterIsInstance<BrowseEntryRemote.Directory>()
+                    .filter { showHiddenFiles || !it.isHidden }
+            }
+        }
     }
     LaunchedEffect(lifecycleOwner, sourceConnectionKey) {
         val src = source ?: return@LaunchedEffect
@@ -3337,8 +3365,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             )
                         // In-memory only; resets when dirKey changes. No prefs / no ripple on header.
                         val animateItems by Settings.animateItems.collectAsState()
+                        val mediaServerRoot = serverRoot || (plexRoot && navidromeSource)
                         val lastOpened = rememberLastOpened(server = plexSource).let {
-                            if (serverRoot && it == LastOpenedMode.Top) LastOpenedMode.Off else it
+                            if (mediaServerRoot && it == LastOpenedMode.Top) LastOpenedMode.Off else it
                         }
                         val browseRecentOpen = lastOpened == LastOpenedMode.Recents
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
@@ -3409,7 +3438,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             sourceId,
                             dirKey,
                             plexSource,
-                            serverRoot,
+                            mediaServerRoot,
                         ) {
                             val tvSectionSize = if (plexSource) {
                                 val seasons = baseDirs.count { it.plexKind == PlexKind.Season }
@@ -3433,12 +3462,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 },
                                 nameOf = { it.name },
                                 minRecentEntries = when {
-                                    serverRoot -> SERVER_ROOT_RECENT_MIN_SIZE
+                                    mediaServerRoot -> SERVER_ROOT_RECENT_MIN_SIZE
                                     plexSource -> SERVER_RECENT_MIN_SIZE
                                     else -> 0
                                 },
                                 recentSectionSize = when {
-                                    serverRoot -> baseDirs.size
+                                    mediaServerRoot -> baseDirs.size
                                     tvSectionSize != null -> tvSectionSize
                                     plexSource -> baseDirs.size + baseVideos.size + baseFiles.size + baseGalleries.size + baseDocuments.size
                                     else -> null
@@ -4028,8 +4057,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         } else {
                             null
                         }
-                        val watching = if (watchingRows.isEmpty()) null else rememberLibraryStrip("watching-$sourceId", browseRecentExpanded, watchingRows.size, serverLimit)
-                        val newlyAdded = if (addedRows.isEmpty()) null else rememberLibraryStrip("added-$sourceId", browseRecentExpanded, addedRows.size, serverLimit)
+                        val playedAlbums = navidromeRootAlbums[NavidromeAlbumFeed.Recent].orEmpty()
+                        val newAlbums = navidromeRootAlbums[NavidromeAlbumFeed.Newest].orEmpty()
+                        val watchingCount = if (navidromeSource) playedAlbums.size else watchingRows.size
+                        val addedCount = if (navidromeSource) newAlbums.size else addedRows.size
+                        val watching = if (!plexRoot || watchingCount == 0) null else rememberLibraryStrip("watching-$sourceId", browseRecentExpanded, watchingCount, serverLimit)
+                        val newlyAdded = if (!plexRoot || addedCount == 0) null else rememberLibraryStrip("added-$sourceId", browseRecentExpanded, addedCount, serverLimit)
                         val previewsEnabled = !search.active && !folderSelect.selecting && !photoGrid && album == null && disc == null
                         val titleRecents = serverRecent?.takeUnless { it.empty }
                         scrollToTop.BindTitleTap(if (previewsEnabled && titleRecents != null) titleRecents::toggle else null)
@@ -4207,12 +4240,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
 
                         @Composable
-                        fun ServerRecentPreview(entry: BrowseEntryRemote, grid: Boolean, modifier: Modifier) {
+                        fun ServerRecentPreview(entry: BrowseEntryRemote, grid: Boolean, modifier: Modifier, albumParent: String? = null) {
                             when (entry) {
                                 is BrowseEntryRemote.VideoFile -> ServerVideoPreview(entry, grid, modifier)
                                 is BrowseEntryRemote.Directory -> {
-                                    val fromAlbumTab = recentAlbumDir != null && recentAlbumDir != relativeDir
-                                    val path = WebDavGateway.joinRelative(sharedRecentDir, entry.relativeName)
+                                    val fromAlbumTab = albumParent != null || (recentAlbumDir != null && recentAlbumDir != relativeDir)
+                                    val path = WebDavGateway.joinRelative(albumParent ?: sharedRecentDir, entry.relativeName)
                                     val openAlbumFolder = {
                                         val target = path.split('/')
                                         collectionTrail = collectionTrail + (segments to target)
@@ -4394,15 +4427,20 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
                         fun LazyGridScope.serverSections(grid: Boolean) {
                             if (!plexRoot || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
-                            fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote.VideoFile>) {
+                            fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote>, albumParent: String? = null) {
                                 if (strip == null) return
                                 strip.header(this, label)
-                                items(rows.take(strip.visibleCount), key = { "$label-${serverHistoryKey(it.fileName)}" }) { entry ->
-                                    ServerVideoPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid))
+                                items(rows.take(strip.visibleCount), key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" }) { entry ->
+                                    ServerRecentPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid), albumParent)
                                 }
                             }
-                            section(watching, R.string.plex_continue_watching, watchingRows)
-                            section(newlyAdded, R.string.plex_newly_added, addedRows)
+                            if (navidromeSource) {
+                                section(watching, R.string.music_recently_played, playedAlbums, NAVIDROME_ALBUMS_BY_ID)
+                                section(newlyAdded, R.string.music_recently_added, newAlbums, NAVIDROME_ALBUMS_BY_ID)
+                            } else {
+                                section(watching, R.string.plex_continue_watching, watchingRows)
+                                section(newlyAdded, R.string.plex_newly_added, addedRows)
+                            }
                         }
 
                         fun LazyGridScope.recentSection(grid: Boolean) {

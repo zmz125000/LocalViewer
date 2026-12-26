@@ -35,7 +35,7 @@ class ServerHistoryTest {
             val source = WebDavSourceEntity(id, "Test", linkedPlexUrl("server$id"), addedAt = 0)
             val rows = catalog.historyVideos(source, "")
             assertEquals(100, rows.size)
-            assertEquals(rows, catalog.cachedRootVideos(source, listOf(null))[null])
+            assertEquals(rows, catalog.cachedRootEntries(source, listOf(null))[null])
             assertEquals("100", ServerLocation.parse(rows.last().fileName)?.id)
             val first = rows.first()
             assertEquals(1750000000000L, first.plexMetadata?.lastViewedAtMs)

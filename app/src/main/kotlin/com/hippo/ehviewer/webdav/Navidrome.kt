@@ -54,6 +54,13 @@ internal suspend fun pingNavidrome(root: HttpUrl, user: String, password: String
     request(root, root.resolve("rest/ping.view")!!, user, password)
 }
 
+internal enum class NavidromeAlbumFeed(val type: String) {
+    Recent("recent"),
+    Newest("newest"),
+}
+
+internal fun WebDavSourceEntity.navidromeAlbumFeedUrl(feed: NavidromeAlbumFeed): HttpUrl = finRoot.resolve("rest/getAlbumList2.view?type=${feed.type}&size=$SERVER_HISTORY_LIMIT")!!
+
 internal const val NAVIDROME_ALBUMS_BY_ID = "@navidrome-albums"
 
 internal fun WebDavSourceEntity.navidromeMusicUrl(view: ServerMusicView, libraryId: String? = null): HttpUrl = finRoot.resolve(
@@ -76,7 +83,10 @@ private fun HttpUrl.navidromePage() = when (pathSegments.last()) {
 
 internal suspend fun fetchNavidrome(source: WebDavSourceEntity, password: String, url: HttpUrl): Map<String, CatalogItem> {
     suspend fun fetch(target: HttpUrl) = request(source.finRoot, target, source.username, password)
-    val page = url.navidromePage() ?: return parseNavidrome(url, fetch(url))
+    val page = url.navidromePage()
+    if (page == null || (url.pathSegments.last() == "getAlbumList2.view" && url.queryParameter("size") != null)) {
+        return parseNavidrome(url, fetch(url))
+    }
     val pageSize = 500
     val rows = linkedMapOf<String, JsonObject>()
     var offset = 0

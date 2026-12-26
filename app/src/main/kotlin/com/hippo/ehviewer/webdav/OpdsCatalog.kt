@@ -263,7 +263,7 @@ internal class OpdsCatalog(
 
     // Album thumbnails can churn through the ordinary 48-folder cache before
     // the user gets back to the root. Retain only the rendered feed rows here.
-    private val rootRows = LinkedHashMap<Pair<String, String>, List<BrowseEntryRemote.VideoFile>>(16, 0.75f, true)
+    private val rootRows = LinkedHashMap<Pair<String, String>, List<BrowseEntryRemote>>(16, 0.75f, true)
 
     fun cachedLibrary(source: WebDavSourceEntity, name: String): MediaLibrary? = synchronized(cache) {
         cache[WebDavGateway.sourceConfigKey(source) to ""]?.findLocation(name)?.library
@@ -467,6 +467,11 @@ internal class OpdsCatalog(
                 return subtitle?.url?.toString() ?: throw IOException("Missing server subtitle")
             }
             if (source.isMediaServer && path.substringAfterLast('/') == POSTER) {
+                if (source.isNavidrome && dir.substringBeforeLast('/') == NAVIDROME_ALBUMS_BY_ID) {
+                    val album = requireNotNull(ServerLocation.parse(dir)).also { require(it.service == "n") }
+                    return source.finRoot.resolve("rest/getCoverArt.view")!!.newBuilder()
+                        .addQueryParameter("id", album.id).addQueryParameter("size", "600").build().toString()
+                }
                 return requireNotNull(item(source, password, dir).poster).toString()
             }
             if (!source.isMediaServer) {
@@ -519,7 +524,7 @@ internal class OpdsCatalog(
 
     // Seed Compose with the last successful refresh for each visible library. A missing
     // feed and a successfully refreshed empty feed have different meanings.
-    fun cachedRootVideos(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote.VideoFile>> {
+    fun cachedRootEntries(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote>> {
         val config = WebDavGateway.sourceConfigKey(source)
         return buildMap {
             for (library in libraries) {
@@ -530,9 +535,9 @@ internal class OpdsCatalog(
         }
     }
 
-    suspend fun loadCachedRootVideos(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote.VideoFile>> {
+    suspend fun loadCachedRootEntries(source: WebDavSourceEntity, libraries: List<String?>): Map<String?, List<BrowseEntryRemote>> {
         val config = WebDavGateway.sourceConfigKey(source)
-        val memory = cachedRootVideos(source, libraries)
+        val memory = cachedRootEntries(source, libraries)
         return buildMap {
             putAll(memory)
             for (library in libraries) {
@@ -542,12 +547,44 @@ internal class OpdsCatalog(
                 val rows = NetworkFolderIndexCache.loadWebDav(source.id, config, key)
                     ?: if (key != "@server-root-feed/$dir") NetworkFolderIndexCache.loadWebDav(source.id, config, "@server-root-feed/$dir") else null
                 if (rows == null) continue
-                put(library, rows.filterIsInstance<BrowseEntryRemote.VideoFile>())
+                val stored = synchronized(cache) {
+                    val existing = rootRows[config to key]
+                    if (existing != null) {
+                        existing
+                    } else {
+                        rootRows[config to key] = rows
+                        if (rootRows.size > 64) rootRows.remove(rootRows.keys.first())
+                        rows
+                    }
+                }
+                put(library, stored)
             }
         }
     }
 
     private fun rootFeedCachePath(dir: String) = "@server-root-feed/${serverLibraryIndexPath(dir)}"
+
+    suspend fun rootAlbums(source: WebDavSourceEntity, password: String, feed: NavidromeAlbumFeed): List<BrowseEntryRemote.Directory> {
+        require(source.isNavidrome)
+        val config = WebDavGateway.sourceConfigKey(source)
+        val path = rootFeedCachePath(rootFeedDir(feed.type))
+        val key = config to path
+        return locks[key.hashCode() and 15].withLock {
+            val rows = fetch(source, password, source.navidromeAlbumFeedUrl(feed)).values.asSequence()
+                .filter { it.location != null && it.musicAlbum }
+                .distinctBy { it.location?.id }
+                .map { it.entry() as BrowseEntryRemote.Directory }
+                .toList()
+            if (synchronized(cache) { rootRows[key] != rows }) {
+                if (persistRootFeeds) NetworkFolderIndexCache.saveServerListing(source.id, config, path, rows)
+                synchronized(cache) {
+                    rootRows[key] = rows
+                    if (rootRows.size > 64) rootRows.remove(rootRows.keys.first())
+                }
+            }
+            rows
+        }
+    }
 
     suspend fun historyVideos(source: WebDavSourceEntity, password: String): List<BrowseEntryRemote.VideoFile> {
         require(source.isVideoServer)
@@ -587,7 +624,7 @@ internal class OpdsCatalog(
         }
         val items = feed(source, password, dir, refresh = true, latestUrl = url)
         val key = WebDavGateway.sourceConfigKey(source) to rootFeedCachePath(dir)
-        return synchronized(cache) { rootRows[key] } ?: rootVideoRows(dir, items.values)
+        return synchronized(cache) { rootRows[key] }?.filterIsInstance<BrowseEntryRemote.VideoFile>() ?: rootVideoRows(dir, items.values)
     }
 
     suspend fun seriesCollections(source: WebDavSourceEntity, password: String, dir: String): List<SeriesCollection> {

@@ -220,21 +220,21 @@ class PlexCatalogTest {
         assertEquals(23456, catalog.plexResumePosition(source, "", path))
         assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
         val feeds = listOf<String?>(null)
-        assertEquals(entry, catalog.cachedRootVideos(source, feeds)[null]?.single())
-        assertTrue(catalog.cachedRootVideos(source.copy(id = 55), feeds).isEmpty())
+        assertEquals(entry, catalog.cachedRootEntries(source, feeds)[null]?.single())
+        assertTrue(catalog.cachedRootEntries(source.copy(id = 55), feeds).isEmpty())
         // Unrelated metadata requests evict the ordinary catalog entry.
         for (id in 100..155) {
             runCatching { catalog.item(source, "", "$PLEX_CONTINUE_WATCHING/$id-0/Other.mkv") }
         }
-        assertEquals(entry, catalog.cachedRootVideos(source, feeds)[null]?.single())
+        assertEquals(entry, catalog.cachedRootEntries(source, feeds)[null]?.single())
         inHub = false
         assertTrue(catalog.rootVideos(source, "", null).isEmpty())
-        assertEquals(emptyList<BrowseEntryRemote.VideoFile>(), catalog.cachedRootVideos(source, feeds)[null])
+        assertEquals(emptyList<BrowseEntryRemote.VideoFile>(), catalog.cachedRootEntries(source, feeds)[null])
         assertEquals("https://plex.tv/library/parts/1/file.mkv", catalog.readUrl(source, "", path))
         assertEquals("https://plex.tv/poster", catalog.readUrl(source, "", "$path/$POSTER"))
         assertEquals("/library/metadata/42", calls.last())
         catalog.invalidate(source)
-        assertTrue(catalog.cachedRootVideos(source, feeds).isEmpty())
+        assertTrue(catalog.cachedRootEntries(source, feeds).isEmpty())
     }
 
     @Test
@@ -383,7 +383,7 @@ class PlexCatalogTest {
         for (library in libraries) {
             val video = catalog.rootVideos(source, "", library.address).single()
             assertEquals(123000L, video.plexMetadata?.addedAtMs)
-            assertEquals(video, catalog.cachedRootVideos(source, listOf(library.address))[library.address]?.single())
+            assertEquals(video, catalog.cachedRootEntries(source, listOf(library.address))[library.address]?.single())
             assertEquals("https://plex.tv/${library.location?.id}.mkv", catalog.readUrl(source, "", video.fileName))
         }
     }

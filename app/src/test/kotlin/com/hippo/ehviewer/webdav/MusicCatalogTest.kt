@@ -6,6 +6,7 @@ import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.MediaLibrary
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.music.MusicHistory
@@ -134,6 +135,28 @@ class MusicCatalogTest {
             assertEquals("https://test.example/base/Audio/3/stream?Static=true&MediaSourceId=source", catalog.readUrl(src, "", path))
             assertEquals("https://test.example/base/Items/2/Images/Primary?maxWidth=600", catalog.readUrl(src, "", "$path/$POSTER"))
         }
+    }
+
+    @Test
+    fun navidromeRootFeedsCacheOrderedAlbumsSeparatelyById() = runBlocking {
+        val source = WebDavSourceEntity(id = 7, baseUrl = "https://test.example/music/#navidrome", displayName = "Music", addedAt = 0)
+        val catalog = OpdsCatalog { _, _, url ->
+            assertEquals("100", url.queryParameter("size"))
+            val rows = when (url.queryParameter("type")) {
+                "recent" -> """{"id":"2","name":"Record","coverArt":"art2"},{"id":"1","name":"Record"}"""
+                "newest" -> """{"id":"1","name":"Record"},{"id":"2","name":"Record","coverArt":"art2"}"""
+                else -> error("Unexpected album feed")
+            }
+            parseNavidrome(url, Json.parseToJsonElement("""{"albumList2":{"album":[$rows]}}""").jsonObject)
+        }
+        val recent = catalog.rootAlbums(source, "", NavidromeAlbumFeed.Recent)
+        val newest = catalog.rootAlbums(source, "", NavidromeAlbumFeed.Newest)
+        assertEquals(recent.map { ServerLocation.parse(it.relativeName)?.id }.reversed(), newest.map { ServerLocation.parse(it.relativeName)?.id })
+        assertEquals(listOf("2", "1"), recent.map { ServerLocation.parse(it.relativeName)?.id })
+        assertEquals(mapOf("recent" to recent, "newest" to newest), catalog.cachedRootEntries(source, listOf("recent", "newest")))
+        val cover = catalog.readUrl(source, "", "$NAVIDROME_ALBUMS_BY_ID/${recent.first().relativeName}/$POSTER").toHttpUrl()
+        assertEquals("/music/rest/getCoverArt.view", cover.encodedPath)
+        assertEquals("2", cover.queryParameter("id"))
     }
 
     @Test
