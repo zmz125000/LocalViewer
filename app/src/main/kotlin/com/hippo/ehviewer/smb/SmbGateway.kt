@@ -1506,8 +1506,7 @@ object SmbGateway {
         return AuthenticationContext(user, password.toCharArray(), source.domain)
     }
 
-    private fun endpointHost(source: SmbSourceEntity): String =
-        AlternateAddress.smbHost(source.host, source.port, source.easytierHost)
+    private fun endpointHost(source: SmbSourceEntity): String = AlternateAddress.smbHost(source.host, source.port, source.easytierHost)
 
     private fun credPrefix(source: SmbSourceEntity): String = buildString {
         append(endpointHost(source).trim().lowercase(Locale.US))

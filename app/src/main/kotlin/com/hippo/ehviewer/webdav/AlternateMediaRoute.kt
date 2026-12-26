@@ -1,21 +1,21 @@
 package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.util.RouteLifetime
+import com.hippo.ehviewer.util.firstVerifiedRoute
 import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ProtocolException
 import java.net.SocketException
 import java.net.UnknownHostException
-import com.hippo.ehviewer.util.RouteLifetime
-import com.hippo.ehviewer.util.firstVerifiedRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
@@ -122,7 +122,11 @@ internal object AlternateMediaRoute {
         }
         val route = cached()?.also { current ->
             val refresh = synchronized(routes) {
-                if (!lock.tryLock()) false else if (current.lifetime.startRefresh(System.nanoTime())) true else {
+                if (!lock.tryLock()) {
+                    false
+                } else if (current.lifetime.startRefresh(System.nanoTime())) {
+                    true
+                } else {
                     lock.unlock()
                     false
                 }
