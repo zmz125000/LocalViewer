@@ -105,6 +105,7 @@ object WebDavClient {
     private val noReplay = AttributeKey<Boolean>("NoMediaReplay")
 
     private val plexRequest = AttributeKey<Pair<String, String>>("LinkedPlex")
+    private val plexDirectPlayback = AttributeKey<PlexDirectPlay>("PlexDirectPlayback")
     private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, plex = true) }
     private val opdsHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false) }
 
@@ -162,7 +163,17 @@ object WebDavClient {
                             .encodedPath(route.url.encodedPath.trimEnd('/') + path.encodedPath)
                             .encodedQuery(path.encodedQuery)
                             .build()
+                        val session = request.attributes.getOrNull(plexDirectPlayback)?.sessionFor(route, path, remainingMs())
+                        if (playbackRoute.get() != network) throw SocketException("Network changed during Plex discovery")
                         request.url.takeFrom(target.toString())
+                        request.headers.remove("X-Plex-Session-Identifier")
+                        request.headers.remove("X-Plex-Client-Profile-Extra")
+                        request.headers.remove("X-Plex-Platform")
+                        if (session != null) {
+                            request.headers["X-Plex-Session-Identifier"] = session.id
+                            request.headers["X-Plex-Client-Profile-Extra"] = session.profile
+                            request.headers["X-Plex-Platform"] = "Android"
+                        }
                         request.headers["X-Plex-Token"] = route.token
                         request.headers["X-Plex-Client-Identifier"] = route.clientId
                         beforeSend()
@@ -1369,12 +1380,14 @@ object WebDavClient {
      *
      * @param sticky Use the external-FUSE HTTP client (survives [onAppBackgrounded]).
      */
-    suspend fun fileSizeOrNull(
+    @PublishedApi
+    internal suspend fun fileSizeOrNull(
         source: WebDavSourceEntity,
         password: String,
         relativeFilePath: String,
         sticky: Boolean = false,
         playback: Boolean = false,
+        directPlay: PlexDirectPlay? = null,
     ): Long? = withIOContext {
         ZipAsDirListing.zipMemberPath(relativeFilePath)?.let { (zipRel, member) ->
             return@withIOContext runCatching {
@@ -1420,6 +1433,7 @@ object WebDavClient {
                         if (prioritize) header(PLAYBACK_DEADLINE_HEADER, "1")
                         attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                         readCredentials(source, password)
+                        directPlay?.let { attributes.put(plexDirectPlayback, it) }
                         if (method == HttpMethod.Get) header(HttpHeaders.Range, "bytes=0-0")
                     }.execute { response ->
                         val code = response.status.value
@@ -1611,7 +1625,8 @@ object WebDavClient {
      * @return bytes copied into [buf]
      * @throws RemoteRangeNotSupportedException when the server ignores Range at nonzero offset
      */
-    suspend fun readRange(
+    @PublishedApi
+    internal suspend fun readRange(
         source: WebDavSourceEntity,
         password: String,
         relativeFilePath: String,
@@ -1623,6 +1638,7 @@ object WebDavClient {
         readTimeoutMs: Long? = null,
         playback: Boolean = false,
         expectedSize: Long? = null,
+        directPlay: PlexDirectPlay? = null,
     ): Int = withIOContext {
         val prioritize = playback && source.isMediaServer
         downloadGate(source, prioritize).withPermit {
@@ -1639,6 +1655,7 @@ object WebDavClient {
                     if (prioritize) header(PLAYBACK_DEADLINE_HEADER, "1")
                     attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
                     readCredentials(source, password, read, minOf(readTimeoutMs ?: Long.MAX_VALUE, if (prioritize) 15_000L else 30_000L))
+                    directPlay?.let { attributes.put(plexDirectPlayback, it) }
                     header(HttpHeaders.Range, "bytes=$fileOffset-$end")
                     read.validator?.let { header(HttpHeaders.IfRange, it) }
                 }.execute { response ->

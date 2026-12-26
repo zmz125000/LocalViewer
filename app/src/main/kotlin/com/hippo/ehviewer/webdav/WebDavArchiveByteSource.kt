@@ -50,6 +50,7 @@ class WebDavArchiveByteSource(
     readahead: Boolean = true,
     readTimeoutMs: Long? = null,
     playback: Boolean = false,
+    negotiatePlexPlayback: Boolean = false,
 ) : ArchiveByteSource {
     private val inner: ArchiveByteSource = run {
         val zipMember = ZipAsDirListing.zipMemberPath(remoteRelativeFile)
@@ -78,6 +79,7 @@ class WebDavArchiveByteSource(
                 knownSize,
                 readTimeoutMs,
                 playback,
+                negotiatePlexPlayback,
             )
             if (readahead) {
                 ReadAheadArchiveByteSource(
@@ -115,8 +117,14 @@ private class RawWebDavArchiveByteSource(
     knownSize: Long = -1L,
     private val readTimeoutMs: Long? = null,
     private val playback: Boolean = false,
+    negotiatePlexPlayback: Boolean = false,
 ) : ArchiveByteSource {
     private val remote = RemoteArchiveOpen.normalizeRemoteRelative(remoteRelativeFile)
+    private val directPlay = if (negotiatePlexPlayback && source.isPlex) {
+        com.hippo.ehviewer.library.ServerLocation.parse(remote)?.takeIf { it.service == "p" }?.let(::PlexDirectPlay)
+    } else {
+        null
+    }
 
     /** Cached size; ≤0 means unknown. AtomicLong avoids identity-equality issues with Long boxes. */
     private val sizeBytes = AtomicLong(if (knownSize > 0L) knownSize else 0L)
@@ -172,7 +180,7 @@ private class RawWebDavArchiveByteSource(
             val attempts = if (playback && source.isMediaServer) 1 else SIZE_ATTEMPTS
             repeat(attempts) { attempt ->
                 if (closed.get()) return@withTrackedJob null
-                val size = WebDavClient.fileSizeOrNull(source, password, remote, sticky = stickySession, playback = playback)
+                val size = WebDavClient.fileSizeOrNull(source, password, remote, sticky = stickySession, playback = playback, directPlay = directPlay)
                 last = size
                 if (size != null && size > 0L) return@withTrackedJob size
                 if (attempt < attempts - 1) {
@@ -216,6 +224,7 @@ private class RawWebDavArchiveByteSource(
                     readTimeoutMs = readTimeoutMs,
                     playback = playback,
                     expectedSize = fileSize,
+                    directPlay = directPlay,
                 )
             }
         } catch (e: RemoteRangeNotSupportedException) {

@@ -30,33 +30,20 @@ internal class PlexAudioTranscode private constructor(
             .addQueryParameter("transcodeSessionId", session)
             .build()
         val request = Request.Builder().url(target).plexHeaders(route, session).build()
-        decisionClient.newCall(request).enqueue(object : Callback {
+        plexDecisionClient.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = Unit
             override fun onResponse(call: Call, response: Response) = response.close()
         })
     }
 
     companion object {
-        private val streamClient by lazy {
-            OkHttpClient.Builder()
-                .dns(PlexDns)
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .retryOnConnectionFailure(false)
-                .connectTimeout(4, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .build()
-        }
-
-        private val decisionClient by lazy { streamClient.newBuilder().callTimeout(8, TimeUnit.SECONDS).build() }
-
         suspend fun prepare(route: PlexRoutes.Route, remotePath: String): PlexAudioTranscode? {
             val location = ServerLocation.parse(remotePath)?.takeIf { it.service == "p" } ?: return null
             val metadataPath = "library/metadata/${location.id}"
             val metadata = serverRequest(
                 Request.Builder().url(route.url.plexPath(metadataPath))
                     .plexHeaders(route).header("Accept", "application/xml").build(),
-                client = decisionClient,
+                client = plexDecisionClient,
             )
             val selection = plexTranscodePart(catalogXml(metadata), location) ?: return null
             val session = UUID.randomUUID().toString()
@@ -76,33 +63,45 @@ internal class PlexAudioTranscode private constructor(
                 .build()
             val decision = Request.Builder().url(endpoint("decision"))
                 .plexHeaders(route, session).header("Accept", "application/xml").build()
-            val result = catalogXml(serverRequest(decision, client = decisionClient))
+            val result = catalogXml(serverRequest(decision, client = plexDecisionClient))
             if (!plexCopiesVideoAndConvertsAudio(result, location.id, selection.id)) return null
             return PlexAudioTranscode(route, session, endpoint("start.m3u8"))
         }
     }
 }
 
-private fun HttpUrl.plexPath(path: String): HttpUrl = newBuilder().addPathSegments(path).build()
+private val streamClient by lazy {
+    OkHttpClient.Builder()
+        .dns(PlexDns)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+}
+
+internal val plexDecisionClient by lazy { streamClient.newBuilder().callTimeout(8, TimeUnit.SECONDS).build() }
+
+internal fun HttpUrl.plexPath(path: String): HttpUrl = newBuilder().addPathSegments(path).build()
 
 private const val AUDIO_TRANSCODE_PROFILE =
     "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=h264,hevc&audioCodec=aac&replace=true)"
 
-private fun Request.Builder.plexHeaders(route: PlexRoutes.Route, session: String? = null) = apply {
+internal fun Request.Builder.plexHeaders(route: PlexRoutes.Route, session: String? = null, profile: String = AUDIO_TRANSCODE_PROFILE) = apply {
     header("X-Plex-Token", route.token)
     header("X-Plex-Client-Identifier", route.clientId)
     header("X-Plex-Product", "LocalViewer")
     if (session != null) {
         header("X-Plex-Platform", "Android")
         header("X-Plex-Session-Identifier", session)
-        header("X-Plex-Client-Profile-Extra", AUDIO_TRANSCODE_PROFILE)
+        header("X-Plex-Client-Profile-Extra", profile)
     }
 }
 
-internal fun plexTranscodeRequestAllowed(origin: HttpUrl, url: HttpUrl) =
-    origin.isHttps && url.isHttps && url.host == origin.host && url.port == origin.port &&
-        url.username.isEmpty() && url.password.isEmpty() &&
-        url.encodedPath.startsWith(origin.encodedPath.trimEnd('/') + "/video/:/transcode/universal/")
+internal fun plexTranscodeRequestAllowed(origin: HttpUrl, url: HttpUrl) = origin.isHttps && url.isHttps && url.host == origin.host && url.port == origin.port &&
+    url.username.isEmpty() && url.password.isEmpty() &&
+    url.encodedPath.startsWith(origin.encodedPath.trimEnd('/') + "/video/:/transcode/universal/")
 
 internal data class PlexTranscodePart(val mediaIndex: Int, val partIndex: Int, val id: Long)
 
