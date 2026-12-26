@@ -77,8 +77,8 @@ import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.hdr.StillExportTarget
-import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.provider.StreamDocumentProvider

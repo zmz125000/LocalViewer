@@ -24,7 +24,9 @@ internal val localMediaHttpOnly = Interceptor { chain ->
         val connection = chain.connection()
         if (connection?.route()?.proxy?.type() != Proxy.Type.DIRECT ||
             connection.socket().inetAddress?.localMediaAddress() != true
-        ) throw MediaPolicyError("Unencrypted media connections require a direct local address")
+        ) {
+            throw MediaPolicyError("Unencrypted media connections require a direct local address")
+        }
     }
     chain.proceed(chain.request())
 }
@@ -51,8 +53,7 @@ internal object CleartextCalls : EventListener() {
 
 internal object MediaAccess {
     private val approvals get() = appCtx.getSharedPreferences("media_alternates", Context.MODE_PRIVATE)
-    private fun binding(primary: String, alternate: String, user: String, id: String) =
-        listOf(primary, alternate, user, id).joinToString("") { "${it.length}:$it" }
+    private fun binding(primary: String, alternate: String, user: String, id: String) = listOf(primary, alternate, user, id).joinToString("") { "${it.length}:$it" }
 
     fun setApproval(primary: String, alternate: String, user: String, id: String, enabled: Boolean) {
         val key = binding(primary, alternate, user, id)
@@ -61,11 +62,9 @@ internal object MediaAccess {
         editor.apply()
     }
 
-    fun approved(primary: String, alternate: String, user: String, id: String) =
-        approvals.getBoolean(binding(primary, alternate, user, id), false)
+    fun approved(primary: String, alternate: String, user: String, id: String) = approvals.getBoolean(binding(primary, alternate, user, id), false)
 
-    fun approved(source: WebDavSourceEntity) =
-        approved(source.baseUrl, source.alternateServerUrl, source.username, source.pathPrefix)
+    fun approved(source: WebDavSourceEntity) = approved(source.baseUrl, source.alternateServerUrl, source.username, source.pathPrefix)
 
     // A database reload by history or sync must never inherit a browser's permission.
     private val grants = IdentityHashMap<WebDavSourceEntity, Session>()
@@ -90,7 +89,11 @@ internal object MediaAccess {
         openedAt = System.nanoTime()
         pending = if ((source.isFin || source.isNavidrome) &&
             (source.baseUrl.startsWith("http://", ignoreCase = true) || source.alternateServerUrl.startsWith("http://", ignoreCase = true))
-        ) Session(source.id, WebDavGateway.sourceConfigKey(source), generation) else null
+        ) {
+            Session(source.id, WebDavGateway.sourceConfigKey(source), generation)
+        } else {
+            null
+        }
     }
 
     fun consume(id: Long) = synchronized(grants) {

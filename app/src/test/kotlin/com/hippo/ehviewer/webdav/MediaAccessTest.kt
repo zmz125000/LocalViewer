@@ -54,9 +54,11 @@ class MediaAccessTest {
         val remote = "https://music.example/"
         val mixed = local.copy(alternateServerUrl = remote)
         assertEquals(remote, AlternateMediaRoute.execute(mixed, approval = { true }, automatic = { false }) { it.toString() })
-        assertTrue(runCatching {
-            AlternateMediaRoute.execute(mixed, approval = { false }, automatic = { false }) { error("unapproved") }
-        }.exceptionOrNull() is MediaPolicyError)
+        assertTrue(
+            runCatching {
+                AlternateMediaRoute.execute(mixed, approval = { false }, automatic = { false }) { error("unapproved") }
+            }.exceptionOrNull() is MediaPolicyError,
+        )
         val secure = local.copy(baseUrl = "$remote#navidrome", alternateServerUrl = local.finRoot.toString())
         val hosts = mutableListOf<String>()
         runCatching {
