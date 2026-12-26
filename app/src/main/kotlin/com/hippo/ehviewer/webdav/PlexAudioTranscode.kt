@@ -99,8 +99,7 @@ internal val plexDecisionClient by lazy { streamClient.newBuilder().callTimeout(
 
 internal fun HttpUrl.plexPath(path: String): HttpUrl = newBuilder().addPathSegments(path).build()
 
-private fun hlsProfile(audioCodecs: String) =
-    "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=h264,hevc&audioCodec=$audioCodecs&replace=true)"
+private fun hlsProfile(audioCodecs: String) = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=h264,hevc&audioCodec=$audioCodecs&replace=true)"
 
 internal fun Request.Builder.plexHeaders(route: PlexRoutes.Route, session: String? = null, profile: String = hlsProfile("aac")) = apply {
     header("X-Plex-Token", route.token)
