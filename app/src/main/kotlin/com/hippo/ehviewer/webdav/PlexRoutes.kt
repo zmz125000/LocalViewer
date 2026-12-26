@@ -2,6 +2,9 @@ package com.hippo.ehviewer.webdav
 
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -13,23 +16,22 @@ import splitties.init.appCtx
 
 internal object PlexRoutes {
     internal class Route(val url: HttpUrl, val token: String, val clientId: String, val serverId: String)
-    private class CachedRoute(val route: Route?, val network: Long, val candidates: List<Candidate>)
-    private data class Candidate(val route: Route, val priority: Int, val failures: Int = 0, val retryAt: Long = 0) {
-        fun failed(now: Long): Candidate {
-            val seconds = when (failures) {
-                0 -> 15
-                1 -> 60
-                else -> 300
-            }
-            return copy(failures = failures + 1, retryAt = now + seconds * 1_000_000_000L)
-        }
+    private const val MINUTE = 60_000_000_000L
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private class Entry {
+        val lock = Mutex()
+        var route: Route? = null
+        var network = 0L
+        var refreshAt = 0L
+        var expiresAt = 0L
+        var failedUrl: HttpUrl? = null
     }
-    private val routes = LinkedHashMap<Pair<String, String>, CachedRoute>(16, 0.75f, true)
-    private val locks = Array(16) { Mutex() }
+    private val routes = LinkedHashMap<Pair<String, String>, Entry>(16, 0.75f, true)
 
-    private suspend fun discover(serverId: String, profileToken: String): Pair<PlexServer, String> {
+    private suspend fun discover(serverId: String, profileToken: String, previous: Route?): Pair<PlexServer, String> {
         val link = plexLink(appCtx)
-        val server = link.servers(profileToken, noticeServerId = serverId).firstOrNull { it.id == serverId }
+        val offline = previous?.let { PlexServer(serverId, "", it.token, listOf(PlexAddress(it.url, false))) }
+        val server = link.servers(profileToken, noticeServerId = serverId, offlineServer = offline).firstOrNull { it.id == serverId }
             ?: throw IOException("Plex server is unavailable for this profile")
         return server to link.clientId
     }
@@ -39,110 +41,114 @@ internal object PlexRoutes {
         profileToken: String,
         network: Long,
         reachable: suspend (Route) -> Boolean,
-        discovery: suspend (String, String) -> Pair<PlexServer, String> = ::discover,
+        discovery: suspend (String, String, Route?) -> Pair<PlexServer, String> = ::discover,
+        clock: () -> Long = System::nanoTime,
     ): Route {
         val key = serverId to profileToken
-        fun cached(): Route? = synchronized(routes) {
-            routes[key]?.takeIf { it.network == network }?.route
+        val entry = synchronized(routes) {
+            routes.getOrPut(key) { Entry() }.also {
+                if (routes.size > 32) routes.remove(routes.keys.first())
+            }
         }
-        cached()?.let { return it }
-        return locks[key.hashCode() and 15].withLock {
-            cached()?.let { return@withLock it }
-            // After a network change, verify identity again before sending credentials.
-            // Transport failures leave the other HTTPS addresses available for failover.
-            val previous = synchronized(routes) { routes[key] }
-            val now = System.nanoTime()
-            val history = previous?.takeIf { it.network == network }?.candidates.orEmpty().associateBy { it.route.url }
-            fun ready(candidate: Candidate) = candidate.failures == 0 || now - candidate.retryAt >= 0
-            if (previous != null) {
-                val cachedCandidates = previous.candidates.map {
-                    val old = it.route
-                    val fresh = Route(old.url, old.token, old.clientId, old.serverId)
-                    history[old.url]?.copy(route = fresh) ?: Candidate(fresh, it.priority)
+
+        suspend fun renew(previous: Route?, failed: HttpUrl?): Route {
+            val (server, clientId) = discovery(serverId, profileToken, previous)
+            require(server.id == serverId)
+            val addresses = server.addresses.filter { it.url.isHttps }.distinctBy { it.url }
+            suspend fun probe(addressesToCheck: List<PlexAddress>): Route? {
+                val candidates = addressesToCheck.map {
+                    Candidate(Route(it.url, server.token, clientId, serverId), it.local)
                 }
-                val route = withTimeoutOrNull(1500L) { raceAddresses(cachedCandidates.filter(::ready), reachable) }
-                if (route != null) {
-                    synchronized(routes) {
-                        if (routes[key] === previous) {
-                            routes[key] = CachedRoute(route, network, cachedCandidates)
-                            return@withLock route
+                return raceAddresses(candidates, reachable)
+            }
+            val verified = probe(addresses.filter { it.url != failed })
+                ?: probe(addresses.filter { it.url == failed })
+                ?: throw IOException("No reachable Plex server address")
+            synchronized(routes) {
+                if (entry.route !== previous || entry.failedUrl != failed) throw IOException("Plex route changed during renewal")
+                // Retain active Direct Play sessions across an unchanged renewal.
+                val route = previous?.takeIf {
+                    failed == null && entry.network == network && it.url == verified.url && it.token == verified.token && it.clientId == clientId
+                } ?: verified
+                val now = clock()
+                entry.network = network
+                entry.route = route
+                entry.failedUrl = null
+                entry.refreshAt = now + 25 * MINUTE
+                entry.expiresAt = now + 30 * MINUTE
+                return route
+            }
+        }
+
+        val now = clock()
+        synchronized(routes) {
+            val current = entry.route
+            if (current != null && entry.network == network && now < entry.expiresAt) {
+                if (now >= entry.refreshAt && entry.lock.tryLock()) {
+                    entry.refreshAt = now + MINUTE
+                    refreshScope.launch {
+                        try {
+                            renew(current, null)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            // Keep serving the verified URL until expiry.
+                        } finally {
+                            entry.lock.unlock()
                         }
                     }
                 }
+                return current
             }
-            val (server, clientId) = discovery(serverId, profileToken)
-            require(server.id == serverId)
-            val candidates = server.addresses.filter { it.url.isHttps }.distinctBy { it.url }.map { address ->
-                val route = Route(address.url, server.token, clientId, serverId)
-                history[address.url]?.copy(route = route) ?: Candidate(route, if (address.local) 0 else 1)
-            }
-            val eligible = candidates.filter(::ready).ifEmpty { listOfNotNull(candidates.minByOrNull { it.retryAt }) }
-            val route = raceAddresses(eligible, reachable)
-                ?: throw IOException("No reachable Plex server address")
-            synchronized(routes) {
-                routes[key] = CachedRoute(route, network, candidates)
-                if (routes.size > 32) routes.remove(routes.keys.first())
-            }
-            route
         }
-    }
-
-    fun succeeded(route: Route) {
-        synchronized(routes) {
-            val entry = routes.entries.firstOrNull { it.value.route === route } ?: return
-            val cached = entry.value
-            if (cached.candidates.none { it.route === route && it.failures > 0 }) return
-            val candidates = cached.candidates.map { if (it.route === route) Candidate(route, it.priority) else it }
-            entry.setValue(CachedRoute(route, cached.network, candidates))
+        return entry.lock.withLock {
+            val (previous, failed) = synchronized(routes) {
+                if (entry.network == network && clock() < entry.expiresAt) entry.route?.let { return@withLock it }
+                entry.route to entry.failedUrl
+            }
+            renew(previous, failed)
         }
     }
 
     fun invalidate(route: Route, unauthorized: Boolean = false) {
         synchronized(routes) {
-            val entry = routes.entries.firstOrNull { it.value.route === route } ?: return
-            val cached = entry.value
-            if (unauthorized) {
-                routes.remove(entry.key)
-            } else {
-                val candidates = cached.candidates.map { if (it.route === route) it.failed(System.nanoTime()) else it }
-                entry.setValue(CachedRoute(null, cached.network, candidates))
-            }
+            val entry = routes.values.firstOrNull { it.route === route } ?: return
+            if (unauthorized) entry.route = null
+            entry.expiresAt = Long.MIN_VALUE
+            entry.failedUrl = if (unauthorized) null else route.url
         }
     }
 
+    private class Candidate(val route: Route, val local: Boolean)
+
     private suspend fun raceAddresses(candidates: List<Candidate>, reachable: suspend (Route) -> Boolean): Route? = coroutineScope {
-        val results = Channel<Pair<Candidate, Boolean>>(candidates.size)
-        val pending = candidates.groupingBy { it.priority }.eachCount().toMutableMap()
+        val results = Channel<Candidate?>(candidates.size)
         val probes = candidates.map { candidate ->
             launch {
                 val success = try {
                     reachable(candidate.route)
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: IOException) {
+                } catch (_: Exception) {
                     false
                 }
-                results.send(candidate to success)
+                results.send(candidate.takeIf { success })
             }
-        }
-        suspend fun nextResult(): Candidate? {
-            val (candidate, success) = results.receive()
-            val count = pending.getValue(candidate.priority)
-            if (count == 1) pending.remove(candidate.priority) else pending[candidate.priority] = count - 1
-            return candidate.takeIf { success }
         }
         try {
-            var first: Candidate? = null
-            while (pending.isNotEmpty() && first == null) first = nextResult()
-            var best = first ?: return@coroutineScope null
-            // Let a working LAN address win a close race without waiting out a dead route.
-            withTimeoutOrNull(200L) {
-                while (pending.keys.any { it < best.priority }) {
-                    val candidate = nextResult()
-                    if (candidate != null && candidate.priority < best.priority) best = candidate
-                }
+            repeat(candidates.size) { index ->
+                val first = results.receive() ?: return@repeat
+                if (first.local || candidates.none { it.local }) return@coroutineScope first.route
+                // Prefer LAN when it finishes close behind the first working WAN URL.
+                return@coroutineScope withTimeoutOrNull(200L) {
+                    repeat(candidates.size - index - 1) {
+                        val next = results.receive()
+                        if (next?.local == true) return@withTimeoutOrNull next.route
+                    }
+                    null
+                } ?: first.route
             }
-            best.route
+            null
         } finally {
             probes.forEach { it.cancel() }
         }
