@@ -59,6 +59,7 @@ import com.hippo.ehviewer.ui.main.FolderSelectHost
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.GridCoverCaptionColor
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
+import com.hippo.ehviewer.ui.main.browseItems
 import com.hippo.ehviewer.ui.main.hiddenBadge
 import com.hippo.ehviewer.ui.main.toPick
 import com.hippo.ehviewer.ui.player.InternalVideoSource
@@ -625,7 +626,7 @@ internal fun <T : BrowseVisibility> LazyGridScope.musicAlbums(
     key: (T) -> String,
     render: @Composable (T, Boolean, Boolean, Modifier) -> Unit,
 ) {
-    items(folder.rows, key = { key(it.first()) }) { entries ->
+    browseItems(folder.rows, key = { key(it.first()) }) { entries ->
         val modifier = if (animateItems) Modifier.animateItem() else Modifier
         val first = entries.first()
         if (!folder.grouped || first in folder.discAlbums || (entries.size == 1 && first !in folder.promoted)) {
