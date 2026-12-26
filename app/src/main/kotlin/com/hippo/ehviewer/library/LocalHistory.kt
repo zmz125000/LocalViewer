@@ -1226,7 +1226,7 @@ object LocalHistory {
 
     /** Drop history opened from a WebDAV source that is being deleted. */
     suspend fun deleteHistoryForWebDavSource(sourceId: Long) {
-        deleteMatchingHistory { historyOwnedByWebDavSource(it, sourceId) }
+        EhDB.deleteWebDavHistory(sourceId)
     }
 
     /**
