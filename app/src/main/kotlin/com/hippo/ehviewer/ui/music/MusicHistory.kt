@@ -28,7 +28,7 @@ import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.webdav.NAVIDROME_ALBUMS_BY_ID
-import com.hippo.ehviewer.webdav.OpdsCatalog
+import com.hippo.ehviewer.webdav.RemoteCatalog
 import com.hippo.ehviewer.webdav.ServerMusicView
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -290,7 +290,7 @@ internal object MusicHistory {
         server: WebDavSourceEntity,
         password: String,
         dir: String,
-        catalog: OpdsCatalog,
+        catalog: RemoteCatalog,
     ): List<MusicTrack> {
         val saved = ServerLocation.parse(info.uploader.orEmpty().substringAfterLast('\u0000'))
         if (server.isNavidrome && saved != null && saved.album.isNotEmpty()) {

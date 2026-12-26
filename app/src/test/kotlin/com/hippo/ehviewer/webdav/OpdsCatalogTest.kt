@@ -73,7 +73,7 @@ class OpdsCatalogTest {
     fun coldReaderRebuildsPathThenReusesFeedForPages() = kotlinx.coroutines.runBlocking {
         val source = com.ehviewer.core.database.model.WebDavSourceEntity(displayName = "Books", baseUrl = "opds://books.test/opds/root#opds", addedAt = 0)
         val requests = mutableListOf<String>()
-        val catalog = OpdsCatalog { _, _, target ->
+        val catalog = RemoteCatalog { _, _, target ->
             requests += target.toString()
             val entry = if (target == url) {
                 """<title>Series</title><link rel="subsection" href="/list"/>"""
@@ -94,7 +94,7 @@ class OpdsCatalogTest {
     @Test
     fun coverThumbnailPreferredWithoutChangingBookDownload() = kotlinx.coroutines.runBlocking {
         val source = com.ehviewer.core.database.model.WebDavSourceEntity(displayName = "Books", baseUrl = "$url#opds", addedAt = 0)
-        val catalog = OpdsCatalog { _, _, target ->
+        val catalog = RemoteCatalog { _, _, target ->
             parseOpds(
                 target,
                 """

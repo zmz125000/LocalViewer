@@ -31,7 +31,7 @@ class PlexCatalogTest {
                 <Video key="/library/metadata/42" viewOffset="5678"/>
                 <Video ratingKey="7"/>
             </Hub></MediaContainer>"""
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             plexContinuePage(url, hub.encodeToByteArray()) { details ->
                 assertEquals("/library/metadata/42,7", details.encodedPath)
                 """<MediaContainer>
@@ -65,7 +65,7 @@ class PlexCatalogTest {
     fun resumableOnDeckRowsTakePriorityForBrowseAndHistory() = runBlocking {
         val catalogUrl = "https://server.example/proxy".toHttpUrl()
         val requests = mutableListOf<String>()
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             fetchPlexContinueWatching(url) { request ->
                 requests += request.encodedPath
                 val body = when (request.encodedPath) {
@@ -130,7 +130,7 @@ class PlexCatalogTest {
 
     @Test
     fun externalSubtitlesResolveFromPlaybackMetadataForTheSelectedPart() = runBlocking {
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="Films" type="movie"/>"""
                 "/library/sections/2/all" ->
@@ -164,7 +164,7 @@ class PlexCatalogTest {
 
     @Test
     fun coldHistoryResolvesMovieAndPoster() = runBlocking {
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="Films" type="movie"/><Directory key="3" title="Music" type="artist"/>"""
                 "/library/sections/2/all" -> """<Video type="movie" title="Movie" year="1997" thumb="/poster"><Media container="mkv"><Part size="123" key="/library/parts/4/file.mkv"/></Media></Video>"""
@@ -193,7 +193,7 @@ class PlexCatalogTest {
                 </Media>
             </Video>
         """.trimIndent()
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             calls += url.encodedPath
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="Films" type="movie"/>"""
@@ -240,7 +240,7 @@ class PlexCatalogTest {
     @Test
     fun seriesLoadsAllEpisodesAndPreservesSeasonPaths() = runBlocking {
         val calls = mutableListOf<String>()
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             calls += url.encodedPath
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="TV" type="show"/>"""
@@ -397,7 +397,7 @@ class PlexCatalogTest {
 
     @Test
     fun newlyAddedQueriesEachSectionAndPreservesPlaybackId() = runBlocking {
-        val catalog = OpdsCatalog { _, _, url ->
+        val catalog = RemoteCatalog { _, _, url ->
             val body = when (url.encodedPath) {
                 "/library/sections" -> """<Directory key="2" title="Films" type="movie"/><Directory key="3" title="TV" type="show"/>"""
                 else -> {

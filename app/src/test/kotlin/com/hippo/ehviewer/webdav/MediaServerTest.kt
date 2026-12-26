@@ -34,7 +34,7 @@ class MediaServerTest {
             val src = source(type)
             assertTrue(src.isMediaServer && src.isCatalog && !src.isPlex)
             assertEquals(src.baseUrl, WebDavClient.normalizeBaseUrl(src.baseUrl))
-            val catalog = OpdsCatalog { server, _, url ->
+            val catalog = RemoteCatalog { server, _, url ->
                 assertEquals("media.example", url.host)
                 assertTrue(url.encodedPath.startsWith("/proxy/Users/viewer/"))
                 linkedMapOf<String, CatalogItem>().apply { appendFin(server, episode) }
@@ -95,7 +95,7 @@ class MediaServerTest {
     @Test
     fun seasonAndEpisodeViewsShareTheSamePath() = runBlocking {
         val src = source(MediaServer.Jellyfin)
-        val catalog = OpdsCatalog { server, _, url ->
+        val catalog = RemoteCatalog { server, _, url ->
             val data = when (url.queryParameter("ParentId")) {
                 null -> """{"Id":"series","Name":"Shows","Type":"CollectionFolder"}"""
                 "series" -> """{"Id":"show","Name":"Series","Type":"Series","MediaSources":null}"""
@@ -139,7 +139,7 @@ class MediaServerTest {
     fun newlyAddedUsesRecursiveLibraryQueryAndEpisodeIdentity() = runBlocking {
         for (type in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
             val src = source(type)
-            val catalog = OpdsCatalog { server, _, url ->
+            val catalog = RemoteCatalog { server, _, url ->
                 val row = if (url.encodedPath.endsWith("/Views")) {
                     Json.parseToJsonElement("""{"Id":"tv","Name":"Shows","Type":"CollectionFolder","CollectionType":"tvshows"}""").jsonObject
                 } else {
