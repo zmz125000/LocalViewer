@@ -1673,7 +1673,9 @@
     <string name="easytier_proxy_starting">EasyTier is starting in proxy mode…</string>
     <string name="easytier_proxy_stopped">EasyTier proxy mode stopped</string>
     <string name="import_backup">Import backup</string>
-    <string name="plex_link">Link account</string>
+    <string name="openlist_download_hint">Download LocalViewer-openlist-arm64-v8a.apk from the latest release to add cloud storage.</string>
+    <string name="plex_link_with_code">Link account with code</string>
+    <string name="plex_sign_in">Sign in with Plex</string>
     <string name="plex_user">Choose a Plex Home user</string>
     <string name="plex_servers">Find servers</string>
     <string name="plex_link_failed">Could not link Plex. Check the code, PIN and server access, then try again.</string>

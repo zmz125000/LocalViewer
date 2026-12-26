@@ -3,6 +3,7 @@ package com.hippo.ehviewer.library
 import com.hippo.ehviewer.smb.SmbArchiveByteSource
 import com.hippo.ehviewer.smb.SmbReadCancelledException
 import com.hippo.ehviewer.webdav.MediaServerHttpError
+import com.hippo.ehviewer.webdav.MediaServerReadError
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -300,6 +301,10 @@ class VideoDirectLinkByteSource(
             throw e
         } catch (e: MediaServerHttpError) {
             throw e
+        } catch (e: MediaServerReadError) {
+            throw e
+        } catch (e: RemoteRangeNotSupportedException) {
+            throw e
         } catch (_: Throwable) {
             -1
         }
@@ -331,6 +336,10 @@ class VideoDirectLinkByteSource(
         } catch (e: SmbReadCancelledException) {
             throw e
         } catch (e: MediaServerHttpError) {
+            throw e
+        } catch (e: MediaServerReadError) {
+            throw e
+        } catch (e: RemoteRangeNotSupportedException) {
             throw e
         } catch (_: Throwable) {
             -1
@@ -492,7 +501,7 @@ class VideoDirectLinkByteSource(
         future.get()
     } catch (e: java.util.concurrent.ExecutionException) {
         val cause = e.cause
-        if (cause is SmbReadCancelledException || cause is MediaServerHttpError) throw cause
+        if (cause is SmbReadCancelledException || cause is MediaServerHttpError || cause is MediaServerReadError || cause is RemoteRangeNotSupportedException) throw cause
         null
     } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
@@ -542,6 +551,12 @@ class VideoDirectLinkByteSource(
                 throw e
             } catch (e: MediaServerHttpError) {
                 throw e
+            } catch (e: MediaServerReadError) {
+                if (!usePrefetchLane) throw e
+                -1
+            } catch (e: RemoteRangeNotSupportedException) {
+                if (!usePrefetchLane) throw e
+                -1
             } catch (_: Throwable) {
                 -1
             }

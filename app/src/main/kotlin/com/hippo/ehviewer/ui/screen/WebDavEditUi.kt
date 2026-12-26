@@ -14,6 +14,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.MediaAccess
@@ -388,7 +390,6 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
     val context = LocalContext.current
     val browser = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val client = remember(context) { plexLink(context) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -414,23 +415,35 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
             }
         }
     }
-    if (users.isEmpty()) {
-        TextButton(enabled = !busy, onClick = {
-            runStep {
-                val link = client.start()
+    fun linkAccount(inBrowser: Boolean) {
+        runStep {
+            val client = plexLink(context)
+            val link = client.start(inBrowser)
+            if (inBrowser) {
+                browser.openUri(client.signInUrl(link).toString())
+            } else {
                 code = link.code
-                repeat(link.seconds) {
-                    delay(1000)
-                    val account = client.poll(link.id) ?: return@repeat
-                    val profiles = client.users(account)
-                    check(profiles.isNotEmpty())
-                    token = account
-                    users = profiles
-                    return@runStep
-                }
-                error("Expired")
             }
-        }) { Text(stringResource(R.string.plex_link)) }
+            repeat(link.seconds) {
+                delay(1000)
+                val account = client.poll(link.id) ?: return@repeat
+                val profiles = client.users(account)
+                check(profiles.isNotEmpty())
+                token = account
+                users = profiles
+                return@runStep
+            }
+            error("Expired")
+        }
+    }
+
+    if (users.isEmpty()) {
+        TextButton(enabled = !busy, onClick = { linkAccount(inBrowser = false) }) {
+            Text(stringResource(R.string.plex_link_with_code))
+        }
+        TextButton(enabled = !busy, onClick = { linkAccount(inBrowser = true) }) {
+            Text(stringResource(R.string.plex_sign_in))
+        }
         if (code.isNotEmpty()) {
             Text(code, style = MaterialTheme.typography.headlineMedium)
             TextButton(onClick = { runCatching { browser.openUri("https://plex.tv/link") } }) { Text("plex.tv/link") }
@@ -463,7 +476,7 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
                     runStep {
                         val input = pin
                         pin = ""
-                        val result = client.profile(token, profile, input)
+                        val result = plexLink(context).profile(token, profile, input)
                         check(result.servers.isNotEmpty())
                         profileResult = result
                     }
@@ -507,17 +520,27 @@ private fun FinEditDialog(
         val port = 8096.takeIf { server != MediaServer.Navidrome && input != state.alternateServerUrl }
         runCatching { finBase(input, defaultHttpPort = port) }.getOrNull()?.takeUnless { it == base }
     }
-    val previouslyTrusted = remember(base, alternate, user) {
-        alternate != null && base?.toString() + server.marker == state.baseUrl &&
-            alternate.toString() == state.alternateServerUrl && user.trim() == state.username &&
-            MediaAccess.approved(state.baseUrl, state.alternateServerUrl, state.username, state.pathPrefix)
+    val existingBinding = alternate != null && base?.toString() + server.marker == state.baseUrl &&
+        alternate.toString() == state.alternateServerUrl && user.trim() == state.username
+    var savedApproval by remember(state.baseUrl, state.alternateServerUrl, state.username, state.pathPrefix) {
+        mutableStateOf<Boolean?>(null)
     }
-    var trusted by remember(base, alternate, user) { mutableStateOf(previouslyTrusted) }
+    LaunchedEffect(existingBinding, state.baseUrl, state.alternateServerUrl, state.username, state.pathPrefix) {
+        if (existingBinding && savedApproval == null) {
+            savedApproval = withIOContext {
+                MediaAccess.approved(state.baseUrl, state.alternateServerUrl, state.username, state.pathPrefix)
+            }
+        }
+    }
+    val approvalLoading = existingBinding && savedApproval == null
+    val previouslyTrusted = existingBinding && savedApproval == true
+    var trustOverride by remember(base, alternate, user) { mutableStateOf<Boolean?>(null) }
+    val trusted = trustOverride ?: previouslyTrusted
     val alternateValid = alternateUrl.isBlank() || alternate != null
     val error = stringResource(R.string.network_test_fail, server.name)
     fun submit(messages: SnackbarHostState?) {
         val root = base ?: return
-        if (busy || !alternateValid) return
+        if (busy || approvalLoading || !alternateValid) return
         busy = true
         failure = false
         scope.launch {
@@ -563,7 +586,11 @@ private fun FinEditDialog(
                     mediaServerId = serverId,
                 )
                 if (messages == null) {
-                    if (alternate != null) MediaAccess.setApproval(address, alternateAddress, user.trim(), id, trusted)
+                    if (alternate != null) {
+                        withIOContext {
+                            MediaAccess.setApproval(address, alternateAddress, user.trim(), id, trusted)
+                        }
+                    }
                     onSave(value, token)
                 } else {
                     // Explicit verification above already tested the alternate. Do not persist consent on Test.
@@ -581,7 +608,7 @@ private fun FinEditDialog(
     val userChanged = if (server == MediaServer.Navidrome) user.trim() != state.username else !user.trim().equals(state.username, ignoreCase = true)
     val saveAsNew = state.id != 0L &&
         (base?.let { it.toString() + server.marker } != state.baseUrl || userChanged)
-    RemoteSourceForm(server.name, !busy && base != null && alternateValid && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
+    RemoteSourceForm(server.name, !busy && !approvalLoading && base != null && alternateValid && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 name,
@@ -617,7 +644,7 @@ private fun FinEditDialog(
             if (alternate != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.trust_media_addresses), Modifier.weight(1f))
-                    Switch(checked = trusted, onCheckedChange = { trusted = it }, enabled = !busy)
+                    Switch(checked = trusted, onCheckedChange = { trustOverride = it }, enabled = !busy && !approvalLoading)
                 }
                 if (!trusted) Text(stringResource(R.string.pending_media_address), style = MaterialTheme.typography.bodySmall)
             }

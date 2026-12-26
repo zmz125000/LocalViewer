@@ -2,6 +2,7 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.sun.net.httpserver.HttpServer
+import io.ktor.http.URLBuilder
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.awaitCancellation
@@ -93,6 +94,21 @@ class AlternateMediaRouteTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun replacingMediaUrlPreservesOneCopyOfEachQueryParameter() {
+        val primary = "https://primary.example/media/".toHttpUrl()
+        val alternate = "https://alternate.example/proxy/".toHttpUrl()
+        val request = primary.resolve("Videos/123/stream?Static=true&MediaSourceId=a%2Fb")!!
+        val builder = URLBuilder(request.toString())
+
+        val target = request.atMediaRoot(primary, alternate)
+        builder.replaceMediaUrl(target)
+        assertEquals(target.toString(), builder.buildString())
+
+        builder.replaceMediaUrl(request)
+        assertEquals(request.toString(), builder.buildString())
     }
 
     @Test
