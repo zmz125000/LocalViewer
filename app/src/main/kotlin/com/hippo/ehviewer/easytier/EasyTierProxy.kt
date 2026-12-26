@@ -5,7 +5,7 @@ import android.content.Intent
 import android.net.InetAddresses
 import android.net.IpPrefix
 import androidx.core.content.ContextCompat
-import com.hippo.ehviewer.util.AlternateAddress
+import com.hippo.ehviewer.webdav.WebDavClient
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.Inet4Address
@@ -76,7 +76,7 @@ internal object EasyTierProxy {
         val routes = prefixes.mapNotNullTo(mutableSetOf(), ::parsePrefix)
         routes.add(ipv4?.let(::parsePrefix) ?: current.virtualNetwork)
         session = current.copy(reportedIpv4 = ipv4, advertised = prefixes, routes = routes)
-        if (routes != current.routes) AlternateAddress.invalidate()
+        if (routes != current.routes) WebDavClient.onMediaRouteChanged()
     }
 
     private fun parsePrefix(cidr: String): IpPrefix? = runCatching {

@@ -204,6 +204,7 @@ object EasyTierRuntime {
      * Drop pooled WebDAV and SMB sessions when the EasyTier path appears/disappears.
      */
     private fun notifyPathChanged(reason: String) {
+        WebDavClient.onMediaRouteChanged()
         WebDavClient.resetClient()
         WebDavClient.resetStickyClient()
         runCatching { SmbGateway.onNetworkPathChanged(reason) }
