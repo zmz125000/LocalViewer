@@ -168,7 +168,6 @@ object WebDavClient {
                         beforeSend()
                         return try {
                             proceed(request).also {
-                                it.checkGateway()
                                 if (read == null && it.response.status.value in 200..299) PlexRoutes.succeeded(route)
                                 if (it.response.status == HttpStatusCode.Unauthorized) PlexRoutes.invalidate(route, unauthorized = true)
                             }
@@ -199,7 +198,11 @@ object WebDavClient {
                 }
             } catch (error: Throwable) {
                 // Navigation and leaving the foreground cancel work without implying a disconnect.
-                if (error !is CancellationException) signal?.let(connections::failed)
+                if (error is MediaServerHttpError) {
+                    signal?.let { connections.response(it, error.status) }
+                } else if (error !is CancellationException) {
+                    signal?.let(connections::failed)
+                }
                 throw error
             }
         }
@@ -1020,7 +1023,7 @@ object WebDavClient {
                         requestTimeoutMillis = 6_000
                     }
                 }.execute { response ->
-                    if (response.status.value !in 200..299) throw PlexProbeHttpFailure(response.status.value)
+                    if (response.status.value !in 200..299) throw MediaServerHttpError(response.status.value)
                     response.call.request.url.host
                 }
             }
@@ -1029,15 +1032,13 @@ object WebDavClient {
             throw error
         } catch (error: Exception) {
             val reason = when (error) {
-                is PlexProbeHttpFailure -> "HTTP ${error.status}"
+                is MediaServerHttpError -> "HTTP ${error.status}"
                 else -> error.javaClass.simpleName
             }
             PlexConnectionNotices.show(key, source.displayName, host = null, reason = reason)
             throw error
         }
     }
-
-    private class PlexProbeHttpFailure(val status: Int) : IOException("Plex HTTP $status")
 
     private suspend fun probePlexRoute(route: PlexRoutes.Route): Boolean {
         val url = route.url.newBuilder().addPathSegment("identity").build()
@@ -1171,7 +1172,11 @@ object WebDavClient {
         runCatching {
             if (source.isMediaServer) {
                 MediaAccess.test(source) { remoteCatalog.list(source, password, "", true) }
-            } else if (source.isCatalog) remoteCatalog.list(source, password, "", true) else propfindChildren(source, password, relativeDir = "")
+            } else if (source.isCatalog) {
+                remoteCatalog.list(source, password, "", true)
+            } else {
+                propfindChildren(source, password, relativeDir = "")
+            }
             Unit
         }
     }
@@ -1410,6 +1415,7 @@ object WebDavClient {
                         if (method == HttpMethod.Get) header(HttpHeaders.Range, "bytes=0-0")
                     }.execute { response ->
                         val code = response.status.value
+                        if (playback && code in 500..599) throw MediaServerHttpError(code)
                         if (code !in 200..299) return@execute null
                         val size = parseContentRangeTotal(response.headers[HttpHeaders.ContentRange])
                             ?: response.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.takeUnless { prioritize && code == 206 }
@@ -1421,7 +1427,7 @@ object WebDavClient {
                 }
             }
         }.onFailure {
-            if (it is kotlinx.coroutines.CancellationException) throw it
+            if (it is kotlinx.coroutines.CancellationException || playback && it is MediaServerHttpError) throw it
             logcat("WebDavSize", it)
         }.getOrNull()
     }
@@ -1629,6 +1635,7 @@ object WebDavClient {
                     read.validator?.let { header(HttpHeaders.IfRange, it) }
                 }.execute { response ->
                     val code = response.status.value
+                    if (playback && code in 500..599) throw MediaServerHttpError(code)
                     if (source.isMediaServer && code in 200..299) {
                         read.validateResponse(response, relativeFilePath, fileOffset, end, expectedSize)
                     }

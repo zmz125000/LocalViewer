@@ -181,6 +181,9 @@ private class RawWebDavArchiveByteSource(
             }
             last?.takeIf { it > 0L }
         }
+    } catch (e: MediaServerHttpError) {
+        if (playback) throw e
+        null
     } catch (e: Throwable) {
         if (closed.get()) {
             Thread.interrupted()
@@ -223,6 +226,7 @@ private class RawWebDavArchiveByteSource(
                 Thread.interrupted()
                 return -1
             }
+            if (playback && e is MediaServerHttpError) throw e
             // Stop the obsolete offset on seek instead of making the video window retry it.
             rethrowWebDavArchiveCancellation(e)
             logcat("WebDavArchive", e)

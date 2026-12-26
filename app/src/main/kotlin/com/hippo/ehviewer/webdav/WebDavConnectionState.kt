@@ -21,7 +21,7 @@ internal class WebDavConnectionState {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            failed(request)
+            if (error is MediaServerHttpError) response(request, error.status) else failed(request)
             throw error
         }
     }
@@ -31,8 +31,8 @@ internal class WebDavConnectionState {
 
     @Synchronized
     fun response(request: Request, status: Int) {
-        // Missing files, unsupported methods and name conflicts still prove reachability.
-        finish(request, status in 200..499 && status != 401 && status != 403 && status != 407 && status != 429)
+        // An HTTP response confirms reachability independently of request success.
+        finish(request, status in 200..599)
     }
 
     @Synchronized

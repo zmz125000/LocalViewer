@@ -29,6 +29,7 @@ import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.ImageButton
 import android.widget.ListView
+import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -60,6 +61,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ExoTimeoutException
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.ehviewer.core.database.model.ProgressInfo
 import com.ehviewer.core.i18n.R as I18nR
@@ -117,6 +120,7 @@ import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.joinedSource
 import com.hippo.ehviewer.ui.player.member
 import com.hippo.ehviewer.ui.player.mergeTitle
+import com.hippo.ehviewer.ui.player.playbackServerError
 import com.hippo.ehviewer.ui.player.plexSeason
 import com.hippo.ehviewer.ui.player.progressGid
 import com.hippo.ehviewer.ui.player.progressKey
@@ -1970,9 +1974,13 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val subtitles = Media3SubtitleParserFactory()
         val sources = if (network) DefaultDataSource.Factory(this, streams) else DefaultDataSource.Factory(this)
+        val loadErrors = object : DefaultLoadErrorHandlingPolicy() {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long = if (playbackServerError(loadErrorInfo.exception) != null) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
+        }
         fun factory(data: androidx.media3.datasource.DataSource.Factory) = DefaultMediaSourceFactory(this, videoExtractorsFactory(subtitles, sources = data, softwareAvchdUri = softwareAvchdUri))
             .setDataSourceFactory(data)
             .setSubtitleParserFactory(subtitles)
+            .setLoadErrorHandlingPolicy(loadErrors)
         val mediaSourceFactory = factory(sources)
         val exo = builder.setMediaSourceFactory(mediaSourceFactory).build()
         if (usb != null) exo.setPreferredAudioDevice(usb)
@@ -2121,6 +2129,13 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    val status = playbackServerError(error)
+                    if (status != null && player === exo && !isFinishing) {
+                        retry.reset()
+                        Toast.makeText(this@VideoPlayerActivity, getString(I18nR.string.video_server_http_error, status), Toast.LENGTH_LONG).show()
+                        finish()
+                        return
+                    }
                     if (retry.update(error)) return
                     val failed = (error as? ExoPlaybackException)?.rendererFormat
                     val uri = exo.currentMediaItem?.localConfiguration?.uri

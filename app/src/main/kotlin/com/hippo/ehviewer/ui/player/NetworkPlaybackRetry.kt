@@ -4,7 +4,10 @@ import android.os.Handler
 import android.os.SystemClock
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import com.hippo.ehviewer.library.RemoteRangeNotSupportedException
+import com.hippo.ehviewer.webdav.MediaServerHttpError
 import java.io.FileNotFoundException
 
 /** Re-prepare the same timeline after the loader exhausts its own retries. */
@@ -54,6 +57,15 @@ internal fun retryableNetworkFailure(code: Int, cause: Throwable?): Boolean {
         return false
     }
     return generateSequence(cause) { it.cause }.none {
-        it is FileNotFoundException || it is RemoteRangeNotSupportedException || it is SecurityException
+        it is FileNotFoundException || it is RemoteRangeNotSupportedException || it is SecurityException || it is MediaServerHttpError
     }
+}
+
+@UnstableApi
+internal fun playbackServerError(error: Throwable): Int? = generateSequence(error) { it.cause }.firstNotNullOfOrNull {
+    when (it) {
+        is MediaServerHttpError -> it.status
+        is HttpDataSource.InvalidResponseCodeException -> it.responseCode
+        else -> null
+    }?.takeIf { status -> status in 500..599 }
 }

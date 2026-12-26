@@ -116,7 +116,7 @@ class StreamDocDataSource(
                     offset = readPosition,
                     length = VideoDirectLinkByteSource.VIDEO_BLOCK,
                 )
-            }
+            }.onFailure { if (playbackServerError(it) != null) throw it }
         }
         // Direct Media3 playback must count as an open network stream too. Otherwise the
         // limited keep-alive policy can prune this live token after 20 minutes.

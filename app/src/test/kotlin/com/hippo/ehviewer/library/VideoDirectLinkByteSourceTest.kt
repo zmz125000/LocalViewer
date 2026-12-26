@@ -2,15 +2,32 @@ package com.hippo.ehviewer.library
 
 import com.hippo.ehviewer.library.videothumb.Ebml
 import com.hippo.ehviewer.ui.player.beginNetworkRead
+import com.hippo.ehviewer.webdav.MediaServerHttpError
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class VideoDirectLinkByteSourceTest {
+    @Test
+    fun serverErrorReachesPlaybackThroughBothReadPaths() {
+        val source = object : ArchiveByteSource {
+            override val size = 1024L
+            override fun readAt(offset: Long, buf: ByteArray, off: Int, len: Int): Int = throw MediaServerHttpError(500)
+            override fun close() = Unit
+        }
+        VideoDirectLinkByteSource(source, knownSize = source.size).use { video ->
+            fun read() = video.readAt(0L, ByteArray(16), 0, 16)
+            assertEquals(500, assertThrows(MediaServerHttpError::class.java) { read() }.status)
+            video.beginNetworkRead(true, true, Long.MIN_VALUE, 0)
+            assertEquals(500, assertThrows(MediaServerHttpError::class.java) { read() }.status)
+        }
+    }
+
     @Test
     fun matroskaOpenBuffersAttachmentAndShortCueJumps() {
         val sample = listOf(File("../samples/Oshi.mkv"), File("samples/Oshi.mkv")).firstOrNull { it.isFile }
