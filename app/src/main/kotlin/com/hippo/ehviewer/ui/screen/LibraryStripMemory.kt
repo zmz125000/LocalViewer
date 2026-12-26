@@ -13,7 +13,9 @@ import com.hippo.ehviewer.library.FavoriteBrowseSource
 internal object LibraryStripMemory {
     private val gate = Any()
     private var favoritesRef: List<FavoriteBrowseSource> = emptyList()
-    private var recentsRef: List<GalleryEntity> = emptyList()
+
+    // Null means this process has yet to load recents. An empty list is a loaded snapshot.
+    private var recentsRef: List<GalleryEntity>? = null
 
     fun favorites(): List<FavoriteBrowseSource> = synchronized(gate) { favoritesRef }
 
@@ -21,7 +23,7 @@ internal object LibraryStripMemory {
         synchronized(gate) { favoritesRef = list }
     }
 
-    fun recents(): List<GalleryEntity> = synchronized(gate) { recentsRef }
+    fun recents(): List<GalleryEntity>? = synchronized(gate) { recentsRef }
 
     fun storeRecents(list: List<GalleryEntity>) {
         synchronized(gate) { recentsRef = list }
@@ -30,7 +32,7 @@ internal object LibraryStripMemory {
     fun resetForTest() {
         synchronized(gate) {
             favoritesRef = emptyList()
-            recentsRef = emptyList()
+            recentsRef = null
         }
     }
 }
