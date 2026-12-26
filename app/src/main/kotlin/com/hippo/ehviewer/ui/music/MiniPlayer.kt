@@ -413,7 +413,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                             MusicShelf(player, listModifier)
                         } else {
                             albums?.let { rows ->
-                                AlbumHistoryList(player, rows, listModifier, historyListState, historyGridState)
+                                AlbumHistoryList(player, rows, listModifier, historyListState, historyGridState, plexSourceIds)
                             }
                         }
                     }
@@ -522,7 +522,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
                         } else if (list == PlayerList.History) {
                             Column {
                                 if (player.loadingAlbum) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                AlbumHistoryList(player, albums.orEmpty(), listModifier, historyListState, historyGridState)
+                                AlbumHistoryList(player, albums.orEmpty(), listModifier, historyListState, historyGridState, plexSourceIds)
                             }
                         } else {
                             BoxWithConstraints(listModifier) {
