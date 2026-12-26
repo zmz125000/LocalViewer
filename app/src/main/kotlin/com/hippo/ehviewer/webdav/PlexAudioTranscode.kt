@@ -8,7 +8,6 @@ import kotlinx.coroutines.CancellationException
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.w3c.dom.Element
@@ -90,11 +89,7 @@ internal class PlexAudioTranscode private constructor(
 }
 
 private val streamClient by lazy {
-    OkHttpClient.Builder()
-        .dns(PlexDns)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
+    WebDavClient.plexHomeClient.newBuilder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

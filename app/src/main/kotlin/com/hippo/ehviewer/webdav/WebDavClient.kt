@@ -75,6 +75,7 @@ import kotlinx.coroutines.sync.withPermit
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -106,6 +107,17 @@ object WebDavClient {
 
     private val plexRequest = AttributeKey<Pair<String, String>>("LinkedPlex")
     private val plexDirectPlayback = AttributeKey<PlexDirectPlay>("PlexDirectPlayback")
+    // Derive Ktor and native playback clients from the same TLS configuration and pool.
+    internal val plexHomeClient by lazy {
+        OkHttpClient.Builder()
+            .socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
+            .dns(PlexDns)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
     private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, plex = true) }
     private val opdsHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false) }
 
@@ -759,9 +771,12 @@ object WebDavClient {
     private fun buildOkHttpClient(insecureTls: Boolean, replay: Boolean = true, plex: Boolean = false): HttpClient = HttpClient(OkHttp) {
         followRedirects = replay
         engine {
+            if (plex) preconfigured = plexHomeClient
             config {
-                socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
-                protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                if (!plex) {
+                    socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
+                    protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                }
                 dispatcher(
                     Dispatcher(taggedExecutor("webdav-okhttp")).apply {
                         maxRequests = 32
@@ -773,7 +788,6 @@ object WebDavClient {
                 writeTimeout(DL_SOCKET_MS, TimeUnit.MILLISECONDS)
                 callTimeout(0, TimeUnit.MILLISECONDS)
                 if (plex) {
-                    dns(PlexDns)
                     eventListener(CleartextCalls)
                     addNetworkInterceptor(localMediaHttpOnly)
                     addInterceptor(PlaybackHeaderTimeout(PLAYBACK_HEADERS_MS, allRequests = true))
