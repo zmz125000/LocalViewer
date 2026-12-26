@@ -3,6 +3,9 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.util.RouteLifetime
 import com.hippo.ehviewer.util.firstVerifiedRoute
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
+import io.ktor.http.takeFrom
 import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -30,6 +33,11 @@ internal fun HttpUrl.atMediaRoot(from: HttpUrl, to: HttpUrl): HttpUrl {
         .encodedPath(to.encodedPath + encodedPath.removePrefix(from.encodedPath))
         .encodedQuery(encodedQuery)
         .build()
+}
+
+// The string overload appends query parameters to an existing Ktor URL builder.
+internal fun URLBuilder.replaceMediaUrl(target: HttpUrl) {
+    takeFrom(Url(target.toString()))
 }
 
 internal class MediaServerHttpError(val status: Int) : IOException("Media server HTTP $status")

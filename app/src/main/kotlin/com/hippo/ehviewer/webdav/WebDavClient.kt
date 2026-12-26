@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.webdav
 
 import android.net.TrafficStats
+import android.os.Looper
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
@@ -70,8 +71,10 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
@@ -134,6 +137,15 @@ object WebDavClient {
         CleartextCalls.cancelAll()
         AlternateMediaRoute.invalidate()
         AlternateAddress.invalidate()
+        // Eviction closes idle TLS sockets, which can send data during close.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) { evictMediaConnections() }
+        } else {
+            evictMediaConnections()
+        }
+    }
+
+    private fun evictMediaConnections() {
         plexHomeClient.connectionPool.evictAll()
         opdsConnections.evictAll()
         evictMediaApiConnections()
@@ -164,7 +176,7 @@ object WebDavClient {
                         read?.failed = { AlternateMediaRoute.failed(source, root, version) }
                     }) { root ->
                         val target = url.atMediaRoot(source.finRoot, root)
-                        request.url.takeFrom(target.toString())
+                        request.url.replaceMediaUrl(target)
                         if (source.isNavidrome) {
                             requireNavidromeEndpoint(root, target)
                             navidromeAuth(source.username, password).forEach { (key, value) -> request.url.parameters.append(key, value) }
@@ -194,7 +206,7 @@ object WebDavClient {
                             .build()
                         val session = request.attributes.getOrNull(plexDirectPlayback)?.sessionFor(route, path, remainingMs())
                         if (playbackRoute.get() != network) throw SocketException("Network changed during Plex discovery")
-                        request.url.takeFrom(target.toString())
+                        request.url.replaceMediaUrl(target)
                         request.headers.remove("X-Plex-Session-Identifier")
                         request.headers.remove("X-Plex-Client-Profile-Extra")
                         if (session != null) {
@@ -1700,7 +1712,7 @@ object WebDavClient {
                     read.validator?.let { header(HttpHeaders.IfRange, it) }
                 }.execute { response ->
                     val code = response.status.value
-                    if (playback && code in 500..599) throw MediaServerHttpError(code)
+                    if (playback && (code in 500..599 || source.isMediaServer && code in 400..499)) throw MediaServerHttpError(code)
                     if (source.isMediaServer && code in 200..299) {
                         read.validateResponse(response, relativeFilePath, fileOffset, end, expectedSize)
                     }
