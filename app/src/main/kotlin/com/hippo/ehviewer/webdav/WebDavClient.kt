@@ -123,6 +123,10 @@ object WebDavClient {
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                chain.proceed(request).also { PlexConnectionNotices.httpError(request.url.host, it.code) }
+            }
             .build()
     }
     private val linkedPlexHttp by lazy { buildOkHttpClient(insecureTls = false, replay = false, plex = true) }
@@ -1076,11 +1080,9 @@ object WebDavClient {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            val reason = when (error) {
-                is MediaServerHttpError -> "HTTP ${error.status}"
-                else -> error.javaClass.simpleName
+            if (error !is MediaServerHttpError) {
+                PlexConnectionNotices.show(key, source.displayName, host = null, reason = error.javaClass.simpleName)
             }
-            PlexConnectionNotices.show(key, source.displayName, host = null, reason = reason)
             throw error
         }
     }

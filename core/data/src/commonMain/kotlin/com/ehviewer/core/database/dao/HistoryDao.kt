@@ -24,6 +24,8 @@ data class FileHistoryRow(
     val simpleTags: List<String>?,
 )
 
+data class HistorySourceRow(val gid: Long, val token: String, val uploader: String?, val thumbKey: String?)
+
 data class TaggedHistoryRow(@Embedded val gallery: GalleryEntity, val hidden: Boolean)
 
 @Dao
@@ -100,9 +102,20 @@ interface HistoryDao {
     )
     suspend fun historyFiles(folders: List<String>, limit: Int, offset: Int): List<GalleryEntity>
 
-    /** Full history for live in-UI filtering (Library/History search box). */
-    @Query("SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID) ORDER BY TIME DESC")
-    fun joinListFlow(): Flow<List<GalleryEntity>>
+    @Query(
+        """SELECT g.* FROM HISTORY h JOIN GALLERIES g USING(GID)
+           ORDER BY h.TIME DESC, h.GID DESC LIMIT :limit OFFSET :offset""",
+    )
+    suspend fun joinedPage(limit: Int, offset: Int): List<GalleryEntity>
+
+    @Query(
+        """SELECT g.GID AS gid, g.TOKEN AS token, g.UPLOADER AS uploader, g.THUMB AS thumbKey
+           FROM HISTORY h JOIN GALLERIES g USING(GID)
+           WHERE g.TOKEN IN (:tokens)
+             AND (substr(CAST(g.UPLOADER AS BLOB), 1, length(:sourcePrefix)) = :sourcePrefix
+               OR (g.TOKEN = :folderToken AND substr(g.THUMB, 1, length(:thumbPrefix)) = :thumbPrefix))""",
+    )
+    suspend fun sourceRows(tokens: List<String>, sourcePrefix: ByteArray, folderToken: String, thumbPrefix: String): List<HistorySourceRow>
 
     @Query(
         """SELECT GALLERIES.* FROM HISTORY JOIN GALLERIES USING(GID)
