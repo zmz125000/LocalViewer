@@ -49,8 +49,11 @@ internal val WebDavSourceEntity.isVideoServer get() = isMediaServer && !isNavidr
 internal val WebDavSourceEntity.isFin get() = isVideoServer && !isPlex
 
 private val safeId = Regex("[a-zA-Z0-9_-]{1,128}")
+private val MEDIA_API_TRAFFIC_TAG = 0x57445631
+
 private val apiClient by lazy {
     OkHttpClient.Builder()
+        .socketFactory(WebDavSocketFactory(MEDIA_API_TRAFFIC_TAG))
         .addInterceptor(PlaybackHeaderTimeout(8_000, allRequests = true))
         .eventListener(CleartextCalls)
         .addNetworkInterceptor(localMediaHttpOnly)

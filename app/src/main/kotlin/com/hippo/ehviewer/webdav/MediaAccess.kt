@@ -6,6 +6,7 @@ import com.hippo.ehviewer.Settings
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.IdentityHashMap
 import okhttp3.Call
@@ -22,8 +23,10 @@ internal fun InetAddress.localMediaAddress(): Boolean = isLoopbackAddress || isS
 internal val localMediaHttpOnly = Interceptor { chain ->
     if (!chain.request().url.isHttps) {
         val connection = chain.connection()
+        // EasyTier's socket exposes the destination rather than the local SOCKS peer.
+        val destination = (connection?.socket()?.remoteSocketAddress as? InetSocketAddress)?.address
         if (connection?.route()?.proxy?.type() != Proxy.Type.DIRECT ||
-            connection.socket().inetAddress?.localMediaAddress() != true
+            destination?.localMediaAddress() != true
         ) {
             throw MediaPolicyError("Unencrypted media connections require a direct local address")
         }

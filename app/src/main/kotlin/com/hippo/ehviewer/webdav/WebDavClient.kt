@@ -789,7 +789,7 @@ object WebDavClient {
                 if (pool != null) connectionPool(pool)
                 if (!plex) {
                     socketFactory(WebDavSocketFactory(TRAFFIC_TAG))
-                    protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                    protocols(if (Settings.webDavHttp2.value) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1) else listOf(Protocol.HTTP_1_1))
                 }
                 dispatcher(
                     Dispatcher(taggedExecutor("webdav-okhttp")).apply {
