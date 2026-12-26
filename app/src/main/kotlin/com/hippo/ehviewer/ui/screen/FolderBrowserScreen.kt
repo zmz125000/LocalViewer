@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
@@ -181,6 +180,8 @@ import com.hippo.ehviewer.ui.main.LocalBrowseListHeaderInset
 import com.hippo.ehviewer.ui.main.LocalSquareGridModeOverride
 import com.hippo.ehviewer.ui.main.awaitHttpShareQr
 import com.hippo.ehviewer.ui.main.browseFileExtensionLabel
+import com.hippo.ehviewer.ui.main.browseItems
+import com.hippo.ehviewer.ui.main.browseItemsIndexed
 import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.browseZipAsDirTypeLabel
 import com.hippo.ehviewer.ui.main.directoryBrowseCover
@@ -3668,7 +3669,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 }
                                 return
                             }
-                            items(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
+                            browseItems(searchHits, key = { "s-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, true, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
@@ -3711,7 +3712,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             } else {
                                 recentEntries.take(previewLimit)
                             }
-                            items(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
+                            browseItems(shown, key = { "r-${browseEntryKey(it)}" }) { entry ->
                                 renderBrowseRow(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
                             }
                         }
@@ -3786,7 +3787,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     contentPadding = GalleryGridDefaults.listVerticalContentPadding(),
                                 ) {
                                     searchSection(grid = false)
-                                    items(photoGridImages, key = { "pg-${it.path}" }) { file ->
+                                    browseItems(photoGridImages, key = { "pg-${it.path}" }) { file ->
                                         BrowseFileRow(
                                             modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),
                                             name = file.name,
@@ -3845,7 +3846,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                 verticalArrangement = gridSpacing,
                             ) {
                                 searchSection(grid = true)
-                                itemsIndexed(photoGridImages, key = { _, file -> "pg-${file.path}" }) { index, file ->
+                                browseItemsIndexed(photoGridImages, key = { file -> "pg-${file.path}" }) { index, file ->
                                     BrowsePhotoGridImageItem(
                                         modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
@@ -3908,7 +3909,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         )
                                     }
                                     if (BrowseFolderSection.Files !in collapsedSections) {
-                                        items(visibleFiles, key = { "f-${it.path}" }) { file ->
+                                        browseItems(visibleFiles, key = { "f-${it.path}" }) { file ->
                                             val isImage = isImageFileName(file.name)
                                             if (isImage) {
                                                 BrowsePhotoGridImageItem(
@@ -3966,7 +3967,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             )
                                         }
                                         if (BrowseFolderSection.Files !in collapsedSections) {
-                                            items(visibleFiles, key = { "f-${it.path}" }) { file ->
+                                            browseItems(visibleFiles, key = { "f-${it.path}" }) { file ->
                                                 val isImage = isImageFileName(file.name)
                                                 BrowseFileRow(
                                                     modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = false),

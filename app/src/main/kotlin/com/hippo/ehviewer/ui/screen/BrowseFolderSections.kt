@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +36,8 @@ import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.ui.main.BrowseFolderSection
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.FolderPick
+import com.hippo.ehviewer.ui.main.browseItemKeys
+import com.hippo.ehviewer.ui.main.browseItems
 import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MusicAlbum
 import com.hippo.ehviewer.ui.music.MusicFolder
@@ -111,7 +112,7 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
 
     fun section(id: BrowseFolderSection, headerKey: String, title: Int, rows: List<T>) {
         if (rows.isEmpty() || !header(id, headerKey, title)) return
-        items(rows, key = key) { entry ->
+        browseItems(rows, key = key) { entry ->
             render(entry, grid, false, Modifier.thenIf(animateItems) { animateItem() })
         }
     }
@@ -119,21 +120,26 @@ internal fun <T : BrowseVisibility, F : T> LazyGridScope.browseFolderSections(
     fun videosSection() {
         if (videos.isEmpty() && discs.isEmpty()) return
         if (!header(BrowseFolderSection.Videos, "hdr-vid", R.string.browse_videos)) return
-        fun ordinaryVideos(rows: List<T>) {
-            items(rows, key = key) { render(it, grid, false, Modifier.thenIf(animateItems) { animateItem() }) }
+        val videoKeys = browseItemKeys(videos, key)
+        fun ordinaryVideos(start: Int, end: Int) {
+            items(end - start, key = { videoKeys[start + it] }) {
+                render(videos[start + it], grid, false, Modifier.thenIf(animateItems) { animateItem() })
+            }
         }
         // Merge bundles into the sorted videos. A tie keeps the usual disc-first order.
         var next = 0
         val bundles = discs.map { it to (discHistory[it.root.progressGid()] ?: 0L) }.sortedByDescending { it.second }
-        for ((disc, time) in bundles) {
+        val discKeys = browseItemKeys(bundles) { "disc-${it.first.root.identity}" }
+        for ((index, bundle) in bundles.withIndex()) {
+            val (disc, time) = bundle
             val start = next
             while (next < videos.size && (videoTimes[videos[next]] ?: 0L) > time) next++
-            if (start < next) ordinaryVideos(videos.subList(start, next))
-            item(key = "disc-${disc.root.identity}") {
+            if (start < next) ordinaryVideos(start, next)
+            item(key = discKeys[index]) {
                 DiscCell(disc, grid, openDisc, discOverflow(disc), discCover(disc.name), Modifier.thenIf(animateItems) { animateItem() })
             }
         }
-        ordinaryVideos(videos.subList(next, videos.size))
+        ordinaryVideos(next, videos.size)
     }
 
     section(BrowseFolderSection.Directories, "hdr-dirs", R.string.browse_directories, directories)
