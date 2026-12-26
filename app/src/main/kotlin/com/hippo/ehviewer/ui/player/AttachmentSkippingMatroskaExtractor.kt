@@ -223,6 +223,8 @@ internal class AttachmentSkippingMatroskaExtractor(
                     super.endMasterElement(id)
                     track.codecId = original
                     track.format = checkNotNull(track.format).buildUpon()
+                        .setContainerMimeType(MimeTypes.VIDEO_MATROSKA)
+                        .setCodecs(original)
                         .setSampleMimeType("video/x-lv-$decoder")
                         .setInitializationData(listOfNotNull(headers?.takeIf { it.isNotEmpty() }))
                         .build()
