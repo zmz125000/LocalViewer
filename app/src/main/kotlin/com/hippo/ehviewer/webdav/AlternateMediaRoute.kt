@@ -8,7 +8,14 @@ import java.net.ProtocolException
 import java.net.SocketException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,27 +45,41 @@ internal fun alternateMediaFailure(error: Throwable): Boolean {
     }
 }
 
-/** Keep the canonical source URL stable while the connection uses either explicitly configured address. */
+/** Select a connection without changing the canonical URL used by catalog callers. */
 internal object AlternateMediaRoute {
-    private val routes = LinkedHashMap<String, Long>(16, 0.75f, true)
-    private val verificationLocks = Array(16) { Mutex() }
+    private class Route(val root: HttpUrl, val selectedAt: Long, val version: Long) {
+        var refreshAt = selectedAt + refreshAge
+    }
+    private val routes = LinkedHashMap<String, Route>(16, 0.75f, true)
+    private val locks = Array(16) { Mutex() }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshAge = TimeUnit.MINUTES.toNanos(25)
+    private val expiryAge = TimeUnit.MINUTES.toNanos(30)
     private var generation = 0L
+    private var nextVersion = 0L
 
     fun invalidate(source: WebDavSourceEntity? = null) = synchronized(routes) {
         generation++
-        verified.clear()
         if (source == null) routes.clear() else routes.remove(WebDavGateway.sourceConfigKey(source))
         Unit
     }
 
-    private val verified = LinkedHashMap<Pair<String, HttpUrl>, Long>()
-    private val lifetime = TimeUnit.MINUTES.toNanos(5)
-
     fun failed(source: WebDavSourceEntity, root: HttpUrl, version: Long) = synchronized(routes) {
-        if (version != generation || !source.hasAlternateMediaRoute) return@synchronized
         val key = WebDavGateway.sourceConfigKey(source)
-        if (root == source.finRoot) routes[key] = System.nanoTime() else routes.remove(key)
-        if (routes.size > 32) routes.remove(routes.keys.first())
+        if (routes[key]?.let { it.version == version && it.root == root } == true) routes.remove(key)
+        Unit
+    }
+
+    private suspend fun verify(source: WebDavSourceEntity, root: HttpUrl) {
+        if (source.isFin) {
+            require(source.mediaServerId.isNotBlank() && finServerId(root) == source.mediaServerId) {
+                "Address belongs to a different media server"
+            }
+        } else {
+            val url = root.resolve("rest/ping.view?f=json")!!
+            val reply = serverRequest(okhttp3.Request.Builder().url(url).build(), quick = true)
+            if (!reply.contains("\"subsonic-response\"")) throw IOException("Address did not answer the Subsonic ping")
+        }
     }
 
     suspend fun <T> execute(
@@ -68,63 +89,114 @@ internal object AlternateMediaRoute {
         approval: (WebDavSourceEntity) -> Boolean = MediaAccess::approved,
         automatic: () -> Boolean = MediaAccess::automatic,
         onAttempt: (HttpUrl, Long) -> Unit = { _, _ -> },
+        probe: suspend (WebDavSourceEntity, HttpUrl) -> Unit = ::verify,
         block: suspend (HttpUrl) -> T,
     ): T {
         val primary = source.finRoot
         val alternate = source.alternateServerUrl.takeIf { source.hasAlternateMediaRoute && approval(source) }?.let { finBase(it) }
-        require(primary != alternate)
+        val configured = listOfNotNull(primary, alternate).distinct()
         val key = WebDavGateway.sourceConfigKey(source)
-        val (version, preferAlternate) = synchronized(routes) {
-            generation to (routes[key]?.let { System.nanoTime() - it < lifetime } == true)
-        }
+        val version = synchronized(routes) { generation }
         fun allowed(root: HttpUrl): Boolean {
+            if (root !in configured) return false
             if (root == alternate && !approval(source)) return false
-            if (root.isHttps) return true
-            if (MediaAccess.manual(source, playback)) return true
-            return !primary.isHttps && automatic()
+            return root.isHttps || MediaAccess.manual(source, playback) || configured.none { it.isHttps } && !primary.isHttps && automatic()
         }
-        val candidates = listOfNotNull(primary, alternate).let { if (preferAlternate) it.reversed() else it }
-        var failure: Exception? = null
-        for (root in candidates) {
-            if (!allowed(root)) continue
-            try {
-                if (source.isFin && (alternate != null || source.mediaServerId.isNotBlank())) {
-                    val identity = key to root
-                    verificationLocks[key.hashCode() and 15].withLock {
-                        val fresh = synchronized(routes) { verified[identity]?.let { System.nanoTime() - it < lifetime } == true }
-                        if (!fresh) {
-                            require(source.mediaServerId.isNotBlank() && finServerId(root) == source.mediaServerId) {
-                                "Address belongs to a different media server"
-                            }
-                            synchronized(routes) {
-                                if (generation == version) verified[identity] = System.nanoTime()
-                                if (verified.size > 64) verified.remove(verified.keys.first())
-                            }
-                        }
-                    }
+
+        suspend fun select(excluded: HttpUrl?, refreshing: Route? = null): Route {
+            val candidates = configured.filter { it != excluded && allowed(it) }
+            if (candidates.isEmpty()) throw MediaPolicyError("Open this source manually or configure a trusted HTTPS address")
+            val root = if (configured.size == 1 && source.mediaServerId.isBlank()) {
+                candidates.single()
+            } else {
+                firstVerified(source, candidates, probe)
+            }
+            return synchronized(routes) {
+                if (generation != version || !allowed(root)) throw MediaPolicyError("Media route changed")
+                if (refreshing != null && routes[key] !== refreshing) throw MediaPolicyError("Media route changed")
+                Route(root, System.nanoTime(), refreshing?.takeIf { it.root == root }?.version ?: ++nextVersion).also {
+                    routes[key] = it
+                    if (routes.size > 32) routes.remove(routes.keys.first())
                 }
-                if (!allowed(root) || synchronized(routes) { generation != version }) throw MediaPolicyError("Media route changed")
-                onAttempt(root, version)
-                return block(root).also {
-                    synchronized(routes) {
-                        if (generation == version) {
-                            if (root == primary) {
-                                routes.remove(key)
-                            } else if (!preferAlternate || playback) {
-                                routes[key] = System.nanoTime()
-                            }
-                            if (routes.size > 32) routes.remove(routes.keys.first())
-                        }
-                    }
-                }
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (!alternateMediaFailure(error)) throw error
-                failed(source, root, version)
-                if (!retry) throw error
-                failure = error
             }
         }
-        throw failure ?: MediaPolicyError("Open this source manually or configure a trusted HTTPS address")
+
+        val lock = locks[key.hashCode() and 15]
+        fun cached() = synchronized(routes) {
+            routes[key]?.takeIf { allowed(it.root) && System.nanoTime() - it.selectedAt < expiryAge }
+        }
+        val route = cached()?.also { current ->
+            val refresh = synchronized(routes) {
+                if (System.nanoTime() < current.refreshAt || !lock.tryLock()) false else {
+                    current.refreshAt = System.nanoTime() + TimeUnit.MINUTES.toNanos(1)
+                    true
+                }
+            }
+            if (refresh) {
+                scope.launch {
+                    try {
+                        select(null, current)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // Continue using the current verified route until it expires.
+                    } finally {
+                        lock.unlock()
+                    }
+                }
+            }
+        } ?: lock.withLock { cached() ?: select(null) }
+
+        suspend fun attempt(selected: Route): T {
+            if (!allowed(selected.root) || synchronized(routes) { generation != version }) throw MediaPolicyError("Media route changed")
+            onAttempt(selected.root, selected.version)
+            return try {
+                block(selected.root)
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (alternateMediaFailure(error)) failed(source, selected.root, selected.version)
+                throw error
+            }
+        }
+
+        return try {
+            attempt(route)
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (!retry || !alternateMediaFailure(error) || configured.none { it != route.root && allowed(it) }) throw error
+            attempt(lock.withLock { cached()?.takeIf { it.root != route.root } ?: select(route.root) })
+        }
+    }
+
+    private suspend fun firstVerified(
+        source: WebDavSourceEntity,
+        candidates: List<HttpUrl>,
+        probe: suspend (WebDavSourceEntity, HttpUrl) -> Unit,
+    ): HttpUrl = coroutineScope {
+        val results = Channel<Result<HttpUrl>>(candidates.size)
+        val jobs = candidates.map { root ->
+            launch {
+                val result = try {
+                    probe(source, root)
+                    Result.success(root)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+                results.send(result)
+            }
+        }
+        try {
+            var failure: Throwable = IOException("No reachable media server address")
+            repeat(candidates.size) {
+                val result = results.receive()
+                result.getOrNull()?.let { return@coroutineScope it }
+                failure = result.exceptionOrNull() ?: failure
+            }
+            throw failure
+        } finally {
+            jobs.forEach { it.cancel() }
+        }
     }
 }

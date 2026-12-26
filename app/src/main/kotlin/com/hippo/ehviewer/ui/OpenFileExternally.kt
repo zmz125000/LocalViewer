@@ -81,10 +81,10 @@ import com.hippo.ehviewer.ui.player.orderedVideo
 import com.hippo.ehviewer.ui.player.readSubtitleBody
 import com.hippo.ehviewer.util.PrivacyLog
 import com.hippo.ehviewer.util.addTextToClipboard
+import com.hippo.ehviewer.webdav.MediaAccess
 import com.hippo.ehviewer.webdav.PLEX_SUBTITLE_PREFIX
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavCache
-import com.hippo.ehviewer.webdav.MediaAccess
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -816,7 +816,7 @@ object OpenFileExternally {
             is InternalVideoSource.Smb ->
                 registerSmbStreamdoc(source.sourceId, source.remotePath, displayName, mimeType, access = smbAccess)
             is InternalVideoSource.WebDav ->
-                registerWebDavStreamdoc(source.sourceId, source.remotePath, displayName, mimeType, access = davAccess)
+                registerWebDavStreamdoc(source.sourceId, source.remotePath, displayName, mimeType, access = davAccess, negotiatePlexPlayback = true)
         }
         StreamDocumentRegistry.get(token)?.videoChapters = markers
         val subtitleTokens = ArrayList<String>()
@@ -2567,6 +2567,7 @@ object OpenFileExternally {
         mimeType: String,
         probeSize: Boolean = true,
         access: Pair<WebDavSourceEntity, String>? = null,
+        negotiatePlexPlayback: Boolean = false,
     ): String {
         val (source, password) = access ?: loadWebDavAccess(sourceId)
         val isVideo = DefaultVideoPlayer.isVideoMime(mimeType) || isBrowseVideoFileName(displayName)
@@ -2595,6 +2596,7 @@ object OpenFileExternally {
                 knownSize = sizeBytes,
                 readahead = false,
                 playback = isVideo,
+                negotiatePlexPlayback = negotiatePlexPlayback,
             )
         }
         val openSource = if (source.isPlex && remoteRelativeFile.substringAfterLast('/').startsWith(PLEX_SUBTITLE_PREFIX)) {
