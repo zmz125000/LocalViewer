@@ -58,6 +58,8 @@ private val apiClient by lazy {
         .connectTimeout(4, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
 }
 
+internal fun evictMediaApiConnections() = apiClient.connectionPool.evictAll()
+
 private val quickMediaApi by lazy {
     apiClient.newBuilder().connectTimeout(2, TimeUnit.SECONDS).callTimeout(3, TimeUnit.SECONDS).build()
 }
