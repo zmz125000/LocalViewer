@@ -348,7 +348,7 @@
     <string name="opds_edit">Edit OPDS</string>
     <string name="plex_edit">Edit Plex</string>
     <string name="webdav_edit">Edit WebDAV</string>
-    <string name="alternate_server_url">Alternate server URL (optional)</string>
+    <string name="alternate_server_url">Alternate URL (optional)</string>
     <string name="webdav_base_url">Base URL</string>
     <string name="webdav_base_url_hint">https://host/remote.php/dav/files/user/</string>
     <string name="webdav_path_prefix">Path prefix (optional)</string>

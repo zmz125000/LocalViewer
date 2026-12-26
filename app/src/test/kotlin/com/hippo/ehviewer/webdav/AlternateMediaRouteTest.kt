@@ -4,7 +4,9 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,7 +23,7 @@ class AlternateMediaRouteTest {
         )
         val visited = mutableListOf<String>()
         var failing = "primary.example"
-        suspend fun read() = AlternateMediaRoute.execute(source, approval = { true }) {
+        suspend fun read() = AlternateMediaRoute.execute(source, approval = { true }, probe = { _, url -> if (url.host == failing) throw SocketTimeoutException() }) {
             visited += it.host
             if (it.host == failing) throw SocketTimeoutException()
             it.host
@@ -31,7 +33,27 @@ class AlternateMediaRouteTest {
             assertEquals("alternate.example", read())
             failing = "alternate.example"
             assertEquals("primary.example", read())
-            assertEquals(listOf("primary.example", "alternate.example", "alternate.example", "alternate.example", "primary.example"), visited)
+            assertEquals(listOf("alternate.example", "alternate.example", "alternate.example", "primary.example"), visited)
+        } finally {
+            AlternateMediaRoute.invalidate(source)
+        }
+    }
+
+    @Test
+    fun aWorkingAlternateDoesNotWaitForThePrimaryProbe() = runBlocking {
+        val source = WebDavSourceEntity(
+            displayName = "Navidrome",
+            baseUrl = "https://slow.example/#navidrome",
+            alternateServerUrl = "https://fast.example/",
+            addedAt = 0L,
+        )
+        try {
+            val selected = withTimeout(5000) {
+                AlternateMediaRoute.execute(source, approval = { true }, probe = { _, root ->
+                    if (root.host == "slow.example") awaitCancellation()
+                }) { it.host }
+            }
+            assertEquals("fast.example", selected)
         } finally {
             AlternateMediaRoute.invalidate(source)
         }

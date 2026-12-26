@@ -53,7 +53,7 @@ class MediaAccessTest {
     fun automaticRequestsSkipHttpAndNeverDowngradeHttps() = runBlocking {
         val remote = "https://music.example/"
         val mixed = local.copy(alternateServerUrl = remote)
-        assertEquals(remote, AlternateMediaRoute.execute(mixed, approval = { true }, automatic = { false }) { it.toString() })
+        assertEquals(remote, AlternateMediaRoute.execute(mixed, approval = { true }, automatic = { false }, probe = { _, _ -> }) { it.toString() })
         assertTrue(
             runCatching {
                 AlternateMediaRoute.execute(mixed, approval = { false }, automatic = { false }) { error("unapproved") }
@@ -62,7 +62,7 @@ class MediaAccessTest {
         val secure = local.copy(baseUrl = "$remote#navidrome", alternateServerUrl = local.finRoot.toString())
         val hosts = mutableListOf<String>()
         runCatching {
-            AlternateMediaRoute.execute(secure, approval = { true }, automatic = { true }) {
+            AlternateMediaRoute.execute(secure, approval = { true }, automatic = { true }, probe = { _, _ -> }) {
                 hosts += it.host
                 throw SocketTimeoutException()
             }
