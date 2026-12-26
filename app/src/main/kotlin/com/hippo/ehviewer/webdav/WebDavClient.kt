@@ -1682,7 +1682,7 @@ object WebDavClient {
                     read.validator?.let { header(HttpHeaders.IfRange, it) }
                 }.execute { response ->
                     val code = response.status.value
-                    if (playback && code in 500..599) throw MediaServerHttpError(code)
+                    if (playback && (code in 500..599 || source.isMediaServer && code in 400..499)) throw MediaServerHttpError(code)
                     if (source.isMediaServer && code in 200..299) {
                         read.validateResponse(response, relativeFilePath, fileOffset, end, expectedSize)
                     }
