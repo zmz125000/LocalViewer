@@ -63,7 +63,7 @@ data class WebDavEditorState(
     val id: Long = 0,
     val displayName: String = "",
     val baseUrl: String = "",
-    /** Optional EasyTier virtual IP/hostname (connect-only when EasyTier is up). */
+    /** Optional alternate address for the same source. */
     val easytierHost: String = "",
     val pathPrefix: String = "",
     val username: String = "",
@@ -230,7 +230,7 @@ private fun UrlSourceEditDialog(
                 OutlinedTextField(
                     value = easytierHost,
                     onValueChange = { easytierHost = it },
-                    label = { Text(stringResource(R.string.network_easytier_host)) },
+                    label = { Text(stringResource(R.string.alternate_address)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(easytierHostFocus),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
