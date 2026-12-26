@@ -119,8 +119,7 @@ internal fun plexDirectPlayProfile(container: String, supported: (String) -> Boo
     return "add-direct-play-profile(type=videoProfile&container=$containers&videoCodec=$video&audioCodec=$audio&subtitleCodec=ass,ssa,srt,subrip,webvtt)"
 }
 
-internal fun plexHlsCopyAudioCodecs(supported: (String) -> Boolean): Set<String> =
-    plexAudioDecoders.filterValues(supported).keys - "vorbis"
+internal fun plexHlsCopyAudioCodecs(supported: (String) -> Boolean): Set<String> = plexAudioDecoders.filterValues(supported).keys - "vorbis"
 
 internal fun plexCanDirectPlayCodecs(videoCodec: String, audioCodec: String, supported: (String) -> Boolean): Boolean = plexVideoDecoders[videoCodec.lowercase()]?.let(supported) == true &&
     plexAudioDecoders[audioCodec.lowercase()]?.let(supported) == true

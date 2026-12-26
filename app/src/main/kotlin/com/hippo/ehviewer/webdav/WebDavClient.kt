@@ -16,6 +16,7 @@ import com.hippo.ehviewer.library.ZipMemberCover
 import com.hippo.ehviewer.library.ZipMemberTooLargeException
 import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.util.AlternateAddress
 import io.ktor.client.HttpClient
 import io.ktor.client.call.HttpClientCall
 import io.ktor.client.engine.cio.CIO
@@ -80,7 +81,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
-import com.hippo.ehviewer.util.AlternateAddress
 
 /**
  * WebDAV browsing, downloads, and conditional uploads.
@@ -109,6 +109,7 @@ object WebDavClient {
 
     private val plexRequest = AttributeKey<Pair<String, String>>("LinkedPlex")
     private val plexDirectPlayback = AttributeKey<PlexDirectPlay>("PlexDirectPlayback")
+
     // Derive Ktor and native playback clients from the same TLS configuration and pool.
     internal val plexHomeClient by lazy {
         OkHttpClient.Builder()

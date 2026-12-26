@@ -3686,8 +3686,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             return browserWebDavCover(remote)
                         }
                         fun catalogCoverFor(relativeFile: String): BrowseCover = browserWebDavCover(
-                            if (source?.isMediaServer == true) HistoryThumbKey.plexPosterPath(relativeFile)
-                            else WebDavGateway.joinRelative(relativeFile, OPDS_COVER),
+                            if (source?.isMediaServer == true) {
+                                HistoryThumbKey.plexPosterPath(relativeFile)
+                            } else {
+                                WebDavGateway.joinRelative(relativeFile, OPDS_COVER)
+                            },
                         )
 
                         fun archiveCoverFor(entry: BrowseEntryRemote.ArchiveGallery): BrowseCover? {
