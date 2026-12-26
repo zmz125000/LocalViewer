@@ -86,8 +86,8 @@ internal fun finAuthorization(token: String? = null): String {
     return """$client, Token="$token""""
 }
 
-internal suspend fun serverRequest(request: Request, readBody: Boolean = true, quick: Boolean = false) = suspendCancellableCoroutine<String> { result ->
-    val call = (if (quick) quickMediaApi else apiClient).newCall(request)
+internal suspend fun serverRequest(request: Request, readBody: Boolean = true, quick: Boolean = false, client: OkHttpClient? = null) = suspendCancellableCoroutine<String> { result ->
+    val call = (client ?: if (quick) quickMediaApi else apiClient).newCall(request)
     result.invokeOnCancellation { call.cancel() }
     call.enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) = result.resumeWithException(e)

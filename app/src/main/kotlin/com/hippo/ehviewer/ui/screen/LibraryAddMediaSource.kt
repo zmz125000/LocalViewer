@@ -235,7 +235,8 @@ private fun testSmbSource(state: SmbEditorState, password: String, messages: Sna
         }
         val entity = SmbSourceEntity(
             id = state.id, displayName = state.resolvedDisplayName(), host = state.host.trim(),
-            port = state.port.toIntOrNull() ?: 445, easytierHost = state.easytierHost, share = share, pathPrefix = pathPrefix,
+            easytierHost = state.easytierHost.trim(),
+            port = state.port.toIntOrNull() ?: 445, share = share, pathPrefix = pathPrefix,
             username = state.username, domain = state.domain, addedAt = 0L,
         )
         val result = SmbGateway.testConnection(entity, password)
@@ -258,7 +259,7 @@ internal fun testWebDavSource(state: WebDavEditorState, password: String, messag
             id = state.id,
             displayName = state.resolvedDisplayName(),
             baseUrl = state.baseUrl.trim(),
-            easytierHost = state.easytierHost,
+            easytierHost = state.easytierHost.trim(),
             pathPrefix = state.pathPrefix,
             username = state.username,
             alternateServerUrl = state.alternateServerUrl,
