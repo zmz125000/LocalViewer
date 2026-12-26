@@ -158,7 +158,6 @@ object WebDavClient {
                         if (playbackRoute.get() != network) throw SocketException("Network changed during Plex discovery")
                         require(route.url.isHttps)
                         read?.failed = { PlexRoutes.invalidate(route) }
-                        read?.succeeded = { PlexRoutes.succeeded(route) }
                         val target = route.url.newBuilder()
                             .encodedPath(route.url.encodedPath.trimEnd('/') + path.encodedPath)
                             .encodedQuery(path.encodedQuery)
@@ -168,18 +167,15 @@ object WebDavClient {
                         request.url.takeFrom(target.toString())
                         request.headers.remove("X-Plex-Session-Identifier")
                         request.headers.remove("X-Plex-Client-Profile-Extra")
-                        request.headers.remove("X-Plex-Platform")
                         if (session != null) {
                             request.headers["X-Plex-Session-Identifier"] = session.id
                             request.headers["X-Plex-Client-Profile-Extra"] = session.profile
-                            request.headers["X-Plex-Platform"] = "Android"
                         }
                         request.headers["X-Plex-Token"] = route.token
                         request.headers["X-Plex-Client-Identifier"] = route.clientId
                         beforeSend()
                         return try {
                             proceed(request).also {
-                                if (read == null && it.response.status.value in 200..299) PlexRoutes.succeeded(route)
                                 if (it.response.status == HttpStatusCode.Unauthorized) PlexRoutes.invalidate(route, unauthorized = true)
                             }
                         } catch (error: Throwable) {
@@ -887,14 +883,14 @@ object WebDavClient {
         if (source.isMediaServer) {
             // Sends handle their own retry. Only replay a buffered, uncommitted body.
             return try {
-                block().also { read?.succeeded?.invoke() }
+                block()
             } catch (failure: Exception) {
                 coroutineContext.ensureActive()
                 if (read == null || read.writing || !alternateMediaFailure(failure)) throw failure
                 read.failed()
                 if (!read.canReplay) throw failure
                 try {
-                    block().also { read.succeeded() }
+                    block()
                 } catch (second: Exception) {
                     coroutineContext.ensureActive()
                     if (alternateMediaFailure(second)) read.failed()
@@ -1060,6 +1056,7 @@ object WebDavClient {
                 socketTimeoutMillis = 3000
             }
             header(HttpHeaders.Accept, "application/xml")
+            plexClientHeaders.forEach { (name, value) -> headers[name] = value }
             header("X-Plex-Client-Identifier", route.clientId)
         }.execute {
             if (it.status != HttpStatusCode.OK) return@execute false
@@ -1097,7 +1094,7 @@ object WebDavClient {
         } else if (source.isPlex) {
             val serverId = source.baseUrl.linkedPlexId() ?: error("Link this Plex source again")
             attributes.put(plexRequest, serverId to password)
-            header("X-Plex-Product", "LocalViewer")
+            plexClientHeaders.forEach { (name, value) -> headers[name] = value }
         } else {
             if (source.isOpds) {
                 attributes.put(opdsCredentialOrigin, source.opdsBaseUrl.toHttpUrl())

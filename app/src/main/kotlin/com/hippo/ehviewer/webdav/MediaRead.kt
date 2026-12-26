@@ -8,7 +8,6 @@ internal class MediaRead {
     var sends = 0
     var remainingMs = 20_000L
     var failed: () -> Unit = {}
-    var succeeded: () -> Unit = {}
     var committed = 0L
     var writing = false
     var validator: String? = null

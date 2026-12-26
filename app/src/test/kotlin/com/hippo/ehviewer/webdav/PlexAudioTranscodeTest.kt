@@ -23,7 +23,7 @@ class PlexAudioTranscodeTest {
     }
 
     @Test
-    fun acceptsOnlyAnExplicitVideoCopyAndAacTranscode() {
+    fun acceptsExplicitVideoCopyWithSupportedAudioCopyOrAacTranscode() {
         fun decision(video: String, audio: String, codec: String, protocol: String = "hls") = catalogXml(
             """
             <MediaContainer><Video ratingKey="1134198"><Media><Part id="21" protocol="$protocol">
@@ -32,11 +32,16 @@ class PlexAudioTranscodeTest {
             </Part></Media></Video></MediaContainer>
             """.trimIndent(),
         )
-        assertTrue(plexCopiesVideoAndConvertsAudio(decision("copy", "transcode", "aac"), "1134198", 21))
-        assertFalse(plexCopiesVideoAndConvertsAudio(decision("transcode", "transcode", "aac"), "1134198", 21))
-        assertFalse(plexCopiesVideoAndConvertsAudio(decision("copy", "copy", "opus"), "1134198", 21))
-        assertFalse(plexCopiesVideoAndConvertsAudio(decision("copy", "transcode", "aac", "dash"), "1134198", 21))
-        assertFalse(plexCopiesVideoAndConvertsAudio(decision("copy", "transcode", "aac"), "1134198", 20))
+        assertTrue(plexAcceptsStreamDecision(decision("copy", "transcode", "aac"), "1134198", 21))
+        assertFalse(plexAcceptsStreamDecision(decision("transcode", "transcode", "aac"), "1134198", 21))
+        assertTrue(plexAcceptsStreamDecision(decision("copy", "copy", "opus"), "1134198", 21, setOf("opus")))
+        assertTrue(plexAcceptsStreamDecision(decision("copy", "copy", "flac"), "1134198", 21, setOf("flac")))
+        assertFalse(plexAcceptsStreamDecision(decision("copy", "copy", "opus"), "1134198", 21, setOf("aac")))
+        assertFalse(plexAcceptsStreamDecision(decision("copy", "transcode", "aac"), "1134198", 21, setOf("aac")))
+        assertFalse(plexAcceptsStreamDecision(decision("transcode", "copy", "opus"), "1134198", 21, setOf("opus")))
+        assertFalse(plexAcceptsStreamDecision(decision("copy", "copy", "opus"), "1134198", 21))
+        assertFalse(plexAcceptsStreamDecision(decision("copy", "transcode", "aac", "dash"), "1134198", 21))
+        assertFalse(plexAcceptsStreamDecision(decision("copy", "transcode", "aac"), "1134198", 20))
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.webdav
 
 import android.content.Context
+import com.hippo.ehviewer.BuildConfig
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -14,6 +16,12 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+
+internal val plexClientHeaders = mapOf(
+    "X-Plex-Product" to "LocalViewer",
+    "X-Plex-Platform" to "Android",
+    "X-Plex-Version" to BuildConfig.VERSION_NAME,
+)
 
 internal class PlexUser(val id: Long, val name: String, val locked: Boolean)
 internal class PlexAddress(val url: HttpUrl, val local: Boolean)
@@ -32,8 +40,7 @@ internal class PlexCode(val id: Long, val code: String, val seconds: Int)
 internal class PlexLink(val clientId: String) {
     private suspend fun request(path: String, token: String? = null, form: FormBody? = null, xml: Boolean = false): String {
         val request = Request.Builder().url("https://plex.tv/$path")
-            .header("X-Plex-Product", "LocalViewer")
-            .header("X-Plex-Platform", "Android")
+            .apply { plexClientHeaders.forEach { (name, value) -> header(name, value) } }
             .header("X-Plex-Client-Identifier", clientId)
             .header("Accept", if (xml) "application/xml" else "application/json")
         if (token != null) request.header("X-Plex-Token", token)
@@ -59,7 +66,7 @@ internal class PlexLink(val clientId: String) {
         return PlexProfile(user.id, user.name, access, servers(access))
     }
 
-    suspend fun servers(token: String, noticeServerId: String? = null) = coroutineScope {
+    suspend fun servers(token: String, noticeServerId: String? = null, offlineServer: PlexServer? = null) = coroutineScope {
         val discovery = async {
             discoverPlex().also { hints ->
                 noticeServerId?.let { id -> PlexConnectionNotices.gdm(id, hints.firstOrNull { it.id == id }) }
@@ -71,7 +78,8 @@ internal class PlexLink(val clientId: String) {
             throw error
         } catch (error: Exception) {
             noticeServerId?.let { PlexConnectionNotices.serverUrlsFailed(it, error) }
-            throw error
+            if (offlineServer == null || error !is IOException || error is MediaServerHttpError && error.status < 500) throw error
+            listOf(offlineServer)
         }
         noticeServerId?.let { id ->
             PlexConnectionNotices.serverUrls(id, servers.firstOrNull { it.id == id }?.addresses?.size ?: 0)

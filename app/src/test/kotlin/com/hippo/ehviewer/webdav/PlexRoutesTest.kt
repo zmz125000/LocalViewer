@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.webdav
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -20,7 +22,7 @@ class PlexRoutesTest {
             "token",
             network,
             reachable = { probes.add(it.url.host) },
-            discovery = { id, _ -> PlexServer(id, "Secure", "key", addresses) to "client" },
+            discovery = { id, _, _ -> PlexServer(id, "Secure", "key", addresses) to "client" },
         )
         val old = resolve(1)
         val current = resolve(2)
@@ -34,7 +36,7 @@ class PlexRoutesTest {
     }
 
     @Test
-    fun reusesVerifiedRouteAndRechecksCandidatesBeforeRediscovery() = runBlocking {
+    fun reusesVerifiedRouteUntilNetworkChangeOrFailure() = runBlocking {
         val local = PlexAddress("https://local.example".toHttpUrl(), true)
         val remote = PlexAddress("https://remote.example".toHttpUrl(), false)
         var discoveries = 0
@@ -47,7 +49,7 @@ class PlexRoutesTest {
                 probes++
                 true
             },
-            discovery = { id, _ ->
+            discovery = { id, _, _ ->
                 discoveries++
                 PlexServer(id, "Test", "token$discoveries", listOf(local, remote)) to "client"
             },
@@ -64,10 +66,45 @@ class PlexRoutesTest {
         PlexRoutes.invalidate(moved)
         val backup = resolve(2)
         assertEquals(remote.url, backup.url)
-        assertEquals(1, discoveries)
+        assertEquals(3, discoveries)
         PlexRoutes.invalidate(backup, unauthorized = true)
         val refreshed = resolve(2)
-        assertEquals("token2", refreshed.token)
+        assertEquals("token4", refreshed.token)
         PlexRoutes.invalidate(refreshed, unauthorized = true)
+    }
+
+    @Test
+    fun refreshesOnceWhileServingCurrentRouteAndWaitsAtExpiry() = runBlocking {
+        var now = 0L
+        var discoveries = 0
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        suspend fun resolve() = PlexRoutes.resolve(
+            "renewal",
+            "profile",
+            1,
+            reachable = { true },
+            discovery = { id, _, _ ->
+                discoveries++
+                if (discoveries == 2) {
+                    started.complete(Unit)
+                    release.await()
+                }
+                val address = PlexAddress("https://host$discoveries.example".toHttpUrl(), true)
+                PlexServer(id, "Test", "token", listOf(address)) to "client"
+            },
+            clock = { now },
+        )
+        val first = resolve()
+        now = 25 * 60_000_000_000L
+        assertSame(first, resolve())
+        withTimeout(5000) { started.await() }
+        assertSame(first, resolve())
+        now = 30 * 60_000_000_000L
+        release.complete(Unit)
+        assertEquals("host2.example", resolve().url.host)
+        assertEquals(2, discoveries)
+        now = 61 * 60_000_000_000L
+        assertEquals("host3.example", resolve().url.host)
     }
 }

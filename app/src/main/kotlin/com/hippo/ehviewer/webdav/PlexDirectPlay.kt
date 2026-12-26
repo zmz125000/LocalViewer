@@ -104,7 +104,7 @@ private val plexAudioDecoders = mapOf(
 )
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private fun plexPlaybackSupports(mime: String): Boolean = runCatching { MediaCodecUtil.getDecoderInfos(mime, false, false).isNotEmpty() }.getOrDefault(false) ||
+internal fun plexPlaybackSupports(mime: String): Boolean = runCatching { MediaCodecUtil.getDecoderInfos(mime, false, false).isNotEmpty() }.getOrDefault(false) ||
     mime.startsWith("audio/") && FfmpegLibrary.supportsFormat(mime)
 
 internal fun plexDirectPlayProfile(container: String, supported: (String) -> Boolean): String? {
@@ -118,6 +118,9 @@ internal fun plexDirectPlayProfile(container: String, supported: (String) -> Boo
     val audio = plexAudioDecoders.filterValues(supported).keys.joinToString(",").ifEmpty { return null }
     return "add-direct-play-profile(type=videoProfile&container=$containers&videoCodec=$video&audioCodec=$audio&subtitleCodec=ass,ssa,srt,subrip,webvtt)"
 }
+
+internal fun plexHlsCopyAudioCodecs(supported: (String) -> Boolean): Set<String> =
+    plexAudioDecoders.filterValues(supported).keys - "vorbis"
 
 internal fun plexCanDirectPlayCodecs(videoCodec: String, audioCodec: String, supported: (String) -> Boolean): Boolean = plexVideoDecoders[videoCodec.lowercase()]?.let(supported) == true &&
     plexAudioDecoders[audioCodec.lowercase()]?.let(supported) == true
