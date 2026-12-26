@@ -769,6 +769,7 @@
     <string name="settings_smb_connection_notices">SMB connection notices</string>
     <string name="settings_plex_connection_notices">Plex connection notices</string>
     <string name="settings_plex_connection_connected">Plex connected to %1$s</string>
+    <string name="plex_notice_http_error">Plex server returned HTTP %d</string>
     <string name="settings_plex_connection_failed">Plex could not connect to %1$s (%2$s)</string>
     <string name="plex_notice_gdm_found">Plex GDM found %1$s</string>
     <string name="plex_notice_gdm_not_found">Plex GDM found no matching server</string>
