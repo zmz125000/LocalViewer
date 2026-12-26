@@ -4920,6 +4920,7 @@ private fun isNameLookupFailure(t: Throwable): Boolean {
 
 private fun noteConnectFailure(host: String, error: Throwable) {
     if (error is CancellationException) return
+    if (isSmbTransientConnectFailure(error)) AlternateAddress.failed(host)
     if (!isNameLookupFailure(error) && !isNetworkUnreachable(error)) return
     // One host's dead path must not bump the global mDNS generation. That
     // cancelled every other in-flight dial and made each of them query again.

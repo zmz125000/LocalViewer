@@ -923,6 +923,7 @@ object WebDavClient {
                 return block()
             }
             if (!isRetryableTransport(e)) throw e
+            if (source.easytierHost.isNotBlank()) AlternateAddress.invalidate()
             logcat {
                 "WebDavClient: transport error — reset ${if (sticky) "sticky" else "browse"} + one retry: ${e.message}"
             }

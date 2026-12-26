@@ -3,8 +3,13 @@ package com.hippo.ehviewer.util
 import android.os.Looper
 import java.io.IOException
 import java.net.InetSocketAddress
-import java.net.Socket
-import java.util.concurrent.TimeUnit
+import java.nio.channels.SocketChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -16,13 +21,18 @@ internal fun alternateHost(value: String): String? {
 
 internal object AlternateAddress {
     private data class Endpoint(val host: String, val port: Int)
-    private data class Selection(val endpoint: Endpoint, val expiresAt: Long)
+    private data class Selection(val endpoint: Endpoint, val lifetime: RouteLifetime)
     private val selections = LinkedHashMap<Pair<Endpoint, Endpoint>, Selection>(16, 0.75f, true)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var generation = 0L
 
     fun invalidate() = synchronized(selections) {
         generation++
         selections.clear()
+    }
+
+    fun failed(host: String) = synchronized(selections) {
+        if (selections.values.removeAll { it.endpoint.host.equals(host, ignoreCase = true) }) generation++
     }
 
     fun smbHost(host: String, port: Int, alternate: String): String {
@@ -48,29 +58,39 @@ internal object AlternateAddress {
     private fun select(primary: Endpoint, alternate: Endpoint): Endpoint {
         if (primary == alternate) return primary
         val key = primary to alternate
+        val onMain = Looper.myLooper() == Looper.getMainLooper()
+        suspend fun choose(version: Long, previous: Selection? = null): Endpoint {
+            val selected = try {
+                firstVerifiedRoute(listOf(primary, alternate)) { endpoint ->
+                    runInterruptible(Dispatchers.IO) {
+                        SocketChannel.open().use { it.socket().connect(InetSocketAddress(endpoint.host, endpoint.port), 1_000) }
+                    }
+                }
+            } catch (_: IOException) {
+                return primary
+            }
+            synchronized(selections) {
+                if (generation != version) return primary
+                if (previous != null && selections[key] !== previous) return selected
+                selections[key] = Selection(selected, RouteLifetime())
+                if (selections.size > 64) selections.remove(selections.keys.first())
+            }
+            return selected
+        }
+
         val version = synchronized(selections) {
-            selections[key]?.takeIf { System.nanoTime() < it.expiresAt }?.let { return it.endpoint }
+            val now = System.nanoTime()
+            val current = selections[key]?.takeUnless { it.lifetime.expired(now) }
+            if (current != null) {
+                if (!onMain && current.lifetime.startRefresh(now)) {
+                    val refreshVersion = generation
+                    scope.launch { choose(refreshVersion, current) }
+                }
+                return current.endpoint
+            }
             generation
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) return primary
-
-        val selected = when {
-            reachable(key.first) -> key.first
-            reachable(key.second) -> key.second
-            else -> return primary
-        }
-        synchronized(selections) {
-            if (generation != version) return primary
-            selections[key] = Selection(selected, System.nanoTime() + TimeUnit.MINUTES.toNanos(1))
-            if (selections.size > 64) selections.remove(selections.keys.first())
-        }
-        return selected
-    }
-
-    private fun reachable(endpoint: Endpoint): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress(endpoint.host, endpoint.port), 1_000) }
-        true
-    } catch (_: IOException) {
-        false
+        if (onMain) return primary
+        return runBlocking { choose(version) }
     }
 }
