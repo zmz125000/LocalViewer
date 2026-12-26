@@ -78,6 +78,8 @@ and a ffmpeg music player with CUE sheet, seamless playback and USB DAC passthro
 
 and cloud storage connectors ([alist](https://github.com/AlistGo/alist)/[OpenList](https://github.com/OpenListTeam/OpenList)) to mount your cloud drives in one place.   
 
+and OPDS/Plex/Emby/Jellyfin/Navidrome clients connected to the built-in music and video players.
+
 Built on top of EhViewer, with a clean [Material Design 3](https://m3.material.io/blog/announcing-material-you) interface for daily use.  
 
 Based on [EhViewer](https://github.com/FooIbar/EhViewer)   
