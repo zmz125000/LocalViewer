@@ -92,8 +92,7 @@ object MediaStorePublish {
         return scanPath(id, Environment.getExternalStorageDirectory().absolutePath)
     }
 
-    internal fun inConfiguredFolder(path: String, vararg folders: String?): Boolean =
-        folders.any { it != null && path.startsWith(it.trimEnd('/') + "/") }
+    internal fun inConfiguredFolder(path: String, vararg folders: String?): Boolean = folders.any { it != null && path.startsWith(it.trimEnd('/') + "/") }
 
     private fun isMediaDocument(authority: String?): Boolean = authority == MediaStore.AUTHORITY || authority == MEDIA_DOCUMENTS
 }

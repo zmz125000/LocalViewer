@@ -2,9 +2,9 @@ package com.hippo.ehviewer.ui
 
 import android.content.Context
 import android.widget.Toast
-import arrow.core.Either.Companion.catch
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
+import arrow.core.Either.Companion.catch
 import com.ehviewer.core.files.delete
 import com.ehviewer.core.files.exists
 import com.ehviewer.core.files.isDirectory
