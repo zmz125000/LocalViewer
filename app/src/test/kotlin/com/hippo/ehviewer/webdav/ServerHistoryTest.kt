@@ -18,6 +18,77 @@ import org.junit.Test
 
 class ServerHistoryTest {
     @Test
+    fun episodeListingUsesSameSeasonAndProgressIdsFromLibraryAndSeason() {
+        val xml = """
+            <MediaContainer>
+              <Video type="episode" title="Pilot" ratingKey="30" parentRatingKey="20" parentTitle="Season 1"
+                grandparentRatingKey="10" grandparentTitle="Series" lastViewedAt="1700000000" viewOffset="12400">
+                <Media><Part key="/library/parts/50/file.mkv"/></Media>
+              </Video>
+            </MediaContainer>
+        """
+        val item = parsePlex(plexCatalogOrigin, xml.encodeToByteArray()).values.single()
+        val library = ServerLocation("pl", "1").segment("TV")
+        val show = "$library/" + ServerLocation("p", "10").segment("Series")
+        val season = "$show/" + ServerLocation("p", "20").segment("Season 1")
+        for (dir in listOf(library, show, season)) {
+            val row = requireNotNull(listingVideo(dir, item))
+            assertEquals("$season/${item.address}", row.fileName)
+            assertEquals(12400L, row.plexMetadata?.viewOffsetMs)
+            assertEquals(1700000000000L, row.plexMetadata?.lastViewedAtMs)
+        }
+    }
+
+    @Test
+    fun navidromeBookmarkUsesThePlayerAlbumAndTrackIds() {
+        val response = Json.parseToJsonElement(
+            """
+            {"bookmarks":{"bookmark":[{"position":45678,"changed":"2023-11-14T22:13:20Z",
+              "entry":{"title":"Song","id":"song-2","album":"Record","albumId":"album-1","suffix":"flac"}}]}}
+            """,
+        ).jsonObject
+        val row = parseNavidromeBookmarks(plexCatalogOrigin, response).single()
+        val progress = requireNotNull(albumProgress(5, "albums", row.track, row.title, row.playedAt))
+        assertEquals(45678L, progress.position)
+        assertEquals(1700000000000L, progress.playedAt)
+        assertEquals("n:song-2:0", progress.trackKey)
+        val path = "library/" + ServerLocation("n", "different", album = "album-1").segment("Other.flac")
+        assertEquals(LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(5, path), "Record", "album:Record").gid, progress.info.gid)
+    }
+
+    @Test
+    fun groupedLibrariesRequestRecentChildrenAndKeepTheTrackOffset() = runBlocking {
+        val source = WebDavSourceEntity(3, "Test", linkedPlexUrl("server"), addedAt = 0)
+        val imported = mutableMapOf<String, Collection<CatalogItem>>()
+        val catalog = OpdsCatalog(onListing = { _, path, items -> imported[path] = items }) { _, _, url ->
+            val body = if (url.encodedPath == "/library/sections") {
+                """<Directory key="1" type="show" title="TV"/><Directory key="2" type="artist" title="Music"/>"""
+            } else {
+                assertEquals("lastViewedAt:desc", url.queryParameter("sort"))
+                when (url.queryParameter("type")) {
+                    "4" -> """<Video type="episode" ratingKey="3" title="Pilot"><Media><Part key="/pilot.mkv"/></Media></Video>"""
+                    "10" ->
+                        """
+                        <Track ratingKey="4" parentRatingKey="5" title="Song" parentTitle="Album" viewOffset="8900">
+                          <Media container="flac"><Part key="/song.flac"/></Media>
+                        </Track>
+                    """
+                    else -> error(url.toString())
+                }
+            }
+            parsePlex(url, "<MediaContainer>$body</MediaContainer>".encodeToByteArray())
+        }
+        val libraries = catalog.list(source, "", "", false)
+        libraries.forEach { catalog.recentLibraryProgress(source, "", it.address) }
+        assertEquals("3", imported.getValue(libraries.first().address).single().location?.id)
+        val music = libraries.last().address + "/@tracks"
+        val track = imported.getValue(music).single()
+        val row = requireNotNull(albumProgress(source.id, music, track, "Album", 0))
+        assertEquals("p:4:0", row.trackKey)
+        assertEquals(8900L, row.position)
+    }
+
+    @Test
     fun manualHistoryRequestsOneHundredDistinctItemsPerServer() = runBlocking {
         val catalog = OpdsCatalog { _, _, url ->
             assertEquals("/hubs/continueWatching", url.encodedPath)

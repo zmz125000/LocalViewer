@@ -42,16 +42,23 @@ import com.hippo.ehviewer.backup.saveBackupLocation
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_MUSIC
 import com.hippo.ehviewer.library.HISTORY_FILE_CATEGORY_VIDEO
 import com.hippo.ehviewer.library.HistoryHidePersist
+import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LOCAL_BROWSE_TOKEN
 import com.hippo.ehviewer.library.LOCAL_FILE_TOKEN
 import com.hippo.ehviewer.library.LOCAL_GALLERY_TOKEN
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalLibrary
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.RemovableHistory
 import com.hippo.ehviewer.library.SMB_BROWSE_TOKEN
 import com.hippo.ehviewer.library.SMB_FILE_TOKEN
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.WEBDAV_BROWSE_TOKEN
 import com.hippo.ehviewer.library.WEBDAV_FILE_TOKEN
+import com.hippo.ehviewer.library.serverLabel
+import com.hippo.ehviewer.ui.player.mergeTitle
+import com.hippo.ehviewer.webdav.ServerAlbumProgress
+import com.hippo.ehviewer.webdav.mediaSyncEnabled
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.flow.Flow
@@ -361,13 +368,14 @@ object EhDB {
     }
 
     // Keep local paths and timestamps when a server history row supplies a less specific hub path.
-    internal suspend fun importServerHistory(sourceId: Long, rows: List<com.hippo.ehviewer.library.BrowseEntryRemote.VideoFile>) {
+    internal suspend fun importServerHistory(sourceId: Long, rows: List<com.hippo.ehviewer.library.BrowseEntryRemote.VideoFile>, fromListing: Boolean = false) {
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
         db.useWriterConnection { connection ->
             connection.immediateTransaction {
                 val history = db.historyDao()
                 for ((index, row) in rows.withIndex()) {
-                    val poster = com.hippo.ehviewer.library.HistoryThumbKey.plexPoster(sourceId, row.fileName)
+                    if (!mediaSyncEnabled) break
+                    val poster = HistoryThumbKey.plexPoster(sourceId, row.fileName)
                     val info = LocalHistory.webDavFileInfo(sourceId, row.fileName, row.name, poster, isVideo = true)
                     val gid = info.gid
                     val previous = history.lastOpened(listOf(gid))
@@ -385,29 +393,44 @@ object EhDB {
                         existing.uploader = info.uploader
                         putGalleryInfo(existing)
                     }
-                    if (previous != null && previous.time >= viewed) continue
+                    if (previous != null && previous.time > viewed) continue
                     if (existing == null) putGalleryInfo(info.asEntity())
                     val time = if (viewed > 0) minOf(viewed, now) else now - index
-                    history.upsert(HistoryInfo(gid, time))
-                    val offset = row.plexMetadata?.viewOffsetMs ?: 0L
-                    if (offset > 0 && (viewed > 0 || getVideoProgress(gid) == null)) {
-                        db.progressDao().upsertPage(PageProgress(gid, offset.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
+                    if ((viewed > 0 || !fromListing) && previous?.time != time) history.upsert(HistoryInfo(gid, time))
+                    val offset = (row.plexMetadata?.viewOffsetMs ?: 0L).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+                    val saved = getVideoProgress(gid)
+                    if (saved?.page != offset && (viewed > 0 || saved == null)) {
+                        db.progressDao().upsertPage(PageProgress(gid, offset))
                     }
+                    if (row.plexKind != PlexKind.Episode || viewed <= 0) continue
+                    val seasonPath = row.fileName.substringBeforeLast('/', "")
+                    val season = ServerLocation.parse(seasonPath) ?: continue
+                    val relations = row.caption?.relations ?: continue
+                    if (season.id != relations.seasonId) continue
+                    val title = listOf(relations.showName, seasonPath.substringAfterLast('/').serverLabel()).filter(String::isNotBlank).joinToString(" · ")
+                    val cover = HistoryThumbKey.plexPoster(sourceId, seasonPath)
+                    val bundle = LocalHistory.webDavFileInfo(sourceId, seasonPath, title, cover, isVideo = true, plexSeason = true)
+                    val last = history.lastOpened(listOf(bundle.gid))
+                    if (last?.hidden == true || (last?.time ?: 0) >= time || HistoryHidePersist.blocksWrite(bundle)) continue
+                    if (com.hippo.ehviewer.library.BrowseManualHidePersist.isHistoryItemHiddenOnWrite(bundle)) continue
+                    if (db.galleryDao().load(bundle.gid) == null) putGalleryInfo(bundle.asEntity())
+                    putVideoProgress(ProgressInfo(bundle.gid, 0).mergeTitle(row.fileName, null))
+                    history.upsert(HistoryInfo(bundle.gid, time))
                 }
             }
         }
     }
 
-    internal suspend fun importServerMusicHistory(rows: List<Pair<GalleryInfo, Long>>) {
+    internal suspend fun importServerMusicHistory(rows: List<ServerAlbumProgress>) {
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
         db.useWriterConnection { connection ->
             connection.immediateTransaction {
                 val history = db.historyDao()
-                for ((info, playedAt) in rows) {
+                for ((info, playedAt, trackKey, position) in rows) {
                     if (!com.hippo.ehviewer.webdav.musicSyncEnabled) break
                     val time = minOf(playedAt, now)
                     val previous = history.lastOpened(listOf(info.gid))
-                    if (previous?.hidden == true || time <= (previous?.time ?: 0L)) continue
+                    if (previous?.hidden == true || previous != null && previous.time > time) continue
                     val existing = db.galleryDao().load(info.gid)
                     val target = existing ?: info
                     if (!LocalHistory.isHistoryWriteAllowed(target) || HistoryHidePersist.blocksWrite(target)) continue
@@ -417,7 +440,17 @@ object EhDB {
                         continue
                     }
                     if (existing == null) putGalleryInfo(info.asEntity())
-                    history.upsert(HistoryInfo(info.gid, time))
+                    if (time > 0 && previous?.time != time) history.upsert(HistoryInfo(info.gid, time))
+                    val saved = getVideoProgress(info.gid)
+                    if (trackKey == null || time <= 0 && saved != null) continue
+                    val offset = when {
+                        position > 0 -> position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        saved?.audioTrack == trackKey -> saved.page
+                        else -> 0
+                    }
+                    if (saved?.audioTrack != trackKey || saved.page != offset) {
+                        putVideoProgress(ProgressInfo(info.gid, offset, trackKey))
+                    }
                 }
             }
         }

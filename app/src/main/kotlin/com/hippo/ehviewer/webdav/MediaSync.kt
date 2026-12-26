@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.BrowseEntryRemote
@@ -29,6 +31,55 @@ internal val mediaSyncEnabled get() = allowMediaSync(Settings.syncMediaHistory.v
 
 internal val musicSyncEnabled get() = allowMediaSync(Settings.syncMusicHistory.value, Settings.saveHistory.value, Settings.saveFileHistory.value)
 
+internal data class ServerAlbumProgress(val info: GalleryInfo, val playedAt: Long, val trackKey: String?, val position: Long)
+
+internal fun albumProgress(sourceId: Long, dir: String, track: CatalogItem, title: String, playedAt: Long): ServerAlbumProgress? {
+    val location = track.location?.takeIf { it.album.isNotEmpty() } ?: return null
+    val path = WebDavGateway.joinRelative(dir, track.address)
+    val info = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(sourceId, path), title, "album:$title")
+    if (track.poster != null) info.thumbKey = HistoryThumbKey.plexPoster(sourceId, path)
+    return ServerAlbumProgress(info, playedAt, location.identity, track.plexMetadata?.viewOffsetMs ?: 0L)
+}
+
+internal fun listingVideo(dir: String, item: CatalogItem): BrowseEntryRemote.VideoFile? {
+    val video = item.entry() as? BrowseEntryRemote.VideoFile ?: return null
+    val parents = remoteCatalog.videoParentSegments(video)
+    val parent = ServerLocation.parse(dir)
+    val matched = parents.indexOfLast { ServerLocation.parse(it) == parent }
+    val missing = parents.drop(matched + 1)
+    return video.copy(fileName = (listOf(dir) + missing + video.fileName).joinToString("/"))
+}
+
+// Only consume freshly fetched rows. Replaying a disk listing could undo newer local playback.
+internal suspend fun syncListingProgress(source: WebDavSourceEntity, dir: String, items: Collection<CatalogItem>) {
+    if (dir.isEmpty() || (!mediaSyncEnabled && !musicSyncEnabled)) return
+    val videos = mutableListOf<BrowseEntryRemote.VideoFile>()
+    val albums = mutableMapOf<Long, ServerAlbumProgress>()
+    for (item in items) {
+        val metadata = item.plexMetadata ?: continue
+        if (item.folder || item.location == null || metadata.lastViewedAtMs <= 0 && metadata.viewOffsetMs <= 0) continue
+        val music = item.caption?.music
+        if (music != null && musicSyncEnabled) {
+            val row = albumProgress(source.id, dir, item, music.album, metadata.lastViewedAtMs) ?: continue
+            val previous = albums[row.info.gid]
+            if (previous == null || row.playedAt > previous.playedAt) albums[row.info.gid] = row
+        } else if (mediaSyncEnabled && item.caption?.movie == true) {
+            listingVideo(dir, item)?.let(videos::add)
+        }
+    }
+    if (videos.isEmpty() && albums.isEmpty()) return
+    try {
+        val current = WebDavRepository.load(source.id) ?: return
+        if (WebDavGateway.sourceConfigKey(current) != WebDavGateway.sourceConfigKey(source)) return
+        videos.chunked(100).forEach { EhDB.importServerHistory(source.id, it, fromListing = true) }
+        albums.values.chunked(100).forEach { EhDB.importServerMusicHistory(it) }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        logcat("MediaSync", error)
+    }
+}
+
 internal suspend fun refreshServerHistory(
     source: WebDavSourceEntity,
     password: String,
@@ -47,18 +98,18 @@ internal suspend fun refreshNavidromeHistory(source: WebDavSourceEntity, passwor
     val key = WebDavGateway.sourceConfigKey(source)
     if (!source.isNavidrome || !musicSyncEnabled || (automatic && !syncedNavidromeSources.add(key))) return
     try {
-        val rows = navidromeRecentAlbums(source, password)
+        val rows = navidromeBookmarks(source, password) + navidromeRecentAlbums(source, password)
+        val latest = rows.sortedByDescending { it.playedAt }.distinctBy { it.id }.take(SERVER_HISTORY_LIMIT)
         val library = if (rows.isEmpty()) null else remoteCatalog.list(source, password, "", false).singleOrNull()
         val albums = library?.let { ServerMusicView.Albums.path(it.address).joinToString("/") } ?: NAVIDROME_ALBUMS_BY_ID
         val current = WebDavRepository.load(source.id) ?: return
         if (WebDavGateway.sourceConfigKey(current) != key || !musicSyncEnabled) return
         EhDB.importServerMusicHistory(
-            rows.mapNotNull { row ->
+            latest.mapNotNull { row ->
                 val album = ServerLocation.create("n", row.id)?.segment(row.title) ?: return@mapNotNull null
-                val path = "$albums/$album/${row.track.address}"
-                val info = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(source.id, path), row.title, "album:${row.title}")
-                if (row.track.poster != null) info.thumbKey = HistoryThumbKey.plexPoster(source.id, path)
-                info to row.playedAt
+                val progress = albumProgress(source.id, "$albums/$album", row.track, row.title, row.playedAt) ?: return@mapNotNull null
+                // A recent album without song timestamps only tells us which album was played.
+                if (row.track.plexMetadata?.lastViewedAtMs == 0L && progress.position == 0L) progress.copy(trackKey = null) else progress
             },
         )
         syncedNavidromeSources.add(key)

@@ -13,16 +13,24 @@ import splitties.init.appCtx
 
 internal object PlexRoutes {
     internal class Route(val url: HttpUrl, val token: String, val clientId: String, val serverId: String)
-    private class CachedRoute(val route: Route, val network: Long)
+    private class CachedRoute(val route: Route?, val network: Long, val candidates: List<Candidate>)
     private class Candidate(val route: Route, val priority: Int)
     private val routes = LinkedHashMap<Pair<String, String>, CachedRoute>(16, 0.75f, true)
     private val locks = Array(16) { Mutex() }
+
+    private suspend fun discover(serverId: String, profileToken: String): Pair<PlexServer, String> {
+        val link = plexLink(appCtx)
+        val server = link.servers(profileToken).firstOrNull { it.id == serverId }
+            ?: throw IOException("Plex server is unavailable for this profile")
+        return server to link.clientId
+    }
 
     suspend fun resolve(
         serverId: String,
         profileToken: String,
         network: Long,
         reachable: suspend (Route) -> Boolean,
+        discovery: suspend (String, String) -> Pair<PlexServer, String> = ::discover,
     ): Route {
         val key = serverId to profileToken
         fun cached(): Route? = synchronized(routes) {
@@ -31,27 +39,48 @@ internal object PlexRoutes {
         cached()?.let { return it }
         return locks[key.hashCode() and 15].withLock {
             cached()?.let { return@withLock it }
-            val link = plexLink(appCtx)
-            val server = link.servers(profileToken).firstOrNull { it.id == serverId }
-                ?: throw IOException("Plex server is unavailable for this profile")
+            // After a network change, verify identity again before sending credentials.
+            // Transport failures leave the other HTTPS addresses available for failover.
+            val previous = synchronized(routes) { routes[key] }
+            if (previous != null) {
+                val route = withTimeoutOrNull(1500L) { raceAddresses(previous.candidates, reachable) }
+                if (route != null) {
+                    synchronized(routes) {
+                        if (routes[key] === previous) {
+                            routes[key] = CachedRoute(route, network, previous.candidates)
+                            return@withLock route
+                        }
+                    }
+                }
+            }
+            val (server, clientId) = discovery(serverId, profileToken)
             val candidates = server.addresses.map { address ->
                 Candidate(
-                    Route(address.url, server.token, link.clientId, serverId),
+                    Route(address.url, server.token, clientId, serverId),
                     priority = if (address.local) 0 else 1,
                 )
             }
             val route = raceAddresses(candidates, reachable)
                 ?: throw IOException("No reachable Plex server address")
             synchronized(routes) {
-                routes[key] = CachedRoute(route, network)
+                routes[key] = CachedRoute(route, network, candidates)
                 if (routes.size > 32) routes.remove(routes.keys.first())
             }
             route
         }
     }
 
-    fun invalidate(route: Route) {
-        synchronized(routes) { routes.values.removeAll { it.route === route } }
+    fun invalidate(route: Route, unauthorized: Boolean = false) {
+        synchronized(routes) {
+            val entry = routes.entries.firstOrNull { it.value.route === route } ?: return
+            val cached = entry.value
+            val remaining = cached.candidates.filterNot { it.route === route }
+            if (unauthorized || remaining.isEmpty()) {
+                routes.remove(entry.key)
+            } else {
+                entry.setValue(CachedRoute(null, cached.network, remaining))
+            }
+        }
     }
 
     private suspend fun raceAddresses(candidates: List<Candidate>, reachable: suspend (Route) -> Boolean): Route? = coroutineScope {

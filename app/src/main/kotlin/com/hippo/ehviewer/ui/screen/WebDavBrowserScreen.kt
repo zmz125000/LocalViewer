@@ -967,10 +967,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         return true
     }
 
+    var libraryProgressRefresh by remember(sourceConnectionKey) { mutableIntStateOf(0) }
     var rootFeedManualRefresh by remember(sourceConnectionKey) { mutableIntStateOf(0) }
 
     fun requestForceReload(manual: Boolean = false) {
         if (manual && (serverRoot || (plexRoot && source?.isNavidrome == true))) rootFeedManualRefresh++
+        if (manual && (source?.isNavidrome == true || musicView != null || videoLibrary == MediaLibrary.TV)) libraryProgressRefresh++
         if (manual && videoLibrary == MediaLibrary.TV) manualEpisodeRefresh++
         forceNextLoad = true
         activeListingRequest = null
@@ -1223,16 +1225,31 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         Settings.saveHistory.collectAsState().value,
         Settings.saveVideoHistory.collectAsState().value,
     )
-    val syncNavidrome = allowMediaSync(
+    val syncMusicPlayback = allowMediaSync(
         Settings.syncMusicHistory.collectAsState().value,
         Settings.saveHistory.collectAsState().value,
         Settings.saveFileHistory.collectAsState().value,
     )
-    LaunchedEffect(sourceConnectionKey, syncNavidrome) {
-        val src = source?.takeIf { it.isNavidrome } ?: return@LaunchedEffect
-        if (!syncNavidrome || !ensureLocalNetworkPermission()) return@LaunchedEffect
+    val progressLibrary = segments.firstOrNull()?.takeIf {
+        source?.isPlex == true && (libraryType == MediaLibrary.TV && syncWatching || libraryType == MediaLibrary.Music && syncMusicPlayback)
+    }
+    LaunchedEffect(sourceConnectionKey, progressLibrary, libraryProgressRefresh) {
+        val src = source ?: return@LaunchedEffect
+        val library = progressLibrary ?: return@LaunchedEffect
+        if (!ensureLocalNetworkPermission()) return@LaunchedEffect
         try {
-            withIOContext { refreshNavidromeHistory(src, WebDavPasswordStore.get(sourceId), automatic = true) }
+            withIOContext { remoteCatalog.recentLibraryProgress(src, WebDavPasswordStore.get(sourceId), library) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logcat(error)
+        }
+    }
+    LaunchedEffect(sourceConnectionKey, syncMusicPlayback, libraryProgressRefresh) {
+        val src = source?.takeIf { it.isNavidrome } ?: return@LaunchedEffect
+        if (!syncMusicPlayback || !ensureLocalNetworkPermission()) return@LaunchedEffect
+        try {
+            withIOContext { refreshNavidromeHistory(src, WebDavPasswordStore.get(sourceId), automatic = libraryProgressRefresh == 0) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -1268,11 +1285,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             .filter { it.library in videoLibraries && (showHiddenFiles || !it.isHidden) }
     }
     val navidromeSource = source?.isNavidrome == true
-    val rootFeeds = remember(sourceConnectionKey, serverLibraries != null, rootLibraries, syncWatching, syncNavidrome) {
+    val rootFeeds = remember(sourceConnectionKey, serverLibraries != null, rootLibraries, syncWatching, syncMusicPlayback) {
         when {
             navidromeSource ->
                 NavidromeAlbumFeed.entries
-                    .filter { it != NavidromeAlbumFeed.Recent || syncNavidrome }
+                    .filter { it != NavidromeAlbumFeed.Recent || syncMusicPlayback }
                     .map { it.type }
             source?.isVideoServer == true && serverLibraries != null ->
                 (if (syncWatching) listOf(null) else emptyList()) + rootLibraries.map { it.relativeName }

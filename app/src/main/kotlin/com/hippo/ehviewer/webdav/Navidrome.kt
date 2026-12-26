@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.CatalogCaption
 import com.hippo.ehviewer.library.CatalogMusic
 import com.hippo.ehviewer.library.MediaLibrary
+import com.hippo.ehviewer.library.PlexMetadata
 import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.mediaFilePath
@@ -185,6 +186,10 @@ internal fun parseNavidrome(url: HttpUrl, response: JsonObject): Map<String, Cat
                 size = row.field("size").toLongOrNull() ?: 0L,
                 poster = art,
                 location = ServerLocation.create("n", id, album = albumId),
+                plexMetadata = PlexMetadata(
+                    lastViewedAtMs = row.playedAt() ?: 0L,
+                    viewOffsetMs = row.field("bookmarkPosition").toLongOrNull() ?: 0L,
+                ),
                 caption = CatalogCaption(title, tags.artist, poster = art != null, music = tags, relations = relations),
             ),
         )
@@ -207,6 +212,32 @@ internal data class NavidromeHistoryAlbum(val id: String, val title: String, val
 
 private fun JsonObject.playedAt(): Long? = runCatching { Instant.parse(field("played")).toEpochMilliseconds() }.getOrNull()
 
+internal fun parseNavidromeBookmarks(root: HttpUrl, response: JsonObject): List<NavidromeHistoryAlbum> {
+    val bookmarks = (response["bookmarks"] as? JsonObject)?.rows("bookmark").orEmpty()
+    val songUrl = root.resolve("rest/getSong.view")!!
+    return bookmarks.mapNotNull { bookmark ->
+        val entry = bookmark["entry"] as? JsonObject ?: return@mapNotNull null
+        val position = bookmark.field("position").toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+        val track = parseNavidrome(songUrl, JsonObject(mapOf("song" to entry))).values.singleOrNull() ?: return@mapNotNull null
+        val album = track.location?.album?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+        val modified = runCatching { Instant.parse(bookmark.field("changed")).toEpochMilliseconds() }.getOrNull()
+        val played = modified ?: entry.playedAt() ?: 0L
+        val metadata = PlexMetadata(lastViewedAtMs = played, viewOffsetMs = position)
+        NavidromeHistoryAlbum(album, navidromeLabel(entry.field("album")), played, track.copy(plexMetadata = metadata))
+    }
+}
+
+internal suspend fun navidromeBookmarks(source: WebDavSourceEntity, password: String): List<NavidromeHistoryAlbum> {
+    if (!musicSyncEnabled) return emptyList()
+    val root = source.finRoot
+    return try {
+        parseNavidromeBookmarks(root, request(root, root.resolve("rest/getBookmarks.view")!!, source.username, password))
+    } catch (_: IOException) {
+        // Some Subsonic servers expose recent albums without bookmarks.
+        emptyList()
+    }
+}
+
 internal suspend fun navidromeRecentAlbums(source: WebDavSourceEntity, password: String): List<NavidromeHistoryAlbum> {
     val root = source.finRoot
     suspend fun fetch(url: HttpUrl) = request(root, url, source.username, password)
@@ -220,9 +251,7 @@ internal suspend fun navidromeRecentAlbums(source: WebDavSourceEntity, password:
             val albumUrl = source.navidromeAlbumUrl(id)
             val response = fetch(albumUrl)
             val tracks = parseNavidrome(albumUrl, response).values
-            val latestSong = (response["album"] as? JsonObject)?.rows("song").orEmpty()
-                .mapNotNull { song -> song.playedAt()?.let { song.field("id") to it } }.maxByOrNull { it.second }?.first
-            val track = tracks.firstOrNull { it.location?.id == latestSong } ?: tracks.firstOrNull() ?: continue
+            val track = tracks.maxByOrNull { it.plexMetadata?.lastViewedAtMs ?: 0L } ?: continue
             add(NavidromeHistoryAlbum(id, navidromeLabel(row.field("name")), played, track))
         }
     }
