@@ -114,6 +114,7 @@
     <string name="music_direct_stalled">USB Direct could not start. Using mixed USB audio for this track.</string>
     <string name="music_direct_error">USB Direct setup failed (%1$s). Using mixed USB audio.</string>
     <string name="music_tracks">%1$d tracks</string>
+    <string name="music_album_count">%1$d albums</string>
     <string name="music_previous">Previous track</string>
     <string name="music_next">Next track</string>
     <string name="music_previous_album">Previous album</string>
@@ -163,6 +164,8 @@
     <string name="music_append_album">Add album to queue</string>
     <string name="music_remove_history">Remove from history</string>
     <string name="music_track_number">Track %1$d</string>
+    <string name="video_center_stereo">Stereo · Center</string>
+    <string name="video_boost_stereo">Stereo · Boost</string>
     <string name="video_dialogue_stereo">Stereo · Dialogue</string>
     <string name="video_night_stereo">Stereo · Night</string>
     <string name="video_mono">Mono</string>

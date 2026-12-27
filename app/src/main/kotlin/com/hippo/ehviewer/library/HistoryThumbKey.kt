@@ -70,13 +70,13 @@ object HistoryThumbKey {
     fun smbZip(sourceId: Long, zipRel: String, memberRel: String): String {
         val zip = zipRel.replace('\\', '/').trimStart('/')
         val member = memberRel.replace('\\', '/').trimStart('/')
-        return "$SMB_ZIP_PREFIX$sourceId:$zip!$member"
+        return "$SMB_ZIP_PREFIX$sourceId:" + ZipPaths.memberKey(zip, member)
     }
 
     fun webdavZip(sourceId: Long, zipRel: String, memberRel: String): String {
         val zip = zipRel.replace('\\', '/').trimStart('/')
         val member = memberRel.replace('\\', '/').trimStart('/')
-        return "$DAV_ZIP_PREFIX$sourceId:$zip!$member"
+        return "$DAV_ZIP_PREFIX$sourceId:" + ZipPaths.memberKey(zip, member)
     }
 
     /** Local video frame in [VideoThumbnail] cache (path may be absolute or content URI). */
@@ -276,10 +276,8 @@ object HistoryThumbKey {
         if (sep <= 0) return null
         val sourceId = rest.substring(0, sep).toLongOrNull() ?: return null
         val path = rest.substring(sep + 1)
-        val bang = path.indexOf('!')
-        if (bang <= 0 || bang >= path.length - 1) return null
-        val zip = path.substring(0, bang).replace('\\', '/').trimStart('/')
-        val member = path.substring(bang + 1).replace('\\', '/').trimStart('/')
+        val (archive, member) = ZipPaths.parseMemberKey(path) ?: return null
+        val zip = archive.replace('\\', '/').trimStart('/')
         if (zip.isEmpty() || member.isEmpty()) return null
         return Triple(sourceId, zip, member)
     }

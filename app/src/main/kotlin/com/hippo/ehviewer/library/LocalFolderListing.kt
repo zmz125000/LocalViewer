@@ -2,6 +2,7 @@ package com.hippo.ehviewer.library
 
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import com.ehviewer.core.files.safChildrenUri
 import com.ehviewer.core.files.toUri
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
@@ -602,10 +603,7 @@ object LocalFolderListing {
 
     /** Never invent a document ID from a display name to establish that it was deleted. */
     private fun safChildNamesForDeletionCheck(dir: Path): Set<String>? = try {
-        val uri = dir.toUri()
-        var id = DocumentsContract.getDocumentId(uri)
-        if (uri.authority == "com.wa2c.android.cifsdocumentsprovider.documents") id += '/'
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, id)
+        val childrenUri = dir.toUri().safChildrenUri()
         appCtx.contentResolver.query(childrenUri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) return@use null
             val names = HashSet<String>()

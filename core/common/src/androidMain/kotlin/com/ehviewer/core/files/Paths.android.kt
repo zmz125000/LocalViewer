@@ -2,11 +2,15 @@ package com.ehviewer.core.files
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
+import android.util.LruCache
 import androidx.core.net.toUri
 import kotlinx.io.Sink
 import kotlinx.io.Source
 import kotlinx.io.buffered
+import okio.FileNotFoundException
 import okio.Path
 import okio.Path.Companion.toPath
 import splitties.init.appCtx
@@ -30,23 +34,65 @@ fun Path.toUri(): Uri {
             ?: str.replaceFirst("mediastore:", "content://mediastore").toUri()
     }
 
-    val uri = str.replaceFirst("content:/", "content://").toUri()
-    val path = requireNotNull(uri.encodedPath) { "Invalid path: $str" }
-    val paths = path.split('/').dropWhile { it.isEmpty() }
-    return if (paths.size > 4 && paths[0] == "tree") {
-        uri.buildUpon().apply {
-            path(null)
-            repeat(3) { i ->
-                appendEncodedPath(paths[i])
-            }
-            val root = Uri.decode(paths[3])
-            val prefix = if (root.endsWith(':')) root else "$root/"
-            val suffix = uri.encodedFragment?.let { "#$it" }.orEmpty()
-            appendPath(paths.subList(4, paths.size).joinToString("/", prefix, suffix))
-        }.build()
-    } else {
-        uri
+    val parts = str.split('/', limit = 7)
+    if (parts.size != 7 || parts[2] != "tree" || parts[4] != "document") {
+        return str.replaceFirst("content:/", "content://").toUri()
     }
+
+    val base = parts.take(6).joinToString("/").replaceFirst("content:/", "content://").toUri()
+    val relative = parts[6]
+    if (base.authority == EXTERNAL_STORAGE_DOCUMENTS_AUTHORITY) {
+        val id = DocumentsContract.getDocumentId(base)
+        val prefix = if (id.endsWith(':')) id else "$id/"
+        return DocumentsContract.buildDocumentUriUsingTree(base, prefix + relative)
+    }
+
+    // Other providers own the document IDs. A child name cannot be appended to its parent's ID.
+    safChildUris.get(str)?.let { return it }
+    var parent = parts.take(6).joinToString("/").toPath()
+    var uri = base
+    for (name in relative.split('/')) {
+        val child = parent / name
+        uri = safChildUris.get(child.toString()) ?: run {
+            val children = uri.safChildrenUri()
+            val id = appCtx.contentResolver.query(
+                children,
+                arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == name) return@use cursor.getString(0)
+                }
+                null
+            } ?: throw FileNotFoundException("Document not found: $child")
+            DocumentsContract.buildDocumentUriUsingTree(uri, id).also { safChildUris.put(child.toString(), it) }
+        }
+        parent = child
+    }
+    return uri
+}
+
+const val EXTERNAL_STORAGE_DOCUMENTS_AUTHORITY = "com.android.externalstorage.documents"
+
+fun Path.isExternalStorageDocumentPath(): Boolean = toString().startsWith("content:/$EXTERNAL_STORAGE_DOCUMENTS_AUTHORITY/")
+
+private val safChildUris = LruCache<String, Uri>(8192)
+
+fun Uri.safChildrenUri(): Uri {
+    val id = DocumentsContract.getDocumentId(this)
+    val childrenId = if (authority == "com.wa2c.android.cifsdocumentsprovider.documents" && !id.endsWith('/')) "$id/" else id
+    return DocumentsContract.buildChildDocumentsUriUsingTree(this, childrenId)
+}
+
+/** Keep the browse path name-based and remember the provider's real ID for opening it. */
+fun Path.safChildPath(parentUri: Uri, name: String, id: String): Path {
+    val child = this / name
+    if (parentUri.authority != EXTERNAL_STORAGE_DOCUMENTS_AUTHORITY) {
+        safChildUris.put(child.toString(), DocumentsContract.buildDocumentUriUsingTree(parentUri, id))
+    }
+    return child
 }
 
 /** Avoid re-querying MediaStore for the same virtual path (covers on tab switch / scroll). */

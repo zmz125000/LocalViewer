@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.screen
 
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.Animatable
@@ -9,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -58,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -70,6 +73,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -199,6 +203,7 @@ import com.hippo.ehviewer.ui.main.FolderPlace
 import com.hippo.ehviewer.ui.main.FolderSelectHost
 import com.hippo.ehviewer.ui.main.FolderSelectState
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
+import com.hippo.ehviewer.ui.main.GridCountBadge
 import com.hippo.ehviewer.ui.main.HistoryListItem
 import com.hippo.ehviewer.ui.main.HistorySquareGridItem
 import com.hippo.ehviewer.ui.main.HttpSelectionListing
@@ -230,11 +235,14 @@ import com.hippo.ehviewer.ui.music.MusicCell
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.MusicOpenMode
 import com.hippo.ehviewer.ui.music.MusicTags
+import com.hippo.ehviewer.ui.music.MusicTrack
 import com.hippo.ehviewer.ui.music.PlaylistSource
 import com.hippo.ehviewer.ui.music.caption
+import com.hippo.ehviewer.ui.music.loadServerAlbum
 import com.hippo.ehviewer.ui.music.musicTags
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.music.rememberServerAlbum
+import com.hippo.ehviewer.ui.music.rememberServerArtistCounts
 import com.hippo.ehviewer.ui.music.rememberTags
 import com.hippo.ehviewer.ui.music.serverArtistQueue
 import com.hippo.ehviewer.ui.music.serverGenreQueue
@@ -798,6 +806,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         )
     }
     val filteredEntries = filteredResult.entries
+    val albumScope = rememberCoroutineScope()
     var musicAlbum by remember(folderId, virtual, contentMode) { mutableStateOf<MusicAlbum?>(null) }
     val effectiveContentMode = filteredResult.effectiveMode
     val listMode = rememberEffectiveBrowseLayout(folder = folderId.takeUnless { virtual.isVirtual })
@@ -2835,7 +2844,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             shareHttp = null,
             shortcut = null,
             onOpenWith = null,
-            onExternalPlayer = null,
+            onExternalPlayer = onExternalPlayer.takeIf { kind == BrowseOverflowKind.Video },
         )
     }
 
@@ -3582,7 +3591,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             indexedTags = { it.caption?.musicTags() },
                             trackCover = { file ->
                                 if (file.caption?.music != null && file.caption.poster) {
-                                    browserWebDavCover(HistoryThumbKey.plexPosterPath(dirRelative(file.fileName)))
+                                    browserWebDavCover(file.caption.artworkPath ?: HistoryThumbKey.plexPosterPath(dirRelative(file.fileName)))
                                 } else {
                                     null
                                 }
@@ -3670,6 +3679,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             return browserWebDavCover(remote)
                         }
                         fun dirCoverFor(dir: BrowseEntryRemote.Directory): BrowseCover? {
+                            dir.caption?.artworkPath?.let { return browserWebDavCover(it) }
                             val fileName = dir.coverFileName ?: return null
                             val leaf = fileName.substringAfterLast('/')
                             val remote = WebDavGateway.joinRelative(
@@ -3744,6 +3754,116 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 enterDir(entry.relativeName, fromSearch = fromSearch)
                             }
                         }
+
+                        @Composable
+                        fun albumPreviewTracks(entry: BrowseEntryRemote.Directory, path: String, cover: BrowseCover?): List<MusicTrack> = if (entry.caption?.trackCount == null && allowRemoteThumbs) {
+                            rememberServerAlbum(source, path, cover, albumRevision)
+                        } else {
+                            emptyList()
+                        }
+
+                        fun albumActions(
+                            entry: BrowseEntryRemote.Directory,
+                            path: String,
+                            cover: BrowseCover?,
+                            previewTracks: List<MusicTrack>,
+                            base: BrowseOverflowActions,
+                        ): BrowseOverflowActions {
+                            val load: suspend () -> List<MusicTrack> = {
+                                previewTracks.ifEmpty { source?.let { loadServerAlbum(it, path, cover) }.orEmpty() }
+                            }
+                            fun open(mode: MusicOpenMode?) {
+                                albumScope.launch {
+                                    val tracks = try {
+                                        load()
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, com.hippo.ehviewer.R.string.music_load_failed, Toast.LENGTH_SHORT).show()
+                                        return@launch
+                                    }
+                                    if (tracks.isEmpty()) {
+                                        Toast.makeText(context, com.hippo.ehviewer.R.string.music_empty_folder, Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        when (mode) {
+                                            null -> musicAlbum = MusicAlbum(entry.name, tracks)
+                                            MusicOpenMode.PlayAlbum -> musicPlayer.playFromBrowser(tracks, 0, resumeAlbum = true, browser = music)
+                                            else -> musicPlayer.appendTracks(tracks, browser = music)
+                                        }
+                                    }
+                                }
+                            }
+                            return base.copy(
+                                onPlay = { open(MusicOpenMode.PlayAlbum) },
+                                playlistSource = PlaylistSource(load),
+                                onPreviewTracks = { open(null) },
+                                onFavorite = { musicPlayer.addFavorite(load) },
+                                onAddAlbum = { open(MusicOpenMode.AddAlbum) },
+                            )
+                        }
+
+                        @Composable
+                        fun ServerAlbumCell(
+                            entry: BrowseEntryRemote.Directory,
+                            cover: BrowseCover?,
+                            tracks: List<MusicTrack>,
+                            actions: BrowseOverflowActions,
+                            grid: Boolean,
+                            modifier: Modifier,
+                        ) {
+                            val firstTrack = tracks.firstOrNull()
+                            val tags = firstTrack?.indexedTags
+                            val artworkCover = cover ?: firstTrack?.cover
+                            val artist = entry.caption?.relations?.artistName.orEmpty().ifBlank {
+                                tags?.albumArtist.orEmpty().ifBlank { tags?.artist.orEmpty() }
+                            }
+                            val count = entry.caption?.trackCount ?: tracks.size.takeIf { it > 0 }
+                            val tap = {
+                                (if (musicPlayer.openMode == MusicOpenMode.PlayAlbum) actions.onPlay else actions.onAddAlbum)?.invoke()
+                                Unit
+                            }
+                            val artwork: @Composable (Modifier) -> Unit = {
+                                BrowseCoverThumb(
+                                    artworkCover,
+                                    it,
+                                    decodeSizePx = if (grid) GalleryGridDefaults.gridDecodePx() else null,
+                                    retryKey = refreshToken,
+                                    allowRemoteFetch = canFetchCover(artworkCover),
+                                    placeholderIcon = Icons.Default.MusicNote,
+                                )
+                            }
+                            if (grid) {
+                                BrowseFileGridItem(
+                                    entry.name,
+                                    tap,
+                                    modifier,
+                                    onLongClick = actions.onPreviewTracks,
+                                    overflow = actions,
+                                    onCaptionLongClick = actions.selectKey?.let { { FolderSelectHost.current?.enter(actions.toPick()) } },
+                                    musicDetails = artist,
+                                    artwork = {
+                                        Box(Modifier.fillMaxSize()) {
+                                            artwork(Modifier.fillMaxSize())
+                                            if (count != null) GridCountBadge(count.toString(), Modifier.align(Alignment.TopEnd))
+                                        }
+                                    },
+                                )
+                            } else {
+                                BrowseFileRow(
+                                    entry.name, tap, modifier,
+                                    onLongClick = actions.onPreviewTracks,
+                                    overflow = actions,
+                                    typeLabel = stringResource(com.hippo.ehviewer.R.string.music_sort_album),
+                                    showFileName = false,
+                                    musicDetails = listOfNotNull(
+                                        artist.takeIf { it.isNotBlank() },
+                                        count?.let { stringResource(com.hippo.ehviewer.R.string.music_tracks, it) },
+                                    ).joinToString(" · "),
+                                    artwork = artwork,
+                                )
+                            }
+                        }
+
                         val renderEntry: @Composable (BrowseEntryRemote, Boolean, Boolean, Modifier) -> Unit = { entry, grid, fromSearch, baseModifier ->
                             val itemMod = baseModifier.hiddenBadge(entry.isHidden, grid)
                             val cover = when (entry) {
@@ -3753,25 +3873,22 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                                 else -> null
                             }
-                            val albumTracks = if (entry is BrowseEntryRemote.Directory && entry.caption?.musicAlbum == true &&
-                                (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting && allowRemoteThumbs
-                            ) {
-                                rememberServerAlbum(source, dirRelative(entry.relativeName), cover, albumRevision)
-                            } else {
-                                emptyList()
+                            val artist = (entry as? BrowseEntryRemote.Directory)?.takeIf { it.caption?.musicArtist == true }
+                            val artistCounts = artist?.let {
+                                rememberServerArtistCounts(source, dirRelative(it.relativeName), it.caption, allowRemoteThumbs, albumRevision)
                             }
                             when (entry) {
-                                is BrowseEntryRemote.Directory -> if (albumTracks.isNotEmpty()) {
-                                    MusicCell(
-                                        albumTracks.first(),
-                                        albumTracks,
-                                        grid,
-                                        modifier = itemMod,
-                                        browser = music,
-                                        open = { musicAlbum = it },
-                                        albumFallback = entry.name,
-                                        overflow = dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption?.relations),
+                                is BrowseEntryRemote.Directory -> if (entry.caption?.musicAlbum == true && !folderSelect.selecting) {
+                                    val path = dirRelative(entry.relativeName)
+                                    val tracks = albumPreviewTracks(entry, path, cover)
+                                    val actions = albumActions(
+                                        entry,
+                                        path,
+                                        cover,
+                                        tracks,
+                                        dirOverflow(entry.relativeName, entry.coverFileName, entry.virtual, entry.size, entry.lastModifiedMs, entry.caption.relations),
                                     )
+                                    ServerAlbumCell(entry, cover, tracks, actions, grid, itemMod)
                                 } else if (entry.plexKind == PlexKind.Season) {
                                     val play = { playPlexSeason(entry.relativeName) }
                                     val browse = { enterDir(entry.relativeName, fromSearch = fromSearch) }
@@ -3822,13 +3939,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         modifier = itemMod,
                                         captionBelow = entry.folderSection != BrowseFolderSection.Directories || entry.relativeName.startsWith("@playlist-"),
                                         musicDetails = entry.caption?.details,
+                                        itemCount = artistCounts?.albums ?: artistCounts?.tracks,
                                         folderIcon = if (entry.relativeName.startsWith("@playlist-")) Icons.Default.MusicNote else entry.library.folderIcon(),
                                         name = entry.name,
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
                                         cover = cover,
-                                        showFolderThumb = browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
+                                        showFolderThumb = artist != null || browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = canFetchCover(cover),
                                         overflow = dirOverflow(
@@ -3848,9 +3966,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
                                         cover = cover,
-                                        showFolderThumb = browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
+                                        showFolderThumb = artist != null || browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = canFetchCover(cover),
+                                        musicDetails = artistCounts?.albums?.let { stringResource(com.hippo.ehviewer.R.string.music_album_count, it) },
                                         plexMetadata = entry.plexMetadata,
                                         lastModifiedMs = entry.lastModifiedMs,
                                         sizeBytes = entry.size,
@@ -4143,6 +4262,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val previewsEnabled = !search.active && !folderSelect.selecting && !photoGrid && album == null && disc == null
                         val titleRecents = serverRecent?.takeUnless { it.empty }
                         scrollToTop.BindTitleTap(if (previewsEnabled && titleRecents != null) titleRecents::toggle else null)
+                        val recentsToggle = if (previewsEnabled && titleRecents != null) {
+                            Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = titleRecents::toggle)
+                        } else {
+                            Modifier
+                        }
                         previewBack.Bind(
                             enabled = previewsEnabled,
                             recentExpanded = serverRecent?.canCollapse ?: (
@@ -4190,7 +4314,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         }
                                         videoFilter = it
                                     },
-                                    modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
+                                    modifier = recentsToggle.then(if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin())),
                                 ) {
                                     ServerLibrarySortButton(
                                         sort = if (showLibraryEpisodes) episodeSort else librarySort,
@@ -4221,7 +4345,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     active = view,
                                     label = ServerMusicView::label,
                                     select = ::selectMusicView,
-                                    modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
+                                    modifier = recentsToggle.then(if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin())),
                                 ) {
                                     MusicPlaybackButtons(Modifier.size(40.dp), filteredEntries.isNotEmpty() && listedDir == relativeDir) { shuffle ->
                                         playServerMusic(view, shuffle)
@@ -4337,20 +4461,16 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         recordServerFolder(path, entry.name)
                                         switchSeries(target)
                                     }
-                                    val albumCover = if (fromAlbumTab) {
+                                    val albumCover = if (entry.caption?.artworkPath != null) {
+                                        browserWebDavCover(entry.caption.artworkPath)
+                                    } else if (fromAlbumTab) {
                                         entry.coverFileName?.let { browserWebDavCover(WebDavGateway.joinRelative(path, it)) }
                                     } else {
                                         dirCoverFor(entry)
                                     }
                                     val musicAlbumEntry = entry.caption?.musicAlbum == true
                                     val musicEntry = musicAlbumEntry || entry.caption?.musicArtist == true
-                                    val albumTracks = if (musicAlbumEntry &&
-                                        (autoMode || effectiveContentMode == BrowseContentMode.Music) && allowRemoteThumbs
-                                    ) {
-                                        rememberServerAlbum(source, path, albumCover, albumRevision)
-                                    } else {
-                                        emptyList()
-                                    }
+                                    val albumTracks = if (musicAlbumEntry) albumPreviewTracks(entry, path, albumCover) else emptyList()
                                     val info = remember(sourceId, path, entry.name, musicEntry) {
                                         LocalHistory.webDavBrowseFolderInfo(
                                             sourceId,
@@ -4388,24 +4508,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         )
                                     }
                                     val (open, actions) = when {
-                                        albumTracks.isNotEmpty() -> {
-                                            val playAlbum: (MusicOpenMode) -> Unit = { mode ->
-                                                launch {
-                                                    if (mode == MusicOpenMode.PlayAlbum) {
-                                                        musicPlayer.playFromBrowser(albumTracks, 0, resumeAlbum = true, browser = music)
-                                                    } else {
-                                                        musicPlayer.appendTracks(albumTracks, browser = music)
-                                                    }
-                                                }
+                                        musicAlbumEntry -> {
+                                            val actions = albumActions(entry, path, albumCover, albumTracks, baseActions)
+                                            val play: () -> Unit = {
+                                                if (musicPlayer.openMode == MusicOpenMode.PlayAlbum) actions.onPlay?.invoke() else actions.onAddAlbum?.invoke()
                                             }
-                                            ({ playAlbum(musicPlayer.openMode) }) to baseActions.copy(
-                                                onPlay = { playAlbum(MusicOpenMode.PlayAlbum) },
-                                                onOpenFolder = if (fromAlbumTab) openAlbumFolder else ({ openDirectory(entry, false) }),
-                                                playlistSource = PlaylistSource { albumTracks },
-                                                onPreviewTracks = { musicAlbum = MusicAlbum(entry.name, albumTracks) },
-                                                onFavorite = { musicPlayer.addFavorite { albumTracks } },
-                                                onAddAlbum = { playAlbum(MusicOpenMode.AddAlbum) },
-                                            )
+                                            play to actions
                                         }
                                         season -> {
                                             val play = { playPlexSeason(entry.relativeName) }
@@ -4422,7 +4530,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     ServerPreviewCard(
                                         info, cover, icon, actions, open, grid, modifier,
                                         onOpenBundle = actions.onOpenFolder.takeIf { season },
-                                        itemCount = entry.caption?.takeIf { it.musicArtist }?.albumCount,
+                                        itemCount = if (musicAlbumEntry) {
+                                            entry.caption.trackCount ?: albumTracks.size.takeIf { it > 0 }
+                                        } else {
+                                            entry.caption?.takeIf { it.musicArtist }?.albumCount
+                                        },
                                     )
                                 }
                                 is BrowseEntryRemote.RegularFile -> {

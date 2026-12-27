@@ -172,3 +172,14 @@ fun <I, O> LauncherPreference(title: String, summary: String? = null, contract: 
         }.invokeOnCompletion { completed = true }
     }
 }
+
+@Composable
+internal fun GridCellSizePreference() {
+    IntSliderPreference(
+        maxValue = Settings.GRID_CELL_MAX_DP,
+        minValue = Settings.GRID_CELL_MIN_DP,
+        step = (Settings.GRID_CELL_MAX_DP - Settings.GRID_CELL_MIN_DP) / Settings.GRID_CELL_STEP_DP - 1,
+        title = stringResource(id = R.string.settings_eh_thumb_columns),
+        state = Settings.gridCellSize.asMutableState(),
+    )
+}

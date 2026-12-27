@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import com.ehviewer.core.files.EXTERNAL_STORAGE_DOCUMENTS_AUTHORITY
+import com.ehviewer.core.files.isExternalStorageDocumentPath
 import com.ehviewer.core.files.mediaStoreParentRelativeDir
 import com.ehviewer.core.files.resolveMediaStorePathToContentUri
 import com.ehviewer.core.files.toUri
@@ -69,11 +71,7 @@ fun mediaStoreTreeUriToPath(treeUri: String): Path {
  * ExternalStorageProvider document ids look like `primary:Pictures/Comics`.
  */
 fun tryMediaStoreTreeUriFromSaf(treeUri: Uri): String? {
-    if (!MediaPermissions.hasMediaAccess()) return null
-    val authority = treeUri.authority
-    if (authority != null && authority != "com.android.externalstorage.documents") {
-        return null
-    }
+    if (treeUri.authority != EXTERNAL_STORAGE_DOCUMENTS_AUTHORITY || !MediaPermissions.hasMediaAccess()) return null
     val docId = runCatching {
         DocumentsContract.getTreeDocumentId(treeUri)
     }.getOrNull() ?: return null
@@ -105,14 +103,9 @@ fun resolveBrowsePath(path: Path, preferMediaStore: Boolean = true): Path {
  * Requires media permission; callers gate with [preferMediaStore] / root access mode.
  */
 fun tryConvertSafPathToMediaStore(path: Path): Path? {
-    if (!MediaPermissions.hasMediaAccess()) return null
-    val str = path.toString()
-    if (!str.contains("content:")) return null
+    if (!path.isExternalStorageDocumentPath() || !MediaPermissions.hasMediaAccess()) return null
     return runCatching {
         val uri = path.toUri()
-        if (uri.authority != null && uri.authority != "com.android.externalstorage.documents") {
-            return null
-        }
         val docId = runCatching {
             DocumentsContract.getDocumentId(uri)
         }.getOrNull() ?: runCatching {
