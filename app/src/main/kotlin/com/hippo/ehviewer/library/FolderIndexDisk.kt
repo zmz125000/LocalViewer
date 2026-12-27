@@ -30,7 +30,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * matching metadata-free [BrowseEntryRemote.RegularFile] rows are rebuilt on load.
  * Rows with known file size or modification time are retained.
  */
-internal class FolderIndexDisk(val sourceDir: File) {
+internal class FolderIndexDisk(val sourceDir: File, private val layoutVersion: Int = BROWSE_LAYOUT_VERSION) {
     data class Meta(val version: Int, val configKey: String)
 
     // Keep tag updates independent of the (potentially much larger) directory listing.
@@ -58,25 +58,25 @@ internal class FolderIndexDisk(val sourceDir: File) {
     fun readMeta(): Meta? {
         val file = metaFile(sourceDir)
         val parsed = decodeFile<FolderIndexMetaFile>(file) ?: return null
-        if (parsed.version != LAYOUT_VERSION) return null
+        if (parsed.version != layoutVersion) return null
         return Meta(parsed.version, parsed.configKey)
     }
 
     fun writeMeta(configKey: String): Boolean {
         sourceDir.mkdirs()
-        return encodeFile(metaFile(sourceDir), FolderIndexMetaFile(LAYOUT_VERSION, configKey))
+        return encodeFile(metaFile(sourceDir), FolderIndexMetaFile(layoutVersion, configKey))
     }
 
     fun readListing(relativeDir: String): List<BrowseEntryRemote>? {
         val file = listingFile(sourceDir, relativeDir)
-        return parseListingFile(file)?.entries
+        return parseListingFile(file, layoutVersion)?.entries
     }
 
     fun writeListing(relativeDir: String, entries: List<BrowseEntryRemote>): Boolean {
         val key = normalizeDir(relativeDir)
         val file = listingFile(sourceDir, key)
         val dto = FolderIndexListingFile(
-            version = LAYOUT_VERSION,
+            version = layoutVersion,
             dir = key,
             entries = compactListingEntries(entries).map(FolderIndexEntryFile::fromRemote),
         )
@@ -120,7 +120,7 @@ internal class FolderIndexDisk(val sourceDir: File) {
         val out = LinkedHashMap<String, List<BrowseEntryRemote>>()
         listings.walkTopDown().forEach { file ->
             if (!isListingJson(file)) return@forEach
-            val parsed = parseListingFile(file) ?: return@forEach
+            val parsed = parseListingFile(file, layoutVersion) ?: return@forEach
             out[parsed.dir] = parsed.entries
         }
         return out
@@ -136,7 +136,8 @@ internal class FolderIndexDisk(val sourceDir: File) {
     )
 
     companion object {
-        const val LAYOUT_VERSION = 14
+        const val BROWSE_LAYOUT_VERSION = 14
+        const val SERVER_LAYOUT_VERSION = 1
         const val LEGACY_BLOB_VERSION = 5
 
         private const val MAX_SEGMENT_LEN = 200
@@ -317,9 +318,9 @@ internal class FolderIndexDisk(val sourceDir: File) {
             return true
         }
 
-        private fun parseListingFile(file: File): ParsedListing? {
+        private fun parseListingFile(file: File, layoutVersion: Int): ParsedListing? {
             val parsed = decodeFile<FolderIndexListingFile>(file) ?: return null
-            if (parsed.version != LAYOUT_VERSION) return null
+            if (parsed.version != layoutVersion) return null
             val entries = runCatching {
                 expandListingEntries(parsed.entries.map { it.toRemote() })
             }.onFailure { logcat("FolderIndex", it) }.getOrNull() ?: return null
