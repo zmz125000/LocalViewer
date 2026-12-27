@@ -1657,6 +1657,8 @@
     <string name="plex_seasons">Seasons</string>
     <string name="plex_episodes">Episodes</string>
     <string name="plex_categories">Categories</string>
+    <string name="server_last_played_newest">Last played (newest first)</string>
+    <string name="server_last_played_oldest">Last played (oldest first)</string>
     <string name="plex_release_newest">Release date (newest first)</string>
     <string name="plex_release_oldest">Release date (oldest first)</string>
     <string name="plex_collections">Collections</string>
