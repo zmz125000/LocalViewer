@@ -114,6 +114,7 @@
     <string name="music_direct_stalled">USB Direct could not start. Using mixed USB audio for this track.</string>
     <string name="music_direct_error">USB Direct setup failed (%1$s). Using mixed USB audio.</string>
     <string name="music_tracks">%1$d tracks</string>
+    <string name="music_album_count">%1$d albums</string>
     <string name="music_previous">Previous track</string>
     <string name="music_next">Next track</string>
     <string name="music_previous_album">Previous album</string>

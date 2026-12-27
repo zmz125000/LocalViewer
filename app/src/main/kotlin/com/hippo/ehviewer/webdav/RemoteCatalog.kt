@@ -23,6 +23,8 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.w3c.dom.Element
 
+private const val MUSIC_ARTWORK = "@music-artwork"
+
 internal data class CatalogItem(
     val name: String,
     val url: HttpUrl,
@@ -56,6 +58,26 @@ internal data class CatalogItem(
 ) {
     val address: String = location?.segment(name) ?: fileName
     val plexPartKey: String? get() = serverItemId?.let { "$it-0" } ?: plexRatingKey?.let { "$it-${location?.partToken ?: plexPartIndex}" }
+
+    val musicArtworkPath: String?
+        get() {
+            if (!musicFolder && caption?.music == null) return null
+            val art = poster ?: return null
+            val service = location?.service ?: return null
+            val parts = art.pathSegments
+            val id = when (service) {
+                "p" -> parts.getOrNull(2)?.takeIf {
+                    parts.take(2) == listOf("library", "metadata") && parts.getOrNull(3) == "thumb"
+                }
+                "j", "e" -> parts.getOrNull(parts.size - 3)?.takeIf {
+                    parts.getOrNull(parts.size - 4) == "Items" && parts.takeLast(2) == listOf("Images", "Primary")
+                }
+                "n" -> art.queryParameter("id").takeIf { parts.lastOrNull() == "getCoverArt.view" }
+                else -> null
+            }
+            val revision = if (service == "p") parts.getOrNull(4)?.toLongOrNull()?.toString().orEmpty() else ""
+            return ServerLocation.create(service, id)?.let { "$MUSIC_ARTWORK/${it.segment(revision)}/$POSTER" }
+        }
 
     fun pages() = List(count) { "${(it + 1).toString().padStart(6, '0')}.$extension" }
     fun page(name: String): String {
@@ -96,10 +118,10 @@ internal data class CatalogItem(
             addedAtMs = plexMetadata?.addedAtMs ?: 0L,
             caption = CatalogCaption(
                 name, relations?.artistName.orEmpty(), poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum,
-                albumCount = albumCount, trackCount = trackCount, genres = plexMetadata?.genres.orEmpty(), relations = relations,
+                albumCount = albumCount, trackCount = trackCount, genres = plexMetadata?.genres.orEmpty(), relations = relations, artworkPath = musicArtworkPath,
             ),
         )
-        caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, lastModifiedMs = modified, caption = caption)
+        caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, lastModifiedMs = modified, caption = caption.copy(artworkPath = musicArtworkPath))
         folder -> BrowseEntryRemote.Directory(name, relativeName = address, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (opds) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
         caption?.movie == true -> BrowseEntryRemote.VideoFile(name, fileName = address, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption, plexMetadata = plexMetadata)
         name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") || isDocumentFileName(name) -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
@@ -402,6 +424,20 @@ internal class RemoteCatalog(
                 return subtitle?.url?.toString() ?: throw IOException("Missing server subtitle")
             }
             if (source.isMediaServer && name == POSTER) {
+                if (dir.substringBeforeLast('/') == MUSIC_ARTWORK) {
+                    val art = ServerLocation.parse(dir) ?: throw IOException("Invalid music artwork")
+                    return when {
+                        source.isPlex && art.service == "p" -> {
+                            val revision = dir.substringAfterLast('~').toLongOrNull()
+                            val thumb = "/library/metadata/${art.id}/thumb"
+                            plexCatalogOrigin.resolve(revision?.let { "$thumb/$it" } ?: thumb)
+                        }
+                        source.isFin && art.service == (if (source.baseUrl.mediaServer == MediaServer.Emby) "e" else "j") -> source.finRoot.resolve("Items/${art.id}/Images/Primary?maxWidth=600")
+                        source.isNavidrome && art.service == "n" -> source.finRoot.resolve("rest/getCoverArt.view")?.newBuilder()
+                            ?.addQueryParameter("id", art.id)?.addQueryParameter("size", "600")?.build()
+                        else -> null
+                    }?.toString() ?: throw IOException("Invalid music artwork source")
+                }
                 if (source.isNavidrome && dir.substringBeforeLast('/') == NAVIDROME_ALBUMS_BY_ID) {
                     val album = requireNotNull(ServerLocation.parse(dir)).also { require(it.service == "n") }
                     return source.finRoot.resolve("rest/getCoverArt.view")!!.newBuilder()

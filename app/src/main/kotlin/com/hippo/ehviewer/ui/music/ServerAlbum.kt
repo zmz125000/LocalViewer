@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.ehviewer.core.database.model.WebDavSourceEntity
@@ -50,7 +51,8 @@ internal fun serverTracks(sourceId: Long, dir: String, cover: BrowseCover?, item
             BrowseCover.WebDav(sourceId, path),
             item.size,
             item.modified,
-            cover ?: item.poster?.let { BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(path)) },
+            item.musicArtworkPath?.let { BrowseCover.WebDav(sourceId, it) }
+                ?: cover ?: item.poster?.let { BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(path)) },
             folderKey = key,
             indexedTags = tags,
             serverRelations = item.caption.relations,
@@ -107,6 +109,40 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
         }
     }
     return tracks
+}
+
+internal data class ServerArtistCounts(val albums: Int? = null, val tracks: Int? = null)
+
+@Composable
+internal fun rememberServerArtistCounts(
+    source: WebDavSourceEntity?,
+    dir: String,
+    caption: CatalogCaption?,
+    enabled: Boolean,
+    refresh: Int,
+): ServerArtistCounts {
+    val initial = ServerArtistCounts(caption?.albumCount, caption?.trackCount)
+    val counts by produceState(initial, source, dir, initial, enabled, refresh) {
+        value = initial
+        if (source == null || !enabled || (initial.albums != null && initial.tracks != null)) return@produceState
+        try {
+            val items = albumLoads.withPermit {
+                withIOContext { remoteCatalog.list(source, WebDavPasswordStore.get(source.id), dir, false) }
+            }
+            val albums = items.filter { it.musicAlbum }
+            val directTracks = items.count { it.caption?.music != null }
+            value = ServerArtistCounts(
+                initial.albums ?: albums.size,
+                initial.tracks ?: albums.takeIf { rows -> rows.all { it.trackCount != null } }
+                    ?.sumOf { it.trackCount ?: 0 }?.plus(directTracks),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep counts supplied by the artist listing.
+        }
+    }
+    return counts
 }
 
 internal suspend fun serverArtistQueue(source: WebDavSourceEntity, dir: String): List<MusicTrack> {

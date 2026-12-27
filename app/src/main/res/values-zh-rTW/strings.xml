@@ -108,6 +108,7 @@
     <string name="music_direct_stalled">USB 直通無法啟動。本曲將使用 USB 混音輸出。</string>
     <string name="music_direct_error">USB 直通設定失敗（%1$s）。已改用 USB 混音輸出。</string>
     <string name="music_tracks">%1$d 首曲目</string>
+    <string name="music_album_count">%1$d 張專輯</string>
     <string name="music_previous">上一首</string>
     <string name="music_next">下一首</string>
     <string name="music_previous_album">上一張專輯</string>

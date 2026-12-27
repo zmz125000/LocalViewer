@@ -280,7 +280,8 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         else -> root.newBuilder().addPathSegments(if (song) "Audio/$id/stream" else "Videos/$id/stream")
             .addQueryParameter("Static", "true").addQueryParameter("MediaSourceId", mediaId).build()
     }
-    val poster = (item["ImageTags"] as? JsonObject)?.get("Primary")?.let { root.resolve("Items/$id/Images/Primary?maxWidth=600") }
+    val primaryImageTag = (item["ImageTags"] as? JsonObject)?.str("Primary").orEmpty()
+    val poster = primaryImageTag.takeIf { it.isNotBlank() }?.let { root.resolve("Items/$id/Images/Primary?maxWidth=600") }
     val episode = kind == PlexKind.Episode
     val title = (if (episode) "S${item.str("ParentIndexNumber").padStart(2, '0')}E${item.str("IndexNumber").padStart(2, '0')} " else "") +
         item.str("Name").replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { id }
@@ -322,7 +323,8 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         val extension = musicExtension(container, tags.path, audio?.str("Codec").orEmpty()) ?: return
         val label = tags.trackLabel(title)
         val name = if ("$label.$extension" in this) "$label ($id).$extension" else "$label.$extension"
-        val art = poster ?: item.str("AlbumId").takeIf { safeId.matches(it) }?.let { root.resolve("Items/$it/Images/Primary?maxWidth=600") }
+        val albumArt = item.str("AlbumId").takeIf { safeId.matches(it) }?.let { root.resolve("Items/$it/Images/Primary?maxWidth=600") }
+        val art = if (primaryImageTag == item.str("AlbumPrimaryImageTag")) albumArt ?: poster else poster ?: albumArt
         this[name] = CatalogItem(
             name,
             url,

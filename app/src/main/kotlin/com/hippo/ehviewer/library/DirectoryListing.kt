@@ -344,6 +344,7 @@ data class CatalogCaption(
     val trackCount: Int? = null,
     val genres: List<String> = emptyList(),
     val relations: ServerItemRelations? = null,
+    val artworkPath: String? = null,
 )
 
 @Serializable

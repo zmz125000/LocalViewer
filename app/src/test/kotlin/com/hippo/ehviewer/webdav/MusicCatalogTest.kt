@@ -2,6 +2,8 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.CatalogCaption
+import com.hippo.ehviewer.library.CatalogMusic
 import com.hippo.ehviewer.library.FolderSearch
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
@@ -28,6 +30,49 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicCatalogTest {
+    @Test
+    fun serverArtworkSharesAlbumCacheKeyAndKeepsDistinctTrackArt() = runBlocking {
+        val providers = listOf(
+            Triple(linkedPlexUrl("test"), "p", "https://plex.tv/library/metadata/12/thumb/123"),
+            Triple("https://test.example/base/#jellyfin", "j", "https://test.example/base/Items/12/Images/Primary?maxWidth=600"),
+            Triple("https://test.example/base/#emby", "e", "https://test.example/base/Items/12/Images/Primary?maxWidth=600"),
+            Triple("https://test.example/base/#navidrome", "n", "https://test.example/base/rest/getCoverArt.view?id=12&size=600"),
+        )
+        val catalog = RemoteCatalog { _, _, _ -> error("Artwork should resolve without a catalog request") }
+        for ((base, service, url) in providers) {
+            val source = WebDavSourceEntity(baseUrl = base, pathPrefix = "user", displayName = "Music", addedAt = 0)
+            val poster = url.toHttpUrl()
+            val album = CatalogItem(
+                "Record",
+                poster,
+                folder = true,
+                poster = poster,
+                musicFolder = true,
+                musicAlbum = true,
+                location = ServerLocation.create(service, "12"),
+            )
+            val track = album.copy(
+                name = "Song.flac",
+                folder = false,
+                musicFolder = false,
+                musicAlbum = false,
+                location = ServerLocation.create(service, "13", album = "12"),
+                caption = CatalogCaption(
+                    "Song",
+                    "Band",
+                    music = CatalogMusic("Band", "Record", "Band", null, null, "", 0L, ""),
+                ),
+            )
+            val artwork = requireNotNull(album.entry().caption?.artworkPath)
+            assertEquals(artwork, track.entry().caption?.artworkPath)
+            assertEquals("poster:$service:12", serverPosterIdentity(artwork))
+            val resolved = catalog.readUrl(source, "", artwork)
+            assertEquals(url, resolved)
+            val ownPoster = url.replace("12/", "13/").replace("id=12", "id=13").toHttpUrl()
+            assertEquals("poster:$service:13", serverPosterIdentity(requireNotNull(track.copy(poster = ownPoster).musicArtworkPath)))
+        }
+    }
+
     @Test
     fun musicHeadersShareViewsAndGroupTracksByAlbumId() = runBlocking {
         val src = WebDavSourceEntity(id = 7, baseUrl = linkedPlexUrl("test"), displayName = "Test", addedAt = 0)

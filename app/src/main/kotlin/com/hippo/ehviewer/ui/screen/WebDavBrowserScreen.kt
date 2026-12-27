@@ -242,6 +242,7 @@ import com.hippo.ehviewer.ui.music.loadServerAlbum
 import com.hippo.ehviewer.ui.music.musicTags
 import com.hippo.ehviewer.ui.music.rememberMusicFolder
 import com.hippo.ehviewer.ui.music.rememberServerAlbum
+import com.hippo.ehviewer.ui.music.rememberServerArtistCounts
 import com.hippo.ehviewer.ui.music.rememberTags
 import com.hippo.ehviewer.ui.music.serverArtistQueue
 import com.hippo.ehviewer.ui.music.serverGenreQueue
@@ -3590,7 +3591,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             indexedTags = { it.caption?.musicTags() },
                             trackCover = { file ->
                                 if (file.caption?.music != null && file.caption.poster) {
-                                    browserWebDavCover(HistoryThumbKey.plexPosterPath(dirRelative(file.fileName)))
+                                    browserWebDavCover(file.caption.artworkPath ?: HistoryThumbKey.plexPosterPath(dirRelative(file.fileName)))
                                 } else {
                                     null
                                 }
@@ -3678,6 +3679,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             return browserWebDavCover(remote)
                         }
                         fun dirCoverFor(dir: BrowseEntryRemote.Directory): BrowseCover? {
+                            dir.caption?.artworkPath?.let { return browserWebDavCover(it) }
                             val fileName = dir.coverFileName ?: return null
                             val leaf = fileName.substringAfterLast('/')
                             val remote = WebDavGateway.joinRelative(
@@ -3871,6 +3873,16 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 }
                                 else -> null
                             }
+                            val artist = (entry as? BrowseEntryRemote.Directory)?.takeIf { it.caption?.musicArtist == true }
+                            val artistCounts = artist?.let {
+                                rememberServerArtistCounts(source, dirRelative(it.relativeName), it.caption, allowRemoteThumbs, albumRevision)
+                            }
+                            val artistDetails = artistCounts?.let { counts ->
+                                listOfNotNull(
+                                    counts.albums?.let { stringResource(com.hippo.ehviewer.R.string.music_album_count, it) },
+                                    counts.tracks?.let { stringResource(com.hippo.ehviewer.R.string.music_tracks, it) },
+                                ).joinToString(" · ")
+                            }
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> if (entry.caption?.musicAlbum == true && !folderSelect.selecting) {
                                     val path = dirRelative(entry.relativeName)
@@ -3932,14 +3944,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         captionBelow = entry.folderSection != BrowseFolderSection.Directories || entry.relativeName.startsWith("@playlist-"),
-                                        musicDetails = entry.caption?.details,
+                                        musicDetails = artistDetails ?: entry.caption?.details,
+                                        itemCount = artistCounts?.albums ?: artistCounts?.tracks,
                                         folderIcon = if (entry.relativeName.startsWith("@playlist-")) Icons.Default.MusicNote else entry.library.folderIcon(),
                                         name = entry.name,
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
                                         showFavoriteStar = isDirFavorite(entry.relativeName),
                                         cover = cover,
-                                        showFolderThumb = browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
+                                        showFolderThumb = artist != null || browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = canFetchCover(cover),
                                         overflow = dirOverflow(
@@ -3959,9 +3972,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
                                         cover = cover,
-                                        showFolderThumb = browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
+                                        showFolderThumb = artist != null || browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = canFetchCover(cover),
+                                        musicDetails = artistDetails,
                                         plexMetadata = entry.plexMetadata,
                                         lastModifiedMs = entry.lastModifiedMs,
                                         sizeBytes = entry.size,
@@ -4453,7 +4467,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         recordServerFolder(path, entry.name)
                                         switchSeries(target)
                                     }
-                                    val albumCover = if (fromAlbumTab) {
+                                    val albumCover = if (entry.caption?.artworkPath != null) {
+                                        browserWebDavCover(entry.caption.artworkPath)
+                                    } else if (fromAlbumTab) {
                                         entry.coverFileName?.let { browserWebDavCover(WebDavGateway.joinRelative(path, it)) }
                                     } else {
                                         dirCoverFor(entry)

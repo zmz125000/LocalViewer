@@ -307,7 +307,7 @@ internal object MusicHistory {
             return serverAlbumTracks(server.id, path, null, items)
         }
         val parent = if (dir.isEmpty()) null else catalog.item(server, password, dir)
-        val cover = parent?.poster?.let { BrowseCover.WebDav(server.id, HistoryThumbKey.plexPosterPath(dir)) }
+        val cover = parent?.poster?.let { BrowseCover.WebDav(server.id, parent.musicArtworkPath ?: HistoryThumbKey.plexPosterPath(dir)) }
         val tracks = serverAlbumTracks(server.id, dir, cover, catalog.list(server, password, dir, false))
         // A server album already defines the queue, even when artists or file tags vary by track.
         if (parent?.musicAlbum == true) return tracks
