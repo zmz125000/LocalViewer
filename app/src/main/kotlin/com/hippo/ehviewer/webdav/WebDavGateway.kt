@@ -86,7 +86,8 @@ object WebDavGateway {
     }
 
     fun sourceConfigKey(source: WebDavSourceEntity): String {
-        val primary = "${source.id}|${source.baseUrl}|${source.pathPrefix}|${source.username}"
+        val prefix = if (source.isMediaServer) NetworkFolderIndexCache.SERVER_CONFIG_PREFIX else ""
+        val primary = "$prefix${source.id}|${source.baseUrl}|${source.pathPrefix}|${source.username}"
         return if (source.hasAlternateMediaRoute) "$primary|${source.alternateServerUrl}|${source.mediaServerId}" else primary
     }
 
