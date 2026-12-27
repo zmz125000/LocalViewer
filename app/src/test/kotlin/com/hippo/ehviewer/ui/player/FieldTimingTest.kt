@@ -39,6 +39,21 @@ class FieldTimingTest {
     }
 
     @Test
+    fun repeatedMatroskaTimestampsKeepBothFieldsInOrder() {
+        val timing = FieldTiming(60f)
+        val times = listOf(117_000L, 117_000L, 117_000L, 218_000L).flatMap {
+            val picture = timing.interlacedPictureTimeUs(it)
+            listOf(picture, timing.secondFieldUs(picture, true))
+        }
+        assertEquals(
+            listOf(117_000L, 133_666L, 150_333L, 166_999L, 183_666L, 200_332L, 218_000L, 235_167L),
+            times,
+        )
+        timing.reset()
+        assertEquals(218_000L, timing.interlacedPictureTimeUs(218_000L))
+    }
+
+    @Test
     fun followsPresentationTimesAndResetsOnSeek() {
         val timing = FieldTiming(29.97f)
         assertEquals(16_683L, timing.secondFieldUs(0))
