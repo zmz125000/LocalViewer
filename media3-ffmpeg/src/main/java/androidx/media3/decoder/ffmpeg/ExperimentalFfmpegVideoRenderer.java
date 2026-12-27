@@ -113,6 +113,7 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
     private final long handle;
     private final Format format;
     private final FieldTiming timing;
+    private final boolean matroskaAvc;
     private long secondUs = C.TIME_UNSET;
     private boolean pending;
     private int skipped;
@@ -121,6 +122,8 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
     VideoDecoder(Format format) throws FfmpegDecoderException {
       this.format = format;
       timing = new FieldTiming(format.frameRate);
+      matroskaAvc = MimeTypes.VIDEO_MATROSKA.equals(format.containerMimeType)
+          && MimeTypes.VIDEO_H264.equals(format.sampleMimeType);
       ByteArrayOutputStream csd = new ByteArrayOutputStream();
       for (byte[] bytes : format.initializationData) csd.write(bytes, 0, bytes.length);
       String codecName = codec(format);
@@ -176,17 +179,19 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
         if (status == 2) {
           output.addFlag(C.BUFFER_FLAG_END_OF_STREAM);
         } else {
-          if (info[0] < startUs) {
+          int scan = (int) info[3];
+          boolean repairTiming = matroskaAvc && scan != 0;
+          long pictureUs = second || !repairTiming ? info[0] : timing.interlacedPictureTimeUs(info[0]);
+          if (!second && pictureUs < startUs) {
             skipped++;
             continue;
           }
-          int scan = (int) info[3];
           firstOfPair = !second && FieldTiming.doubleRate(deinterlaceMode, scan);
           int first = FieldTiming.firstField(deinterlaceMode, scan, fieldOrder);
           outputField = second ? 3 - first : first;
-          output.init(second ? secondUs : info[0], C.VIDEO_OUTPUT_MODE_SURFACE_YUV, null);
+          output.init(second ? secondUs : pictureUs, C.VIDEO_OUTPUT_MODE_SURFACE_YUV, null);
           if (!second) {
-            long next = timing.secondFieldUs(info[0]);
+            long next = timing.secondFieldUs(pictureUs, repairTiming);
             secondUs = firstOfPair ? next : C.TIME_UNSET;
           } else {
             secondUs = C.TIME_UNSET;

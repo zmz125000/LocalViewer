@@ -51,7 +51,6 @@ import com.hippo.ehviewer.ui.player.IndexedDisc
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.VideoDisc
 import com.hippo.ehviewer.ui.player.discTrack
-import com.hippo.ehviewer.ui.player.isSacdImage
 import com.hippo.ehviewer.ui.player.lastPlayedProgram
 import com.hippo.ehviewer.ui.player.resolve
 import com.hippo.ehviewer.webdav.WebDavGateway
@@ -87,7 +86,7 @@ internal fun BrowseVisibility.inDisc(names: Set<String>): Boolean {
 
 internal data class ScannedDiscs(
     val videos: List<VideoDisc> = emptyList(),
-    val sacds: Set<String> = emptySet(),
+    val audioIsos: Set<String> = emptySet(),
     val ready: Boolean = true,
     val pendingIsos: Set<String> = emptySet(),
 ) {
@@ -99,7 +98,7 @@ internal data class ScannedDiscs(
 
     fun allowMusic(entry: BrowseVisibility): Boolean {
         val path = entry.pathInFolder() ?: return true
-        return !path.endsWith(".iso", true) || path in sacds || path in pendingIsos
+        return !path.endsWith(".iso", true) || path in audioIsos || path in pendingIsos
     }
 }
 
@@ -164,7 +163,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
             }
             // Keep the raw folders out of the list until their bundle replacements are ready.
             val videoBatch = arrayOfNulls<VideoDisc>(roots.size)
-            val sacds = mutableSetOf<String>()
+            val audioIsos = mutableSetOf<String>()
             val unresolved = mutableSetOf<String>()
             val completed = AtomicInteger()
             suspend fun classify(path: String) {
@@ -197,8 +196,10 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                         val music = if (cached == null && reuseMusicTags) NetworkFolderIndexCache.musicTags(requireNotNull(folder), path) else null
                         when {
                             cached != null -> cached
-                            music != null && music.size == lookup.size && music.modified == lookup.modified &&
-                                !music.tags.cue.isNullOrEmpty() -> IndexedDisc(root.identity, lookup.size, lookup.modified, sacd = true, video = null)
+                            music != null && music.size == lookup.size && music.modified == lookup.modified && !music.tags.cue.isNullOrEmpty() -> {
+                                val dvdAudio = music.tags.cue.any { it.dvdAudio.isNotEmpty() }
+                                IndexedDisc(root.identity, lookup.size, lookup.modified, sacd = !dvdAudio, video = null, dvdAudio = dvdAudio)
+                            }
                             cacheOnly -> null
                             else -> lookup.read(root, false) { count ->
                                 ensureActive()
@@ -213,7 +214,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                 currentCoroutineContext().ensureActive()
                 if (result == null) {
                     if (batchListing && path.endsWith(".iso", true)) unresolved.add(path)
-                } else if (result.sacd) {
+                } else if (result.audio && (mode != BrowseContentMode.Video || !result.dvdVideo)) {
                     if (mode != BrowseContentMode.Video) {
                         if (!cacheOnly) {
                             val parent = path.substringBeforeLast('/', "")
@@ -222,9 +223,9 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                             currentCoroutineContext().ensureActive()
                         }
                         if (mode == BrowseContentMode.Auto) {
-                            sacds.add(path)
+                            audioIsos.add(path)
                         } else {
-                            discs = discs.copy(sacds = discs.sacds + path, pendingIsos = discs.pendingIsos - path)
+                            discs = discs.copy(audioIsos = discs.audioIsos + path, pendingIsos = discs.pendingIsos - path)
                         }
                     }
                 } else if (batchListing) {
@@ -243,7 +244,7 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
                     }
                 }
             }
-            if (batchListing) discs = ScannedDiscs(videos = videoBatch.filterNotNull(), sacds = sacds, pendingIsos = unresolved)
+            if (batchListing) discs = ScannedDiscs(videos = videoBatch.filterNotNull(), audioIsos = audioIsos, pendingIsos = unresolved)
         } finally {
             indicator.cancel()
             onScanning(false)
@@ -358,7 +359,7 @@ internal fun DiscFileList(browser: DiscBrowser, modifier: Modifier, navigate: (D
             val tracks = withContext(Dispatchers.IO) {
                 if (browser.path.isNotEmpty() || !browser.name.endsWith(".iso", true)) return@withContext null
                 val track = browser.disc.root.discTrack()
-                runCatching { if (track.open(readahead = false).use { it.isSacdImage() }) track.loadPlaylist(emptyList()) else null }.getOrNull()
+                runCatching { track.loadPlaylist(emptyList()) }.getOrNull()
             }
             if (tracks != null) {
                 album(tracks)

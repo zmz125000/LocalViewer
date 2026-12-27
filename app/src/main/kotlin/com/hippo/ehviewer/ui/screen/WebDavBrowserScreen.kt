@@ -717,7 +717,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val filteredResult = remember(
         visibleEntries,
         discNames,
-        scannedDiscs.sacds,
+        scannedDiscs.audioIsos,
         scannedDiscs.pendingIsos,
         allowFolderFallback,
         search.keyword,

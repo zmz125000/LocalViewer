@@ -19,19 +19,52 @@ public final class FieldTiming {
   }
 
   private final long initialOffsetUs;
+  private final long interlacedPictureUs;
+  private long previousRawUs = Long.MIN_VALUE;
+  private long previousPictureUs = Long.MIN_VALUE;
   private long previousUs = Long.MIN_VALUE;
 
   public FieldTiming(float frameRate) {
+    // Some interlaced Matroska tracks advertise the field rate as the frame rate.
+    float pictureRate = frameRate >= 48 && frameRate <= 62 ? frameRate / 2 : frameRate;
+    interlacedPictureUs = pictureRate >= 24 && pictureRate <= 31
+        ? Math.round(1000000f / pictureRate) : 33367;
     initialOffsetUs = frameRate >= 10 && frameRate <= 120 ? Math.round(500000f / frameRate) : 20000;
   }
 
+  public long interlacedPictureTimeUs(long rawUs) {
+    long timeUs = rawUs;
+    // Repeated timestamps can cover a whole group of decoded pictures. Walk those
+    // pictures forward at the nominal cadence and rejoin the source clock at its next anchor.
+    if (previousPictureUs != Long.MIN_VALUE) {
+      if (rawUs == previousRawUs) {
+        timeUs = previousPictureUs + interlacedPictureUs;
+      } else if (previousRawUs != previousPictureUs && rawUs <= previousPictureUs + interlacedPictureUs / 2) {
+        // Keep the next picture clear of the second field while letting the source clock catch up.
+        timeUs = previousPictureUs + interlacedPictureUs * 15 / 16;
+      }
+    }
+    previousRawUs = rawUs;
+    previousPictureUs = timeUs;
+    return timeUs;
+  }
+
   public long secondFieldUs(long timeUs) {
+    return secondFieldUs(timeUs, false);
+  }
+
+  public long secondFieldUs(long timeUs, boolean repairInterlacedTiming) {
     long delta = timeUs - previousUs;
     previousUs = timeUs;
+    if (repairInterlacedTiming && (delta < interlacedPictureUs * 3 / 4 || delta > interlacedPictureUs * 5 / 4)) {
+      return timeUs + interlacedPictureUs / 2;
+    }
     return timeUs + (delta >= 8000 && delta <= 100000 ? delta / 2 : initialOffsetUs);
   }
 
   public void reset() {
+    previousRawUs = Long.MIN_VALUE;
+    previousPictureUs = Long.MIN_VALUE;
     previousUs = Long.MIN_VALUE;
   }
 }
