@@ -77,10 +77,13 @@ object WebDavGateway {
     /** Deep peek/classify budget after shallow paint; keep shallow on expiry. */
     private const val DEEP_CLASSIFY_TIMEOUT_MS = 180_000L
 
-    private const val PEEK_CONCURRENCY_MAX = 7
+    private const val PEEK_CONCURRENCY_MAX = 8
 
     /** Subfolder PROPFIND / zip-root fan-out. Advanced → WebDAV concurrent listing. */
-    internal fun peekConcurrency(): Int = Settings.webDavConcurrentListing.value.coerceIn(3, PEEK_CONCURRENCY_MAX)
+    internal fun peekConcurrency(source: WebDavSourceEntity?): Int {
+        val setting = if (source?.alistStorageId != null) Settings.alistWebDavConcurrentListing else Settings.webDavConcurrentListing
+        return setting.value.coerceIn(1, PEEK_CONCURRENCY_MAX)
+    }
 
     fun sourceConfigKey(source: WebDavSourceEntity): String {
         val primary = "${source.id}|${source.baseUrl}|${source.pathPrefix}|${source.username}"
@@ -443,7 +446,7 @@ object WebDavGateway {
         val children = withIOContext {
             listChildrenForRelativeDir(source, password, relativeDir)
         }
-        val deleted = confirmedMissingRemoteDirectories(previous.orEmpty(), children, peekConcurrency()) { name ->
+        val deleted = confirmedMissingRemoteDirectories(previous.orEmpty(), children, peekConcurrency(source)) { name ->
             WebDavClient.pathIsMissing(source, password, joinRelative(relativeDir, name))
         }
         val retained = previous?.filter { browseEntryFolderRoot(it) !in deleted }
@@ -623,7 +626,7 @@ object WebDavGateway {
     ): SlimDirectoryRefresh {
         BrowseSession.invalidateWebDavRawChildren(source.id, relativeDir)
         val children = listChildrenForRelativeDir(source, password, relativeDir)
-        val deleted = confirmedMissingRemoteDirectories(cached, children, peekConcurrency()) { name ->
+        val deleted = confirmedMissingRemoteDirectories(cached, children, peekConcurrency(source)) { name ->
             WebDavClient.pathIsMissing(source, password, joinRelative(relativeDir, name))
         }
         val retained = if (deleted.isEmpty()) cached else cached.filter { browseEntryFolderRoot(it) !in deleted }
@@ -730,7 +733,7 @@ object WebDavGateway {
                 (deepScanHidden || !c.hidden)
         }
         val peeks = ConcurrentHashMap<String, List<RemoteChild>>()
-        val gate = Semaphore(peekConcurrency())
+        val gate = Semaphore(peekConcurrency(source))
         if (dirsToPeek.isNotEmpty()) {
             coroutineScope {
                 dirsToPeek.map { c ->
@@ -905,7 +908,7 @@ object WebDavGateway {
         val out = ConcurrentHashMap<String, ZipAsDirListing.ZipRootListing>()
         val interiors = ConcurrentHashMap<String, List<BrowseEntryRemote>>()
         val t0 = System.nanoTime()
-        val gate = Semaphore(peekConcurrency())
+        val gate = Semaphore(peekConcurrency(source))
         coroutineScope {
             zips.map { child ->
                 async {
@@ -1119,7 +1122,7 @@ object WebDavGateway {
             query = q,
             includeHidden = includeHidden,
             zipAsDir = zipAsDir,
-            parallelism = peekConcurrency(),
+            parallelism = peekConcurrency(source),
             listChildren = { dir ->
                 try {
                     listChildrenForRelativeDir(source, password, dir)
