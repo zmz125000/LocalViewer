@@ -924,6 +924,8 @@ object Settings : DataStorePreferences(null) {
      * WebDAV parallel page / Range GET fan-out (Advanced). Default: 4.
      */
     val webDavDownloadSlots = intPref("webdav_download_slots", 4)
+    val alistWebDavConcurrentListing = intPref("alist_webdav_concurrent_listing", 2)
+    val alistWebDavDownloadSlots = intPref("alist_webdav_download_slots", 1)
 
     /**
      * WebDAV: trust any TLS certificate / skip hostname verify (self-signed LAN HTTPS).
