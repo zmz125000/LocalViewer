@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -70,6 +71,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -4143,6 +4145,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val previewsEnabled = !search.active && !folderSelect.selecting && !photoGrid && album == null && disc == null
                         val titleRecents = serverRecent?.takeUnless { it.empty }
                         scrollToTop.BindTitleTap(if (previewsEnabled && titleRecents != null) titleRecents::toggle else null)
+                        val recentsToggle = if (previewsEnabled && titleRecents != null) {
+                            Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = titleRecents::toggle)
+                        } else {
+                            Modifier
+                        }
                         previewBack.Bind(
                             enabled = previewsEnabled,
                             recentExpanded = serverRecent?.canCollapse ?: (
@@ -4190,7 +4197,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         }
                                         videoFilter = it
                                     },
-                                    modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
+                                    modifier = recentsToggle.thenIf(!grid) { padding(horizontal = GalleryGridDefaults.margin()) },
                                 ) {
                                     ServerLibrarySortButton(
                                         sort = if (showLibraryEpisodes) episodeSort else librarySort,
@@ -4221,7 +4228,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     active = view,
                                     label = ServerMusicView::label,
                                     select = ::selectMusicView,
-                                    modifier = if (grid) Modifier else Modifier.padding(horizontal = GalleryGridDefaults.margin()),
+                                    modifier = recentsToggle.thenIf(!grid) { padding(horizontal = GalleryGridDefaults.margin()) },
                                 ) {
                                     MusicPlaybackButtons(Modifier.size(40.dp), filteredEntries.isNotEmpty() && listedDir == relativeDir) { shuffle ->
                                         playServerMusic(view, shuffle)
