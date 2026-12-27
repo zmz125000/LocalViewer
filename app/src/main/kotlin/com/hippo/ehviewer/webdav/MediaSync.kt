@@ -37,7 +37,7 @@ internal fun albumProgress(sourceId: Long, dir: String, track: CatalogItem, titl
     val location = track.location?.takeIf { it.album.isNotEmpty() } ?: return null
     val path = WebDavGateway.joinRelative(dir, track.address)
     val info = LocalHistory.musicAlbumInfo(LocalHistoryTarget.WebDavFile(sourceId, path), title, "album:$title")
-    if (track.poster != null) info.thumbKey = HistoryThumbKey.plexPoster(sourceId, path)
+    if (track.poster != null) info.thumbKey = HistoryThumbKey.webdav(sourceId, track.musicArtworkPath ?: HistoryThumbKey.plexPosterPath(path))
     return ServerAlbumProgress(info, playedAt, location.identity, track.plexMetadata?.viewOffsetMs ?: 0L)
 }
 

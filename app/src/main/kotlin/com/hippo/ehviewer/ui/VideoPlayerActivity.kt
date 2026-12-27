@@ -1030,8 +1030,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         displayColor = DisplayColor.AUTO
         refreshHdrButton()
         val target = effectiveVideoColorMode(requestedHdrMode)
-        val restart = target != playerHdrMode || audio != playerAudioMode || deinterlace != DeinterlaceMode.OFF || fieldOrder != FieldOrder.AUTO
-        deinterlace = DeinterlaceMode.OFF
+        val defaultDeinterlace = if (Settings.media3AutoDeinterlace.defaultValue) DeinterlaceMode.AUTO else DeinterlaceMode.OFF
+        val restart = target != playerHdrMode || audio != playerAudioMode || deinterlace != defaultDeinterlace ||
+            (defaultDeinterlace != DeinterlaceMode.OFF && fieldOrder != FieldOrder.AUTO)
+        deinterlace = defaultDeinterlace
         fieldOrder = FieldOrder.AUTO
         applyLoopMode(Settings.media3VideoLoopMode.defaultValue)
         audioOff = false

@@ -132,13 +132,7 @@ fun AnimatedVisibilityScope.EhScreen(navigator: DestinationsNavigator) = Screen(
                     state = Settings.listThumbSize.asMutableState(),
                 )
             }
-            IntSliderPreference(
-                maxValue = Settings.GRID_CELL_MAX_DP,
-                minValue = Settings.GRID_CELL_MIN_DP,
-                step = (Settings.GRID_CELL_MAX_DP - Settings.GRID_CELL_MIN_DP) / Settings.GRID_CELL_STEP_DP - 1,
-                title = stringResource(id = R.string.settings_eh_thumb_columns),
-                state = Settings.gridCellSize.asMutableState(),
-            )
+            GridCellSizePreference()
             SimpleMenuPreferenceInt(
                 title = stringResource(id = R.string.settings_square_grid),
                 entry = com.hippo.ehviewer.R.array.square_grid_entries,

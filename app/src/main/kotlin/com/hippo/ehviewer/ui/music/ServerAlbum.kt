@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.ehviewer.core.database.model.WebDavSourceEntity
@@ -50,7 +51,8 @@ internal fun serverTracks(sourceId: Long, dir: String, cover: BrowseCover?, item
             BrowseCover.WebDav(sourceId, path),
             item.size,
             item.modified,
-            cover ?: item.poster?.let { BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(path)) },
+            item.musicArtworkPath?.let { BrowseCover.WebDav(sourceId, it) }
+                ?: cover ?: item.poster?.let { BrowseCover.WebDav(sourceId, HistoryThumbKey.plexPosterPath(path)) },
             folderKey = key,
             indexedTags = tags,
             serverRelations = item.caption.relations,
@@ -72,26 +74,34 @@ internal suspend fun cacheServerAlbum(source: WebDavSourceEntity, dir: String, i
 
 private val albumLoads = Semaphore(3)
 
-// Only resolve visible albums. A failed or empty listing keeps the navigable folder.
+private suspend fun cachedServerAlbumTracks(source: WebDavSourceEntity, dir: String, cover: BrowseCover?): List<MusicTrack> {
+    val key = MusicFolderKey("webdav", source.id, dir)
+    return NetworkFolderIndexCache.serverAlbum(key, WebDavGateway.sourceConfigKey(source)).orEmpty().map { (name, row) ->
+        val path = WebDavGateway.joinRelative(dir, name)
+        MusicTrack(name.serverLabel(), BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags, serverRelations = row.serverRelations)
+    }
+}
+
+internal suspend fun loadServerAlbum(source: WebDavSourceEntity, dir: String, cover: BrowseCover?): List<MusicTrack> = withIOContext {
+    try {
+        val items = remoteCatalog.list(source, WebDavPasswordStore.get(source.id), dir, false)
+        serverAlbumTracks(source.id, dir, cover, items)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        cachedServerAlbumTracks(source, dir, cover).ifEmpty { throw e }
+    }
+}
+
+// Resolve a missing track count for visible albums.
 @Composable
 internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover: BrowseCover?, refresh: Int): List<MusicTrack> {
     var tracks by remember(source, dir, cover, refresh) { mutableStateOf(emptyList<MusicTrack>()) }
     LaunchedEffect(source, dir, cover, refresh) {
         if (source == null) return@LaunchedEffect
         try {
-            tracks = withIOContext {
-                val key = MusicFolderKey("webdav", source.id, dir)
-                NetworkFolderIndexCache.serverAlbum(key, WebDavGateway.sourceConfigKey(source)).orEmpty().map { (name, row) ->
-                    val path = WebDavGateway.joinRelative(dir, name)
-                    MusicTrack(name.serverLabel(), BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags, serverRelations = row.serverRelations)
-                }
-            }
-            tracks = albumLoads.withPermit {
-                withIOContext {
-                    val items = remoteCatalog.list(source, WebDavPasswordStore.get(source.id), dir, false)
-                    serverAlbumTracks(source.id, dir, cover, items)
-                }
-            }
+            tracks = withIOContext { cachedServerAlbumTracks(source, dir, cover) }
+            tracks = albumLoads.withPermit { loadServerAlbum(source, dir, cover) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -99,6 +109,40 @@ internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover
         }
     }
     return tracks
+}
+
+internal data class ServerArtistCounts(val albums: Int? = null, val tracks: Int? = null)
+
+@Composable
+internal fun rememberServerArtistCounts(
+    source: WebDavSourceEntity?,
+    dir: String,
+    caption: CatalogCaption?,
+    enabled: Boolean,
+    refresh: Int,
+): ServerArtistCounts {
+    val initial = ServerArtistCounts(caption?.albumCount, caption?.trackCount)
+    val counts by produceState(initial, source, dir, initial, enabled, refresh) {
+        value = initial
+        if (source == null || !enabled || (initial.albums != null && initial.tracks != null)) return@produceState
+        try {
+            val items = albumLoads.withPermit {
+                withIOContext { remoteCatalog.list(source, WebDavPasswordStore.get(source.id), dir, false) }
+            }
+            val albums = items.filter { it.musicAlbum }
+            val directTracks = items.count { it.caption?.music != null }
+            value = ServerArtistCounts(
+                initial.albums ?: albums.size,
+                initial.tracks ?: albums.takeIf { rows -> rows.all { it.trackCount != null } }
+                    ?.sumOf { it.trackCount ?: 0 }?.plus(directTracks),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep counts supplied by the artist listing.
+        }
+    }
+    return counts
 }
 
 internal suspend fun serverArtistQueue(source: WebDavSourceEntity, dir: String): List<MusicTrack> {

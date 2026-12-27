@@ -480,7 +480,7 @@ fun BrowseItemOverflowButton(
                             onClick = { run(actions.onPlay) },
                         )
                     }
-                    if (!actions.serverItem) {
+                    if (!actions.serverItem || actions.onExternalPlayer != null) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.browse_external_player)) },
                             onClick = { run(actions.onExternalPlayer) },

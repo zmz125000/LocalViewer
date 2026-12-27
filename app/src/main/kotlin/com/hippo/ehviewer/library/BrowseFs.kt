@@ -1,7 +1,9 @@
 package com.hippo.ehviewer.library
 
-import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import com.ehviewer.core.files.isExternalStorageDocumentPath
+import com.ehviewer.core.files.safChildPath
+import com.ehviewer.core.files.safChildrenUri
 import com.ehviewer.core.files.toUri
 import com.hippo.ehviewer.util.displayPath
 import java.io.File
@@ -177,7 +179,7 @@ fun Path.readableDirectoryFile(): File? {
     if (direct.startsWith('/')) {
         return File(direct).takeIf { it.isDirectory }
     }
-    if (isMediaStorePath()) return null
+    if (!isExternalStorageDocumentPath()) return null
     val shown = runCatching { toUri().displayPath }.getOrNull() ?: return null
     if (!shown.startsWith('/')) return null
     return File(shown).takeIf { it.isDirectory }
@@ -297,15 +299,12 @@ internal inline fun Path.forEachSafDocumentChild(
     visitor: (BrowseChild) -> Boolean,
 ) {
     val uri = toUri()
-    var documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return
-    if (uri.authority == "com.wa2c.android.cifsdocumentsprovider.documents") {
-        documentId += '/'
-    }
-    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, documentId)
+    val childrenUri = uri.safChildrenUri()
     val projection = if (lightMeta) {
         // Size/date stay even in light mode: SAF-only files need both for display
         // and slim refresh. Only write flags can be omitted.
         arrayOf(
+            Document.COLUMN_DOCUMENT_ID,
             Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_SIZE,
@@ -313,6 +312,7 @@ internal inline fun Path.forEachSafDocumentChild(
         )
     } else {
         arrayOf(
+            Document.COLUMN_DOCUMENT_ID,
             Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_SIZE,
@@ -321,6 +321,7 @@ internal inline fun Path.forEachSafDocumentChild(
         )
     }
     appCtx.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+        val idIdx = c.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
         val nameIdx = c.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
         val mimeIdx = c.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
         val sizeIdx = c.getColumnIndex(Document.COLUMN_SIZE)
@@ -347,7 +348,7 @@ internal inline fun Path.forEachSafDocumentChild(
                 BrowseChild(
                     name = name,
                     isDirectory = isDir,
-                    path = this / name,
+                    path = safChildPath(uri, name, c.getString(idIdx)),
                     size = size,
                     lastModifiedMs = lastMod,
                     hidden = isDotHiddenName(name),
