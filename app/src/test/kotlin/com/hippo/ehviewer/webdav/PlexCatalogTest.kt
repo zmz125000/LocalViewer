@@ -2,7 +2,11 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.CatalogCaption
+import com.hippo.ehviewer.library.DirPresence
 import com.hippo.ehviewer.library.PlexKind
+import com.hippo.ehviewer.library.PlexMetadata
+import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.serverDisplayPath
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
@@ -14,6 +18,51 @@ import org.junit.Test
 class PlexCatalogTest {
     private val server = "http://localhost:32400"
     private val source = WebDavSourceEntity(baseUrl = linkedPlexUrl("server-id"), displayName = "Test", addedAt = 0)
+
+    @Test
+    fun rootFeedUpdatesLibraryEpisodeAndItsParentsWithoutReplacingTheirPaths() {
+        val episode = BrowseEntryRemote.VideoFile(
+            "Episode",
+            fileName = "~lv1~p~42~0~~Old name.mkv",
+            plexMetadata = PlexMetadata(lastViewedAtMs = 50, videoCodec = "hevc"),
+        )
+        fun folder(id: String, name: String) = BrowseEntryRemote.Directory(
+            name,
+            relativeName = "~lv1~p~$id~0~~$name",
+            hasVideo = true,
+            hasGallery = false,
+            presence = DirPresence.Navigable,
+        )
+        val show = folder("6", "Show")
+        val season = folder("7", "Season")
+        val fresh = BrowseEntryRemote.VideoFile(
+            "New name",
+            fileName = "@continue-watching/~lv1~p~42~0~~New name.mkv",
+            plexMetadata = PlexMetadata(lastViewedAtMs = 200, viewOffsetMs = 80, audioCodec = "opus"),
+            caption = CatalogCaption("New name", "", movie = true, relations = ServerItemRelations(showId = "6", seasonId = "7")),
+        )
+
+        val rows = listOf(episode, show, season).withServerFeedMetadata(listOf(listOf(fresh)))
+        val updated = rows.first() as BrowseEntryRemote.VideoFile
+        assertEquals(episode.fileName, updated.fileName)
+        assertEquals(PlexMetadata(lastViewedAtMs = 200, viewOffsetMs = 80, videoCodec = "hevc", audioCodec = "opus"), updated.plexMetadata)
+        assertEquals(listOf(200L, 200L), rows.filterIsInstance<BrowseEntryRemote.Directory>().map { it.plexMetadata?.lastViewedAtMs })
+    }
+
+    @Test
+    fun playableContinueRowWithNoTimestampFetchesMetadataAndKeepsHubProgress() = runBlocking {
+        val hub = """<MediaContainer><Video ratingKey="42" title="Film" viewOffset="5000">
+            <Media><Part key="/library/parts/40/film.mkv"/></Media></Video></MediaContainer>"""
+        val item = plexContinuePage(plexContinueWatchingUrl, hub.encodeToByteArray()) { details ->
+            assertEquals("/library/metadata/42", details.encodedPath)
+            """<MediaContainer><Video ratingKey="42" title="Film" lastViewedAt="100" viewOffset="4000">
+                <Media videoCodec="hevc"><Part key="/library/parts/40/film.mkv"/></Media>
+                </Video></MediaContainer>""".encodeToByteArray()
+        }.values.single()
+        assertEquals(100_000L, item.plexMetadata?.lastViewedAtMs)
+        assertEquals(5_000L, item.plexMetadata?.viewOffsetMs)
+        assertEquals("HEVC", item.plexMetadata?.videoCodec)
+    }
 
     @Test
     fun missingMetadataDoesNotHidePlayableContinueRows() = runBlocking {
