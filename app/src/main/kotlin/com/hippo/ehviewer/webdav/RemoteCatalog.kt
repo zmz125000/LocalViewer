@@ -182,6 +182,75 @@ private fun CatalogItem.musicView(source: WebDavSourceEntity, view: ServerMusicV
     return copy(name = view.segment, fileName = view.segment, url = endpoint.build(), library = null, location = null)
 }
 
+// Feed paths differ from library paths. Match by server item and part, and use
+// episode playback timestamps for the parent series and season.
+internal fun List<BrowseEntryRemote>.withServerFeedMetadata(
+    feeds: Collection<List<BrowseEntryRemote>>,
+): List<BrowseEntryRemote> {
+    if (isEmpty() || feeds.isEmpty()) return this
+    val videos = mutableMapOf<String, BrowseEntryRemote.VideoFile>()
+    val parentPlayed = mutableMapOf<String, Long>()
+    for (feed in feeds) {
+        for (row in feed.filterIsInstance<BrowseEntryRemote.VideoFile>()) {
+            val location = ServerLocation.parse(row.fileName) ?: continue
+            val metadata = row.plexMetadata ?: continue
+            val previous = videos[location.identity]
+            if (previous == null || metadata.lastViewedAtMs >= (previous.plexMetadata?.lastViewedAtMs ?: 0L)) {
+                videos[location.identity] = row
+            }
+            if (metadata.lastViewedAtMs <= 0) continue
+            val relations = row.caption?.relations ?: continue
+            for (id in listOf(relations.showId, relations.seasonId)) {
+                val parent = ServerLocation.create(location.service, id)?.identity ?: continue
+                parentPlayed[parent] = maxOf(parentPlayed[parent] ?: 0L, metadata.lastViewedAtMs)
+            }
+        }
+    }
+    if (videos.isEmpty()) return this
+    return map { row ->
+        when (row) {
+            is BrowseEntryRemote.VideoFile -> {
+                val fresh = videos[ServerLocation.parse(row.fileName)?.identity] ?: return@map row
+                val metadata = fresh.plexMetadata ?: return@map row
+                val old = row.plexMetadata
+                val useFreshProgress = metadata.lastViewedAtMs >= (old?.lastViewedAtMs ?: 0L) &&
+                    (metadata.lastViewedAtMs > 0 || metadata.viewOffsetMs > 0)
+                val merged = metadata.copy(
+                    lastViewedAtMs = maxOf(metadata.lastViewedAtMs, old?.lastViewedAtMs ?: 0L),
+                    viewOffsetMs = if (useFreshProgress) metadata.viewOffsetMs else old?.viewOffsetMs ?: 0L,
+                    addedAtMs = metadata.addedAtMs.takeIf { it > 0 } ?: row.addedAtMs,
+                    durationMs = metadata.durationMs.takeIf { it > 0 } ?: old?.durationMs ?: 0L,
+                    resolution = metadata.resolution.ifEmpty { old?.resolution.orEmpty() },
+                    videoCodec = metadata.videoCodec.ifEmpty { old?.videoCodec.orEmpty() },
+                    audioCodec = metadata.audioCodec.ifEmpty { old?.audioCodec.orEmpty() },
+                    serverPath = metadata.serverPath.ifEmpty { old?.serverPath.orEmpty() },
+                    releaseDate = metadata.releaseDate.ifEmpty { old?.releaseDate.orEmpty() },
+                    genres = metadata.genres.ifEmpty { old?.genres.orEmpty() },
+                    libraryId = metadata.libraryId.ifEmpty { old?.libraryId.orEmpty() },
+                )
+                row.copy(
+                    size = fresh.size.takeIf { it > 0 } ?: row.size,
+                    lastModifiedMs = fresh.lastModifiedMs.takeIf { it > 0 } ?: row.lastModifiedMs,
+                    plexMetadata = merged,
+                    addedAtMs = merged.addedAtMs,
+                    caption = row.caption?.let {
+                        it.copy(
+                            poster = it.poster || fresh.caption?.poster == true,
+                            relations = it.relations ?: fresh.caption?.relations,
+                        )
+                    } ?: fresh.caption,
+                )
+            }
+            is BrowseEntryRemote.Directory -> {
+                val played = parentPlayed[ServerLocation.parse(row.relativeName)?.identity] ?: return@map row
+                val metadata = row.plexMetadata ?: PlexMetadata()
+                if (played <= metadata.lastViewedAtMs) row else row.copy(plexMetadata = metadata.copy(lastViewedAtMs = played))
+            }
+            else -> row
+        }
+    }
+}
+
 internal val remoteCatalog = RemoteCatalog(onAlbum = ::cacheServerAlbum, onListing = ::syncListingProgress, persistRootFeeds = true, posterMarkers = PlexPosterMarkers) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
 internal val videoLibraries = setOf(MediaLibrary.Movie, MediaLibrary.TV, MediaLibrary.Video)
@@ -210,8 +279,8 @@ internal class RemoteCatalog(
     fun invalidate(source: WebDavSourceEntity) {
         collections.invalidate(source)
         synchronized(cache) {
-            cache.keys.removeAll { it.first.startsWith("${source.id}|") }
-            rootRows.keys.removeAll { it.first.startsWith("${source.id}|") }
+            cache.keys.removeAll { it.first.removePrefix(NetworkFolderIndexCache.SERVER_CONFIG_PREFIX).startsWith("${source.id}|") }
+            rootRows.keys.removeAll { it.first.removePrefix(NetworkFolderIndexCache.SERVER_CONFIG_PREFIX).startsWith("${source.id}|") }
         }
     }
 

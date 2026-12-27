@@ -286,6 +286,7 @@ import com.hippo.ehviewer.webdav.refreshNavidromeHistory
 import com.hippo.ehviewer.webdav.refreshServerHistory
 import com.hippo.ehviewer.webdav.remoteCatalog
 import com.hippo.ehviewer.webdav.videoLibraries
+import com.hippo.ehviewer.webdav.withServerFeedMetadata
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -805,7 +806,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             result.effectiveMode,
         )
     }
-    val filteredEntries = filteredResult.entries
+    val filteredEntriesWithoutFeeds = filteredResult.entries
     val albumScope = rememberCoroutineScope()
     var musicAlbum by remember(folderId, virtual, contentMode) { mutableStateOf<MusicAlbum?>(null) }
     val effectiveContentMode = filteredResult.effectiveMode
@@ -813,8 +814,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val useGrid = browseUseGrid(listMode, effectiveContentMode, virtual, squareGridLockedOff)
     val scrollLayoutKey = browseScrollLayoutKey(listMode, effectiveContentMode, virtual, squareGridLockedOff)
 
-    val folderImages = remember(filteredEntries) {
-        filteredEntries
+    val folderImages = remember(filteredEntriesWithoutFeeds) {
+        filteredEntriesWithoutFeeds
             .filterIsInstance<BrowseEntryRemote.RegularFile>()
             .filter { isImageFileName(it.fileName.substringAfterLast('/')) }
             .sortedWith { a, b -> naturalCompare(a.name, b.name) }
@@ -1411,6 +1412,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 }
                 delay((started + SERVER_REFRESH_INTERVAL_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
             }
+        }
+    }
+    val filteredEntries = remember(filteredEntriesWithoutFeeds, rootRows, source?.isVideoServer) {
+        if (source?.isVideoServer == true) {
+            filteredEntriesWithoutFeeds.withServerFeedMetadata(rootRows.values)
+        } else {
+            filteredEntriesWithoutFeeds
         }
     }
     val (watchingRows, addedRows) = remember(rootRows, rootFeeds, folderId, manualHiddenKeys, showHiddenFiles, sourceVideoHistory) {
