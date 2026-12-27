@@ -2844,7 +2844,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             shareHttp = null,
             shortcut = null,
             onOpenWith = null,
-            onExternalPlayer = null,
+            onExternalPlayer = onExternalPlayer.takeIf { kind == BrowseOverflowKind.Video },
         )
     }
 
@@ -3877,12 +3877,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             val artistCounts = artist?.let {
                                 rememberServerArtistCounts(source, dirRelative(it.relativeName), it.caption, allowRemoteThumbs, albumRevision)
                             }
-                            val artistDetails = artistCounts?.let { counts ->
-                                listOfNotNull(
-                                    counts.albums?.let { stringResource(com.hippo.ehviewer.R.string.music_album_count, it) },
-                                    counts.tracks?.let { stringResource(com.hippo.ehviewer.R.string.music_tracks, it) },
-                                ).joinToString(" · ")
-                            }
                             when (entry) {
                                 is BrowseEntryRemote.Directory -> if (entry.caption?.musicAlbum == true && !folderSelect.selecting) {
                                     val path = dirRelative(entry.relativeName)
@@ -3944,7 +3938,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     BrowseDirectoryGridItem(
                                         modifier = itemMod,
                                         captionBelow = entry.folderSection != BrowseFolderSection.Directories || entry.relativeName.startsWith("@playlist-"),
-                                        musicDetails = artistDetails ?: entry.caption?.details,
+                                        musicDetails = entry.caption?.details,
                                         itemCount = artistCounts?.albums ?: artistCounts?.tracks,
                                         folderIcon = if (entry.relativeName.startsWith("@playlist-")) Icons.Default.MusicNote else entry.library.folderIcon(),
                                         name = entry.name,
@@ -3975,7 +3969,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         showFolderThumb = artist != null || browseFolderThumbs || entry.relativeName.startsWith("@playlist-"),
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = canFetchCover(cover),
-                                        musicDetails = artistDetails,
+                                        musicDetails = artistCounts?.albums?.let { stringResource(com.hippo.ehviewer.R.string.music_album_count, it) },
                                         plexMetadata = entry.plexMetadata,
                                         lastModifiedMs = entry.lastModifiedMs,
                                         sizeBytes = entry.size,
