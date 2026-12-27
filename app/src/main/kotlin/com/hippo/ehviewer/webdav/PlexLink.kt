@@ -100,16 +100,19 @@ internal class PlexLink(val clientId: String) {
             }
         }
         val servers = try {
-            parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", token))
+            parseServers(request("api/v2/resources?includeHttps=1&includeRelay=0", token)).also { received ->
+                noticeServerId?.let { id ->
+                    PlexConnectionNotices.serverUrls(id, received.firstOrNull { it.id == id }?.addresses?.size ?: 0)
+                }
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            noticeServerId?.let { PlexConnectionNotices.serverUrlsFailed(it, error) }
-            if (offlineServer == null || error !is IOException || error is MediaServerHttpError && error.status < 500) throw error
+            if (offlineServer == null || error !is IOException || error is MediaServerHttpError && error.status < 500) {
+                noticeServerId?.let { PlexConnectionNotices.serverUrlsFailed(it, error) }
+                throw error
+            }
             listOf(offlineServer)
-        }
-        noticeServerId?.let { id ->
-            PlexConnectionNotices.serverUrls(id, servers.firstOrNull { it.id == id }?.addresses?.size ?: 0)
         }
         val hints = discovery.await().associateBy { it.id }
         servers.map { server ->

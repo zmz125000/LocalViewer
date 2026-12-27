@@ -4,7 +4,7 @@ import java.nio.ByteBuffer
 import kotlin.math.roundToLong
 
 /** Interleaved coefficient pairs in Android PCM channel order. */
-internal fun stereoWeights(channels: Int, dialogue: Boolean = false): FloatArray {
+internal fun stereoWeights(channels: Int, dialogue: Boolean = false, centerGain: Float? = null): FloatArray {
     require(channels in 1..8)
     if (channels == 1) return floatArrayOf(1f, 1f)
     val weights = FloatArray(channels * 2)
@@ -19,11 +19,16 @@ internal fun stereoWeights(channels: Int, dialogue: Boolean = false): FloatArray
         weights[index * 2 + 1] = gain
     }
     fun pair(index: Int) {
-        weights[index * 2] = if (dialogue) 0.35f else 0.707f
+        weights[index * 2] = when {
+            dialogue -> 0.35f
+            centerGain != null && channels == 8 -> 0.5f
+            centerGain != null -> 0.7071068f
+            else -> 0.707f
+        }
         weights[index * 2 + 3] = weights[index * 2]
     }
-    if (center) shared(2, if (dialogue) 1.6f else 0.707f)
-    if (channels >= 6) shared(3, if (dialogue) 0.1f else 0.35f)
+    if (center) shared(2, centerGain ?: if (dialogue) 1.6f else 0.707f)
+    if (channels >= 6 && centerGain == null) shared(3, if (dialogue) 0.1f else 0.35f)
     when (channels) {
         4 -> pair(2)
         5 -> pair(3)
@@ -37,6 +42,7 @@ internal fun stereoWeights(channels: Int, dialogue: Boolean = false): FloatArray
             pair(6)
         }
     }
+    // Preserve the relative levels while reserving headroom for correlated full-scale channels.
     var sum = 0f
     for (i in weights.indices step 2) sum += weights[i]
     for (i in weights.indices) weights[i] /= sum

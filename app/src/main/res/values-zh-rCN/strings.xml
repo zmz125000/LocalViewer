@@ -108,6 +108,7 @@
     <string name="music_direct_stalled">USB 直通无法启动。本曲将使用 USB 混音输出。</string>
     <string name="music_direct_error">USB 直通设置失败（%1$s）。已改用 USB 混音输出。</string>
     <string name="music_tracks">%1$d 首曲目</string>
+    <string name="music_album_count">%1$d 张专辑</string>
     <string name="music_previous">上一首</string>
     <string name="music_next">下一首</string>
     <string name="music_previous_album">上一张专辑</string>
@@ -157,6 +158,8 @@
     <string name="music_append_album">将专辑添加到播放队列</string>
     <string name="music_remove_history">从历史记录中移除</string>
     <string name="music_track_number">曲目 %1$d</string>
+    <string name="video_center_stereo">立体声 · 中置</string>
+    <string name="video_boost_stereo">立体声 · 中置增强</string>
     <string name="video_dialogue_stereo">立体声 · 对白增强</string>
     <string name="video_night_stereo">立体声 · 夜间</string>
     <string name="video_mono">单声道</string>

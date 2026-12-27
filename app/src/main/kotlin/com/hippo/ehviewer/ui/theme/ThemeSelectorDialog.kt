@@ -25,6 +25,7 @@ import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.ui.main.TaskStyledDialog
+import com.hippo.ehviewer.ui.settings.GridCellSizePreference
 import com.hippo.ehviewer.ui.settings.SimpleMenuPreferenceInt
 import com.hippo.ehviewer.ui.settings.SwitchPreference
 
@@ -71,6 +72,7 @@ fun ThemeSelectorDialog() {
                     title = stringResource(R.string.grid_cards),
                     state = Settings.gridCards.asMutableState(),
                 )
+                GridCellSizePreference()
                 SimpleMenuPreferenceInt(
                     title = stringResource(R.string.color_theme),
                     entry = com.hippo.ehviewer.R.array.color_theme_entries,

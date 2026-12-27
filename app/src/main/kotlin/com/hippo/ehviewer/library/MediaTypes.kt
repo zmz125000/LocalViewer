@@ -564,6 +564,12 @@ fun naturalCompare(a: String, b: String, startA: Int = 0, startB: Int = 0): Int 
     var j = startB
     val na = a.length
     val nb = b.length
+    // Group leading punctuation and symbols before numbered and lettered names.
+    if (i < na && j < nb) {
+        val wordA = Character.isLetterOrDigit(a.codePointAt(i))
+        val wordB = Character.isLetterOrDigit(b.codePointAt(j))
+        if (wordA != wordB) return wordA.compareTo(wordB)
+    }
     while (i < na && j < nb) {
         val ca = a[i]
         val cb = b[j]

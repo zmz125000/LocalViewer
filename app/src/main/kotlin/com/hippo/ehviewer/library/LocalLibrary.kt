@@ -3,6 +3,7 @@ package com.hippo.ehviewer.library
 import android.content.Context
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import com.ehviewer.core.database.LocalLibraryDatabase
@@ -172,7 +173,7 @@ object LocalLibrary {
             val media = isMediaStoreRootUri(treeUri)
             if (!media) {
                 runCatching {
-                    ctx.contentResolver.takePersistableUriPermission(treeUri.toUri(), URI_FLAGS)
+                    ctx.persistLibraryTreePermission(treeUri.toUri())
                 }.onFailure { logcat(it) }
             }
 
@@ -284,7 +285,13 @@ object LocalLibrary {
                 }.onFailure { logcat(it) }
                 if (!isMediaStoreRootUri(root.treeUri)) {
                     runCatching {
-                        appCtx.contentResolver.releasePersistableUriPermission(root.treeUri.toUri(), URI_FLAGS)
+                        val uri = root.treeUri.toUri()
+                        val permission = appCtx.contentResolver.persistedUriPermissions.firstOrNull { it.uri == uri }
+                        if (permission != null) {
+                            val flags = (if (permission.isReadPermission) FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                                (if (permission.isWritePermission) FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                            appCtx.contentResolver.releasePersistableUriPermission(uri, flags)
+                        }
                     }.onFailure { logcat(it) }
                 }
                 // CASCADE also clears galleries; explicit delete keeps behavior obvious if FK is off.
@@ -743,12 +750,22 @@ data class ArchiveBrowseParent(
     val parentRelativePath: String,
 )
 
+internal fun Context.persistLibraryTreePermission(treeUri: Uri) {
+    try {
+        contentResolver.takePersistableUriPermission(treeUri, URI_FLAGS)
+    } catch (_: SecurityException) {
+        // A picker can grant a persistable read-only tree.
+        contentResolver.takePersistableUriPermission(treeUri, FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}
+
 fun Context.displayNameForTreeUri(treeUri: String): String {
     if (isMediaStoreRootUri(treeUri)) return displayNameForMediaStoreTree(treeUri)
     val uri = treeUri.toUri()
     return (
         runCatching {
-            contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            val document = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+            contentResolver.query(document, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
                 ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         }.getOrNull()
             ?: runCatching {

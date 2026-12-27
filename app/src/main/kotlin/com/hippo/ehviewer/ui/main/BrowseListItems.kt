@@ -832,6 +832,7 @@ fun BrowseDirectoryRow(
     showFavoriteStar: Boolean = false,
     plexMetadata: PlexMetadata? = null,
     folderIcon: ImageVector = Icons.Default.Folder,
+    musicDetails: String? = null,
 ) {
     val name = name.safFolderLabel()
     val leadMod = GalleryGridDefaults.listLeadModifier(isGallery = false)
@@ -839,6 +840,7 @@ fun BrowseDirectoryRow(
     BrowseFolderListItem(
         headlineContent = { BrowseFavoriteTitle(name = name, favorited = showFavoriteStar) },
         supportingContent = {
+            if (!musicDetails.isNullOrBlank()) Text(musicDetails)
             Text(
                 browseListSupportingLine(
                     typeLabel = typeLabel,
@@ -1228,6 +1230,7 @@ fun BrowseDirectoryGridItem(
     folderIcon: ImageVector = Icons.Default.Folder,
     captionBelow: Boolean = false,
     musicDetails: String? = null,
+    itemCount: Int? = null,
 ) {
     val name = name.safFolderLabel()
     if (captionBelow) {
@@ -1250,6 +1253,9 @@ fun BrowseDirectoryGridItem(
                         placeholderIcon = folderIcon,
                     )
                     FolderFavoriteBadge(showFavoriteStar)
+                    if (itemCount != null) {
+                        GridCountBadge(itemCount.toString(), Modifier.align(if (showFavoriteStar) Alignment.TopStart else Alignment.TopEnd))
+                    }
                 }
             },
         )
