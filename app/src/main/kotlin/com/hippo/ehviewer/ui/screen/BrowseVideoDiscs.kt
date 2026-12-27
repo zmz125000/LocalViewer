@@ -55,6 +55,7 @@ import com.hippo.ehviewer.ui.player.isSacdImage
 import com.hippo.ehviewer.ui.player.lastPlayedProgram
 import com.hippo.ehviewer.ui.player.resolve
 import com.hippo.ehviewer.webdav.WebDavGateway
+import com.hippo.ehviewer.webdav.WebDavRepository
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -137,10 +138,10 @@ internal fun <T : BrowseVisibility> rememberVideoDiscs(
         mutableStateOf(ScannedDiscs(ready = !batchListing, pendingIsos = isos))
     }
     LaunchedEffect(roots, candidates, folder, mode, cacheOnly) {
-        val parallelism = when (roots.first()) {
+        val parallelism = when (val root = roots.first()) {
             is InternalVideoSource.Local -> LocalFolderListing.PEEK_PARALLELISM
             is InternalVideoSource.Smb -> smbZipProbeParallelism(SmbGateway.maxConcurrentOpsPerHost())
-            is InternalVideoSource.WebDav -> WebDavGateway.peekConcurrency()
+            is InternalVideoSource.WebDav -> WebDavGateway.peekConcurrency(WebDavRepository.load(root.sourceId))
         }
         val progress = MusicScanProgress(100, R.string.video_scanning_discs)
         val scans = listOf(progress)

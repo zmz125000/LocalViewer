@@ -612,29 +612,39 @@ object WebDavClient {
      */
     private const val TRAFFIC_TAG = 0x57445631
 
-    /** Parallel list/peek concurrency (HTTP/2 multiplex + HTTP/1.1 multi-connection). */
-    private val listSlots = Semaphore(6)
+    private class RequestGate {
+        private var limit = 0
+        private var slots = Semaphore(1)
 
-    private const val DOWNLOAD_SLOTS_MIN = 2
-    private const val DOWNLOAD_SLOTS_MAX = 8
+        @Synchronized
+        fun atLimit(cap: Int): Semaphore {
+            if (limit != cap) {
+                slots = Semaphore(cap)
+                limit = cap
+            }
+            return slots
+        }
+    }
 
-    private val downloadSlotsLock = Any()
-    private var downloadSlotsCap = -1
-    private var downloadSlots = Semaphore(4)
+    private val listSlots = RequestGate()
+    private val alistListSlots = RequestGate()
+    private val catalogListSlots = Semaphore(6)
+    private val downloadSlots = RequestGate()
+    private val alistDownloadSlots = RequestGate()
     private val mediaServerDownloadSlots = Semaphore(4)
     private val mediaServerPlaybackSlots = Semaphore(2)
+
+    private fun listingGate(source: WebDavSourceEntity): Semaphore {
+        if (source.isCatalog) return catalogListSlots
+        val gate = if (source.alistStorageId != null) alistListSlots else listSlots
+        return gate.atLimit(WebDavGateway.peekConcurrency(source))
+    }
 
     /** Parallel page / Range GET fan-out. Advanced → WebDAV concurrent downloads. */
     private fun downloadGate(source: WebDavSourceEntity, playback: Boolean = false): Semaphore {
         if (source.isMediaServer) return if (playback) mediaServerPlaybackSlots else mediaServerDownloadSlots
-        val cap = Settings.webDavDownloadSlots.value.coerceIn(DOWNLOAD_SLOTS_MIN, DOWNLOAD_SLOTS_MAX)
-        if (cap == downloadSlotsCap) return downloadSlots
-        synchronized(downloadSlotsLock) {
-            if (cap == downloadSlotsCap) return downloadSlots
-            downloadSlots = Semaphore(cap)
-            downloadSlotsCap = cap
-            return downloadSlots
-        }
+        if (source.alistStorageId != null) return alistDownloadSlots.atLimit(Settings.alistWebDavDownloadSlots.value.coerceIn(1, 8))
+        return downloadSlots.atLimit(Settings.webDavDownloadSlots.value.coerceIn(1, 8))
     }
 
     /**
@@ -1246,7 +1256,7 @@ object WebDavClient {
         password: String,
         relativeDir: String,
     ): List<RemoteChild> = withIOContext {
-        listSlots.withPermit {
+        listingGate(source).withPermit {
             withTransportRetry(source) {
                 if (source.isCatalog) remoteCatalog.children(source, password, relativeDir) else propfindChildren(source, password, relativeDir)
             }
@@ -1519,7 +1529,7 @@ object WebDavClient {
             return@withIOContext fileStatOrNull(source, password, zipRel, sticky)
         }
         runCatching {
-            listSlots.withPermit {
+            listingGate(source).withPermit {
                 withTransportRetry(source, sticky) {
                     val url = readUrl(source, password, relativeFilePath)
                     var size: Long? = null
@@ -1584,7 +1594,7 @@ object WebDavClient {
         relativePath: String,
     ): Boolean = withIOContext {
         try {
-            listSlots.withPermit {
+            listingGate(source).withPermit {
                 val response = http(false).request(absoluteUrl(source, relativePath)) {
                     method = PropFind
                     timeout {
