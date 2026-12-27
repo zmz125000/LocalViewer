@@ -145,17 +145,16 @@ class AndroidFileSystem(context: Context) : FileSystem() {
 
         return runCatching {
             val uri = dir.toUri()
-            var documentId = DocumentsContract.getDocumentId(uri)
-            if (uri.isCifsDocument()) {
-                documentId += '/'
-            }
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, documentId)
-
-            contentResolver.query(childrenUri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            contentResolver.query(
+                uri.safChildrenUri(),
+                arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { c ->
                 List(c.count) {
                     c.moveToNext()
-                    val displayName = c.getString(0)
-                    dir / displayName
+                    dir.safChildPath(uri, c.getString(1), c.getString(0))
                 }
             }
         }.getOrElse { if (throwOnFailure) throw FileNotFoundException("Failed to list $dir") else null }

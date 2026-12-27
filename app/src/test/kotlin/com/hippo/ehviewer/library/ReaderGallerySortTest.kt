@@ -6,6 +6,15 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class ReaderGallerySortTest {
+    @Test
+    fun leadingSymbolsSortBeforeNumbersAndLetters() {
+        val names = listOf("A", "★S10", "C", "#B", "★S2", "B", "!A", "2")
+        assertEquals(
+            listOf("!A", "#B", "★S2", "★S10", "2", "A", "B", "C"),
+            names.sortedWith { a, b -> naturalCompare(a, b) },
+        )
+    }
+
     private data class Entry(val name: String, val mtime: Long)
 
     private val listing = listOf(

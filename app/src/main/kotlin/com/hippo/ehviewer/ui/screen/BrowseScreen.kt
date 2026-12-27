@@ -1,8 +1,6 @@
 package com.hippo.ehviewer.ui.screen
 
 import android.content.ActivityNotFoundException
-import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-import android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,6 +97,7 @@ import com.hippo.ehviewer.library.UsbVolume
 import com.hippo.ehviewer.library.UsbVolumes
 import com.hippo.ehviewer.library.displayNameForTreeUri
 import com.hippo.ehviewer.library.matchUsbRoot
+import com.hippo.ehviewer.library.persistLibraryTreePermission
 import com.hippo.ehviewer.library.safFolderLabel
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbRepository
@@ -131,8 +130,6 @@ import moe.tarsin.navigate
 import moe.tarsin.snackbar
 import moe.tarsin.string
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-
-private const val URI_FLAGS = FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
 
 /**
  * Hub for library/folder SAF roots and SMB / WebDAV network sources.
@@ -242,7 +239,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         val role = pendingSafRole
         launchIO {
             runCatching {
-                context.contentResolver.takePersistableUriPermission(treeUri, URI_FLAGS)
+                context.persistLibraryTreePermission(treeUri)
                 val documentUri = DocumentsContract.buildDocumentUriUsingTree(
                     treeUri,
                     DocumentsContract.getTreeDocumentId(treeUri),

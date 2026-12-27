@@ -12,6 +12,17 @@ import org.junit.Test
 
 class ZipAsDirListingTest {
     @Test
+    fun exclamationMarksInArchiveAndMemberNames() {
+        val archive = "/Books!/漫画!%21.zip!part.CBZ"
+        val member = "!chapter/page!.jpg"
+        assertEquals(archive to member, ZipPaths.parse(ZipPaths.encodePath(archive, member)))
+        assertEquals("/Books!/漫画!.ZIP" to "", ZipPaths.parseGallery("zipfile:/Books!/漫画!.ZIP!."))
+        val remote = "!books/title!.cbz"
+        assertEquals(remote to member, ZipPaths.parseMemberKey(ZipPaths.memberKey(remote, member)))
+        assertEquals(remote to member, ZipPaths.parseMemberKey("$remote!$member"))
+    }
+
+    @Test
     fun flatImageOnlyClassifiesAsRootFolderGallery() {
         val cd = openZip(
             "001.jpg" to byteArrayOf(1),

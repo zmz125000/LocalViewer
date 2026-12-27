@@ -2,8 +2,6 @@ package com.hippo.ehviewer.ui.screen
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-import android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +34,7 @@ import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.displayNameForTreeUri
+import com.hippo.ehviewer.library.persistLibraryTreePermission
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.MainActivity
@@ -47,8 +46,6 @@ import com.hippo.ehviewer.webdav.WebDavRepository
 import kotlinx.coroutines.CoroutineScope
 import moe.tarsin.snackbar
 import moe.tarsin.string
-
-private const val URI_FLAGS = FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
 
 /** Owns the launchers and editors used by the Library add-source dialog. */
 @Composable
@@ -101,7 +98,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
         val accessMode = pendingSafAccessMode
         launchIO {
             runCatching {
-                context.contentResolver.takePersistableUriPermission(treeUri, URI_FLAGS)
+                context.persistLibraryTreePermission(treeUri)
                 val documentUri = DocumentsContract.buildDocumentUriUsingTree(
                     treeUri,
                     DocumentsContract.getTreeDocumentId(treeUri),
