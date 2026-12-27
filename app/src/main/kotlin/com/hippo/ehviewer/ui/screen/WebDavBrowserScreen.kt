@@ -3554,6 +3554,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 ).recent
                             }
                         }
+                        val sortByServerPlayback = browseSortMode == BrowseSortMode.LastPlayed
                         val dirs = if (serverRoot) {
                             baseDirs.sortedBy { entry ->
                                 when (entry.library) {
@@ -3565,12 +3566,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     null -> 5
                                 }
                             }
+                        } else if (sortByServerPlayback) {
+                            baseDirs
                         } else {
                             val sorted = baseDirs.groupBy { it.folderSection }.mapValues { (_, rows) -> recency.order(rows).iterator() }
                             baseDirs.map { sorted.getValue(it.folderSection).next() }
                         }
                         val galleries = recency.order(baseGalleries)
-                        val videos = if (showLibraryEpisodes) baseVideos else recency.order(baseVideos, baseVideos.size + discs.size)
+                        val videos = if (showLibraryEpisodes || sortByServerPlayback) baseVideos else recency.order(baseVideos, baseVideos.size + discs.size)
                         val documents = recency.order(baseDocuments)
                         val folderSections = dirs.groupBy { it.folderSection }
                         val music = rememberMusicFolder(

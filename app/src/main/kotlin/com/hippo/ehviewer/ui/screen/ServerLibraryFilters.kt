@@ -39,6 +39,8 @@ internal enum class ServerLibrarySort(val mode: BrowseSortMode, val ascending: B
     ReleaseAscending(BrowseSortMode.Date, true, R.string.plex_release_oldest),
     AddedDescending(BrowseSortMode.Added, false, R.string.added_time_desc),
     AddedAscending(BrowseSortMode.Added, true, R.string.added_time_asc),
+    LastPlayedDescending(BrowseSortMode.LastPlayed, false, R.string.server_last_played_newest),
+    LastPlayedAscending(BrowseSortMode.LastPlayed, true, R.string.server_last_played_oldest),
     ;
 
     fun <T : BrowseEntryRemote> order(entries: List<T>): List<T> = entries.sortedForBrowseFolderUi(
