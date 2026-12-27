@@ -9,6 +9,7 @@ import com.hippo.ehviewer.library.TransferFiles
 import com.hippo.ehviewer.library.TransferLocation
 import com.hippo.ehviewer.library.document.TextCharset
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.ui.player.DiscExtent
 import java.net.URI
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -32,8 +33,10 @@ internal data class PlaylistEntry(
     val albumArtist: String? = null,
     val durationMs: Long? = null,
     val year: String? = null,
+    val dvdAudio: List<DiscExtent> = emptyList(),
 ) {
     fun playingTimeMs(fileDurationMs: Long?): Long? {
+        if (dvdAudio.isNotEmpty()) return durationMs?.takeIf { it > 0 }
         val end = endUs ?: fileDurationMs?.takeIf { it > 0 }?.times(1000)
         return end?.let { (it - startUs) / 1000 }?.takeIf { it > 0 } ?: durationMs?.takeIf { it > 0 }
     }
@@ -149,9 +152,19 @@ internal fun parsePlaylist(extension: String, text: String): List<PlaylistEntry>
 
 internal suspend fun MusicTrack.loadPlaylist(siblings: List<MusicTrack>): MusicAlbum {
     if (isDisc) return requireNotNull(embeddedAlbum(readTags(ProbePriority.Playback)))
-    return withMusicProbe(ProbePriority.Playback) {
+    val sheet = withMusicProbe(ProbePriority.Playback) {
         requireNotNull(checkedAlbum(siblings, playlistEntries(Settings.ebookCharset.value)))
     }
+    val tracks = sheet.tracks.flatMap { track ->
+        if (track.isDisc && track.streamUrl == null) {
+            runCatching { track.copy(entry = null, playlist = null).loadPlaylist(emptyList()).tracks }
+                .onFailure { currentCoroutineContext().ensureActive() }.getOrDefault(emptyList())
+        } else {
+            listOf(track)
+        }
+    }
+    require(tracks.isNotEmpty())
+    return sheet.copy(tracks = tracks)
 }
 
 internal fun singleFileCue(entries: List<PlaylistEntry>): Boolean {
@@ -266,7 +279,7 @@ internal fun MusicTrack.resolvePlaylist(siblings: List<MusicTrack>, entries: Lis
                 folderKey = null,
             )
         }
-        if (!isMusic(leaf)) return@mapIndexedNotNull null
+        if (!isMusic(leaf) && (extension == "cue" || !leaf.endsWith(".iso", true))) return@mapIndexedNotNull null
         val sibling = if ('/' in path) null else byName[leaf.lowercase()]
         // CD rips may still reference the original WAV after conversion to FLAC.
         val converted = if (extension == "cue" && sibling == null && '/' !in path) {

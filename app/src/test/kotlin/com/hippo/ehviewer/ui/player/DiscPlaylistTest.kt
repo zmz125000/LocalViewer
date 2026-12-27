@@ -4,6 +4,10 @@ import com.hippo.ehviewer.library.ArchiveByteSource
 import com.hippo.ehviewer.library.FileArchiveByteSource
 import com.hippo.ehviewer.library.FolderIndexDisk
 import com.hippo.ehviewer.provider.ExternalHttpStreamServer
+import com.hippo.ehviewer.ui.music.dvdAudioFiles
+import com.hippo.ehviewer.ui.music.dvdAudioTags
+import com.hippo.ehviewer.ui.music.hasDvdAudio
+import com.hippo.ehviewer.ui.music.isMusic
 import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.runBlocking
@@ -336,6 +340,57 @@ class DiscPlaylistTest {
             assertEquals(DiscExtent(22L * 2048, 2048), title.parts.single().range)
         } finally {
             temp.delete()
+        }
+    }
+
+    @Test
+    fun dvdAudioImageIndexesTracksAcrossAudioObjectFiles() {
+        val sector = 2048
+        val image = ByteBuffer.allocate(26 * sector).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        image.position(16 * sector)
+        image.put(1).put("CD001".toByteArray())
+        fun record(offset: Int, name: String, block: Int, sectors: Int, directory: Boolean = false): Int {
+            val length = (34 + name.length) and -2
+            image.put(offset, length.toByte()).putInt(offset + 2, block).putInt(offset + 10, sectors * sector)
+            if (directory) image.put(offset + 25, 2)
+            image.put(offset + 32, name.length.toByte()).position(offset + 33)
+            image.put(name.toByteArray())
+            return offset + length
+        }
+        record(16 * sector + 156, "R", 17, 1, directory = true)
+        val video = record(17 * sector, "AUDIO_TS", 18, 1, directory = true)
+        record(video, "VIDEO_TS", 19, 1, directory = true)
+        val first = record(18 * sector, "ATS_01_0.IFO;1", 20, 2)
+        val second = record(first, "ATS_01_1.AOB;1", 22, 1)
+        record(second, "ATS_01_2.AOB;1", 24, 2)
+        image.position(20 * sector)
+        val ifo = image.slice().order(java.nio.ByteOrder.BIG_ENDIAN)
+        ifo.put("DVDAUDIO-ATS".toByteArray()).putInt(204, 1)
+        ifo.putShort(sector, 1).putInt(sector + 4, 95).putInt(sector + 12, 16)
+        val title = sector + 16
+        ifo.put(title + 2, 2).putShort(title + 14, 56)
+        ifo.putInt(title + 26, 90000).putInt(title + 46, 180000)
+        ifo.putInt(title + 60, 0).putInt(title + 64, 1)
+        ifo.putInt(title + 72, 2).putInt(title + 76, 2)
+
+        val file = File.createTempFile("dvd-audio", ".iso")
+        try {
+            file.writeBytes(image.array())
+            FileArchiveByteSource(file).use { source ->
+                assertEquals(true, DiscImage(source).hasVideoRoot())
+                assertEquals(true, source.dvdAudioFiles().hasDvdAudio())
+                val tags = source.dvdAudioTags("Concert.iso")
+                val tracks = requireNotNull(tags.cue)
+                assertEquals("Concert", tags.album)
+                assertEquals(listOf(1, 2), tracks.map { it.trackNumber })
+                assertEquals(listOf(1000L, 2000L), tracks.map { it.playingTimeMs(tags.durationMs) })
+                assertEquals(listOf(DiscExtent(22L * sector, 2048), DiscExtent(24L * sector, 2048)), tracks[0].dvdAudio)
+                assertEquals(listOf(DiscExtent(25L * sector, 2048)), tracks[1].dvdAudio)
+            }
+            assertEquals(true, isMusic("ATS_01_1.AOB"))
+            assertEquals(true, isMusic("Track 01.mlp"))
+        } finally {
+            file.delete()
         }
     }
 }
