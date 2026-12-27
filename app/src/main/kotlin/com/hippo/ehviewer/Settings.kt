@@ -1266,6 +1266,8 @@ object Settings : DataStorePreferences(null) {
     const val MEDIA3_AUDIO_NIGHT = 5
     const val MEDIA3_AUDIO_MONO = 6
     const val MEDIA3_AUDIO_USB_DIRECT = 7
+    const val MEDIA3_AUDIO_STEREO_CENTER = 8
+    const val MEDIA3_AUDIO_STEREO_BOOST = 9
 
     /** In-app video audio output: original, device layout, stereo, or encoded passthrough. */
     val media3AudioDownmixing = intPref("media3_audio_downmixing", MEDIA3_AUDIO_DEVICE)

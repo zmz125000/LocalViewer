@@ -57,6 +57,21 @@ class Media3AudioProcessorsTest {
     }
 
     @Test
+    fun centerStereoPresetsPreserveRelativeLoRoLevelsAndHeadroom() {
+        for (centerGain in listOf(1f, 1.4142135f)) {
+            val mix = stereoWeights(6, centerGain = centerGain)
+            val front = mix[0]
+            assertEquals(centerGain, mix[4] / front, 0.00001f)
+            assertEquals(mix[4], mix[5], 0f)
+            assertEquals(0.7071068f, mix[8] / front, 0.00001f)
+            assertEquals(mix[8], mix[11], 0f)
+            assertEquals(0f, mix[6], 0f)
+            assertEquals(0f, mix[7], 0f)
+            for (side in 0..1) assertEquals(1f, (side until mix.size step 2).map { mix[it] }.sum(), 0.00001f)
+        }
+    }
+
+    @Test
     fun nightModeLinksChannelsAndResetsOnSeek() {
         val processor = NightAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
