@@ -3,16 +3,24 @@ package com.hippo.ehviewer.ui.player
 import android.content.Context
 import android.os.Handler
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.ExperimentalFfmpegVideoRenderer
+import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
@@ -82,6 +90,53 @@ internal class Media3AudioRenderersFactory(
             wideColor = hdrMode != sdrMode,
             mpcvr = sdrMode == Settings.MEDIA3_MPCVR,
         ).apply { setRenderTimeLimitMs(VIDEO_RENDER_TIME_LIMIT_MS) }
+    }
+
+    override fun buildAudioRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        audioSink: AudioSink,
+        eventHandler: Handler,
+        eventListener: AudioRendererEventListener,
+        out: ArrayList<Renderer>,
+    ) {
+        val firstAudioRenderer = out.size
+        super.buildAudioRenderers(
+            context,
+            extensionRendererMode,
+            mediaCodecSelector,
+            enableDecoderFallback,
+            audioSink,
+            eventHandler,
+            eventListener,
+            out,
+        )
+        if (mode == Settings.MEDIA3_AUDIO_PASSTHROUGH || direct != null) return
+        val audioRenderers = out.subList(firstAudioRenderer, out.size)
+        val software = audioRenderers.filterIsInstance<FfmpegAudioRenderer>().firstOrNull() ?: return
+        val platformIndex = audioRenderers.indexOfFirst { it is MediaCodecAudioRenderer }
+        if (platformIndex < 0) return
+        val platform = audioRenderers[platformIndex]
+        val capabilities = platform.capabilities
+        audioRenderers[platformIndex] = object : ForwardingRenderer(platform) {
+            private val audioCapabilities = object : RendererCapabilities by capabilities {
+                override fun supportsFormat(format: Format): Int {
+                    val support = capabilities.supportsFormat(format)
+                    // Prefer software for surround FLAC, which can stall in platform decoders.
+                    if (format.sampleMimeType == MimeTypes.AUDIO_FLAC && format.channelCount > 2 &&
+                        RendererCapabilities.getFormatSupport(support) == C.FORMAT_HANDLED &&
+                        RendererCapabilities.getFormatSupport(software.capabilities.supportsFormat(format)) == C.FORMAT_HANDLED
+                    ) {
+                        return (support and RendererCapabilities.FORMAT_SUPPORT_MASK.inv()) or C.FORMAT_EXCEEDS_CAPABILITIES
+                    }
+                    return support
+                }
+            }
+
+            override fun getCapabilities(): RendererCapabilities = audioCapabilities
+        }
     }
 
     override fun buildAudioSink(
