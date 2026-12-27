@@ -187,7 +187,8 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
     require(url.resolve("/") == root.resolve("/") && url.encodedPath.startsWith(root.encodedPath))
     val result = linkedMapOf<String, CatalogItem>()
     val latest = url.queryParameter("SortBy") == "DateCreated"
-    val membership = url.queryParameter("IncludeItemTypes") in listOf("BoxSet", "Series")
+    val itemType = url.queryParameter("IncludeItemTypes")
+    val membership = itemType in listOf("BoxSet", "Series")
     var start = 0
     do {
         val page = url.newBuilder()
@@ -195,7 +196,8 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
                 if (membership) {
                     addQueryParameter("EnableImages", "false")
                 } else {
-                    addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path,Genres")
+                    val fields = "MediaSources,DateCreated,MediaStreams,Path,Genres"
+                    addQueryParameter("Fields", if (itemType == "MusicAlbum") "$fields,ChildCount" else fields)
                 }
             }
             .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
@@ -299,7 +301,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             albumId = item.str("AlbumId"),
             albumName = item.str("Album"),
             artistIds = (artistItems + creditedArtists).map { it.str("Id") }.filter(safeId::matches).distinct(),
-            artistName = (artistItems + creditedArtists).firstOrNull()?.str("Name").orEmpty(),
+            artistName = (artistItems + creditedArtists).firstOrNull()?.str("Name").orEmpty().ifBlank { item.str("AlbumArtist") },
         )
     } else {
         null
@@ -349,6 +351,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         name, url, folder, poster = poster, location = location,
         musicFolder = musicFolder,
         musicAlbum = type == "MusicAlbum",
+        trackCount = item.str("ChildCount").toIntOrNull().takeIf { type == "MusicAlbum" },
         relations = musicRelations,
         boxSet = item.str("Type") == "BoxSet", library = library, plexKind = kind, modified = date("PremiereDate"),
         caption = if (folder) {

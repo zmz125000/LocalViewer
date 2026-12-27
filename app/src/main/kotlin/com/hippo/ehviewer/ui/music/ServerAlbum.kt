@@ -72,26 +72,34 @@ internal suspend fun cacheServerAlbum(source: WebDavSourceEntity, dir: String, i
 
 private val albumLoads = Semaphore(3)
 
-// Only resolve visible albums. A failed or empty listing keeps the navigable folder.
+private suspend fun cachedServerAlbumTracks(source: WebDavSourceEntity, dir: String, cover: BrowseCover?): List<MusicTrack> {
+    val key = MusicFolderKey("webdav", source.id, dir)
+    return NetworkFolderIndexCache.serverAlbum(key, WebDavGateway.sourceConfigKey(source)).orEmpty().map { (name, row) ->
+        val path = WebDavGateway.joinRelative(dir, name)
+        MusicTrack(name.serverLabel(), BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags, serverRelations = row.serverRelations)
+    }
+}
+
+internal suspend fun loadServerAlbum(source: WebDavSourceEntity, dir: String, cover: BrowseCover?): List<MusicTrack> = withIOContext {
+    try {
+        val items = remoteCatalog.list(source, WebDavPasswordStore.get(source.id), dir, false)
+        serverAlbumTracks(source.id, dir, cover, items)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        cachedServerAlbumTracks(source, dir, cover).ifEmpty { throw e }
+    }
+}
+
+// Resolve a missing track count for visible albums.
 @Composable
 internal fun rememberServerAlbum(source: WebDavSourceEntity?, dir: String, cover: BrowseCover?, refresh: Int): List<MusicTrack> {
     var tracks by remember(source, dir, cover, refresh) { mutableStateOf(emptyList<MusicTrack>()) }
     LaunchedEffect(source, dir, cover, refresh) {
         if (source == null) return@LaunchedEffect
         try {
-            tracks = withIOContext {
-                val key = MusicFolderKey("webdav", source.id, dir)
-                NetworkFolderIndexCache.serverAlbum(key, WebDavGateway.sourceConfigKey(source)).orEmpty().map { (name, row) ->
-                    val path = WebDavGateway.joinRelative(dir, name)
-                    MusicTrack(name.serverLabel(), BrowseCover.WebDav(source.id, path), row.size, row.modified, cover, folderKey = key, indexedTags = row.tags, serverRelations = row.serverRelations)
-                }
-            }
-            tracks = albumLoads.withPermit {
-                withIOContext {
-                    val items = remoteCatalog.list(source, WebDavPasswordStore.get(source.id), dir, false)
-                    serverAlbumTracks(source.id, dir, cover, items)
-                }
-            }
+            tracks = withIOContext { cachedServerAlbumTracks(source, dir, cover) }
+            tracks = albumLoads.withPermit { loadServerAlbum(source, dir, cover) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

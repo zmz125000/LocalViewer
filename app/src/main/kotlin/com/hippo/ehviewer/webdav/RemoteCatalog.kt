@@ -95,7 +95,7 @@ internal data class CatalogItem(
             lastModifiedMs = modified,
             addedAtMs = plexMetadata?.addedAtMs ?: 0L,
             caption = CatalogCaption(
-                name, "", poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum,
+                name, relations?.artistName.orEmpty(), poster = poster != null, musicAlbum = musicAlbum, musicArtist = !musicAlbum,
                 albumCount = albumCount, trackCount = trackCount, genres = plexMetadata?.genres.orEmpty(), relations = relations,
             ),
         )

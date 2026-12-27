@@ -116,7 +116,7 @@ class MusicCatalogTest {
             val catalog = RemoteCatalog { server, _, url ->
                 val json = when (url.queryParameter("ParentId")) {
                     null -> """{"Type":"CollectionFolder","CollectionType":"music","Name":"Music","Id":"1"}"""
-                    "1" -> """{"Type":"MusicAlbum","Name":"Record","Id":"2"}"""
+                    "1" -> """{"Type":"MusicAlbum","Name":"Record","Id":"2","AlbumArtist":"Band","ChildCount":1}"""
                     "2" ->
                         """{"Type":"Audio","Name":"Song","Id":"3","AlbumId":"2","Album":"Record","Artists":["Band"],
                         "IndexNumber":4,"RunTimeTicks":1230000000,"MediaSources":[{"Id":"source","Size":123,"Container":"mp4"}]}"""
@@ -124,7 +124,10 @@ class MusicCatalogTest {
                 }
                 linkedMapOf<String, CatalogItem>().apply { appendFin(server, Json.parseToJsonElement(json).jsonObject) }
             }
-            assertEquals(true, catalog.list(src, "", "Music", false).single().entry().caption?.musicAlbum)
+            val album = catalog.list(src, "", "Music", false).single().entry().caption
+            assertEquals(true, album?.musicAlbum)
+            assertEquals("Band", album?.details)
+            assertEquals(1, album?.trackCount)
             val song = catalog.list(src, "", "Music/Record", false).single().entry() as BrowseEntryRemote.RegularFile
             assertEquals("04 Song.m4a", song.name)
             assertEquals("Band", song.caption?.music?.artist)
