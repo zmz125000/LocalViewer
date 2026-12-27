@@ -41,6 +41,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.asMutableState
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseContentMode
+import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
 import com.hippo.ehviewer.library.BrowseLayoutPersist
@@ -68,6 +69,7 @@ enum class BrowseSortMode(val prefValue: Int) {
     Date(1),
     Size(2),
     Added(5), // Signed fields 4 and 5 are music artist and year.
+    LastPlayed(6), // Server library filter sort only.
     ;
 
     companion object {
@@ -113,10 +115,21 @@ fun <T> Iterable<T>.sortedForBrowseFolderUi(
             val byDate = dateOf(a).compareTo(dateOf(b))
             if (byDate != 0) byDate else nameCmp.compare(a, b)
         }
-        BrowseSortMode.Added -> Comparator { a, b ->
-            val left = (a as? com.hippo.ehviewer.library.BrowseEntryRemote)?.addedAtMs ?: 0L
-            val right = (b as? com.hippo.ehviewer.library.BrowseEntryRemote)?.addedAtMs ?: 0L
+        BrowseSortMode.Added, BrowseSortMode.LastPlayed -> Comparator { a, b ->
+            fun timestamp(row: T): Long {
+                val entry = row as? BrowseEntryRemote
+                if (mode == BrowseSortMode.Added) return entry?.addedAtMs ?: 0L
+                return when (entry) {
+                    is BrowseEntryRemote.Directory -> entry.plexMetadata?.lastViewedAtMs
+                    is BrowseEntryRemote.VideoFile -> entry.plexMetadata?.lastViewedAtMs
+                    else -> null
+                } ?: 0L
+            }
+            val left = timestamp(a)
+            val right = timestamp(b)
             when {
+                mode == BrowseSortMode.LastPlayed && left <= 0L && right <= 0L ->
+                    if (ascending) nameCmp.compare(a, b) else nameCmp.compare(b, a)
                 left == right -> nameCmp.compare(a, b)
                 left <= 0L -> if (ascending) 1 else -1
                 right <= 0L -> if (ascending) -1 else 1
@@ -142,7 +155,7 @@ fun <T> Iterable<T>.sortedPhotoGridPages(
     sizeOf: (T) -> Long = { 0L },
 ): List<T> {
     val named = sortedWith { a, b -> naturalCompare(nameOf(a), nameOf(b)) }
-    if (mode == BrowseSortMode.Size || mode == BrowseSortMode.Added) {
+    if (mode == BrowseSortMode.Size || mode == BrowseSortMode.Added || mode == BrowseSortMode.LastPlayed) {
         return named.sortedForBrowseFolderUi(mode, ascending, nameOf, dateOf, sizeOf)
     }
     if (mode != BrowseSortMode.Date) {
