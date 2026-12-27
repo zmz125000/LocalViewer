@@ -2,6 +2,7 @@ package com.hippo.ehviewer.webdav
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.BrowseEntryRemote
+import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.PlexKind
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,7 +29,7 @@ internal class SeriesCollections(
     private val indexes = linkedMapOf<String, Index>()
 
     fun invalidate(source: WebDavSourceEntity) {
-        synchronized(indexes) { indexes.keys.removeAll { it.startsWith("${source.id}|") } }
+        synchronized(indexes) { indexes.keys.removeAll { it.removePrefix(NetworkFolderIndexCache.SERVER_CONFIG_PREFIX).startsWith("${source.id}|") } }
     }
 
     private suspend fun boxSets(source: WebDavSourceEntity, password: String, showId: String): List<Members> {
