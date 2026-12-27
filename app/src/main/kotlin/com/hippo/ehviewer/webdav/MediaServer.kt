@@ -187,7 +187,8 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
     require(url.resolve("/") == root.resolve("/") && url.encodedPath.startsWith(root.encodedPath))
     val result = linkedMapOf<String, CatalogItem>()
     val latest = url.queryParameter("SortBy") == "DateCreated"
-    val membership = url.queryParameter("IncludeItemTypes") in listOf("BoxSet", "Series")
+    val itemType = url.queryParameter("IncludeItemTypes")
+    val membership = itemType in listOf("BoxSet", "Series")
     var start = 0
     do {
         val page = url.newBuilder()
@@ -195,7 +196,8 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
                 if (membership) {
                     addQueryParameter("EnableImages", "false")
                 } else {
-                    addQueryParameter("Fields", "MediaSources,DateCreated,MediaStreams,Path,Genres")
+                    val fields = "MediaSources,DateCreated,MediaStreams,Path,Genres"
+                    addQueryParameter("Fields", if (itemType == "MusicAlbum") "$fields,ChildCount" else fields)
                 }
             }
             .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
@@ -278,7 +280,8 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         else -> root.newBuilder().addPathSegments(if (song) "Audio/$id/stream" else "Videos/$id/stream")
             .addQueryParameter("Static", "true").addQueryParameter("MediaSourceId", mediaId).build()
     }
-    val poster = (item["ImageTags"] as? JsonObject)?.get("Primary")?.let { root.resolve("Items/$id/Images/Primary?maxWidth=600") }
+    val primaryImageTag = (item["ImageTags"] as? JsonObject)?.str("Primary").orEmpty()
+    val poster = primaryImageTag.takeIf { it.isNotBlank() }?.let { root.resolve("Items/$id/Images/Primary?maxWidth=600") }
     val episode = kind == PlexKind.Episode
     val title = (if (episode) "S${item.str("ParentIndexNumber").padStart(2, '0')}E${item.str("IndexNumber").padStart(2, '0')} " else "") +
         item.str("Name").replace(Regex("""[\\/\p{Cc}]"""), " ").trim().trim('.').take(180).ifBlank { id }
@@ -299,7 +302,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             albumId = item.str("AlbumId"),
             albumName = item.str("Album"),
             artistIds = (artistItems + creditedArtists).map { it.str("Id") }.filter(safeId::matches).distinct(),
-            artistName = (artistItems + creditedArtists).firstOrNull()?.str("Name").orEmpty(),
+            artistName = (artistItems + creditedArtists).firstOrNull()?.str("Name").orEmpty().ifBlank { item.str("AlbumArtist") },
         )
     } else {
         null
@@ -320,7 +323,8 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         val extension = musicExtension(container, tags.path, audio?.str("Codec").orEmpty()) ?: return
         val label = tags.trackLabel(title)
         val name = if ("$label.$extension" in this) "$label ($id).$extension" else "$label.$extension"
-        val art = poster ?: item.str("AlbumId").takeIf { safeId.matches(it) }?.let { root.resolve("Items/$it/Images/Primary?maxWidth=600") }
+        val albumArt = item.str("AlbumId").takeIf { safeId.matches(it) }?.let { root.resolve("Items/$it/Images/Primary?maxWidth=600") }
+        val art = if (primaryImageTag == item.str("AlbumPrimaryImageTag")) albumArt ?: poster else poster ?: albumArt
         this[name] = CatalogItem(
             name,
             url,
@@ -349,6 +353,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         name, url, folder, poster = poster, location = location,
         musicFolder = musicFolder,
         musicAlbum = type == "MusicAlbum",
+        trackCount = item.str("ChildCount").toIntOrNull().takeIf { type == "MusicAlbum" },
         relations = musicRelations,
         boxSet = item.str("Type") == "BoxSet", library = library, plexKind = kind, modified = date("PremiereDate"),
         caption = if (folder) {
