@@ -108,7 +108,10 @@ internal suspend fun plexContinuePage(
 ): Map<String, CatalogItem> {
     val root = catalogXml(bytes.decodeToString())
     require(root.localName == "MediaContainer")
-    val missing = root.continueVideos().filter { it.playableMedia() == null }
+    val missing = root.continueVideos().filter {
+        it.playableMedia() == null ||
+            (it.plexMetadata().viewOffsetMs > 0 && it.plexMetadata().lastViewedAtMs <= 0)
+    }
         .mapNotNull { it.videoId() }.distinct().take(SERVER_HISTORY_LIMIT).toList()
     val details = if (missing.isEmpty()) {
         emptyMap()
@@ -356,7 +359,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
     val videos = if (continuing) root.continueVideos() else root.children("Video")
     for (row in videos) {
         val id = if (continuing) row.videoId() else row.getAttribute("ratingKey").toLongOrNull()?.takeIf { it > 0 }
-        val video = id?.let { details[it] } ?: row
+        val video = id?.let { details[it] }?.takeIf { it.playableMedia() != null } ?: row
         val media = video.playableMedia() ?: continue
         val title = video.getAttribute("title")
         val series = video.getAttribute("grandparentTitle")
