@@ -17,6 +17,22 @@ import org.junit.Test
 
 class FolderIndexDiskTest {
     @Test
+    fun serverLayoutRejectsBrowseMetadataAndListings() = withDisk { browse ->
+        val server = FolderIndexDisk(browse.sourceDir, FolderIndexDisk.SERVER_LAYOUT_VERSION)
+        assertTrue(browse.writeMeta("browse"))
+        assertTrue(browse.writeListing("", emptyList()))
+        assertNull(server.readMeta())
+        assertNull(server.readListing(""))
+
+        assertTrue(server.writeMeta("server"))
+        assertTrue(server.writeListing("", emptyList()))
+        assertEquals(FolderIndexDisk.SERVER_LAYOUT_VERSION, server.readMeta()?.version)
+        assertEquals(emptyList<BrowseEntryRemote>(), server.readListing(""))
+        assertNull(browse.readMeta())
+        assertNull(browse.readListing(""))
+    }
+
+    @Test
     fun serverLibraryEpisodeAndTrackMetadataSurviveReload() = withDisk { disk ->
         val rows = listOf(
             BrowseEntryRemote.Directory(
@@ -304,7 +320,7 @@ class FolderIndexDiskTest {
         file.parentFile?.mkdirs()
         file.writeText(
             """
-            {"version":${FolderIndexDisk.LAYOUT_VERSION},"dir":"legacy","entries":[
+            {"version":${FolderIndexDisk.BROWSE_LAYOUT_VERSION},"dir":"legacy","entries":[
               {"kind":"folder_gallery","name":"Gal","relativeName":"","pageCount":2,
                "coverFileName":"a.jpg","imageFileNames":["a.jpg","b.jpg"]},
               {"kind":"file","name":"a.jpg","fileName":"a.jpg","size":11},

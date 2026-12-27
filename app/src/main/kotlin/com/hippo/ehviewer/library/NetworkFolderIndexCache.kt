@@ -280,7 +280,10 @@ object NetworkFolderIndexCache {
 
     suspend fun deleteSmb(sourceId: Long) = delete("smb", sourceId)
 
-    suspend fun deleteWebDav(sourceId: Long) = delete("webdav", sourceId)
+    suspend fun deleteWebDav(sourceId: Long) {
+        delete("webdav", sourceId)
+        delete("server", sourceId)
+    }
 
     suspend fun deleteLocal(rootId: Long) = delete("local", rootId)
 
@@ -415,6 +418,10 @@ object NetworkFolderIndexCache {
         }
     }
 
+    internal const val SERVER_CONFIG_PREFIX = "media-server|"
+
+    private fun indexProtocol(protocol: String, configKey: String): String = if (protocol == "webdav" && configKey.startsWith(SERVER_CONFIG_PREFIX)) "server" else protocol
+
     private fun memoryKey(protocol: String, sourceId: Long) = "$protocol:$sourceId"
 
     private fun dropMemory(protocol: String, sourceId: Long) {
@@ -455,10 +462,11 @@ object NetworkFolderIndexCache {
 
     /** Source already on disk (v6 dir or migrated v5 blob). Null when nothing stored. */
     private fun existingMemory(
-        protocol: String,
+        sourceProtocol: String,
         sourceId: Long,
         configKey: String,
     ): MemoryIndex? {
+        val protocol = indexProtocol(sourceProtocol, configKey)
         val key = memoryKey(protocol, sourceId)
         memory[key]?.let { idx ->
             if (rejectsStamp(protocol, idx.configKey, configKey)) {
@@ -481,10 +489,11 @@ object NetworkFolderIndexCache {
 
     /** Source directory, creating it (and migrating a v5 blob) when missing. */
     private fun writableMemory(
-        protocol: String,
+        sourceProtocol: String,
         sourceId: Long,
         configKey: String,
     ): MemoryIndex {
+        val protocol = indexProtocol(sourceProtocol, configKey)
         val key = memoryKey(protocol, sourceId)
         val held = memory[key]
         if (held != null && rejectsStamp(protocol, held.configKey, configKey)) {
@@ -634,10 +643,20 @@ object NetworkFolderIndexCache {
     private fun openDisk(protocol: String, sourceId: Long, create: Boolean): FolderIndexDisk? {
         cacheDir.mkdirs()
         val dir = sourceDir(protocol, sourceId)
-        val disk = FolderIndexDisk(dir)
+        val disk = FolderIndexDisk(
+            dir,
+            if (protocol == "server") FolderIndexDisk.SERVER_LAYOUT_VERSION else FolderIndexDisk.BROWSE_LAYOUT_VERSION,
+        )
         val meta = disk.readMeta()
         if (meta != null) {
             deleteLegacyBlobs(protocol, sourceId)
+            return disk
+        }
+        if (protocol == "server") {
+            if (!create) return null
+            // Sidecars share the source layout version stored in meta.json.
+            disk.deleteSource()
+            dir.mkdirs()
             return disk
         }
         val blob = legacyBlobFile(protocol, sourceId)
