@@ -38,6 +38,7 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
   private static final String MATROSKA_VFW_CODEC_ID = "V_MS/VFW/FOURCC";
   private int deinterlaceMode;
   private int fieldOrder;
+  private boolean dvdOnly;
   private int outputField;
   private boolean firstOfPair;
 
@@ -46,9 +47,10 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
     if (!firstOfPair) super.onProcessedOutputBuffer(timeUs);
   }
 
-  public void setDeinterlaceMode(int mode, int order) {
+  public void setDeinterlaceMode(int mode, int order, boolean dvdOnly) {
     fieldOrder = order;
     deinterlaceMode = mode;
+    this.dvdOnly = dvdOnly;
   }
 
   public ExperimentalFfmpegVideoRenderer(long joiningMs, @Nullable Handler handler,
@@ -78,8 +80,16 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
     if (!MimeTypes.isVideo(format.sampleMimeType)) {
       return RendererCapabilities.create(C.FORMAT_UNSUPPORTED_TYPE);
     }
-    return RendererCapabilities.create(codec(format) != null && FfmpegLibrary.isAvailable()
-        && format.cryptoType == C.CRYPTO_TYPE_NONE ? C.FORMAT_HANDLED : C.FORMAT_UNSUPPORTED_SUBTYPE);
+    if (codec(format) == null || !FfmpegLibrary.isAvailable() || format.cryptoType != C.CRYPTO_TYPE_NONE) {
+      return RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE);
+    }
+    // DVD Auto puts FFmpeg first for scan flags. Let a fully capable platform decoder
+    // win for HD, while retaining software decoding for formats without platform support.
+    if (dvdOnly && deinterlaceMode == FieldTiming.AUTO
+        && !FieldTiming.isDvdResolution(format.width, format.height)) {
+      return RendererCapabilities.create(C.FORMAT_EXCEEDS_CAPABILITIES);
+    }
+    return RendererCapabilities.create(C.FORMAT_HANDLED);
   }
 
   @Override protected VideoDecoder createDecoder(Format format, @Nullable CryptoConfig crypto)
@@ -186,8 +196,10 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
             skipped++;
             continue;
           }
-          firstOfPair = !second && FieldTiming.doubleRate(deinterlaceMode, scan);
-          int first = FieldTiming.firstField(deinterlaceMode, scan, fieldOrder);
+          int mode = dvdOnly && !FieldTiming.isDvdResolution((int) info[1], (int) info[2])
+              ? FieldTiming.OFF : deinterlaceMode;
+          firstOfPair = !second && FieldTiming.doubleRate(mode, scan);
+          int first = FieldTiming.firstField(mode, scan, fieldOrder);
           outputField = second ? 3 - first : first;
           output.init(second ? secondUs : pictureUs, C.VIDEO_OUTPUT_MODE_SURFACE_YUV, null);
           if (!second) {

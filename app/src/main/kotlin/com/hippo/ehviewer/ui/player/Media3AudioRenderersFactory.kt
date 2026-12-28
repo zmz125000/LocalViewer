@@ -55,7 +55,7 @@ internal class Media3AudioRenderersFactory(
         super.buildVideoRenderers(
             context,
             // Only FFmpeg provides per-frame field order and progressive/interlaced flags.
-            if (deinterlace == DeinterlaceMode.AUTO) EXTENSION_RENDERER_MODE_PREFER else extensionRendererMode,
+            if (deinterlace == DeinterlaceMode.AUTO || deinterlace == DeinterlaceMode.AUTO_DVD) EXTENSION_RENDERER_MODE_PREFER else extensionRendererMode,
             mediaCodecSelector,
             enableDecoderFallback,
             eventHandler,
@@ -63,7 +63,7 @@ internal class Media3AudioRenderersFactory(
             allowedVideoJoiningTimeMs,
             out,
         )
-        out.filterIsInstance<ExperimentalFfmpegVideoRenderer>().forEach { it.setDeinterlaceMode(deinterlace.nativeMode, fieldOrder.code) }
+        out.filterIsInstance<ExperimentalFfmpegVideoRenderer>().forEach { it.setDeinterlaceMode(deinterlace.nativeMode, fieldOrder.code, deinterlace.dvdOnly) }
         val videoIndex = out.indexOfFirst { it is MediaCodecVideoRenderer }
         if (videoIndex < 0) return
         if (hdrMode == Settings.MEDIA3_HDR) {
