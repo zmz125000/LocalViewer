@@ -232,4 +232,5 @@
     <string name="backup_history_export_failed">Could not prepare history, favorites, and reading progress for export.</string>
     <string name="backup_failed">Backup operation failed. Check the file, key and available storage.</string>
     <string name="backup_done">Import complete. Restart the app. You may need to grant access to local folders again.</string>
+    <string name="cloud_enable_media_scanning">Enable media scanning</string>
 </resources>

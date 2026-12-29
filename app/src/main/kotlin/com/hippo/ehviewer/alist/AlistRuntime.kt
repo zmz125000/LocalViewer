@@ -130,6 +130,7 @@ object AlistRuntime {
     suspend fun updateStorage(storage: AlistStorage): Result<Unit> = changeStorage { AlistApiClient.updateStorage(it, storage) }
 
     suspend fun deleteStorage(id: Long): Result<Unit> = changeStorage { AlistApiClient.deleteStorage(it, id) }
+        .onSuccess { AlistWebDavBridge.setMediaScanning(id, false) }
 
     suspend fun setStorageEnabled(id: Long, enabled: Boolean): Result<Unit> = changeStorage { port ->
         if (enabled) AlistApiClient.enableStorage(port, id) else AlistApiClient.disableStorage(port, id)
