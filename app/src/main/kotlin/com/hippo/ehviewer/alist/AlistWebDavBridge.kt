@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.alist
 
 import com.ehviewer.core.database.model.WebDavSourceEntity
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import java.io.IOException
@@ -13,6 +14,12 @@ object AlistWebDavBridge {
     fun davBaseUrl(port: Int): String = "http://${AlistRuntime.LOOPBACK_HOST}:$port/dav"
 
     fun isAlistSource(source: WebDavSourceEntity): Boolean = source.alistStorageId != null
+
+    fun setMediaScanning(storageId: Long, enabled: Boolean) {
+        val key = storageId.toString()
+        val saved = Settings.cloudMediaScanning
+        saved.value = if (enabled) saved.value + key else saved.value - key
+    }
 
     suspend fun managedStorageId(source: WebDavSourceEntity): Long? {
         source.alistStorageId?.let { return it }
@@ -79,3 +86,7 @@ object AlistWebDavBridge {
             uri.port > 0 && uri.path.orEmpty().trimEnd('/') == "/dav"
     }
 }
+
+/** Managed cloud mounts use a single-directory listing unless their owner enables media scanning. */
+internal val WebDavSourceEntity.usesPlainCloudListing: Boolean
+    get() = AlistWebDavBridge.isAlistSource(this) && alistStorageId.toString() !in Settings.cloudMediaScanning.value

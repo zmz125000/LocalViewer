@@ -116,4 +116,38 @@ class ShallowIncompleteListingTest {
         assertTrue(DirPresence.Pending.visibleIn(BrowseContentMode.Folder, false, false))
         assertTrue(isShallowIncompleteListing(entries))
     }
+
+    @Test
+    fun plainCloudListing_keepsDirectFilesAndDoesNotReplaceScannedCache() {
+        val children = listOf(
+            RemoteChild("Comics", isDirectory = true),
+            RemoteChild("cover.jpg", isDirectory = false),
+            RemoteChild("movie.mp4", isDirectory = false),
+            RemoteChild("placeholder.txt", isDirectory = false, mimeType = "video/mp4"),
+            RemoteChild("book.cbz", isDirectory = false),
+        )
+        val rows = classifyPlainCloudListing("Cloud", children)
+        val sections = rows.toRemoteBrowseSections(BrowseContentMode.Auto)
+        val folder = sections.directories.filterIsInstance<BrowseEntryRemote.Directory>().single()
+        assertEquals(DirPresence.Navigable, folder.presence)
+        assertFalse(folder.hasGallery)
+        assertFalse(isShallowIncompleteListing(rows))
+        assertEquals(listOf("movie.mp4"), sections.videos.map { it.name })
+        assertEquals(listOf("book.cbz"), sections.galleries.map { it.name })
+        assertTrue(rows.any { it is BrowseEntryRemote.RegularFile && it.name == "cover.jpg" })
+        assertTrue(rows.any { it is BrowseEntryRemote.RegularFile && it.name == "placeholder.txt" })
+
+        val sourceId = -712L
+        val full = classifyRemoteListing("Cloud", children)
+        try {
+            BrowseSession.putWebDavListing(sourceId, "", full, sessionCurrent = true)
+            BrowseSession.putWebDavPlainListing(sourceId, "", rows)
+            assertEquals(full, BrowseSession.getWebDavListing(sourceId, ""))
+            val plain = requireNotNull(BrowseSession.getWebDavPlainListing(sourceId, ""))
+            assertEquals(rows, plain.entries)
+            assertEquals(BrowseSession.RemoteListingState.PlainComplete, plain.state)
+        } finally {
+            BrowseSession.invalidateWebDavListing(sourceId)
+        }
+    }
 }

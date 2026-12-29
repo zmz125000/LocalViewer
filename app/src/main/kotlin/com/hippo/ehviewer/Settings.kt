@@ -924,6 +924,7 @@ object Settings : DataStorePreferences(null) {
      * WebDAV parallel page / Range GET fan-out (Advanced). Default: 4.
      */
     val webDavDownloadSlots = intPref("webdav_download_slots", 4)
+    internal val cloudMediaScanning = stringSetPref("cloud_media_scanning", emptySet())
     val alistWebDavConcurrentListing = intPref("alist_webdav_concurrent_listing", 3)
     val alistWebDavDownloadSlots = intPref("alist_webdav_download_slots", 2)
 

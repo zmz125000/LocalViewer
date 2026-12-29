@@ -219,6 +219,12 @@ object NetworkFolderIndexCache {
         folders: Map<String, List<BrowseEntryRemote>>,
     ): Map<String, List<BrowseEntryRemote>> = saveAll("smb", sourceId, configKey, folders)
 
+    // Keep the two representations apart. A plain listing must never become the
+    // scanned baseline for slim refresh or overwrite promoted galleries on disk.
+    suspend fun loadCloudPlain(sourceId: Long, configKey: String, relativeDir: String): List<BrowseEntryRemote>? = load("cloud", sourceId, configKey, relativeDir)
+
+    suspend fun saveCloudPlain(sourceId: Long, configKey: String, relativeDir: String, entries: List<BrowseEntryRemote>) = save("cloud", sourceId, configKey, relativeDir, entries, authoritative = true)
+
     suspend fun loadWebDav(
         sourceId: Long,
         configKey: String,
@@ -288,13 +294,17 @@ object NetworkFolderIndexCache {
     suspend fun deleteWebDav(sourceId: Long) {
         delete("webdav", sourceId)
         delete("server", sourceId)
+        delete("cloud", sourceId)
     }
 
     suspend fun deleteLocal(rootId: Long) = delete("local", rootId)
 
     suspend fun removeSmbUnder(sourceId: Long, relativeDir: String) = removeUnder("smb", sourceId, relativeDir)
 
-    suspend fun removeWebDavUnder(sourceId: Long, relativeDir: String) = removeUnder("webdav", sourceId, relativeDir)
+    suspend fun removeWebDavUnder(sourceId: Long, relativeDir: String) {
+        removeUnder("webdav", sourceId, relativeDir)
+        removeUnder("cloud", sourceId, relativeDir)
+    }
 
     suspend fun removeLocalUnder(rootId: Long, relativeDir: String) = removeUnder("local", rootId, relativeDir)
 
@@ -452,7 +462,7 @@ object NetworkFolderIndexCache {
      * rewritten in place. SMB and WebDAV host edits keep the index.
      * An empty requested key (subtree delete) does not reject.
      */
-    internal fun rejectsStamp(protocol: String, storedKey: String, configKey: String): Boolean = protocol == "local" &&
+    internal fun rejectsStamp(protocol: String, storedKey: String, configKey: String): Boolean = (protocol == "local" || protocol == "cloud") &&
         storedKey.isNotEmpty() &&
         configKey.isNotEmpty() &&
         storedKey != configKey
