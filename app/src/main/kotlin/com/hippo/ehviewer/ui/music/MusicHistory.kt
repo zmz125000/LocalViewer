@@ -103,7 +103,12 @@ private fun MusicTrack.albumInfo(tags: MusicTags): BaseGalleryInfo {
         }.takeIf { it.isNotEmpty() }
     }
     if (playlist == null && !tags.cue.isNullOrEmpty()) {
-        return LocalHistory.musicAlbumInfo(target, tags.albumTitle(name, tags.cue.first()) + if (isDisc) " (SACD)" else " (cue)", "embedded:$name")
+        val format = when {
+            tags.cue.any { it.dvdAudio.isNotEmpty() } -> "DVD-Audio"
+            isDisc -> "SACD"
+            else -> "cue"
+        }
+        return LocalHistory.musicAlbumInfo(target, tags.albumTitle(name, tags.cue.first()) + " ($format)", "embedded:$name")
             .withArtwork()
     }
     if (playlist != null) {

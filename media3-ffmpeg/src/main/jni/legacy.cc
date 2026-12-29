@@ -50,7 +50,7 @@ struct Legacy {
     return l.offset = pos;
   }
 
-  bool openInput(bool thumbnail) {
+  bool openInput(bool thumbnail, const AVInputFormat *demuxer = nullptr) {
     readAt = env->GetMethodID(env->GetObjectClass(source), "readAt", "(J[B)I");
     if (!readAt || !format || !pkt) return false;
     auto buf = static_cast<uint8_t *>(av_malloc(65536));
@@ -69,7 +69,7 @@ struct Legacy {
       format->skip_estimate_duration_from_pts = 1;
       format->max_index_size = 1024 * 1024;
     }
-    if (avformat_open_input(&format, nullptr, nullptr, nullptr) < 0 ||
+    if (avformat_open_input(&format, nullptr, demuxer, nullptr) < 0 ||
         env->ExceptionCheck()) return false;
     // MPEG-PS identifies its video codec by probing elementary streams.
     if (thumbnail && strcmp(format->iformat->name, "mpeg")) return true;
@@ -83,21 +83,23 @@ struct Legacy {
         0x100 + (st->id & 31) : st->index;
   }
 
-  bool open() {
-    if (!openInput(false)) return false;
+  bool open(const AVInputFormat *demuxer) {
+    bool audioOnly = demuxer != nullptr;
+    if (!openInput(false, demuxer)) return false;
     auto cls = env->GetObjectClass(source);
     track = env->GetMethodID(cls, "track", "(IZLjava/lang/String;II[BLjava/lang/String;FI)V");
     sample = env->GetMethodID(cls, "sample", "(IJZ[B)V");
     if (!track || !sample) return false;
     start = format->start_time == AV_NOPTS_VALUE ? 0 : format->start_time;
     next.resize(format->nb_streams);
-    bool video = false;
+    bool supported = false;
     for (unsigned i = 0; i < format->nb_streams; ++i) {
       auto st = format->streams[i];
       auto p = st->codecpar;
       bool picture = p->codec_type == AVMEDIA_TYPE_VIDEO;
       const char *bitmap = p->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE ? "pgs" :
                            p->codec_id == AV_CODEC_ID_DVD_SUBTITLE ? "vobsub" : nullptr;
+      if (audioOnly && p->codec_type != AVMEDIA_TYPE_AUDIO) continue;
       if ((!picture && !bitmap && p->codec_type != AVMEDIA_TYPE_AUDIO) ||
           (st->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
       auto decoder = avcodec_find_decoder(p->codec_id);
@@ -133,9 +135,9 @@ struct Legacy {
       env->DeleteLocalRef(language);
       env->DeleteLocalRef(extra);
       if (env->ExceptionCheck()) return false;
-      video |= picture;
+      supported |= audioOnly || picture;
     }
-    return video;
+    return supported;
   }
 };
 }
@@ -143,12 +145,20 @@ struct Legacy {
 #define LEGACY(type, name) extern "C" JNIEXPORT type JNICALL \
   Java_com_hippo_ehviewer_ui_player_LegacyVideoExtractor_##name
 
-LEGACY(jlong, open)(JNIEnv *env, jobject source, jlong size, jlongArray info) {
+LEGACY(jlong, open)(JNIEnv *env, jobject source, jlong size, jlongArray info, jstring demuxerName) {
   std::unique_ptr<Legacy> l(new Legacy);
   l->env = env;
   l->source = source;
   l->size = size;
-  if (!l->open()) return 0;
+  const AVInputFormat *demuxer = nullptr;
+  if (demuxerName) {
+    const char *name = env->GetStringUTFChars(demuxerName, nullptr);
+    if (!name) return 0;
+    demuxer = av_find_input_format(name);
+    env->ReleaseStringUTFChars(demuxerName, name);
+    if (!demuxer) return 0;
+  }
+  if (!l->open(demuxer)) return 0;
   jlong values[] = {l->format->duration, l->offset};
   env->SetLongArrayRegion(info, 0, 2, values);
   return reinterpret_cast<jlong>(l.release());

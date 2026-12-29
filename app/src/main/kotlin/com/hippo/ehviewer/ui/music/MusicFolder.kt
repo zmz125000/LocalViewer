@@ -107,7 +107,11 @@ private suspend fun MusicTrack.probeTags(): MusicTags {
     if (result != null) {
         cache.put(this, result)
         if (folderKey != null) {
-            NetworkFolderIndexCache.musicTags(folderKey, name, IndexedMusic(size, modified, result))
+            NetworkFolderIndexCache.musicTags(
+                folderKey,
+                name,
+                IndexedMusic(size, modified, result, dvdAudioRangesVerified = result.cue.orEmpty().any { it.dvdAudio.isNotEmpty() }),
+            )
         }
     }
     return result ?: MusicTags()

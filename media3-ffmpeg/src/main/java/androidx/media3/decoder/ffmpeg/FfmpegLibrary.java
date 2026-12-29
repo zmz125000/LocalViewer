@@ -131,6 +131,10 @@ public final class FfmpegLibrary {
         return "vorbis";
       case "audio/x-lv-pcm_bluray":
         return "pcm_bluray";
+      case "audio/x-lv-mlp":
+        return "mlp";
+      case "audio/x-lv-pcm_dvda":
+        return "pcm_dvda";
       case "audio/x-lv-pcm_dvd":
         return "pcm_dvd";
       case "audio/x-lv-mp2":

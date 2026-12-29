@@ -56,6 +56,7 @@ import com.hippo.ehviewer.ui.music.loadPlaylist
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.discPlaylist
 import com.hippo.ehviewer.ui.player.discTrack
+import com.hippo.ehviewer.ui.screen.HideFromHistoryMenuItem
 import com.hippo.ehviewer.ui.screen.LocalExplorerPanel
 import com.hippo.ehviewer.ui.screen.folderModeLabel
 import kotlinx.coroutines.CancellationException
@@ -83,7 +84,8 @@ enum class BrowseOverflowPlacement {
 data class BrowseOverflowActions(
     val kind: BrowseOverflowKind = BrowseOverflowKind.Common,
     val serverItem: Boolean = false,
-    val folderModeTarget: com.hippo.ehviewer.library.BrowseFolderId? = null,
+    val folderModeTarget: BrowseFolderId? = null,
+    val historyFolderTarget: BrowseFolderId? = folderModeTarget,
     val relatedFolders: Map<Int, () -> Unit> = emptyMap(),
     val favorited: Boolean = false,
     val onFavorite: (() -> Unit)? = null,
@@ -564,6 +566,7 @@ fun BrowseItemOverflowButton(
                     onClick = { run(actions.onToggleHide) },
                 )
             }
+            actions.historyFolderTarget?.let { HideFromHistoryMenuItem(it) }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_save_to)) },
                 onClick = {

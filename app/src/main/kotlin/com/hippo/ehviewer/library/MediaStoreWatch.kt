@@ -430,10 +430,13 @@ object MediaStoreWatch {
             resolved += recent
         }
         if (!active) return
-        if (resolved.isNotEmpty()) {
-            LocalLibrary.applyObservedMedia(resolved)
+        val missingCover = if (resolved.isNotEmpty()) {
+            val missing = LocalLibrary.applyObservedMedia(resolved)
             val newest = resolved.maxOf { it.addedSec }
             if (newest > addedSinceSec) addedSinceSec = newest
+            missing
+        } else {
+            false
         }
         if (stillPending.isNotEmpty()) retryPending(stillPending)
         // A collection notification can include removals as well as recent adds.
@@ -441,10 +444,15 @@ object MediaStoreWatch {
         val hasCollectionNotification = items.isEmpty() || items.size < batch.uris.size
         val collectionChanged = hasCollectionNotification && (generation <= 0L || generation != generationAtArm)
         val needReconcile = deleteFlag || gone.isNotEmpty() ||
-            collectionChanged ||
+            missingCover || collectionChanged ||
             (resolved.isEmpty() && stillPending.isEmpty() && generation > 0L && generation != generationAtArm)
         if (needReconcile) {
-            reconcile(if (deleteFlag || gone.isNotEmpty()) "delete" else "generation", generation)
+            val reason = when {
+                deleteFlag || gone.isNotEmpty() -> "delete"
+                missingCover -> "missing cover"
+                else -> "generation"
+            }
+            reconcile(reason, generation)
         } else {
             generationAtArm = generation
         }
