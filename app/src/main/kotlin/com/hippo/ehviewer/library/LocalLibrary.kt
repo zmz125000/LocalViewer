@@ -588,15 +588,16 @@ object LocalLibrary {
      * appends its name to the folder index only when that index is already a
      * complete page list. An open reader keeps the page list it opened with.
      *
-     * @return how many root/file pairs were written
+     * @return whether a retained folder cover has disappeared and needs reconciliation
      */
-    suspend fun applyObservedMedia(files: List<MediaStoreLiveFile>): Int = withIOContext {
-        if (files.isEmpty()) return@withIOContext 0
+    internal suspend fun applyObservedMedia(files: List<MediaStoreLiveFile>): Boolean = withIOContext {
         scanMutex.withLock {
             val includeHidden = Settings.scanHiddenFiles.value
             val manualHidden = if (includeHidden) emptySet() else Settings.browseManualHiddenItems.value
             val roots = db.libraryRootDao().listByRole(LIBRARY_ROOT_ROLE_LIBRARY)
             var applied = 0
+            var missingCover = false
+            val checkedCovers = HashSet<Triple<String, String, Boolean>>()
             for (root in roots) {
                 if (db.libraryRootDao().load(root.id) == null) continue
                 if (root.treeUri == DEVICE_MUSIC_URI) continue
@@ -649,6 +650,16 @@ object LocalLibrary {
                         existingFile = existingFile,
                         includeHidden = includeHidden,
                     ) ?: continue
+                    val coverName = existingFolder?.coverPath?.takeIf {
+                        it == planned.folder.coverPath && it != planned.file.contentPath
+                    }?.toPath()?.name
+                    if (!missingCover && coverName != null && checkedCovers.add(Triple(file.parentRelative, coverName, file.video))) {
+                        // A provider can report only the new item when it replaces several files.
+                        // Verify the retained cover in MediaStore before trusting the incremental update.
+                        missingCover = runCatching {
+                            !MediaStoreFs.containsCover(file.parentRelative, coverName, file.video)
+                        }.onFailure { logcat(it) }.getOrDefault(false)
+                    }
                     db.localGalleryDao().upsertAll(listOf(planned.folder, planned.file))
                     applied++
                     if (planned.insertedNewFile) {
@@ -665,7 +676,7 @@ object LocalLibrary {
             if (applied > 0) {
                 logcat("LocalLibrary") { "MediaStore live update: $applied" }
             }
-            applied
+            missingCover
         }
     }
 

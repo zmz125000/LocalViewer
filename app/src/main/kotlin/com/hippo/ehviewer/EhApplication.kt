@@ -53,6 +53,7 @@ import com.ehviewer.core.files.deleteContent
 import com.ehviewer.core.ui.util.initSETConnection
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.coil.CoverDecodeFallback
 import com.hippo.ehviewer.coil.CoverPathFetcher
 import com.hippo.ehviewer.coil.CoverPathKeyer
 import com.hippo.ehviewer.coil.CropBorderInterceptor
@@ -336,6 +337,7 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
             // Local covers (library/history/browse): resolve MediaStore off-main.
             add(CoverPathFetcher.Factory())
             add(CoverPathKeyer)
+            add(CoverDecodeFallback)
             // minSdk 32: hardware bitmaps + platform animated image decoder always available.
             // Response unwind order: MapExtraInfo -> QrCode -> DetectBorder -> CropBorder -> HardwareBitmap.
             add(HardwareBitmapInterceptor)

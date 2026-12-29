@@ -5,11 +5,14 @@ import coil3.ImageLoader
 import coil3.Uri as CoilUri
 import coil3.decode.ContentMetadata
 import coil3.decode.DataSource
+import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
+import coil3.intercept.Interceptor
 import coil3.key.Keyer
+import coil3.request.ImageResult
 import coil3.request.Options
 import coil3.toUri as toCoilUri
 import com.ehviewer.core.files.toUri
@@ -18,7 +21,6 @@ import com.hippo.ehviewer.image.hdr.HdrConvertCache
 import com.hippo.ehviewer.image.hdr.RawPreviewCache
 import com.hippo.ehviewer.image.hdr.isHdrConvertCandidateExtension
 import com.hippo.ehviewer.image.hdr.isHeicImageExtension
-import com.hippo.ehviewer.image.hdr.isJpegXlMagic
 import com.hippo.ehviewer.image.hdr.isRawStillExtension
 import com.hippo.ehviewer.image.hdr.needsGeneratedPageThumb
 import com.hippo.ehviewer.library.LandscapeCoverMarks
@@ -29,6 +31,7 @@ import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.util.FileUtils
 import java.io.File
 import java.io.FileNotFoundException
+import kotlinx.coroutines.CancellationException
 import okio.Path
 import okio.Path.Companion.toPath
 import okio.buffer
@@ -79,25 +82,19 @@ class CoverPathFetcher(
             isHdrConvertCandidateExtension(ext) -> HdrConvertCache.ensureCoilReady(resolved, hint)
             else -> resolved
         }
-        if (openPath == resolved && (ext == "jpg" || ext == "jpeg")) {
-            val original = openAsSource(resolved)
-            val jpegXl = runCatching {
-                val peek = original.source.source().peek()
-                peek.request(12) && isJpegXlMagic(peek.readByteArray(12), 12)
-            }.getOrDefault(false)
-            if (jpegXl) {
-                original.source.close()
-                val thumb = ReaderPageThumb.ensureFromFile(thumbIdentity, resolved, hint)
-                    ?: HdrConvertCache.ensureDisplayFile(resolved, hint)
-                noteCoverBounds(data.path, thumb)
-                return openAsSource(thumb)
-            }
-            noteCoverBounds(data.path, resolved)
-            return original
-        }
         // Coil called fetch, so this cover is actually being decoded (not a memory hit).
         noteCoverBounds(data.path, openPath)
         return openAsSource(openPath)
+    }
+
+    internal suspend fun fetchDecodeFallback(): SourceFetchResult? {
+        val resolved = resolveFile()
+        val hint = coverConvertHint(data.path, resolved.name)
+        val thumb = ReaderPageThumb.ensureFromFile("local:${data.path}", resolved, hint)
+            ?: HdrConvertCache.ensureDisplayFile(resolved, hint).takeUnless { it == resolved }
+            ?: return null
+        noteCoverBounds(data.path, thumb)
+        return openAsSource(thumb)
     }
 
     private fun resolveFile(): Path {
@@ -151,6 +148,39 @@ class CoverPathFetcher(
 
     class Factory : Fetcher.Factory<CoverPath> {
         override fun create(data: CoverPath, options: Options, imageLoader: ImageLoader): Fetcher = CoverPathFetcher(data, options)
+    }
+}
+
+/** Keep Coil's decoder selection and retry with the reader's format detection on decode failure. */
+object CoverDecodeFallback : Interceptor {
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val request = chain.request
+        val cover = request.data as? CoverPath ?: return chain.proceed()
+        if (request.decoderFactory != null) return chain.proceed()
+        val factory = Decoder.Factory { result, options, loader ->
+            val decoder = loader.components.newDecoder(result, options, loader)?.first
+                ?: return@Factory null
+            Decoder {
+                try {
+                    decoder.decode()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    try {
+                        val fallback = CoverPathFetcher(cover, options).fetchDecodeFallback() ?: throw failure
+                        fallback.source.use {
+                            loader.components.newDecoder(fallback, options, loader)?.first?.decode() ?: throw failure
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (fallbackFailure: Exception) {
+                        if (fallbackFailure !== failure) failure.addSuppressed(fallbackFailure)
+                        throw failure
+                    }
+                }
+            }
+        }
+        return chain.withRequest(request.newBuilder().decoderFactory(factory).build()).proceed()
     }
 }
 
