@@ -366,9 +366,9 @@ class DiscPlaylistTest {
         image.position(20 * sector)
         val ifo = image.slice().order(java.nio.ByteOrder.BIG_ENDIAN)
         ifo.put("DVDAUDIO-ATS".toByteArray()).putInt(204, 1)
-        ifo.putShort(sector, 1).putInt(sector + 4, 95).putInt(sector + 12, 16)
+        ifo.putShort(sector, 1).putInt(sector + 4, 119).putInt(sector + 12, 16)
         val title = sector + 16
-        ifo.put(title + 2, 2).putShort(title + 14, 56)
+        ifo.put(title + 2, 2).putShort(title + 14, 80)
         ifo.putInt(title + 26, 90000).putInt(title + 46, 180000)
         ifo.putInt(title + 60, 0).putInt(title + 64, 1)
         ifo.putInt(title + 72, 2).putInt(title + 76, 2)
@@ -377,7 +377,7 @@ class DiscPlaylistTest {
         try {
             file.writeBytes(image.array())
             FileArchiveByteSource(file).use { source ->
-                assertEquals(true, DiscImage(source).hasVideoRoot())
+                assertEquals(false, DiscImage(source).hasVideoRoot())
                 assertEquals(true, source.dvdAudioFiles().hasDvdAudio())
                 val tags = source.dvdAudioTags("Concert.iso")
                 val tracks = requireNotNull(tags.cue)

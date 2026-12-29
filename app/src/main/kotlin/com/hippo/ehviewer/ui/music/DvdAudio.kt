@@ -55,8 +55,9 @@ internal fun dvdAudioTracks(bytes: ByteArray, audio: List<DiscExtent>): List<Pai
         if (offset + 16 > end || offset < table + 8L + 8L * count) return@repeat
         val record = offset.toInt()
         val tracks = bytes[record + 2].toInt() and 0xff
-        val pointers = record + u16(record + 14)
-        if (record + 16L + tracks * 20L > pointers || pointers + tracks * 12L > end) return@repeat
+        // The sector table immediately follows the 20-byte track timing records.
+        val pointers = record + 16 + tracks * 20
+        if (pointers + tracks * 12L > end) return@repeat
         for (track in 0 until tracks) {
             val duration = u32(record + 16 + track * 20 + 10) / 90
             val pointer = pointers + track * 12

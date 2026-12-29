@@ -18,6 +18,7 @@ import com.hippo.ehviewer.image.hdr.HdrConvertCache
 import com.hippo.ehviewer.image.hdr.RawPreviewCache
 import com.hippo.ehviewer.image.hdr.isHdrConvertCandidateExtension
 import com.hippo.ehviewer.image.hdr.isHeicImageExtension
+import com.hippo.ehviewer.image.hdr.isJpegXlMagic
 import com.hippo.ehviewer.image.hdr.isRawStillExtension
 import com.hippo.ehviewer.image.hdr.needsGeneratedPageThumb
 import com.hippo.ehviewer.library.LandscapeCoverMarks
@@ -77,6 +78,22 @@ class CoverPathFetcher(
                 }
             isHdrConvertCandidateExtension(ext) -> HdrConvertCache.ensureCoilReady(resolved, hint)
             else -> resolved
+        }
+        if (openPath == resolved && (ext == "jpg" || ext == "jpeg")) {
+            val original = openAsSource(resolved)
+            val jpegXl = runCatching {
+                val peek = original.source.source().peek()
+                peek.request(12) && isJpegXlMagic(peek.readByteArray(12), 12)
+            }.getOrDefault(false)
+            if (jpegXl) {
+                original.source.close()
+                val thumb = ReaderPageThumb.ensureFromFile(thumbIdentity, resolved, hint)
+                    ?: HdrConvertCache.ensureDisplayFile(resolved, hint)
+                noteCoverBounds(data.path, thumb)
+                return openAsSource(thumb)
+            }
+            noteCoverBounds(data.path, resolved)
+            return original
         }
         // Coil called fetch, so this cover is actually being decoded (not a memory hit).
         noteCoverBounds(data.path, openPath)
