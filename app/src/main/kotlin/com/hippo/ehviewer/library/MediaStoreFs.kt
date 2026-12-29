@@ -268,6 +268,24 @@ object MediaStoreFs {
         return UsbVolumes.mounted.value.firstOrNull { it.uuid.equals(id, ignoreCase = true) }?.label ?: id
     }
 
+    internal fun containsCover(relativeDir: String, name: String, video: Boolean): Boolean {
+        val path = mediaStoreFilePath(relativeDir, name)
+        return MediaStorePathQuery.resolveFile(path.toString()) { volume, selection, args ->
+            val collection = if (video) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume)
+            val projection = arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.IS_PENDING)
+            val cursor = appCtx.contentResolver.query(collection, projection, selection, args, null)
+                ?: throw IOException("Could not query MediaStore cover")
+            cursor.use {
+                while (it.moveToNext()) {
+                    if (MediaStoreLiveUpdate.isReadyMediaRow(it.getInt(1) != 0, if (it.isNull(0)) null else it.getLong(0))) {
+                        return@resolveFile true
+                    }
+                }
+                null
+            }
+        } == true
+    }
+
     fun listChildren(dir: Path): List<Child> {
         if (!dir.isMediaStorePath()) return emptyList()
         if (MediaStorePathQuery.isAudioPath(dir.toString())) {

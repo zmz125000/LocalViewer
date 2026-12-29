@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -357,7 +358,6 @@ internal fun BrowseViewModeMenu(
     onEphemeralLayout: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val toastScope = rememberCoroutineScope()
     val globalLayout by Settings.listMode.collectAsState()
     val layoutMatch = rememberBrowseLayoutMatch(folder, skipAncestorKeys)
     val listMode = layoutMatch?.effective ?: globalLayout
@@ -417,10 +417,6 @@ internal fun BrowseViewModeMenu(
     var photoGridMode by Settings.photoGridMode.asMutableState()
     val lastOpened = rememberLastOpened(server = mediaServer)
     val globalMode = lastOpenedPreference(mediaServer)
-    val historyHideFolders by Settings.historyHideFolders.collectAsState()
-    val historyHideMode = remember(historyFolder, historyHideFolders) {
-        historyFolder?.let { HistoryHidePersist.effective(it) } ?: HistoryHideMode.Off
-    }
     val haptic = LocalHapticFeedback.current
 
     val musicSort = contentMode == BrowseContentMode.Music && !hideContentModes && ephemeralUseList == null
@@ -592,24 +588,7 @@ internal fun BrowseViewModeMenu(
                 onSelect = { globalMode.value = it.value },
             )
             if (serverMusicFolder) ArtistOpenActionsMenu()
-            // Tap: hide this folder's tree from the History screen, still record it.
-            // Long-press: lock, do not record. Long-press again returns to hide-but-record.
-            if (historyFolder != null) {
-                val context = LocalContext.current
-                LockableMenuItem(
-                    label = stringResource(R.string.browse_menu_hide_from_history),
-                    checked = historyHideMode != HistoryHideMode.Off,
-                    locked = historyHideMode == HistoryHideMode.NoRecord,
-                    onClick = { HistoryHidePersist.tap(historyFolder) },
-                    onToggleLock = {
-                        val locking = HistoryHidePersist.effective(historyFolder) != HistoryHideMode.NoRecord
-                        HistoryHidePersist.longPress(historyFolder)
-                        if (locking) {
-                            toastScope.launch { context.showBriefToast(context.getString(R.string.browse_history_locked)) }
-                        }
-                    },
-                )
-            }
+            if (historyFolder != null) HideFromHistoryMenuItem(historyFolder)
             HorizontalDivider()
             ToggleMenuItem(
                 label = stringResource(R.string.browse_menu_photo_grid),
@@ -679,6 +658,29 @@ internal fun BrowseViewModeMenu(
             FolderToggle(R.string.browse_menu_hidden_files, BrowseHiddenFilesPersist, showHiddenFiles) { filterPreview.hiddenFiles = it }
         }
     }
+}
+
+@Composable
+internal fun HideFromHistoryMenuItem(historyFolder: BrowseFolderId) {
+    val context = LocalContext.current
+    val toastScope = rememberCoroutineScope()
+    val historyHideFolders by Settings.historyHideFolders.collectAsState()
+    val historyHideMode = remember(historyFolder, historyHideFolders) {
+        HistoryHidePersist.effective(historyFolder)
+    }
+    LockableMenuItem(
+        label = stringResource(R.string.browse_menu_hide_from_history),
+        checked = historyHideMode != HistoryHideMode.Off,
+        locked = historyHideMode == HistoryHideMode.NoRecord,
+        onClick = { HistoryHidePersist.tap(historyFolder) },
+        onToggleLock = {
+            val locking = HistoryHidePersist.effective(historyFolder) != HistoryHideMode.NoRecord
+            HistoryHidePersist.longPress(historyFolder)
+            if (locking) {
+                toastScope.launch { context.showBriefToast(context.getString(R.string.browse_history_locked)) }
+            }
+        },
+    )
 }
 
 @Composable
@@ -831,7 +833,7 @@ internal fun lockedFolderIcon(folder: BrowseFolderId?): androidx.compose.ui.grap
         val mode = folder?.let { BrowseModePersist.resolve(it) }?.takeIf { it.ownedHere }?.saved
         when (mode) {
             BrowseContentMode.Music -> com.hippo.ehviewer.library.MediaLibrary.Music
-            BrowseContentMode.Video -> com.hippo.ehviewer.library.MediaLibrary.Video
+            BrowseContentMode.Media, BrowseContentMode.Video -> return@remember Icons.Default.Movie
             BrowseContentMode.Galleries -> com.hippo.ehviewer.library.MediaLibrary.Photo
             else -> null
         }.folderIcon()

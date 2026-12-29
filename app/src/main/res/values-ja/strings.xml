@@ -188,6 +188,9 @@
     <string name="video_field_single">等倍</string>
     <string name="video_field_auto">倍レート · 自動</string>
     <string name="video_field_force">倍レート · 強制</string>
+    <string name="video_field_single_dvd">等倍 · DVD</string>
+    <string name="video_field_auto_dvd">倍レート · 自動 · DVD</string>
+    <string name="video_field_force_dvd">倍レート · 強制 · DVD</string>
     <string name="video_field_order">フィールド順 · %1$s</string>
     <string name="video_field_order_auto">自動</string>
     <string name="video_field_order_top">上位フィールド優先</string>

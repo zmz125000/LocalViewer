@@ -234,6 +234,8 @@ internal class LegacyVideoExtractor(
     private val uri: Uri,
     private val sources: DataSource.Factory,
     private val softwareAvchd: Boolean = false,
+    private val audioDemuxer: String? = null,
+    private val audioDurationUs: Long? = null,
 ) : Extractor {
     private val pendingAvchd = mutableMapOf<Int, Format>()
     private lateinit var output: SubtitleTranscodingExtractorOutput
@@ -258,6 +260,7 @@ internal class LegacyVideoExtractor(
     private var probePosition = -1L
 
     override fun sniff(input: ExtractorInput): Boolean {
+        if (audioDemuxer != null) return FfmpegLibrary.isAvailable()
         val bytes = ByteArray(if (input.length >= AVI_HEADER_BYTES) AVI_HEADER_BYTES else 12)
         if (!input.peekFully(bytes, 0, bytes.size, true)) return false
         if (!FfmpegLibrary.isAvailable()) return false
@@ -330,10 +333,10 @@ internal class LegacyVideoExtractor(
         val position = try {
             if (handle == 0L) {
                 val info = LongArray(2)
-                handle = open(if (deferredIndex && seekUs < 0) C.LENGTH_UNSET.toLong() else input.length, info)
+                handle = open(if (deferredIndex && seekUs < 0) C.LENGTH_UNSET.toLong() else input.length, info, audioDemuxer)
                 if (seekUs >= 0) deferredIndex = false
-                if (handle == 0L) throw IOException("No supported video stream")
-                val duration = dvdDurationUs ?: info[0].takeIf { it > 0 } ?: C.TIME_UNSET
+                if (handle == 0L) throw IOException(if (audioDemuxer != null) "No supported audio stream" else "No supported video stream")
+                val duration = audioDurationUs?.takeIf { it > 0 } ?: dvdDurationUs ?: info[0].takeIf { it > 0 } ?: C.TIME_UNSET
                 val canSeek = input.length > 0 && duration > 0
                 output.seekMap(object : SeekMap {
                     override fun isSeekable() = canSeek
@@ -349,7 +352,7 @@ internal class LegacyVideoExtractor(
                 info[1]
             } else {
                 if (deferredIndex && seekUs >= 0) {
-                    val indexed = open(input.length, LongArray(2))
+                    val indexed = open(input.length, LongArray(2), null)
                     if (indexed == 0L) throw IOException("Cannot open AVI index")
                     close(handle)
                     handle = indexed
@@ -465,7 +468,7 @@ internal class LegacyVideoExtractor(
                     CookPacketClock.create(first, second, extra)?.let { cookClocks[id] = it }
                     "audio/x-lv-cook"
                 }
-                "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "vorbis" -> "audio/x-lv-$codec"
+                "wmav1", "wmav2", "wmapro", "wmalossless", "mp2", "pcm_dvd", "pcm_dvda", "mlp", "vorbis" -> "audio/x-lv-$codec"
                 else -> return
             }
             format.setSampleMimeType(mime).setSampleRate(first).setChannelCount(second)
@@ -525,7 +528,7 @@ internal class LegacyVideoExtractor(
         track.sampleMetadata(sampleUs, if (sync) C.BUFFER_FLAG_KEY_FRAME else 0, size, 0, null)
     }
 
-    private external fun open(size: Long, info: LongArray): Long
+    private external fun open(size: Long, info: LongArray, demuxer: String?): Long
     private external fun readPacket(handle: Long, timeUs: Long): Long
     private external fun close(handle: Long)
 }

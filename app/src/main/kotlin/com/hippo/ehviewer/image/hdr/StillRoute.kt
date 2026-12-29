@@ -412,7 +412,7 @@ private fun isJpeg2000Magic(bytes: ByteArray, n: Int): Boolean {
         bytes[3].toInt() and 0xff == 0x51
 }
 
-private fun isJpegXlMagic(bytes: ByteArray, n: Int): Boolean {
+internal fun isJpegXlMagic(bytes: ByteArray, n: Int): Boolean {
     if (n >= 2 &&
         bytes[0].toInt() and 0xff == 0xff &&
         bytes[1].toInt() and 0xff == 0x0a

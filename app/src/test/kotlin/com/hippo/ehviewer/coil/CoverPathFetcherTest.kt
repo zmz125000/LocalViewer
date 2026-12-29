@@ -13,7 +13,7 @@ import org.junit.Test
 class CoverPathFetcherTest {
     @Test
     fun libraryAndZipCoversUseTheReaderSelectedFormatPolicy() {
-        val formats = listOf("jxl", "jxr", "wdp", "hdp", "jp2", "j2k", "j2c", "jpc", "jpx", "avif")
+        val formats = listOf("jxl", "jxr", "wdp", "hdp", "jp2", "j2k", "j2c", "jpc", "jpx", "avif", "heic", "heif")
         for (ext in formats) {
             val paths = listOf(
                 "mediastore:/Pictures/cover.$ext",
@@ -26,7 +26,7 @@ class CoverPathFetcherTest {
                 assertTrue(path, needsGeneratedPageThumb(FileUtils.getExtensionFromFilename(hint)))
             }
         }
-        for (ext in listOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "dng", "nef")) {
+        for (ext in listOf("jpg", "jpeg", "png", "webp", "gif", "dng", "nef")) {
             assertFalse(ext, needsGeneratedPageThumb(ext))
         }
     }

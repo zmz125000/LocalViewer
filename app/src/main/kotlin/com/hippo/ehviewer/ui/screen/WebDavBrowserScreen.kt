@@ -717,7 +717,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val filteredResult = remember(
         visibleEntries,
         discNames,
-        scannedDiscs.sacds,
+        scannedDiscs.audioIsos,
         scannedDiscs.pendingIsos,
         allowFolderFallback,
         search.keyword,
@@ -2866,6 +2866,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     ) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Common,
         folderModeTarget = BrowseFolderId.webDav(sourceId, dirRelative(name)).takeUnless { virtual || source?.isCatalog == true },
+        historyFolderTarget = BrowseFolderId.webDav(sourceId, dirRelative(name)).takeUnless { virtual },
         favorited = isDirFavorite(name),
         onFavorite = { toggleDirFavorite(name, coverFileName) },
         onSaveAs = { saveWebDavFolder(name) },
@@ -2895,6 +2896,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     fun folderGalleryOverflow(entry: BrowseEntryRemote.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
         folderModeTarget = BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)).takeUnless { entry.virtual || source?.isCatalog == true },
+        historyFolderTarget = BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)).takeUnless { entry.virtual },
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isDirFavorite(entry.relativeName),
         onFavorite = { toggleDirFavorite(entry.relativeName, entry.coverFileName) },
@@ -3951,7 +3953,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         captionBelow = entry.folderSection != BrowseFolderSection.Directories || entry.relativeName.startsWith("@playlist-"),
                                         musicDetails = entry.caption?.details,
                                         itemCount = artistCounts?.albums ?: artistCounts?.tracks,
-                                        folderIcon = if (entry.relativeName.startsWith("@playlist-")) Icons.Default.MusicNote else entry.library.folderIcon(),
+                                        folderIcon = when {
+                                            entry.relativeName.startsWith("@playlist-") -> Icons.Default.MusicNote
+                                            source?.isCatalog == true -> entry.library.folderIcon()
+                                            else -> lockedFolderIcon(BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)))
+                                        },
                                         name = entry.name,
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },
@@ -3972,7 +3978,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else {
                                     BrowseDirectoryRow(
                                         modifier = itemMod,
-                                        folderIcon = if (entry.relativeName.startsWith("@playlist-")) Icons.Default.MusicNote else entry.library.folderIcon(),
+                                        folderIcon = when {
+                                            entry.relativeName.startsWith("@playlist-") -> Icons.Default.MusicNote
+                                            source?.isCatalog == true -> entry.library.folderIcon()
+                                            else -> lockedFolderIcon(BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)))
+                                        },
                                         name = entry.name,
                                         onClick = { openDirectory(entry, fromSearch) },
                                         onLongClick = { openDirectory(entry, fromSearch, hold = true) },

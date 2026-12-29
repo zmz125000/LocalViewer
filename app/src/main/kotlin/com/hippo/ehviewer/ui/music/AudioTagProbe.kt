@@ -21,6 +21,8 @@ internal class AudioTagProbe(private val file: ArchiveByteSource) {
             "wma" -> "asf"
             "mka", "weba" -> "matroska"
             "ec3", "eac3" -> "eac3"
+            "aob" -> "mpeg"
+            "mlp" -> "mlp"
             "dtshd", "dts" -> "dts"
             "wv", "ape", "tak", "w64", "ac3", "aac" -> extension
             else -> return null
