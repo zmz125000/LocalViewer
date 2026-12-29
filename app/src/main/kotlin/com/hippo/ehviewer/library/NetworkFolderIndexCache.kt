@@ -154,7 +154,12 @@ object NetworkFolderIndexCache {
             val idx = existingMemory(folder.protocol, folder.sourceId, "") ?: return@withLock null
             val dir = FolderIndexDisk.normalizeDir(folder.dir)
             val rows = idx.music.getOrPut(dir) { MusicRows(idx.disk.readMusic(dir)) }
-            if (update == null) return@withLock rows.entries[name]
+            if (update == null) {
+                return@withLock rows.entries[name]?.takeUnless { row ->
+                    name.endsWith(".iso", true) && !row.dvdAudioRangesVerified &&
+                        row.tags.cue.orEmpty().any { it.dvdAudio.isNotEmpty() }
+                }
+            }
             rows.entries[name] = update
             if (!rows.pending) {
                 rows.pending = true

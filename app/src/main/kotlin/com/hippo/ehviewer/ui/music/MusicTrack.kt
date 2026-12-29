@@ -14,6 +14,9 @@ import com.hippo.ehviewer.smb.SmbArchiveByteSource
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.main.BrowseCover
+import com.hippo.ehviewer.ui.player.DiscPart
+import com.hippo.ehviewer.ui.player.DiscStream
+import com.hippo.ehviewer.ui.player.isSacdImage
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -75,6 +78,8 @@ internal data class MusicTrack(
     fun playbackSource(sticky: Boolean = true, dop: Boolean = false, pcmRates: List<Int> = emptyList(), nativeDsd: Boolean = false, pcmChannels: List<Int> = emptyList()): ArchiveByteSource {
         val raw = open(sticky, playback = true)
         try {
+            val ranges = entry?.dvdAudio.orEmpty()
+            if (ranges.isNotEmpty()) return DiscStream(ranges.map { DiscPart(name, it) }) { raw }
             return when (name.substringAfterLast('.').lowercase()) {
                 "dsf" -> DsfPcmSource(raw, dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels)
                 "dff" -> DsfPcmSource(raw, dop, raw.dffLayout(), pcmRates, nativeDsd, pcmChannels)
@@ -91,7 +96,11 @@ internal data class MusicTrack(
     }
 
     suspend fun tags(): MusicTags {
-        if (isDisc) return open(readahead = false).use { requireNotNull(it.sacdLayout().album) }
+        if (isDisc) {
+            return open(readahead = false).use {
+                if (it.isSacdImage()) requireNotNull(it.sacdLayout().album) else it.dvdAudioTags(name).also { tags -> require(!tags.cue.isNullOrEmpty()) }
+            }
+        }
         val reuse = Settings.musicReuseAlbumCover.value
         if (isDsd) return dsdTags(reuse)
         val extension = name.substringAfterLast('.').lowercase()
@@ -147,8 +156,8 @@ internal data class MusicTrack(
 }
 
 internal val MusicTrack.isDisc get() = name.endsWith(".iso", true)
-internal val MusicTrack.isDsd get() = streamUrl == null && (isDisc || name.endsWith(".dsf", true) || name.endsWith(".dff", true))
-internal fun isMusic(name: String) = SidecarAudioTracks.isAudioFileName(name) || name.endsWith(".dsf", true) || name.endsWith(".dff", true)
+internal val MusicTrack.isDsd get() = streamUrl == null && ((isDisc && entry?.dvdAudio.isNullOrEmpty()) || name.endsWith(".dsf", true) || name.endsWith(".dff", true))
+internal fun isMusic(name: String) = SidecarAudioTracks.isAudioFileName(name) || name.endsWith(".dsf", true) || name.endsWith(".dff", true) || name.endsWith(".mlp", true) || name.endsWith(".aob", true)
 
 @kotlinx.serialization.Serializable
 internal data class MusicTags(

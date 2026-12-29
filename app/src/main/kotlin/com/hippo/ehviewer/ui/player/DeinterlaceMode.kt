@@ -22,42 +22,54 @@ internal enum class FieldOrder(val label: Int, val code: Int) {
 }
 
 @UnstableApi
-internal enum class DeinterlaceMode(val label: Int, val nativeMode: Int) {
-    OFF(R.string.video_audio_boost_off, FieldTiming.OFF),
-    SINGLE(R.string.video_field_single, FieldTiming.SINGLE),
-    AUTO(R.string.video_field_auto, FieldTiming.AUTO),
-    FORCE(R.string.video_field_force, FieldTiming.FORCE),
+internal enum class DeinterlaceMode(val prefValue: String, val label: Int, val nativeMode: Int, val dvdOnly: Boolean = false) {
+    OFF("off", R.string.video_audio_boost_off, FieldTiming.OFF),
+    SINGLE("single", R.string.video_field_single, FieldTiming.SINGLE),
+    AUTO("auto", R.string.video_field_auto, FieldTiming.AUTO),
+    FORCE("force", R.string.video_field_force, FieldTiming.FORCE),
+    SINGLE_DVD("single_dvd", R.string.video_field_single_dvd, FieldTiming.SINGLE, true),
+    AUTO_DVD("auto_dvd", R.string.video_field_auto_dvd, FieldTiming.AUTO, true),
+    FORCE_DVD("force_dvd", R.string.video_field_force_dvd, FieldTiming.FORCE, true),
     ;
 
+    companion object {
+        fun fromPref(value: String): DeinterlaceMode = entries.firstOrNull { it.prefValue == value } ?: AUTO_DVD
+    }
+
     // Hardware surfaces lack per-picture scan flags. Never bob unknown frames in Auto.
-    fun effects(frameRate: Float, order: FieldOrder): List<GlEffect> = when (this) {
-        OFF, AUTO -> emptyList()
-        SINGLE, FORCE -> listOf(FieldEffect(this == FORCE, frameRate, order == FieldOrder.BOTTOM))
+    fun effects(frameRate: Float, order: FieldOrder): List<GlEffect> = when (nativeMode) {
+        FieldTiming.SINGLE, FieldTiming.FORCE -> listOf(FieldEffect(nativeMode == FieldTiming.FORCE, frameRate, order == FieldOrder.BOTTOM, dvdOnly))
+        else -> emptyList()
     }
 }
 
 @UnstableApi
-private class FieldEffect(val doubleRate: Boolean, val frameRate: Float, val bottomFirst: Boolean) : GlEffect {
+private class FieldEffect(
+    val doubleRate: Boolean,
+    val frameRate: Float,
+    val bottomFirst: Boolean,
+    val dvdOnly: Boolean,
+) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean) = glCall {
         object : BaseGlShaderProgram(useHdr, if (doubleRate) 2 else 1) {
             private val timing = FieldTiming(frameRate)
             private var second = false
+            private var outputSecondField = false
+            private var active = true
+            private var available = 0
 
             // Reserve two output textures per input and return the input only after both draws.
             override fun setInputListener(listener: GlShaderProgram.InputListener) {
                 if (!doubleRate) return super.setInputListener(listener)
                 super.setInputListener(object : GlShaderProgram.InputListener {
-                    private var available = 0
-
                     override fun onReadyToAcceptInputFrame() {
                         if (++available == 2) {
-                            available = 0
                             listener.onReadyToAcceptInputFrame()
                         }
                     }
 
                     override fun onInputFrameProcessed(inputTexture: GlTextureInfo) {
-                        if (second) listener.onInputFrameProcessed(inputTexture)
+                        if (!outputSecondField || second) listener.onInputFrameProcessed(inputTexture)
                     }
 
                     override fun onFlush() {
@@ -69,9 +81,12 @@ private class FieldEffect(val doubleRate: Boolean, val frameRate: Float, val bot
             }
 
             override fun queueInputFrame(provider: GlObjectsProvider, texture: GlTextureInfo, presentationTimeUs: Long) {
+                active = !dvdOnly || FieldTiming.isDvdResolution(texture.width, texture.height)
+                outputSecondField = doubleRate && active
+                if (doubleRate) available -= if (outputSecondField) 2 else 1
                 second = false
                 super.queueInputFrame(provider, texture, presentationTimeUs)
-                if (doubleRate) {
+                if (outputSecondField) {
                     second = true
                     super.queueInputFrame(provider, texture, timing.secondFieldUs(presentationTimeUs))
                 }
@@ -88,7 +103,12 @@ private class FieldEffect(val doubleRate: Boolean, val frameRate: Float, val bot
 
             override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) = glCall {
                 program.use()
-                program.setFloatUniform("field", if (second != bottomFirst) 1f else 0f)
+                val field = when {
+                    !active -> -1f
+                    second != bottomFirst -> 1f
+                    else -> 0f
+                }
+                program.setFloatUniform("field", field)
                 program.setSamplerTexIdUniform("imageTex", inputTexId, 0)
                 program.bindAttributesAndUniforms()
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -129,7 +149,7 @@ uniform float field;
 varying vec2 uv;
 void main() {
     float row = height - 1.0 - floor(gl_FragCoord.y);
-    if (mod(row, 2.0) == field || height < 2.0) {
+    if (field < 0.0 || mod(row, 2.0) == field || height < 2.0) {
         gl_FragColor = texture2D(imageTex, uv);
     } else {
         vec2 line = vec2(0.0, 1.0 / height);

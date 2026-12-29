@@ -40,6 +40,7 @@ import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalHistoryTarget
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.ui.PlaybackFocus
+import com.hippo.ehviewer.ui.player.LegacyVideoExtractor
 import com.hippo.ehviewer.ui.player.NetworkPlaybackRetry
 import com.hippo.ehviewer.ui.player.StreamDocDataSource
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
@@ -1082,13 +1083,25 @@ internal class MusicPlayer(
             MusicPlaybackSource { track.playbackSource(dop = dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels) }.also { remoteSources[at] = it }
         }
         val defaults = DefaultExtractorsFactory()
-        val extractors = when (track.name.substringAfterLast('.').lowercase()) {
+        val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource(dop = dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels) }
+        val uri = StreamDocDataSource.uriFor(track.name)
+        val discTrack = track.entry?.takeIf { it.dvdAudio.isNotEmpty() }
+        val extension = if (discTrack != null) "aob" else track.name.substringAfterLast('.').lowercase()
+        val extractors = when (extension) {
+            "aob", "mlp" -> ExtractorsFactory {
+                arrayOf(
+                    LegacyVideoExtractor(
+                        uri,
+                        data,
+                        audioDemuxer = if (extension == "aob") "mpeg" else "mlp",
+                        audioDurationUs = discTrack?.durationMs?.times(1000),
+                    ),
+                )
+            }
             "dts", "dtshd" -> ExtractorsFactory { arrayOf(RawDtsExtractor(), *defaults.createExtractors()) }
             else -> defaults
         }
-        val data = StreamDocDataSource.Factory("music") { remote?.acquire() ?: track.playbackSource(dop = dop, pcmRates = pcmRates, nativeDsd = nativeDsd, pcmChannels = pcmChannels) }
-        val source = ProgressiveMediaSource.Factory(data, extractors)
-            .createMediaSource(MediaItem.fromUri(StreamDocDataSource.uriFor(track.name)))
+        val source = ProgressiveMediaSource.Factory(data, extractors).createMediaSource(MediaItem.fromUri(uri))
         val entry = track.entry ?: return source
         if (entry.startUs == 0L && entry.endUs == null) return source
         val clip = ClippingMediaSource.Builder(source).setStartPositionUs(entry.startUs)

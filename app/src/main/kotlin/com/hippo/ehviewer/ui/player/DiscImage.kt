@@ -43,7 +43,7 @@ private fun ByteArray.little() = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_EN
 internal data class DiscEntry(val name: String, val directory: Boolean, val size: Long = 0, val lastModifiedMs: Long = 0)
 
 // Optical discs use 2048-byte logical sectors. Only visit the title directories.
-internal class DiscImage(private val source: ArchiveByteSource) {
+internal class DiscImage(private val source: ArchiveByteSource, private val audioOnly: Boolean = false) {
     private var browse: String? = null
     private val children = linkedMapOf<String, DiscEntry>()
     private var selected: String? = null
@@ -52,6 +52,17 @@ internal class DiscImage(private val source: ArchiveByteSource) {
         browse = path.uppercase()
         index()
         return children.values.toList()
+    }
+
+    fun hasVideoRoot(roots: List<DiscEntry> = list("")): Boolean = roots.any { root ->
+        root.directory && (
+            root.name.equals("BDMV", true) ||
+                (
+                    root.name.equals("VIDEO_TS", true) && DiscImage(source).list(root.name).any {
+                        !it.directory && it.name.endsWith(".vob", true)
+                    }
+                    )
+            )
     }
 
     fun file(path: String): List<DiscExtent> {
@@ -70,21 +81,11 @@ internal class DiscImage(private val source: ArchiveByteSource) {
         }
     }
 
-    private var rootOnly = false
-    private var videoRoot = false
-
-    // Classification must never descend into STREAM or read a playlist.
-    fun hasVideoRoot(): Boolean {
-        rootOnly = true
-        index()
-        return videoRoot
-    }
-
     private val files = mutableMapOf<String, MutableList<DiscExtent>>()
     private var remainingEntries = 32768
     private var remainingExtensions = 4096
     private fun sector(n: Long) = source.discBytes(n * 2048, 2048).little()
-    private fun directory(path: String) = path in setOf("BDMV", "BDMV/STREAM", "BDMV/CLIPINF", "BDMV/PLAYLIST", "VIDEO_TS")
+    private fun directory(path: String) = if (audioOnly) path == "AUDIO_TS" else path in setOf("BDMV", "BDMV/STREAM", "BDMV/CLIPINF", "BDMV/PLAYLIST", "VIDEO_TS")
     private fun child(parent: String, name: String) = if (parent.isEmpty()) name.uppercase() else "$parent/${name.uppercase()}"
 
     fun index(): Map<String, List<DiscExtent>> {
@@ -92,7 +93,7 @@ internal class DiscImage(private val source: ArchiveByteSource) {
             val anchor = sector(256)
             if (anchor.u16(0) == 2) runCatching { udf(anchor) }.onFailure { files.clear() }
         }
-        if (files.isEmpty() && !videoRoot && children.isEmpty() && !listed) {
+        if (files.isEmpty() && children.isEmpty() && !listed) {
             val pvd = (16L..31L).asSequence().map(::sector).first { it.get(0).toInt() == 1 && String(it.array(), 1, 5) == "CD001" }
             iso("", pvd.u32(158), pvd.u32(166))
         }
@@ -118,10 +119,6 @@ internal class DiscImage(private val source: ArchiveByteSource) {
             if (name != "\u0000" && name != "\u0001") record(parent, name, dir, bytes)
             if (dir) {
                 if (visiting(path)) {
-                    if (rootOnly) {
-                        videoRoot = true
-                        return
-                    }
                     iso(path, lba, bytes)
                 }
             } else if (browse == null && (selected == null || selected == path)) {
@@ -236,17 +233,14 @@ internal class DiscImage(private val source: ArchiveByteSource) {
                 val path = child(parent, name)
                 val dir = flags and 2 != 0
                 record(parent, name, dir)
-                if (rootOnly && flags and 2 != 0 && directory(path)) {
-                    videoRoot = true
-                    return
-                }
                 val wanted = when {
                     dir -> visiting(path)
                     browse != null -> false
                     selected != null -> path == selected
+                    audioOnly -> path.startsWith("AUDIO_TS/") && path.substringAfterLast('.') in setOf("IFO", "AOB")
                     else -> path.substringAfterLast('.') in setOf("IFO", "VOB", "M2TS", "MTS", "CLPI", "MPLS")
                 }
-                if (!rootOnly && wanted) {
+                if (wanted) {
                     val partsForEntry = try {
                         entry(data.u32(i + 24), data.u16(i + 28))
                     } catch (_: IllegalArgumentException) {
