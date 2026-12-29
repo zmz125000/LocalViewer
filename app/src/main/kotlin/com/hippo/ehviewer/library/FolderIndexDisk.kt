@@ -590,6 +590,7 @@ internal data class IndexedMusic(
     val entries: List<com.hippo.ehviewer.ui.music.PlaylistEntry>? = null,
     val charset: Int? = null,
     val serverRelations: ServerItemRelations? = null,
+    val dvdAudioRangesVerified: Boolean = false,
 )
 
 @Serializable

@@ -211,7 +211,7 @@ object Settings : DataStorePreferences(null) {
     val useMedia3Player = boolPref("use_media3_player_v2", true)
     val media3KeepScreenOnMode = intPref("media3_keep_screen_on_mode", KeepScreenOnMode.ON.prefValue)
     val media3HoldSpeedPercent = intPref("media3_hold_speed_percent", 200)
-    internal val media3AutoDeinterlace = boolPref("media3_auto_deinterlace", true)
+    internal val media3DeinterlaceMode = stringPref("media3_deinterlace_mode", "auto_dvd")
     val media3FastSeeking = boolPref("media3_fast_seeking", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
 

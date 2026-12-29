@@ -13,6 +13,13 @@ class StillRouteTest {
     }
 
     @Test
+    fun jpegXlMagicOverridesJpegExtension() {
+        val header = byteArrayOf(0xff.toByte(), 0x0a, 0x7a, 0x6c)
+        assertTrue(isJpegXlMagic(header, header.size))
+        assertEquals(StillRoute.Lib(LibCodec.Jxl), classify(header, fileNameHint = "cover.jpg"))
+    }
+
+    @Test
     fun allHeicCoversUseTheBoundedThumbnailPipeline() {
         for (ext in listOf("heic", "HEIF", ".heics", "heifs", "hif")) {
             assertTrue(needsGeneratedPageThumb(ext))

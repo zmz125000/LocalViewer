@@ -209,7 +209,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var trackSupportsHdrToneMapping: Boolean? = null
     private var wideColorOutputFailed = false
     private var hdrToneMappingFailed = false
-    private var deinterlace = if (Settings.media3AutoDeinterlace.value) DeinterlaceMode.AUTO else DeinterlaceMode.OFF
+    private var deinterlace = DeinterlaceMode.fromPref(Settings.media3DeinterlaceMode.value)
     private var fieldOrder = FieldOrder.AUTO
     private var playerAudioMode = Settings.MEDIA3_AUDIO_DEVICE
     private var audioBoostDb = 0
@@ -1030,7 +1030,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         displayColor = DisplayColor.AUTO
         refreshHdrButton()
         val target = effectiveVideoColorMode(requestedHdrMode)
-        val defaultDeinterlace = if (Settings.media3AutoDeinterlace.defaultValue) DeinterlaceMode.AUTO else DeinterlaceMode.OFF
+        val defaultDeinterlace = DeinterlaceMode.fromPref(Settings.media3DeinterlaceMode.defaultValue)
         val restart = target != playerHdrMode || audio != playerAudioMode || deinterlace != defaultDeinterlace ||
             (defaultDeinterlace != DeinterlaceMode.OFF && fieldOrder != FieldOrder.AUTO)
         deinterlace = defaultDeinterlace
@@ -1052,7 +1052,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.swapLevelGestures = Settings.media3SwapLevelGestures.defaultValue
         storePlayerSettings { prefs ->
             prefs.remove(Settings.media3AudioDownmixing)
-            prefs.remove(Settings.media3AutoDeinterlace)
+            prefs.remove(Settings.media3DeinterlaceMode)
             prefs.remove(Settings.media3VideoLoopMode)
             prefs.remove(Settings.media3DisplayColor)
             prefs.remove(Settings.media3MediaControl)
@@ -1102,9 +1102,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             deinterlace = choices[index]
             if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) {
                 deinterlace = previous
-            } else if (deinterlace == DeinterlaceMode.AUTO || deinterlace == DeinterlaceMode.OFF) {
-                // Manual modes also process progressive frames. Keep those overrides local.
-                Settings.media3AutoDeinterlace.value = deinterlace == DeinterlaceMode.AUTO
+            } else {
+                Settings.media3DeinterlaceMode.value = deinterlace.prefValue
             }
         }
     }

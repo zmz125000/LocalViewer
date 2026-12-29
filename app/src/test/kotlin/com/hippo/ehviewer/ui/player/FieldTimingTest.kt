@@ -6,6 +6,15 @@ import org.junit.Test
 
 class FieldTimingTest {
     @Test
+    fun dvdResolutionUsesTheShortEdgeAndExcludes720p() {
+        assertEquals(true, FieldTiming.isDvdResolution(720, 576))
+        assertEquals(true, FieldTiming.isDvdResolution(480, 720))
+        assertEquals(false, FieldTiming.isDvdResolution(1280, 720))
+        assertEquals(false, FieldTiming.isDvdResolution(1080, 1920))
+        assertEquals(false, FieldTiming.isDvdResolution(-1, 576))
+    }
+
+    @Test
     fun autoFollowsScanChangesAndFieldOrder() {
         val scans = listOf(0, 1, 2, 0)
         assertEquals(scans, scans.map { FieldTiming.firstField(FieldTiming.AUTO, it, 0) })

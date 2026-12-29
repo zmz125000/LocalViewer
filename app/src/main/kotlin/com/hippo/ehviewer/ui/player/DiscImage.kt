@@ -54,7 +54,16 @@ internal class DiscImage(private val source: ArchiveByteSource, private val audi
         return children.values.toList()
     }
 
-    fun hasVideoRoot(): Boolean = list("").any { it.directory && (it.name.equals("VIDEO_TS", true) || it.name.equals("BDMV", true)) }
+    fun hasVideoRoot(roots: List<DiscEntry> = list("")): Boolean = roots.any { root ->
+        root.directory && (
+            root.name.equals("BDMV", true) ||
+                (
+                    root.name.equals("VIDEO_TS", true) && DiscImage(source).list(root.name).any {
+                        !it.directory && it.name.endsWith(".vob", true)
+                    }
+                    )
+            )
+    }
 
     fun file(path: String): List<DiscExtent> {
         selected = path.uppercase()

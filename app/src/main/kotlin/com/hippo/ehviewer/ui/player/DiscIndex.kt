@@ -16,8 +16,10 @@ internal fun ArchiveByteSource.isSacdImage(): Boolean {
     return size >= toc + 8 && String(discBytes(toc, 8)) == "SACDMTOC"
 }
 
+private const val ISO_PROBE_VERSION = 1
+
 @Serializable
-internal data class IndexedDisc(val identity: String, val size: Long, val modified: Long, val sacd: Boolean, val video: VideoDisc?, val other: Boolean = false, val dvdAudio: Boolean? = null, val dvdVideo: Boolean = false) {
+internal data class IndexedDisc(val identity: String, val size: Long, val modified: Long, val sacd: Boolean, val video: VideoDisc?, val other: Boolean = false, val dvdAudio: Boolean? = null, val dvdVideo: Boolean = false, val isoProbeVersion: Int = 0) {
     val audio get() = sacd || dvdAudio == true
 }
 
@@ -25,7 +27,7 @@ internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, va
     suspend fun cached(root: InternalVideoSource) = folder?.let { NetworkFolderIndexCache.disc(it, path) }
         ?.takeIf {
             it.identity == root.identity && it.size == size && it.modified == modified &&
-                (!path.endsWith(".iso", true) || it.sacd || it.dvdAudio != null)
+                (!path.endsWith(".iso", true) || it.sacd || it.isoProbeVersion == ISO_PROBE_VERSION)
         }
 
     suspend fun read(root: InternalVideoSource, full: Boolean, step: (Int) -> Unit): IndexedDisc? {
@@ -37,10 +39,11 @@ internal data class DiscLookup(val folder: MusicFolderKey?, val path: String, va
             root.discTrack().copy(size = size).open(readahead = false).use { source ->
                 val sacd = source.isSacdImage()
                 currentCoroutineContext().ensureActive()
-                val roots = if (sacd) emptyList() else DiscImage(source).list("")
+                val image = DiscImage(source)
+                val roots = if (sacd) emptyList() else image.list("")
                 val dvdAudio = roots.any { it.directory && it.name.equals("AUDIO_TS", true) } && source.dvdAudioFiles().hasDvdAudio()
-                val video = roots.any { it.directory && (it.name.equals("VIDEO_TS", true) || it.name.equals("BDMV", true)) }
-                IndexedDisc(root.identity, size, modified, sacd, null, other = !sacd && !dvdAudio && !video, dvdAudio = dvdAudio, dvdVideo = dvdAudio && video)
+                val video = image.hasVideoRoot(roots)
+                IndexedDisc(root.identity, size, modified, sacd, null, other = !sacd && !dvdAudio && !video, dvdAudio = dvdAudio, dvdVideo = dvdAudio && video, isoProbeVersion = ISO_PROBE_VERSION)
             }
         } else if (!full && root.displayName.equals("VIDEO_TS", true)) {
             // A named VIDEO_TS folder may lack a cached child peek. Verify by listing only.
