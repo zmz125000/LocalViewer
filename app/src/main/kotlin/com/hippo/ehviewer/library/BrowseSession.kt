@@ -165,19 +165,18 @@ object BrowseSession {
     private val smbRawChildren = ConcurrentHashMap<String, List<RemoteChild>>()
     private val webDavRawChildren = ConcurrentHashMap<String, List<RemoteChild>>()
 
-    /**
-     * Process-scoped remote folder listing with a generation flag.
-     *
-     * - [sessionCurrent] false: hydrated from disk (previous process) or not yet successfully
-     *   scanned this process — quick scan may run; UI withholds network thumb sources.
-     * - [sessionCurrent] true: full or slim list for **this exact directory** succeeded in
-     *   the current process — skip quick scan; remote thumbs allowed.
-     * Failed/offline slim refresh leaves the entry non-current.
-     */
+    /** Whether this process completed a media scan, a plain list, or only has a provisional listing. */
+    enum class RemoteListingState { NeedsScan, ScanComplete, PlainComplete }
+
     data class CachedRemoteListing(
         val entries: List<BrowseEntryRemote>,
-        val sessionCurrent: Boolean,
-    )
+        val state: RemoteListingState,
+    ) {
+        constructor(entries: List<BrowseEntryRemote>, sessionCurrent: Boolean) :
+            this(entries, if (sessionCurrent) RemoteListingState.ScanComplete else RemoteListingState.NeedsScan)
+
+        val sessionCurrent get() = state != RemoteListingState.NeedsScan
+    }
 
     /** Same generation flag as [CachedRemoteListing], for local SAF/FS folder browse. */
     data class CachedLocalListing(
@@ -364,6 +363,14 @@ object BrowseSession {
     // --- WebDAV path segments / listings (mirror SMB session keys) ---
     private val webDavSegments = ConcurrentHashMap<Long, List<String>>()
     private val webDavListings = ConcurrentHashMap<String, CachedRemoteListing>()
+    private val webDavPlainListings = ConcurrentHashMap<String, CachedRemoteListing>()
+
+    fun getWebDavPlainListing(sourceId: Long, relativeDir: String): CachedRemoteListing? = webDavPlainListings[webDavListingKey(sourceId, relativeDir)]
+
+    fun putWebDavPlainListing(sourceId: Long, relativeDir: String, entries: List<BrowseEntryRemote>) {
+        webDavPlainListings[webDavListingKey(sourceId, relativeDir)] =
+            CachedRemoteListing(entries, RemoteListingState.PlainComplete)
+    }
 
     fun webDavSegmentsOrNull(sourceId: Long): List<String>? = webDavSegments[sourceId]
 
@@ -430,9 +437,11 @@ object BrowseSession {
         if (relativeDir == null) {
             val prefix = "dav:$sourceId|"
             webDavListings.keys.filter { it.startsWith(prefix) }.forEach { webDavListings.remove(it) }
+            webDavPlainListings.keys.removeAll { it.startsWith(prefix) }
             webDavRawChildren.keys.filter { it.startsWith(prefix) }.forEach { webDavRawChildren.remove(it) }
         } else {
             webDavListings.remove(webDavListingKey(sourceId, relativeDir))
+            webDavPlainListings.remove(webDavListingKey(sourceId, relativeDir))
             invalidateWebDavRawChildren(sourceId, relativeDir)
         }
     }
@@ -441,12 +450,14 @@ object BrowseSession {
         val exact = webDavListingKey(sourceId, relativeDir)
         val nested = "$exact/"
         webDavListings.keys.filter { it == exact || it.startsWith(nested) }.forEach { webDavListings.remove(it) }
+        webDavPlainListings.keys.removeAll { it == exact || it.startsWith(nested) }
         webDavRawChildren.keys.filter { it == exact || it.startsWith(nested) }.forEach { webDavRawChildren.remove(it) }
     }
 
     /** Drop all WebDAV listing cache (network path change / app background). */
     fun invalidateAllWebDavListings() {
         webDavListings.keys.filter { it.startsWith("dav:") }.forEach { webDavListings.remove(it) }
+        webDavPlainListings.clear()
         webDavRawChildren.keys.filter { it.startsWith("dav:") }.forEach { webDavRawChildren.remove(it) }
     }
 

@@ -94,6 +94,8 @@ import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withUIContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.alist.AlistWebDavBridge
+import com.hippo.ehviewer.alist.usesPlainCloudListing
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.image.hdr.StillExportTarget
 import com.hippo.ehviewer.image.hdr.isStillExportFileName
@@ -134,6 +136,7 @@ import com.hippo.ehviewer.library.WEBDAV_FOLDER_TOKEN
 import com.hippo.ehviewer.library.ZipAsDirListing
 import com.hippo.ehviewer.library.browseScrollLayoutKey
 import com.hippo.ehviewer.library.browseUseGrid
+import com.hippo.ehviewer.library.classifyPlainCloudListing
 import com.hippo.ehviewer.library.filterRemoteByContentMode
 import com.hippo.ehviewer.library.filterRemoteByContentModeWithFolderFallback
 import com.hippo.ehviewer.library.filterRemoteSmallGalleries
@@ -420,7 +423,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val folderId = BrowseFolderId.webDav(sourceId, relativeDirForMode)
     val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
-    val contentMode = filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
+    val scanningMounts by Settings.cloudMediaScanning.collectAsState()
+    val cloudStorageId = source?.alistStorageId
+    val cloudMediaScanning = cloudStorageId?.let { it.toString() in scanningMounts }
+    fun isPlainCloudFolder(src: WebDavSourceEntity?, dir: String): Boolean = src?.usesPlainCloudListing == true && (!browseZipAsDir || ZipAsDirListing.splitZipBrowsePath(dir) == null)
+
+    val plainCloudListing = cloudMediaScanning == false && isPlainCloudFolder(source, relativeDirForMode)
+    val contentMode = if (plainCloudListing) {
+        BrowseContentMode.Auto
+    } else {
+        filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
+    }
     val plexSource = source?.isMediaServer == true
     val plexRoot = relativeDirForMode.isEmpty()
     val serverRoot = plexRoot && source?.isVideoServer == true
@@ -582,9 +595,13 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     fun isDirFavorite(name: String): Boolean = BrowseFavorites.savedWebDavKey(sourceId, dirRelative(name), favoriteKeys) != null
 
     val emptyArchiveRev by EmptyArchiveRegistry.revision.collectAsState()
-    val displayEntries = remember(entries, emptyArchiveRev, relativeDir, sourceId) {
-        EmptyArchiveRegistry.filterRemoteEntries(entries) { arch ->
-            "webdav:$sourceId:${joinRemoteArchivePath(relativeDir, arch.parentRelativeName, arch.fileName)}"
+    val displayEntries = remember(entries, emptyArchiveRev, relativeDir, sourceId, plainCloudListing) {
+        if (plainCloudListing) {
+            entries
+        } else {
+            EmptyArchiveRegistry.filterRemoteEntries(entries) { arch ->
+                "webdav:$sourceId:${joinRemoteArchivePath(relativeDir, arch.parentRelativeName, arch.fileName)}"
+            }
         }
     }
     val search = rememberBrowseFolderSearchState()
@@ -694,7 +711,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         discEntries,
         com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
         contentMode,
-        virtual == BrowseVirtualKind.None && listedDir == relativeDir && (listingSessionCurrent || contentMode == BrowseContentMode.Video || contentMode == BrowseContentMode.Auto),
+        !plainCloudListing && virtual == BrowseVirtualKind.None && listedDir == relativeDir && (listingSessionCurrent || contentMode == BrowseContentMode.Video || contentMode == BrowseContentMode.Auto),
         showHiddenFiles,
         cacheOnly = !listingSessionCurrent,
         onScanning = { scanningDiscs = it },
@@ -705,7 +722,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         visibleEntries,
         folderId,
         contentMode,
-        virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
+        !plainCloudListing && virtual == BrowseVirtualKind.None && listedDir == relativeDir && listingSessionCurrent,
         showHiddenFiles,
         manualHiddenKeys,
     ).filter { (path, series) ->
@@ -715,6 +732,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val discNames = discs.mapTo(mutableSetOf()) { it.name }
     val allowFolderFallback = filterPreview.explicitMode != contentMode && discs.isEmpty() && comics.isEmpty() && scannedDiscs.ready
     val filteredResult = remember(
+        plainCloudListing,
         visibleEntries,
         discNames,
         scannedDiscs.audioIsos,
@@ -733,60 +751,67 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = visibleEntries.map { entry ->
-            if (entry is BrowseEntryRemote.VideoFile && scannedDiscs.asFile(entry.fileName, contentMode, discNames)) {
+            if (!plainCloudListing && entry is BrowseEntryRemote.VideoFile && scannedDiscs.asFile(entry.fileName, contentMode, discNames)) {
                 BrowseEntryRemote.RegularFile(entry.name, entry.fileName, entry.size, entry.lastModifiedMs, entry.hidden, entry.manualHidden, entry.virtual)
             } else {
                 entry
             }
         }
-        val result = when (virtual) {
-            BrowseVirtualKind.PhotoGrid ->
-                BrowseFilteredEntries(
-                    taggedEntries
-                        .filterIsInstance<BrowseEntryRemote.RegularFile>()
-                        .filter { (showHiddenFiles || !it.isHidden) && isImageFileName(it.fileName.substringAfterLast('/')) }
-                        .sortedWith { a, b -> naturalCompare(a.name, b.name) },
-                    contentMode,
-                )
-            BrowseVirtualKind.ZipPlainFolder ->
-                BrowseFilteredEntries(
-                    taggedEntries
-                        .filterRemoteByContentMode(
-                            BrowseContentMode.Folder,
-                            showHiddenFiles,
-                            showVirtualGalleries,
-                            maxVirtualGallerySubfolders,
-                            allTypes = liveSearch,
-                        )
-                        .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages),
-                    BrowseContentMode.Folder,
-                )
-            BrowseVirtualKind.VideoFolder ->
-                BrowseFilteredEntries(
-                    taggedEntries
-                        .filterRemoteByContentMode(
-                            BrowseContentMode.Video,
-                            showHiddenFiles,
-                            showVirtualGalleries,
-                            maxVirtualGallerySubfolders,
-                            allTypes = liveSearch,
-                        )
-                        .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages),
-                    BrowseContentMode.Video,
-                )
-            BrowseVirtualKind.RpcShareRoot,
-            BrowseVirtualKind.None,
-            ->
-                taggedEntries.filterRemoteByContentModeWithFolderFallback(
-                    allowFolderFallback = allowFolderFallback,
-                    mode = contentMode,
-                    showHidden = showHiddenFiles,
-                    showVirtualGalleries = showVirtualGalleries,
-                    maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
-                    allTypes = liveSearch,
-                    showSmallGalleries = showSmallGalleries,
-                    smallGalleryMinPages = smallGalleryMinPages,
-                )
+        val result = if (plainCloudListing && !photoGrid) {
+            BrowseFilteredEntries(
+                taggedEntries.filter { showHiddenFiles || !it.isHidden },
+                BrowseContentMode.Auto,
+            )
+        } else {
+            when (virtual) {
+                BrowseVirtualKind.PhotoGrid ->
+                    BrowseFilteredEntries(
+                        taggedEntries
+                            .filterIsInstance<BrowseEntryRemote.RegularFile>()
+                            .filter { (showHiddenFiles || !it.isHidden) && isImageFileName(it.fileName.substringAfterLast('/')) }
+                            .sortedWith { a, b -> naturalCompare(a.name, b.name) },
+                        contentMode,
+                    )
+                BrowseVirtualKind.ZipPlainFolder ->
+                    BrowseFilteredEntries(
+                        taggedEntries
+                            .filterRemoteByContentMode(
+                                BrowseContentMode.Folder,
+                                showHiddenFiles,
+                                showVirtualGalleries,
+                                maxVirtualGallerySubfolders,
+                                allTypes = liveSearch,
+                            )
+                            .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages),
+                        BrowseContentMode.Folder,
+                    )
+                BrowseVirtualKind.VideoFolder ->
+                    BrowseFilteredEntries(
+                        taggedEntries
+                            .filterRemoteByContentMode(
+                                BrowseContentMode.Video,
+                                showHiddenFiles,
+                                showVirtualGalleries,
+                                maxVirtualGallerySubfolders,
+                                allTypes = liveSearch,
+                            )
+                            .filterRemoteSmallGalleries(showSmallGalleries, smallGalleryMinPages),
+                        BrowseContentMode.Video,
+                    )
+                BrowseVirtualKind.RpcShareRoot,
+                BrowseVirtualKind.None,
+                ->
+                    taggedEntries.filterRemoteByContentModeWithFolderFallback(
+                        allowFolderFallback = allowFolderFallback,
+                        mode = contentMode,
+                        showHidden = showHiddenFiles,
+                        showVirtualGalleries = showVirtualGalleries,
+                        maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
+                        allTypes = liveSearch,
+                        showSmallGalleries = showSmallGalleries,
+                        smallGalleryMinPages = smallGalleryMinPages,
+                    )
+            }
         }
         BrowseFilteredEntries(
             result.entries.filterByBrowseSearch(search.keyword) {
@@ -844,8 +869,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             )
         }
     }
-    LaunchedEffect(photoGridKey, source?.id, entries) {
-        if (photoGridKey == null) return@LaunchedEffect
+    LaunchedEffect(photoGridKey, source?.id, entries, plainCloudListing) {
+        if (photoGridKey == null || plainCloudListing) return@LaunchedEffect
         val src = source ?: return@LaunchedEffect
         val metadata = withIOContext {
             val cached = FolderGalleryIndex.loadWebDavDirectFileMetadata(
@@ -955,8 +980,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
      * applying them here avoids empty+spinner while the path-keyed effect starts.
      */
     fun applyCachedListing(dir: String): Boolean {
-        val cached = BrowseSession.getWebDavCachedListing(sourceId, dir) ?: return false
-        entries = ZipAsDirListing.presentCachedListing(cached.entries)
+        val plain = isPlainCloudFolder(source, dir)
+        val cached = if (plain) BrowseSession.getWebDavPlainListing(sourceId, dir) else BrowseSession.getWebDavCachedListing(sourceId, dir)
+        cached ?: return false
+        entries = if (plain) cached.entries else ZipAsDirListing.presentCachedListing(cached.entries)
         listingSessionCurrent = cached.sessionCurrent
         listedDir = dir
         loading = false
@@ -966,21 +993,43 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
     /** RAM miss/stub → disk index hydrate so go-up / relaunch paints before network. */
     suspend fun hydrateDiskListing(dir: String): Boolean {
+        val src = source ?: withIOContext { loadBrowserSource() }?.also { source = it }
+            ?: return false
+        val config = WebDavGateway.sourceConfigKey(src)
+        val plain = isPlainCloudFolder(src, dir)
+        if (plain) {
+            if (applyCachedListing(dir)) return true
+            val disk = NetworkFolderIndexCache.loadCloudPlain(sourceId, config, dir) ?: return false
+            if (applyCachedListing(dir)) return true
+            entries = disk
+            listingSessionCurrent = false
+            listedDir = dir
+            loading = false
+            error = null
+            return true
+        }
         val ram = BrowseSession.getWebDavCachedListing(sourceId, dir)
         if (ram?.sessionCurrent == true && !isShallowIncompleteListing(ram.entries)) {
             return applyCachedListing(dir)
         }
-        val src = source ?: withIOContext { loadBrowserSource() }?.also { source = it }
-            ?: return false
-        val disk = NetworkFolderIndexCache.loadWebDav(
-            sourceId,
-            WebDavGateway.sourceConfigKey(src),
-            dir,
-        )
+        val disk = NetworkFolderIndexCache.loadWebDav(sourceId, config, dir)
         // A process job may have completed while the disk listing was read.
         val latest = BrowseSession.getWebDavCachedListing(sourceId, dir) ?: ram
         val selected = selectCachedFolderListing(latest?.entries, latest?.sessionCurrent == true, disk)
-            ?: return false
+            ?: run {
+                if (!AlistWebDavBridge.isAlistSource(src)) return false
+                val fallback = BrowseSession.getWebDavPlainListing(sourceId, dir)?.entries
+                    ?: NetworkFolderIndexCache.loadCloudPlain(sourceId, config, dir)
+                    ?: return false
+                // Paint the plain index while the first media scan runs, without
+                // hydrating it into the scan cache or skipping the initial scan.
+                entries = fallback
+                listingSessionCurrent = false
+                listedDir = dir
+                loading = false
+                error = null
+                return true
+            }
         val (chosen, sessionCurrent) = selected
         val presented = ZipAsDirListing.presentCachedListing(chosen)
         BrowseSession.putWebDavListing(sourceId, dir, presented, sessionCurrent = sessionCurrent)
@@ -1031,7 +1080,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     // shallow-tagged `.nomedia` / dot directories (parity with FolderBrowserScreen).
     var prevShowHidden by remember { mutableStateOf(savedHiddenFiles) }
     LaunchedEffect(savedHiddenFiles, sourceId, relativeDir) {
-        if (savedHiddenFiles && !prevShowHidden) {
+        if (savedHiddenFiles && !prevShowHidden && !plainCloudListing) {
             BrowseSession.getWebDavCachedListing(sourceId, relativeDir)?.let { cached ->
                 BrowseSession.putWebDavListing(
                     sourceId,
@@ -1052,7 +1101,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     // and leave History→up→up stuck on an empty infinite spinner (manual refresh worked).
     val thumbFolderKey = "dav:$sourceId:$relativeDir"
     val thumbFolderKeyNow = rememberUpdatedState(thumbFolderKey)
-    LaunchedEffect(explorerWindowId, sourceId, relativeDir, photoGrid, refreshToken) {
+    LaunchedEffect(explorerWindowId, sourceId, relativeDir, photoGrid, refreshToken, plainCloudListing) {
         val request = Any()
         activeListingRequest = request
         VideoThumbnail.onBrowseFolderChanged(thumbFolderKey)
@@ -1087,11 +1136,17 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
 
         val loadDir = if (configChanged) "" else targetDir
+        val loadPlain = isPlainCloudFolder(src, loadDir)
+        fun isListingCurrent() = if (loadPlain) {
+            BrowseSession.getWebDavPlainListing(sourceId, loadDir)?.sessionCurrent == true
+        } else {
+            BrowseSession.isWebDavListingSessionCurrent(sourceId, loadDir)
+        }
         val mutationRefresh = BrowseSession.mutationRefresh.snapshot(TransferLocation(ExplorerWindows.Kind.WebDav, sourceId, loadDir)).pending
         // Photo-grid open: same complete index the reader uses — no directory scan.
         // Name-only rows drop size/date; stamp them here so this write cannot wipe
         // a fill that already ran (grid entry never had a file list to keep).
-        if (!force && !mutationRefresh && !configChanged && photoGrid) {
+        if (!loadPlain && !force && !mutationRefresh && !configChanged && photoGrid) {
             val names = FolderGalleryIndex.loadWebDav(src.id, configKey, loadDir)
             if (names != null) {
                 val preserved = if (listedDir == loadDir) FolderGalleryIndex.directChildMetadata(entries) else emptyMap()
@@ -1173,8 +1228,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         if (activeListingRequest === request) {
                             entries = cached
                             listedDir = loadDir
-                            listingSessionCurrent =
-                                BrowseSession.isWebDavListingSessionCurrent(sourceId, loadDir)
+                            listingSessionCurrent = isListingCurrent()
                             error = null
                             loading = false
                             refreshing = true
@@ -1190,12 +1244,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             entries = result
             if (force || configChanged) albumRevision++
             listedDir = loadDir
-            listingSessionCurrent =
-                BrowseSession.isWebDavListingSessionCurrent(sourceId, loadDir)
+            listingSessionCurrent = isListingCurrent()
             WebDavRepository.markOk(src.id)
             error = null
             loading = false
-            refreshing = WebDavGateway.isListing(sourceId, loadDir)
+            refreshing = !loadPlain && WebDavGateway.isListing(sourceId, loadDir)
             if (refreshing) {
                 // Re-entering a folder can join a process job whose original
                 // callbacks belong to the old screen. Paint its completed cache.
@@ -1204,7 +1257,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 applyCachedListing(loadDir)
                 refreshing = false
             }
-            if ((force || mutationRefresh) && photoGrid && ZipAsDirListing.splitZipBrowsePath(loadDir) == null) {
+            if (!loadPlain && (force || mutationRefresh) && photoGrid && ZipAsDirListing.splitZipBrowsePath(loadDir) == null) {
                 val refreshed = withIOContext {
                     BrowseSession.peekWebDavRawChildren(sourceId, loadDir)?.let { children ->
                         FolderGalleryIndex.persistPhotoGridRefresh(ExplorerWindows.Kind.WebDav, sourceId, configKey, loadDir, children)
@@ -1225,8 +1278,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 WebDavRepository.markError(src.id, e.message ?: "error")
             } else {
                 error = null
-                listingSessionCurrent =
-                    BrowseSession.isWebDavListingSessionCurrent(sourceId, loadDir)
+                listingSessionCurrent = isListingCurrent()
             }
             loading = false
             refreshing = false
@@ -2865,7 +2917,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         relations: ServerItemRelations? = null,
     ) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Common,
-        folderModeTarget = BrowseFolderId.webDav(sourceId, dirRelative(name)).takeUnless { virtual || source?.isCatalog == true },
+        folderModeTarget = BrowseFolderId.webDav(sourceId, dirRelative(name)).takeUnless { virtual || plainCloudListing || source?.isCatalog == true },
         historyFolderTarget = BrowseFolderId.webDav(sourceId, dirRelative(name)).takeUnless { virtual },
         favorited = isDirFavorite(name),
         onFavorite = { toggleDirFavorite(name, coverFileName) },
@@ -2895,7 +2947,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
     fun folderGalleryOverflow(entry: BrowseEntryRemote.FolderGallery) = BrowseOverflowActions(
         kind = BrowseOverflowKind.Gallery,
-        folderModeTarget = BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)).takeUnless { entry.virtual || source?.isCatalog == true },
+        folderModeTarget = BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)).takeUnless { entry.virtual || plainCloudListing || source?.isCatalog == true },
         historyFolderTarget = BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)).takeUnless { entry.virtual },
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isDirFavorite(entry.relativeName),
@@ -3247,7 +3299,25 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             filterPreview = filterPreview,
                             folder = if (virtual.isVirtual) null else folderId,
                             virtualGalleriesFolder = folderId,
-                            hideContentModes = virtual.hideContentModes,
+                            hideContentModes = virtual.hideContentModes || cloudMediaScanning == false,
+                            cloudMediaScanning = cloudMediaScanning,
+                            onToggleCloudMediaScanning = cloudStorageId?.let { storageId ->
+                                {
+                                    activeListingRequest = null
+                                    val enable = cloudMediaScanning != true
+                                    AlistWebDavBridge.setMediaScanning(storageId, enable)
+                                    if (!enable) {
+                                        WebDavGateway.stopCloudMediaScans(sourceId)
+                                        if (isPlainCloudFolder(source, relativeDir) && !applyCachedListing(relativeDir)) {
+                                            val direct = BrowseSession.peekWebDavRawChildren(sourceId, relativeDir)
+                                            entries = direct?.let { classifyPlainCloudListing(title, it) }.orEmpty()
+                                            listingSessionCurrent = false
+                                            listedDir = relativeDir.takeIf { direct != null }
+                                        }
+                                    }
+                                    refreshToken++
+                                }
+                            },
                             mediaServer = plexSource,
                             movieCover = usePlexMovieCovers,
                             onToggleMovieCover = if (showMovieCover) ({ squareCover.value = !useSquareCover }) else null,
@@ -3592,9 +3662,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             onScanning = { scanningMusic = it },
                             folderKey = com.hippo.ehviewer.library.NetworkFolderIndexCache.MusicFolderKey("webdav", sourceId, relativeDir),
                             files = baseFiles.filter { scannedDiscs.allowMusic(it) },
-                            fileListing = effectiveContentMode == BrowseContentMode.Folder,
+                            fileListing = plainCloudListing || effectiveContentMode == BrowseContentMode.Folder,
                             musicMode = effectiveContentMode == BrowseContentMode.Music,
-                            group = musicView != ServerMusicView.Tracks && (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
+                            group = !plainCloudListing && musicView != ServerMusicView.Tracks && (autoMode || effectiveContentMode == BrowseContentMode.Music) && !folderSelect.selecting,
                             promotion = { it.promotedMusic },
                             covers = (if (autoMode || effectiveContentMode == BrowseContentMode.Music) displayEntries.withManualHidden(folderId, manualHiddenKeys).filter { !it.isHidden } else filteredEntries).filterIsInstance<BrowseEntryRemote.RegularFile>(),
                             enabled = allowRemoteThumbs,
@@ -3955,7 +4025,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         itemCount = artistCounts?.albums ?: artistCounts?.tracks,
                                         folderIcon = when {
                                             entry.relativeName.startsWith("@playlist-") -> Icons.Default.MusicNote
-                                            source?.isCatalog == true -> entry.library.folderIcon()
+                                            source?.isCatalog == true || plainCloudListing -> entry.library.folderIcon()
                                             else -> lockedFolderIcon(BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)))
                                         },
                                         name = entry.name,
@@ -3980,7 +4050,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         modifier = itemMod,
                                         folderIcon = when {
                                             entry.relativeName.startsWith("@playlist-") -> Icons.Default.MusicNote
-                                            source?.isCatalog == true -> entry.library.folderIcon()
+                                            source?.isCatalog == true || plainCloudListing -> entry.library.folderIcon()
                                             else -> lockedFolderIcon(BrowseFolderId.webDav(sourceId, dirRelative(entry.relativeName)))
                                         },
                                         name = entry.name,

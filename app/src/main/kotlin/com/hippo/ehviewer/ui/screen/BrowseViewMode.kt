@@ -341,6 +341,8 @@ internal fun BrowseViewModeMenu(
     historyFolder: BrowseFolderId? = virtualGalleriesFolder,
     skipAncestorKeys: Set<String> = emptySet(),
     hideContentModes: Boolean = false,
+    cloudMediaScanning: Boolean? = null,
+    onToggleCloudMediaScanning: (() -> Unit)? = null,
     mediaServer: Boolean = false,
     movieCover: Boolean = true,
     onToggleMovieCover: (() -> Unit)? = null,
@@ -404,7 +406,7 @@ internal fun BrowseViewModeMenu(
     val useGrid = if (onEphemeralLayout != null) {
         ephemeralUseList != true
     } else {
-        browseUseGrid(listMode, contentMode, BrowseVirtualKind.None, squareGridLockedOff)
+        browseUseGrid(listMode, if (cloudMediaScanning == false) BrowseContentMode.Auto else contentMode, BrowseVirtualKind.None, squareGridLockedOff)
     }
     var browseZipAsDir by Settings.browseZipAsDir.asMutableState()
     var showSmallGalleries by Settings.browseShowSmallGalleries.asMutableState()
@@ -498,6 +500,14 @@ internal fun BrowseViewModeMenu(
                 ModeItem(BrowseContentMode.Video, R.string.browse_mode_video)
                 ModeItem(BrowseContentMode.Document, R.string.browse_mode_document)
                 ModeItem(BrowseContentMode.Folder, R.string.browse_mode_folder)
+                HorizontalDivider()
+            }
+            if (cloudMediaScanning != null && onToggleCloudMediaScanning != null) {
+                ToggleMenuItem(
+                    label = stringResource(com.hippo.ehviewer.R.string.cloud_enable_media_scanning),
+                    checked = cloudMediaScanning,
+                    onClick = onToggleCloudMediaScanning,
+                )
                 HorizontalDivider()
             }
             @Composable

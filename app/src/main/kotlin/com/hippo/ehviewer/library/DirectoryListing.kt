@@ -1375,6 +1375,7 @@ fun classifyRemoteListingWithPeeks(
      * A zip file shown as a directory skips videos even when this is false.
      */
     skipVideoCovers: Boolean = false,
+    plain: Boolean = false,
 ): List<BrowseEntryRemote> {
     // Zip interiors pass skipVideoCovers = true. The General “Video folder cover”
     // pref only gates paint / extract, not cover-path discovery here.
@@ -1399,7 +1400,11 @@ fun classifyRemoteListingWithPeeks(
                         name = e.name,
                         hasVideo = false,
                         hasGallery = false,
-                        presence = if (hidden) DirPresence.Empty else DirPresence.Pending,
+                        presence = when {
+                            plain -> DirPresence.Navigable
+                            hidden -> DirPresence.Empty
+                            else -> DirPresence.Pending
+                        },
                         lastModifiedMs = e.lastModifiedMs,
                         size = e.size,
                         hidden = hidden,
@@ -1951,7 +1956,7 @@ fun classifyRemoteListingWithPeeks(
             }
             isImageFileName(e.name) -> {
                 val fileHidden = e.hidden || isDotHiddenName(e.name)
-                if (!fileHidden) {
+                if (!fileHidden && !plain) {
                     imageNames += e.name
                 }
                 // Loose images for Folder mode (hidden tagged when dot / protocol).
@@ -1972,7 +1977,7 @@ fun classifyRemoteListingWithPeeks(
                     addedAtMs = e.createdAtMs,
                     hidden = e.hidden || isDotHiddenName(e.name),
                 )
-            e.name.endsWith(".iso", true) || isBrowseVideoEntry(e.name, e.mimeType) ->
+            e.name.endsWith(".iso", true) || (if (plain) isVideoFileName(e.name) else isBrowseVideoEntry(e.name, e.mimeType)) ->
                 videos += BrowseEntryRemote.VideoFile(
                     name = e.name,
                     size = e.size,
@@ -2380,6 +2385,9 @@ fun classifyRemoteListing(
     currentDirName: String,
     entries: List<RemoteChild>,
 ): List<BrowseEntryRemote> = classifyRemoteListingWithPeeks(currentDirName, entries, emptyMap())
+
+/** Classify immediate cloud children by name without creating synthetic media groups. */
+internal fun classifyPlainCloudListing(dirName: String, children: List<RemoteChild>): List<BrowseEntryRemote> = classifyRemoteListingWithPeeks(dirName, children.withHiddenFlags(), childPeeks = emptyMap(), plain = true)
 
 /**
  * True when [entries] look like a **shallow-first** stub (every directory still

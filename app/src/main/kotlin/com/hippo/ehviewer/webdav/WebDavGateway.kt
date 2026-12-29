@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.alist.usesPlainCloudListing
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
@@ -24,6 +25,7 @@ import com.hippo.ehviewer.library.ZipCdParse
 import com.hippo.ehviewer.library.ZipCentralDirectory
 import com.hippo.ehviewer.library.applySlimDirectoryHidden
 import com.hippo.ehviewer.library.browseEntryFolderRoot
+import com.hippo.ehviewer.library.classifyPlainCloudListing
 import com.hippo.ehviewer.library.classifyRemoteListing
 import com.hippo.ehviewer.library.classifyRemoteListingWithPeeks
 import com.hippo.ehviewer.library.confirmedMissingRemoteDirectories
@@ -238,6 +240,7 @@ object WebDavGateway {
                 )
             }
         }
+        if (source.usesPlainCloudListing) return listCloudPlain(source, password, relativeDir, useCache, onCached)
         val mutation = BrowseSession.mutationRefresh.snapshot(TransferLocation(ExplorerWindows.Kind.WebDav, source.id, relativeDir))
         val configKey = sourceConfigKey(source)
         val jobKey = BrowseSession.webDavListingKey(source.id, relativeDir)
@@ -372,6 +375,50 @@ object WebDavGateway {
         }
         // Cold miss: shallow-first (one PROPFIND → paint), then deferred peeks.
         return listDirectoryShallowThenDeep(source, password, relativeDir, configKey, onCached)
+    }
+
+    internal fun stopCloudMediaScans(sourceId: Long) {
+        val prefix = BrowseSession.webDavListingKey(sourceId, "")
+        listJobs.forEach { (key, job) ->
+            if (key.startsWith(prefix) && listJobs.remove(key, job)) job.cancel()
+        }
+    }
+
+    private suspend fun listCloudPlain(
+        source: WebDavSourceEntity,
+        password: String,
+        dir: String,
+        useCache: Boolean,
+        onCached: ((List<BrowseEntryRemote>) -> Unit)?,
+    ): List<BrowseEntryRemote> {
+        val config = sourceConfigKey(source)
+        val mutation = BrowseSession.mutationRefresh.snapshot(TransferLocation(ExplorerWindows.Kind.WebDav, source.id, dir))
+        val ram = BrowseSession.getWebDavPlainListing(source.id, dir)
+        if (useCache && !mutation.pending && ram != null) return ram.entries
+        val disk = if (useCache) NetworkFolderIndexCache.loadCloudPlain(source.id, config, dir) else null
+        if (disk != null && !mutation.pending && !Settings.networkFolderIndexQuickScan.value) return disk
+        disk?.let { publishCachedOnMain(it, onCached) }
+        if (!useCache || mutation.pending) BrowseSession.invalidateWebDavRawChildren(source.id, dir)
+        return try {
+            val listed = withIOContext {
+                val children = listChildrenForRelativeDir(source, password, dir)
+                classifyPlainCloudListing(dir.substringAfterLast('/').ifEmpty { source.displayName }, children)
+            }
+            coroutineContext.ensureActive()
+            NetworkFolderIndexCache.saveCloudPlain(source.id, config, dir, listed)
+            BrowseSession.putWebDavPlainListing(source.id, dir, listed)
+            if (mutation.pending || !useCache) {
+                BrowseSession.getWebDavCachedListing(source.id, dir)?.let { scanned ->
+                    BrowseSession.putWebDavListing(source.id, dir, scanned.entries, sessionCurrent = false)
+                }
+            }
+            BrowseSession.mutationRefresh.complete(mutation)
+            listed
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ram?.entries ?: disk ?: throw e
+        }
     }
 
     private val listingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

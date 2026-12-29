@@ -52,10 +52,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.ehviewer.core.i18n.R
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.alist.AlistDriverInfo
 import com.hippo.ehviewer.alist.AlistDriverItem
 import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.alist.AlistStorage
+import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.alist.CloudDriveAuthorization
 import com.hippo.ehviewer.alist.OPENLIST_TOKEN_PAGE
 import com.hippo.ehviewer.alist.automaticAuthorization
@@ -155,6 +157,9 @@ fun AlistStorageEditDialog(
 
     var selectedDriver by remember(state.storage.id) { mutableStateOf(state.storage.driver) }
     var mountPath by remember(state.storage.id) { mutableStateOf(state.storage.mountPath) }
+    var mediaScanning by remember(state.storage.id) {
+        mutableStateOf(!state.isNew && state.storage.id.toString() in Settings.cloudMediaScanning.value)
+    }
     var customMountPath by remember(state.storage.id) { mutableStateOf(state.storage.mountPath.isNotBlank()) }
     var remark by remember(state.storage.id) { mutableStateOf(state.storage.remark) }
     var cacheExpiration by remember(state.storage.id) {
@@ -263,7 +268,10 @@ fun AlistStorageEditDialog(
                 AlistRuntime.updateStorage(payload).map { payload.id }
             }
             saving = false
-            result.onSuccess(onSaved).onFailure { err ->
+            result.onSuccess { id ->
+                AlistWebDavBridge.setMediaScanning(id, mediaScanning)
+                onSaved(id)
+            }.onFailure { err ->
                 snackbarHostState.showSnackbar(err.message ?: "Error")
             }
         }
@@ -368,6 +376,23 @@ fun AlistStorageEditDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = mediaScanning,
+                            enabled = !saving,
+                            role = Role.Switch,
+                            onValueChange = { mediaScanning = it },
+                        )
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(com.hippo.ehviewer.R.string.cloud_enable_media_scanning))
+                    Switch(checked = mediaScanning, onCheckedChange = null, enabled = !saving)
+                }
 
                 if (authorization != null) {
                     Row(
