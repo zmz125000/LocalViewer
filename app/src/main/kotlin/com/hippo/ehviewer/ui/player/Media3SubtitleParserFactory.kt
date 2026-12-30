@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.player
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.Annotation
 import android.text.Layout
 import android.text.Spannable
 import android.text.SpannableStringBuilder
@@ -239,10 +240,16 @@ internal data class AssEventColumns(
     val textIndex: Int,
 )
 
+private const val ASS_OUTLINE_COLOR_ANNOTATION = "ehv_ass_outline"
+
 /**
  * Overrides Media3 `SubtitlePainter`'s stroke pass color (`edgeLayout`) without affecting the
  * normal fill pass (`textLayout`). `SubtitlePainter` strips `ForegroundColorSpan` from `edgeLayout`
  * and draws it with `Paint.Style.FILL_AND_STROKE`, then draws `textLayout` with `Paint.Style.FILL`.
+ *
+ * Media3's `CueEncoder` (`TextUtils.writeToParcel`) drops non-`ParcelableSpan` custom spans between
+ * extractor parsing and UI rendering, so we emit standard [Annotation] spans during parsing and
+ * hydrate them into [AssOutlineColorSpan] in [prepareSubtitleCues] right before `SubtitleView`.
  */
 internal class AssOutlineColorSpan(val color: Int) : CharacterStyle(), UpdateAppearance {
     override fun updateDrawState(tp: TextPaint) {
@@ -250,6 +257,36 @@ internal class AssOutlineColorSpan(val color: Int) : CharacterStyle(), UpdateApp
             tp.color = color
         }
     }
+}
+
+@UnstableApi
+internal fun prepareSubtitleCues(cues: List<Cue>): List<Cue> {
+    val merged = mergeCoincidentPositionedCues(cues)
+    var changed = merged !== cues
+    val hydrated = ArrayList<Cue>(merged.size)
+    for (cue in merged) {
+        val text = cue.text
+        val spanned = text as? Spanned
+        val annotations = spanned?.getSpans(0, text.length, Annotation::class.java)
+            ?.filter { it.key == ASS_OUTLINE_COLOR_ANNOTATION }
+        if (annotations.isNullOrEmpty()) {
+            hydrated.add(cue)
+        } else {
+            val builder = SpannableStringBuilder(text)
+            for (ann in annotations) {
+                val start = builder.getSpanStart(ann)
+                val end = builder.getSpanEnd(ann)
+                val color = ann.value.toIntOrNull()
+                builder.removeSpan(ann)
+                if (color != null && start >= 0 && end > start) {
+                    builder.setSpan(AssOutlineColorSpan(color), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            hydrated.add(cue.buildUpon().setText(builder).build())
+            changed = true
+        }
+    }
+    return if (changed) hydrated else cues
 }
 
 internal data class AssStyleMeta(
@@ -714,7 +751,12 @@ private fun applyAssInlineStyles(
     val baseFontSize = baseStyle?.fontSize ?: 0f
 
     if (!opaqueBox && baseStyle?.hasOutline == true && len > 0) {
-        builder.setSpan(AssOutlineColorSpan(baseStyle.outlineColor!!), 0, len, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        builder.setSpan(
+            Annotation(ASS_OUTLINE_COLOR_ANNOTATION, baseStyle.outlineColor!!.toString()),
+            0,
+            len,
+            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
     }
 
     for (run in parsed.runs) {
@@ -741,8 +783,13 @@ private fun applyAssInlineStyles(
                 val rgb = st.outlineColor ?: baseStyle?.outlineColor ?: Color.BLACK
                 val alpha = st.outlineAlpha ?: Color.alpha(rgb)
                 val resolved = Color.argb(alpha, Color.red(rgb), Color.green(rgb), Color.blue(rgb))
-                clearSpanRange(builder, AssOutlineColorSpan::class.java, start, end) { AssOutlineColorSpan(it.color) }
-                builder.setSpan(AssOutlineColorSpan(resolved), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                clearSpanRange(builder, Annotation::class.java, start, end) { Annotation(it.key, it.value) }
+                builder.setSpan(
+                    Annotation(ASS_OUTLINE_COLOR_ANNOTATION, resolved.toString()),
+                    start,
+                    end,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
             }
         }
         if (st.bold != null || st.italic != null) {
