@@ -933,6 +933,7 @@ internal data class LibraryFilterChoice(
     val id: String,
     val labelRes: Int? = null,
     val labelText: String? = null,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     val pinnedKey: String? = null,
 ) {
     companion object {
@@ -944,6 +945,7 @@ internal class LibraryTab(
     val id: String,
     val labelRes: Int? = null,
     val labelText: String? = null,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     val strip: LibraryStrip? = null,
     val pinnedKey: String? = null,
     val content: LazyGridScope.(Int) -> Unit,
@@ -955,6 +957,7 @@ internal class LibraryTab(
         id = id,
         labelRes = labelRes,
         labelText = labelText,
+        icon = icon,
         pinnedKey = pinnedKey,
     )
 }
@@ -975,6 +978,8 @@ internal fun LazyGridScope.libraryFilterRow(
             text = { choice -> choice.labelText ?: stringResource(choice.labelRes!!) },
             select = select,
             modifier = toggle,
+            icon = { it.icon },
+            maxTextWidth = { if (it.pinnedKey != null) 80.dp else null },
             onLongClick = onLongClick,
             trailing = trailing,
         )

@@ -253,7 +253,8 @@ internal fun VideoPlaybackOverlay(
                             for (label in subtitleChipLabels(subtitleTrack?.sampleMimeType, subtitleTrack?.codecs, subtitleTrack?.language)) {
                                 TrackChip(label, view, C.TRACK_TYPE_TEXT)
                             }
-                            if (seasonPath != null) {
+                            val hasSeasonChips = seasonPath != null && ServerLocation.parse(seasonPath)?.service in setOf("p", "j", "e")
+                            if (hasSeasonChips) {
                                 val show = seasonPath.substringBeforeLast('/', "")
                                 fun valid(path: String) = ServerLocation.parse(path)?.service in setOf("p", "j", "e")
                                 for ((label, target) in listOf("TV show" to show, "Season" to seasonPath)) {
@@ -267,10 +268,9 @@ internal fun VideoPlaybackOverlay(
                                     )
                                 }
                             }
-                            val isServerSource = selectQuality != null || (current is InternalVideoSource.WebDav && ServerLocation.parse(current.remotePath) != null)
                             val canOpenFolder = when (current) {
                                 is InternalVideoSource.Smb -> true
-                                is InternalVideoSource.WebDav -> !isServerSource
+                                is InternalVideoSource.WebDav -> !hasSeasonChips
                                 is InternalVideoSource.Local -> {
                                     var hasRoot by remember(current) { mutableStateOf(false) }
                                     LaunchedEffect(current) {

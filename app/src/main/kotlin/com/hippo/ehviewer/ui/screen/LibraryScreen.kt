@@ -1355,10 +1355,17 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             val pinned = if (music) pinnedMusicTabs else pinnedLibraryTabs
             val listing = if (music) activePinnedMusicListing else activePinnedLibraryListing
             for (item in pinned) {
+                val tabIcon = when (item.kind) {
+                    com.hippo.ehviewer.library.ExplorerWindows.Kind.Local -> Icons.Default.Folder
+                    com.hippo.ehviewer.library.ExplorerWindows.Kind.Smb -> Icons.Default.Lan
+                    com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav ->
+                        webDavSources.firstOrNull { it.id == item.sourceId }?.sourceIcon() ?: Icons.Default.Cloud
+                }
                 add(
                     LibraryTab(
                         id = "pin:${item.key}",
                         labelText = item.title,
+                        icon = tabIcon,
                         pinnedKey = item.key,
                     ) {
                         pinnedPathItems(

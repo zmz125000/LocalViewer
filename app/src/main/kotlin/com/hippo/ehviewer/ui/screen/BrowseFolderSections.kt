@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Surface
@@ -26,12 +29,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.util.thenIf
@@ -224,6 +230,8 @@ internal fun <T> BrowseFilterButtons(
     select: (T) -> Unit,
     modifier: Modifier = Modifier,
     scroll: ScrollState = rememberScrollState(),
+    icon: ((T) -> ImageVector?)? = null,
+    maxTextWidth: ((T) -> Dp?)? = null,
     onLongClick: ((T) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -241,6 +249,33 @@ internal fun <T> BrowseFilterButtons(
                 val selected = choice == active
                 val container = if (selected) colors.secondaryContainer else colors.surfaceContainer
                 val content = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+                val choiceIcon = icon?.invoke(choice)
+                val maxW = maxTextWidth?.invoke(choice)
+
+                @Composable
+                fun ButtonLabel() {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (choiceIcon != null) {
+                            Icon(
+                                imageVector = choiceIcon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = content,
+                            )
+                        }
+                        Text(
+                            text = text(choice),
+                            modifier = if (maxW != null) Modifier.widthIn(max = maxW) else Modifier,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 if (onLongClick == null) {
                     TextButton(
                         onClick = { select(choice) },
@@ -249,7 +284,7 @@ internal fun <T> BrowseFilterButtons(
                         colors = ButtonDefaults.textButtonColors(containerColor = container),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                     ) {
-                        Text(text(choice), color = content)
+                        ButtonLabel()
                     }
                 } else {
                     Surface(
@@ -274,7 +309,7 @@ internal fun <T> BrowseFilterButtons(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(text(choice), style = MaterialTheme.typography.labelLarge, color = content)
+                            ButtonLabel()
                         }
                     }
                 }
