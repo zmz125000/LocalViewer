@@ -315,6 +315,9 @@
     <string name="allow_implicit_http_connections_summary">允許透過未加密的 HTTP 在背景存取本機 Emby、Jellyfin 和 Navidrome 伺服器，包括取得歷史封面。</string>
     <string name="media_alternate_credentials">此來源的憑證可能會傳送到兩個網址。</string>
     <string name="media_http_warning">HTTP 未加密。請僅在可信任的區域網路中使用。</string>
+    <string name="history_network_covers">取得歷史記錄中的網路封面</string>
+    <string name="library_tabs">媒體庫分頁</string>
+    <string name="music_tabs">音樂分頁</string>
     <string name="history_server_covers">在歷史紀錄中取得 Plex 封面</string>
     <string name="history_server_refresh">從媒體伺服器重新整理繼續觀看</string>
     <string name="media_sync">同步 Plex 影片播放進度</string>

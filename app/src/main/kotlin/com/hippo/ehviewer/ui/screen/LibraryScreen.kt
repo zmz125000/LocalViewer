@@ -369,6 +369,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val scanHiddenFiles by Settings.scanHiddenFiles.collectAsState()
     val libraryOverflowMenu by Settings.libraryOverflowMenu.collectAsState()
     val manualHiddenItems by Settings.browseManualHiddenItems.collectAsState()
+    val libraryTabs by Settings.libraryTabs.collectAsState()
+    val musicTabs by Settings.musicTabs.collectAsState()
     val showMediaStrip by Settings.libraryShowMedia.collectAsState()
     val mediaLocked by Settings.libraryMediaExpanded.collectAsState()
     val showVideoStrip by Settings.libraryShowVideo.collectAsState()
@@ -1115,7 +1117,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val animateItems by Settings.animateItems.collectAsState()
         val effectiveSquareGridMode = rememberLibrarySquareGridMode()
 
-        fun LazyGridScope.musicSections(grid: Boolean) {
+        fun LazyGridScope.musicSections(grid: Boolean, albums: Int? = null, artists: Int? = null) {
             val index = previewIndex ?: return
             fun musicHeader(strip: LibraryStrip, title: Int, artists: Boolean) {
                 strip.header(this) { tap, hold ->
@@ -1139,20 +1141,20 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     )
                 }
             }
-            musicHeader(musicStrip, com.hippo.ehviewer.R.string.music_title, artists = false)
-            items(musicStrip.visibleCount, key = { "music:${index.entries[it].id}" }) { position ->
+            if (albums == null) musicHeader(musicStrip, com.hippo.ehviewer.R.string.music_title, artists = false)
+            items(albums ?: musicStrip.visibleCount, key = { "music:${index.entries[it].id}" }) { position ->
                 Box(Modifier.thenIf(animateItems) { animateItem() }) {
                     CompositionLocalProvider(LocalLibraryCaptionTap provides libraryOverflowMenu) {
                         LibraryMusicCell(index.music, index.entries[position], grid, groupByAlbum) { previewAlbum = it }
                     }
                 }
             }
-            if (musicStrip.empty) {
+            if (artists == null && musicStrip.empty) {
                 musicHeader(artistsStrip, com.hippo.ehviewer.R.string.music_artists, artists = true)
-            } else {
+            } else if (artists == null) {
                 artistsStrip.header(this, com.hippo.ehviewer.R.string.music_artists)
             }
-            items(artistsStrip.visibleCount, key = { "artist:${index.artists[it].first}" }) { position ->
+            items(artists ?: artistsStrip.visibleCount, key = { "artist:${index.artists[it].first}" }) { position ->
                 val (id, name) = index.artists[position]
                 Box(Modifier.thenIf(animateItems) { animateItem() }) {
                     LibraryArtistCell(index, id, name, grid) { previewArtist = id }
@@ -1181,7 +1183,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
 
         fun LazyGridScope.recentSection(grid: Boolean) {
-            recentStrip.header(this, R.string.browse_recent)
+            if (!libraryTabs) recentStrip.header(this, R.string.browse_recent)
             val shown = recentHistory.take(recentStrip.visibleCount)
             items(shown, key = { "recent-${it.gid}" }) { info ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenRecents, grid)
@@ -1197,9 +1199,9 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
 
-        fun LazyGridScope.favoritesSection(grid: Boolean, strip: LibraryStrip = favoritesStrip, modifier: Modifier = Modifier) {
-            strip.header(this, R.string.browse_favorites, modifier)
-            val shown = favorites.take(strip.visibleCount)
+        fun LazyGridScope.favoritesSection(grid: Boolean, strip: LibraryStrip = favoritesStrip, modifier: Modifier = Modifier, count: Int? = null) {
+            if (count == null) strip.header(this, R.string.browse_favorites, modifier)
+            val shown = favorites.take(count ?: strip.visibleCount)
             items(shown, key = { "fav-${it.key}" }) { fav ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(hiddenFavorite(fav), grid)
                 if (grid) {
@@ -1299,11 +1301,30 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             showPhotos && photoStrip.canCollapse -> photoStrip::collapse
             else -> null
         }
+        fun extraTabs(grid: Boolean, music: Boolean) = buildList {
+            val favoritesTab = if (music) musicFavorites else favoritesStrip
+            if (!favoritesTab.empty) {
+                add(
+                    LibraryTab(R.string.browse_favorites, favoritesTab) { count ->
+                        favoritesSection(grid, favoritesTab, count = count)
+                    },
+                )
+            }
+            if (music) {
+                if (showPhotos) add(LibraryTab(R.string.browse_photos, photoStrip) { mediaItems(grid, photos, it) })
+                if (showVideos) add(LibraryTab(R.string.browse_videos, videoStrip) { mediaItems(grid, videos, it) })
+            } else {
+                if (!musicStrip.empty) add(LibraryTab(com.hippo.ehviewer.R.string.music_title, musicStrip) { musicSections(grid, it, 0) })
+                if (!artistsStrip.empty) add(LibraryTab(com.hippo.ehviewer.R.string.music_artists, artistsStrip) { musicSections(grid, 0, it) })
+            }
+        }
+        var selectedExtra by rememberSaveable { mutableStateOf<Int?>(null) }
+        val mediaTabs = listOf(R.string.browse_photos, R.string.browse_videos)
         val showAddSource = rootsLoaded && !hasLibrarySources && keyword.isBlank()
         val isEmpty = displayedGalleries.isEmpty() && strips.all { it.empty } && !showSectionHeader
         fun LazyGridScope.mediaListing(grid: Boolean) {
-            if (showOtherMedia) mediaSection(otherMedia, if (previewVideos) videos else photos, video = previewVideos)
-            if (showSectionHeader) {
+            if (!libraryTabs && showOtherMedia) mediaSection(otherMedia, if (previewVideos) videos else photos, video = previewVideos)
+            if (!libraryTabs && showSectionHeader) {
                 item(key = "gal-hdr", span = { GridItemSpan(maxLineSpan) }) {
                     MediaHeader(Modifier.thenIf(animateItems) { animateItem() })
                 }
@@ -1315,6 +1336,28 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                 }
             }
             mediaItems(grid)
+        }
+        fun LazyGridScope.visualSections(grid: Boolean) {
+            recentSection(grid)
+            if (!libraryTabs) {
+                favoritesSection(grid)
+                musicSections(grid)
+                mediaListing(grid)
+                return
+            }
+            val extras = extraTabs(grid, false)
+            val preview = if (recentStrip.empty) extras.firstOrNull() else null
+            preview?.let { it.content(this, it.strip.visibleCount) }
+            val tabs = extras.filter { it != preview }
+            val selected = tabs.firstOrNull { it.label == selectedExtra }
+            val active = selected?.label ?: if (librarySection == LibrarySection.Videos) R.string.browse_videos else R.string.browse_photos
+            libraryFilterRow(mediaTabs + tabs.map { it.label }, active, preview?.strip ?: recentStrip, { choice ->
+                selectedExtra = choice.takeUnless { it in mediaTabs }
+                if (choice in mediaTabs) {
+                    Settings.librarySection.value = if (choice == R.string.browse_videos) LibrarySection.Videos.prefValue else LibrarySection.Galleries.prefValue
+                }
+            })
+            if (selected != null) selected.content(this, selected.strip.count) else mediaListing(grid)
         }
         val listPadding = PaddingValues(
             top = paddingValues.calculateTopPadding() + gridMargin,
@@ -1351,10 +1394,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             state = listState,
                             contentPadding = listPadding,
                         ) {
-                            recentSection(grid = false)
-                            favoritesSection(grid = false)
-                            musicSections(grid = false)
-                            mediaListing(grid = false)
+                            visualSections(grid = false)
                         }
                     }
                 } else {
@@ -1367,10 +1407,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         verticalArrangement = gridSpacing,
                         horizontalArrangement = gridSpacing,
                     ) {
-                        recentSection(grid = true)
-                        favoritesSection(grid = true)
-                        musicSections(grid = true)
-                        mediaListing(grid = true)
+                        visualSections(grid = true)
                     }
                 }
 
@@ -1468,6 +1505,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                     setArtist = ::setArtist,
                                     libraryState = libraryState,
                                     onAlbumChange = { searchBarOffsetY = 0 },
+                                    tabs = if (musicTabs && id == null) extraTabs(listMode != 0, true) else null,
                                     mediaPreview = mediaPreview,
                                     favoritesPreview = favoritesPreview,
                                     collapsePreview = collapsePreview,
@@ -1836,7 +1874,7 @@ internal fun LibraryRecentItem(
 
 internal class LibraryStrip(
     private val key: String,
-    private val count: Int,
+    val count: Int,
     private val limit: Int,
     private val collapsed: Boolean,
     private val setCollapsed: (Boolean) -> Unit,

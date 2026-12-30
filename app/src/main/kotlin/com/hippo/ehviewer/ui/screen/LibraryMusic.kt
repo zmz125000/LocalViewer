@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -400,6 +401,7 @@ internal fun LibraryMusic(
     musicHistory: List<GalleryEntity>?,
     historyTimeByGid: Map<Long, Long>?,
     openRecentFolder: (GalleryEntity) -> Unit,
+    tabs: List<LibraryTab>?,
     mediaPreview: (LazyGridScope.() -> Unit)?,
     favoritesPreview: (LazyGridScope.() -> Unit)?,
     collapsePreview: (() -> Unit)?,
@@ -449,6 +451,7 @@ internal fun LibraryMusic(
         onAlbumChange = onAlbumChange,
         recent = recent,
         openRecentFolder = openRecentFolder,
+        tabs = tabs,
         mediaPreview = if (artistId == null) mediaPreview else null,
         favoritesPreview = if (artistId == null) favoritesPreview else null,
         opened = opened,
@@ -579,6 +582,7 @@ private fun LibraryMusicContent(
     onAlbumChange: () -> Unit,
     recent: List<GalleryEntity>,
     openRecentFolder: (GalleryEntity) -> Unit,
+    tabs: List<LibraryTab>?,
     mediaPreview: (LazyGridScope.() -> Unit)?,
     favoritesPreview: (LazyGridScope.() -> Unit)?,
     opened: Map<String, Long>,
@@ -658,6 +662,15 @@ private fun LibraryMusicContent(
         else -> stringResource(R.string.music_title)
     }
     val addSource = onAdd?.takeIf { query.isBlank() && artistId == null }
+    var selectedExtra by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
+    val preview = if (recentStrip.empty) tabs?.firstOrNull() else null
+    val extras = tabs.orEmpty().filter { it != preview }
+    val selected = extras.firstOrNull { it.label == selectedExtra }
+    val musicTab = when {
+        artistIndex -> R.string.music_artists
+        groupByAlbum -> R.string.music_view_albums
+        else -> R.string.music_view_tracks
+    }
     val centerAddSource = recent.isEmpty() && mediaPreview == null && favoritesPreview == null
     val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
     val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
@@ -670,7 +683,7 @@ private fun LibraryMusicContent(
             verticalArrangement = spacing,
             horizontalArrangement = spacing,
         ) {
-            recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
+            if (tabs == null) recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
             items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
                 val info = recent[position]
                 LibraryRecentItem(
@@ -683,20 +696,38 @@ private fun LibraryMusicContent(
                     folder = { openRecentFolder(info) },
                 )
             }
-            favoritesPreview?.invoke(this)
-            mediaPreview?.invoke(this)
-            item(key = "music-hdr", span = { GridItemSpan(maxLineSpan) }) {
-                val headerModifier = if (animateItems) Modifier.animateItem() else Modifier
-                LibraryHeader(
-                    header,
-                    onHeaderClick,
-                    onToggleGrouping,
-                    headerModifier.padding(horizontal = inset),
-                    grouped = groupByAlbum,
-                    play = { index.play(player, it, visible) },
-                    playable = visible.isNotEmpty() && !scanning,
-                    alwaysShowPlayback = true,
-                )
+            if (tabs != null) {
+                preview?.let { it.content(this, it.strip.visibleCount) }
+                val modes = listOf(R.string.music_view_albums, R.string.music_artists, R.string.music_view_tracks)
+                libraryFilterRow(modes + extras.map { it.label }, selected?.label ?: musicTab, preview?.strip ?: recentStrip, { choice ->
+                    selectedExtra = choice.takeUnless { it in modes }
+                    if (choice in modes) {
+                        Settings.libraryMusicByArtist.value = choice == R.string.music_artists
+                        if (choice != R.string.music_artists) Settings.libraryGroupByAlbum.value = choice == R.string.music_view_albums
+                    }
+                }) {
+                    if (selected == null) MusicPlaybackButtons(Modifier.size(36.dp), visible.isNotEmpty() && !scanning) { index.play(player, it, visible) }
+                }
+                if (selected != null) {
+                    selected.content(this, selected.strip.count)
+                    return@FastScrollLazyVerticalGrid
+                }
+            } else {
+                favoritesPreview?.invoke(this)
+                mediaPreview?.invoke(this)
+                item(key = "music-hdr", span = { GridItemSpan(maxLineSpan) }) {
+                    val headerModifier = if (animateItems) Modifier.animateItem() else Modifier
+                    LibraryHeader(
+                        header,
+                        onHeaderClick,
+                        onToggleGrouping,
+                        headerModifier.padding(horizontal = inset),
+                        grouped = groupByAlbum,
+                        play = { index.play(player, it, visible) },
+                        playable = visible.isNotEmpty() && !scanning,
+                        alwaysShowPlayback = true,
+                    )
+                }
             }
             if (addSource != null && !centerAddSource) {
                 item(key = "add-music-source", span = { GridItemSpan(maxLineSpan) }) {
@@ -865,5 +896,25 @@ internal fun MusicPlaybackButtons(button: Modifier, enabled: Boolean, play: (Boo
     }
     IconButton(onClick = { play(true) }, modifier = button, enabled = enabled) {
         Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle), Modifier.size(20.dp))
+    }
+}
+
+internal class LibraryTab(val label: Int, val strip: LibraryStrip, val content: LazyGridScope.(Int) -> Unit)
+
+internal fun LazyGridScope.libraryFilterRow(
+    labels: List<Int>,
+    active: Int,
+    preview: LibraryStrip,
+    select: (Int) -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val toggle = if (preview.empty) Modifier else Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = preview::toggle)
+    if (preview.visibleCount > 0) {
+        item(key = "library-preview-gap", span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.fillMaxWidth().height(6.dp).then(toggle))
+        }
+    }
+    item(key = "library-tabs", span = { GridItemSpan(maxLineSpan) }) {
+        BrowseFilterButtons(labels, active, { it }, select, toggle, trailing = trailing)
     }
 }

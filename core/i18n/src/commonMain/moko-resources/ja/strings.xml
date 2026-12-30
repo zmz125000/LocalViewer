@@ -291,6 +291,9 @@
     <string name="allow_implicit_http_connections_summary">履歴のカバー取得など、ローカルの Emby、Jellyfin、Navidrome への暗号化されていない HTTP 通信をバックグラウンドで許可します。</string>
     <string name="media_alternate_credentials">このソースの認証情報は両方の URL に送信される場合があります。</string>
     <string name="media_http_warning">HTTP は暗号化されません。信頼できるローカルネットワークでのみ使用してください。</string>
+    <string name="history_network_covers">履歴のネットワークカバーを取得</string>
+    <string name="library_tabs">ライブラリのタブ</string>
+    <string name="music_tabs">音楽のタブ</string>
     <string name="history_server_covers">履歴で Plex のカバーを取得</string>
     <string name="history_server_refresh">メディアサーバーから視聴中の項目を更新</string>
     <string name="media_sync">Plex の動画再生を同期</string>

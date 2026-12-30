@@ -130,6 +130,20 @@ internal fun historyIcon(
 @Composable
 internal fun rememberHistoryCoverKey(info: GalleryInfo, catalog: HistorySection? = null): String? {
     val stored = remember(info.gid, info.thumbKey, info.token, info.uploader, catalog) { historyCoverKey(info, catalog) }
+    if (stored != null && catalog != HistorySection.Plex && catalog != HistorySection.Opds &&
+        Settings.fetchNetworkHistoryCovers.collectAsState().value && Settings.saveHistory.collectAsState().value &&
+        (!LocalHistory.isBrowseDirectory(info) || Settings.browseFolderThumbs.collectAsState().value)
+    ) {
+        val cover = remember(stored) { HistoryThumbKey.networkCover(stored) }
+        if (cover != null && (!LocalHistory.isBrowseDirectory(info) || !HistoryThumbKey.isVideoThumbKey(stored) || Settings.videoFolderCover.collectAsState().value)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            return androidx.compose.runtime.key(info.gid, stored) {
+                androidx.compose.runtime.produceState(stored) {
+                    value = withIOContext { cover.resolve(context, info, stored) ?: stored }
+                }.value
+            }
+        }
+    }
     if (catalog == HistorySection.Plex && stored != null && Settings.fetchHistoryPosters.collectAsState().value &&
         Settings.saveHistory.collectAsState().value && Settings.downloadRemoteThumbs.collectAsState().value
     ) {
@@ -189,11 +203,9 @@ private fun historyCoverKey(info: GalleryInfo, catalog: HistorySection?): String
         is LocalHistoryTarget.LocalFile ->
             target.path.takeIf { isVideoFileName(it) }?.let { HistoryThumbKey.videoLocal(it) }
         is LocalHistoryTarget.SmbFile ->
-            target.remotePath.takeIf { isVideoFileName(it) }
-                ?.let { HistoryThumbKey.videoSmb(target.sourceId, it) }
+            target.remotePath.takeIf { isVideoFileName(it) || com.hippo.ehviewer.library.isThumbnailImageFileName(it) }?.let { HistoryThumbKey.looseRemoteCoverKey(true, target.sourceId, it) }
         is LocalHistoryTarget.WebDavFile ->
-            target.remotePath.takeIf { isVideoFileName(it) }
-                ?.let { HistoryThumbKey.videoWebdav(target.sourceId, it) }
+            target.remotePath.takeIf { isVideoFileName(it) || com.hippo.ehviewer.library.isThumbnailImageFileName(it) }?.let { HistoryThumbKey.looseRemoteCoverKey(false, target.sourceId, it) }
         else -> null
     }
 }
