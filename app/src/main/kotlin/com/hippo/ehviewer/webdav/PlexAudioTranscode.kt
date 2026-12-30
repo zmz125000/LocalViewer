@@ -31,6 +31,7 @@ internal class PlexAudioTranscode private constructor(
     private val profile: String,
     val original: RemoteCatalog.PlaybackMetadata,
 ) {
+    val local get() = route.local
     val calls: Call.Factory = streamClient.newBuilder()
         .addInterceptor { chain ->
             val request = chain.request()

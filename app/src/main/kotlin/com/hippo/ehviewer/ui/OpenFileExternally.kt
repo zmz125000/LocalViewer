@@ -18,6 +18,7 @@ import com.ehviewer.core.model.GalleryInfo.Companion.NOT_FAVORITED
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
 import com.ehviewer.core.util.withUIContext
+import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.ArchiveByteSource
@@ -83,6 +84,7 @@ import com.hippo.ehviewer.util.PrivacyLog
 import com.hippo.ehviewer.util.addTextToClipboard
 import com.hippo.ehviewer.webdav.MediaAccess
 import com.hippo.ehviewer.webdav.PLEX_SUBTITLE_PREFIX
+import com.hippo.ehviewer.webdav.PlexRoutes
 import com.hippo.ehviewer.webdav.WebDavArchiveByteSource
 import com.hippo.ehviewer.webdav.WebDavCache
 import com.hippo.ehviewer.webdav.WebDavClient
@@ -92,6 +94,8 @@ import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isPlex
 import com.hippo.ehviewer.webdav.isVideoServer
+import com.hippo.ehviewer.webdav.linkedPlexId
+import com.hippo.ehviewer.webdav.mediaServer
 import com.hippo.ehviewer.webdav.remoteCatalog
 import java.io.File
 import java.io.IOException
@@ -2617,7 +2621,22 @@ object OpenFileExternally {
         } else {
             openRange
         }
-        return StreamDocumentRegistry.register(displayName, mimeType, sizeBytes, openSource)
+        val token = StreamDocumentRegistry.register(displayName, mimeType, sizeBytes, openSource)
+        if (isVideo || negotiatePlexPlayback) {
+            val serverId = source.baseUrl.linkedPlexId()
+            StreamDocumentRegistry.get(token)?.videoSourceLabel = {
+                when {
+                    source.alistStorageId != null -> if (BuildConfig.RELEASE_CHANNEL == "alist") "AList" else "OpenList"
+                    serverId != null -> when (PlexRoutes.cachedLocal(serverId, password)) {
+                        true -> "Local"
+                        false -> "Remote"
+                        null -> "Plex"
+                    }
+                    else -> source.baseUrl.mediaServer?.name ?: "WebDAV"
+                }
+            }
+        }
+        return token
     }
 
     private fun findLocalSiblingNames(videoPathStr: String): List<String> {

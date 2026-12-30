@@ -928,6 +928,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 { player }, { currentSource() }, view, infoVisible.value, streamToken,
                 plexAudioTranscode?.original, plexSeasonPath, ::openEpisodeFolder,
                 sessionPlexQuality, if (originalPlexItem != null) ::selectSessionQuality else null,
+                ::isCellularPlayback, plexAudioTranscode?.local,
             ) { infoVisible.value = false }
         }
     }
@@ -974,25 +975,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             val state = if (enabled) I18nR.string.pref_keep_screen_on_on else I18nR.string.pref_keep_screen_on_off
             actions += "${getString(title)} · ${getString(state)}" to { change(!enabled) }
         }
-        actions += getString(R.string.video_playback_speed) to { playerView?.showPlaybackSpeedMenu(anchor) }
-        if (originalPlexItem != null) {
-            val labels = PlexQuality.entries.map { it.label }
-            val titles = listOf("Local Quality", "Remote Quality", "Cellular Quality")
-            qualityPrefs.forEachIndexed { index, pref ->
-                val current = PlexQuality.entries.firstOrNull { it.kbps == pref.value } ?: PlexQuality.Original
-                actions += "${titles[index]} · ${current.label}" to {
-                    playerView?.showControlMenu(anchor, labels, current.ordinal, wrapText = true) { selected ->
-                        val next = PlexQuality.entries[selected]
-                        if (next != current) {
-                            pref.value = next.kbps
-                            if (sessionPlexQuality == null && (activeQualityIndex == -1 || index == activeQualityIndex)) restartCurrentMediaItem(playerHdrMode, resetQuality = true)
-                        }
-                    }
-                }
-            }
-        }
-        toggle(R.string.video_stats, Settings.media3Stats.value) { Settings.media3Stats.value = it }
         actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
+        actions += getString(R.string.video_playback_speed) to { playerView?.showPlaybackSpeedMenu(anchor) }
+        toggle(R.string.video_stats, Settings.media3Stats.value) { Settings.media3Stats.value = it }
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
         actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
         menuChoice(
@@ -1112,6 +1097,22 @@ class VideoPlayerActivity : AppCompatActivity() {
         toggle(R.string.video_swap_gestures, Settings.media3SwapLevelGestures.value) {
             Settings.media3SwapLevelGestures.value = it
             playerView?.swapLevelGestures = it
+        }
+        if (originalPlexItem != null) {
+            val labels = PlexQuality.entries.map { it.label }
+            val titles = listOf("Local Quality", "Remote Quality", "Cellular Quality")
+            qualityPrefs.forEachIndexed { index, pref ->
+                val current = PlexQuality.entries.firstOrNull { it.kbps == pref.value } ?: PlexQuality.Original
+                actions += "${titles[index]} · ${current.label}" to {
+                    playerView?.showControlMenu(anchor, labels, current.ordinal, wrapText = true) { selected ->
+                        val next = PlexQuality.entries[selected]
+                        if (next != current) {
+                            pref.value = next.kbps
+                            if (sessionPlexQuality == null && (activeQualityIndex == -1 || index == activeQualityIndex)) restartCurrentMediaItem(playerHdrMode, resetQuality = true)
+                        }
+                    }
+                }
+            }
         }
         actions += getString(R.string.reset_menu_settings) to { confirmMenuReset(::resetPlayerSettings) }
         playerView?.showControlMenu(anchor, actions.map { it.first }, -1, wrapText = true) { actions[it].second() }
@@ -2442,14 +2443,18 @@ class VideoPlayerActivity : AppCompatActivity() {
         finish()
     }
 
+    private fun isCellularPlayback(): Boolean {
+        val manager = getSystemService(android.net.ConnectivityManager::class.java)
+        return manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    }
+
     private suspend fun selectedPlexStream(video: InternalVideoSource.WebDav): PlexAudioTranscode? {
         val prefs = effectiveQualityRates()
         var index = -1
         val session = try {
             withIOContext {
                 val source = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
-                val manager = getSystemService(android.net.ConnectivityManager::class.java)
-                val cellular = manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+                val cellular = isCellularPlayback()
                 WebDavClient.preparePlexAudioTranscode(source, WebDavPasswordStore.get(video.sourceId), video.remotePath) { local ->
                     index = if (cellular) {
                         2

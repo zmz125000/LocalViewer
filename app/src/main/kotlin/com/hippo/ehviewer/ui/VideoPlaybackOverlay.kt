@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -85,6 +86,9 @@ import com.hippo.ehviewer.webdav.remoteCatalog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
+private val chipGap = 6.dp
+private val chipShape = RoundedCornerShape(8.dp)
+
 // Give Compose soft wrap points inside long paths.
 internal fun breakableVideoPath(path: String): String = buildString {
     path.forEachIndexed { index, char ->
@@ -110,12 +114,26 @@ internal fun VideoPlaybackOverlay(
     openFolder: (String) -> Unit,
     sessionQuality: PlexQuality?,
     selectQuality: ((PlexQuality?) -> Unit)?,
+    isCellular: () -> Boolean,
+    transcodeLocal: Boolean?,
     dismiss: () -> Unit,
 ) {
     if (!visible) return
     val exo = player() ?: return
     val item = exo.currentMediaItem
     val current = source()
+    val cellular = remember(item) { selectQuality != null && isCellular() }
+    fun sourceLabel() = when (current) {
+        is InternalVideoSource.Smb -> "SMB"
+        is InternalVideoSource.WebDav -> when {
+            cellular -> "Cellular"
+            transcodeLocal != null -> if (transcodeLocal) "Local" else "Remote"
+            else -> streamToken?.let(StreamDocumentRegistry::get)?.videoSourceLabel?.invoke() ?: if (selectQuality != null) "Plex" else "WebDAV"
+        }
+        is InternalVideoSource.Local -> "Local"
+        null -> if (item?.localConfiguration?.uri?.scheme in setOf("http", "https")) "Remote" else "Local"
+    }
+    var origin by remember(item) { mutableStateOf(sourceLabel()) }
     var video by remember(item) { mutableStateOf(exo.videoFormat) }
     var audio by remember(item) { mutableStateOf(exo.audioFormat) }
     var tracks by remember(item) { mutableStateOf(exo.currentTracks) }
@@ -123,6 +141,7 @@ internal fun VideoPlaybackOverlay(
     var info by remember(item) { mutableStateOf(metadata()) }
     LaunchedEffect(item) {
         while (player() === exo && exo.currentMediaItem == item) {
+            if (origin == "Plex") origin = sourceLabel()
             video = exo.videoFormat
             audio = exo.audioFormat
             tracks = exo.currentTracks
@@ -197,7 +216,12 @@ internal fun VideoPlaybackOverlay(
                         Text(name, style = MaterialTheme.typography.titleMedium)
                         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelLarge)
                         if (displayPath.isNotBlank()) Text(remember(displayPath) { breakableVideoPath(displayPath) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(chipGap), verticalArrangement = Arrangement.spacedBy(chipGap)) {
+                            Text(
+                                origin,
+                                Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, chipShape).padding(9.dp, 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
                             val resolution = resolutionLabel(video, original)
                             if (resolution != null && selectQuality != null) {
                                 ResolutionChip(resolution, sessionQuality) { quality ->
@@ -207,7 +231,7 @@ internal fun VideoPlaybackOverlay(
                             for (label in formatLabels(video, null, original, includeResolution = selectQuality == null)) {
                                 Text(
                                     label,
-                                    Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)).padding(9.dp, 5.dp),
+                                    Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, chipShape).padding(9.dp, 5.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
@@ -229,7 +253,7 @@ internal fun VideoPlaybackOverlay(
                                     if (!valid(target)) continue
                                     Text(
                                         label,
-                                        Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                                        Modifier.clip(chipShape).background(MaterialTheme.colorScheme.primaryContainer)
                                             .clickable { openFolder(target) }.padding(9.dp, 5.dp),
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         style = MaterialTheme.typography.labelMedium,
@@ -295,13 +319,13 @@ private fun TrackChip(label: String, view: SeekPlayerView, type: Int) {
     Box {
         Text(
             label,
-            Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+            Modifier.clip(chipShape).background(MaterialTheme.colorScheme.primaryContainer)
                 .clickable { menu = view.trackMenu(type) }.padding(9.dp, 5.dp),
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             style = MaterialTheme.typography.labelMedium,
         )
         menu?.let { choices ->
-            DropdownMenu(expanded = true, onDismissRequest = { menu = null }) {
+            DropdownMenu(shape = chipShape, offset = DpOffset(0.dp, chipGap), expanded = true, onDismissRequest = { menu = null }) {
                 choices.labels.forEachIndexed { index, name ->
                     DropdownMenuItem(
                         text = { Text(name) },
@@ -329,12 +353,12 @@ private fun ResolutionChip(label: String, selected: PlexQuality?, select: (PlexQ
     Box {
         Text(
             label,
-            Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+            Modifier.clip(chipShape).background(MaterialTheme.colorScheme.primaryContainer)
                 .clickable { expanded = true }.padding(9.dp, 5.dp),
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             style = MaterialTheme.typography.labelMedium,
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(shape = chipShape, offset = DpOffset(0.dp, chipGap), expanded = expanded, onDismissRequest = { expanded = false }) {
             for (quality in listOf(null) + PlexQuality.entries) {
                 DropdownMenuItem(
                     text = { Text(quality?.label ?: "Use settings") },
