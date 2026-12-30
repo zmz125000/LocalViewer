@@ -157,7 +157,7 @@ internal fun rememberHiddenHistoryIndicators(rows: List<GalleryEntity>): Set<Lon
     return hidden
 }
 
-private fun visibleHistoryRows(rows: List<GalleryEntity>) = combine(
+internal fun visibleHistoryRows(rows: List<GalleryEntity>) = combine(
     RemovableHistory.connectedRowsFlow(flowOf(rows)),
     Settings.historyHideFolders.valueFlow(),
     Settings.hiddenFileHistoryMode.valueFlow(),

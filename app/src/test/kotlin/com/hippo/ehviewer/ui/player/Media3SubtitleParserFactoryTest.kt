@@ -80,6 +80,31 @@ class Media3SubtitleParserFactoryTest {
     }
 
     @Test
+    fun extractsStyleOutlineColorForLyricsWithAndWithoutInlineTags() {
+        val ass = """
+            [V4+ Styles]
+            Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+            Style: Default,方正准圆简体,20,&H00040405,&H000000FF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,2,10,10,10,1
+            Style: OP-ED,华康少女文字W5(P),70,&H00050506,&H000000FF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,6,0,2,30,30,30,1
+
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,0:00:39.18,0:00:41.60,OP-ED,,0,0,0,,{\an8}どうしたら(どうしたの)
+            Dialogue: 0,0:00:39.18,0:00:41.60,OP-ED,,0,0,0,,要怎么做 要怎么做
+        """.trimIndent()
+        val styles = parseSsaStylesSection(ass)
+        assertEquals(0xFFFFFFFF.toInt(), styles["OP-ED"]?.outlineColor)
+        assertEquals(6f, styles["OP-ED"]?.outlineWidth)
+        assertEquals(true, styles["OP-ED"]?.hasOutline)
+        assertEquals(false, styles["Default"]?.hasOutline)
+
+        val bytes = ass.toByteArray(Charsets.UTF_8)
+        val extracted = extractSsaInlineStyles(bytes, 0, bytes.size)
+        assertEquals(0xFFFFFFFF.toInt(), extracted["どうしたら(どうしたの)"]?.baseStyle?.outlineColor)
+        assertEquals(0xFFFFFFFF.toInt(), extracted["要怎么做 要怎么做"]?.baseStyle?.outlineColor)
+    }
+
+    @Test
     fun normalizesSubripBasicAndAlignmentTags() {
         val srt = """
             1
