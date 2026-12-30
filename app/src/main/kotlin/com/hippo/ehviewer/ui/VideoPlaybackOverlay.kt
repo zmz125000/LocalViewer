@@ -134,12 +134,15 @@ internal fun VideoPlaybackOverlay(
         else -> 0.5f
     }
     // A centered, width-capped sheet already clears part or all of the side insets.
-    val margin = ((configuration.screenWidthDp.dp - BottomSheetDefaults.SheetMaxWidth) / 2).coerceAtLeast(0.dp)
+    val screenWidth = configuration.screenWidthDp.dp
+    val sheetWidth = if (tablet && landscape) screenWidth / 2 else BottomSheetDefaults.SheetMaxWidth
+    val margin = ((screenWidth - sheetWidth) / 2).coerceAtLeast(0.dp)
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
         .exclude(WindowInsets(left = margin, right = margin))
     EhTheme(useDarkTheme = true, applySystemBarAppearance = false) {
         ModalBottomSheet(
             onDismissRequest = dismiss,
+            sheetMaxWidth = sheetWidth,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             scrimColor = Color.Transparent,
             dragHandle = null,
@@ -148,7 +151,8 @@ internal fun VideoPlaybackOverlay(
             Column(
                 Modifier.fillMaxWidth().height(height)
                     .windowInsetsPadding(insets)
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 16.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = if (tablet) 20.dp else 14.dp, vertical = if (tablet) 20.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
