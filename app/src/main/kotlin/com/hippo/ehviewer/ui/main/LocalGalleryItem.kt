@@ -705,6 +705,8 @@ fun HistoryGridItem(
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
     catalogIcon: ImageVector? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    placeholderSize: Dp = BrowseGridPlaceholderIconSize,
 ) {
     if (Settings.gridCards) {
         HistoryGridItemCard(info, onClick, onLongClick, onCaptionLongClick, showPages, showProgress, modifier, overflow, catalog, catalogIcon)
@@ -729,14 +731,14 @@ fun HistoryGridItem(
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
                 .clip(captionBelowGridShape(aspectRatio))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(containerColor),
         ) {
             CoverImage(
                 coverPath = coverKey,
                 progressGid = info.gid,
                 sizePx = gridDecodePx,
                 placeholder = placeholderIcon,
-                placeholderSize = BrowseGridPlaceholderIconSize,
+                placeholderSize = placeholderSize,
                 modifier = Modifier.fillMaxSize(),
             )
             if (info.isMusicHistoryItem()) info.musicDiscBadge()?.let { MusicCoverBadge(it) }
@@ -959,6 +961,8 @@ fun HistoryDirectoryGridItem(
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
     catalogIcon: ImageVector? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    placeholderSize: Dp = BrowseGridPlaceholderIconSize,
 ) {
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -1241,6 +1245,8 @@ private fun HistoryGridItemCard(
     overflow: BrowseOverflowActions? = null,
     catalog: HistorySection? = null,
     catalogIcon: ImageVector? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    placeholderSize: Dp = BrowseGridPlaceholderIconSize,
 ) {
     val placeholderIcon = catalogIcon ?: historyIcon(info, catalog)
     val aspectRatio = GalleryGridDefaults.historyAspectRatio()
