@@ -166,6 +166,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -346,14 +347,9 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val view = findViewById<SeekPlayerView>(R.id.player_view)
         playerView = view
-        val overlay = androidx.compose.ui.platform.ComposeView(this)
-        view.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
-        overlay.setContent {
-            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value) { infoVisible.value = false }
-        }
         findViewById<ImageButton>(R.id.video_info).apply {
             tooltipText = contentDescription
-            setOnClickListener { infoVisible.value = true }
+            setOnClickListener { showVideoInfo() }
         }
         view.controllerShowTimeoutMs = CONTROLLER_TIMEOUT_MS
         view.controllerAutoShow = false
@@ -367,6 +363,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (!applyPlayIntent(intent, replacePlaylist = false)) {
             finish()
             return
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Settings.media3Stats.valueFlow().collectLatest { enabled ->
+                    if (enabled) view.showPlaybackStats { player }
+                }
+            }
         }
         registerPipControl()
         view.hideController()
@@ -727,6 +730,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         applyBrightness(isInPictureInPictureMode)
         playerView?.useController = !isInPictureInPictureMode
         if (isInPictureInPictureMode) {
+            infoVisible.value = false
             playerView?.cancelSurfaceDrag()
             playerView?.hideController()
         } else {
@@ -891,6 +895,25 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
             }
             updatePlaybackOptionButtons()
+        }
+    }
+
+    private var overlayAttached = false
+
+    private fun showVideoInfo() {
+        if (isInPictureInPictureMode) return
+        ensurePlaybackOverlay()
+        infoVisible.value = true
+    }
+
+    private fun ensurePlaybackOverlay() {
+        if (overlayAttached) return
+        val view = playerView ?: return
+        overlayAttached = true
+        val overlay = androidx.compose.ui.platform.ComposeView(this)
+        view.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
+        overlay.setContent {
+            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value) { infoVisible.value = false }
         }
     }
 
@@ -1264,7 +1287,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_subtitle -> view.showTrackMenu(anchor, C.TRACK_TYPE_TEXT)
                 R.id.video_audio_boost -> showAudioBoostMenu(anchor)
                 R.id.video_audio_output -> showPlayerSettingsMenu(anchor)
-                R.id.video_info -> infoVisible.value = true
+                R.id.video_info -> showVideoInfo()
                 R.id.video_hdr -> showHdrMenu(anchor)
                 R.id.video_history -> showVideoHistory(anchor)
                 R.id.video_playlist -> showPlaylist(anchor)
@@ -2586,6 +2609,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (isInPictureInPictureMode) return
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         val params = pipParams(autoEnter = false) ?: return
+        infoVisible.value = false
         enterPictureInPictureMode(params)
     }
 
