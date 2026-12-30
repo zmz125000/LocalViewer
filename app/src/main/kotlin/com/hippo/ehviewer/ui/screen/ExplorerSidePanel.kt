@@ -595,11 +595,17 @@ private fun Modifier.explorerPane(
     }
 }
 
-private data class ExplorerSources(
+internal data class ExplorerSources(
     val roots: List<LibraryRootEntity>,
     val smb: List<SmbSourceEntity>,
     val webDav: List<WebDavSourceEntity>,
 )
+
+private enum class ExplorerPanelMode {
+    Explorer,
+    History,
+    QuickAccess,
+}
 
 @Composable
 private fun ExplorerPanel(
@@ -613,7 +619,13 @@ private fun ExplorerPanel(
     panelOpen: Boolean,
     onNavigated: () -> Unit,
 ) {
-    var showFavorites by rememberSaveable { mutableStateOf(false) }
+    var panelMode by rememberSaveable { mutableStateOf(ExplorerPanelMode.Explorer) }
+    var secondaryMode by rememberSaveable { mutableStateOf(ExplorerPanelMode.History) }
+    LaunchedEffect(panelMode) {
+        if (panelMode != ExplorerPanelMode.Explorer) secondaryMode = panelMode
+    }
+    val showSecondary = panelMode != ExplorerPanelMode.Explorer
+    val haptic = LocalHapticFeedback.current
     // Keep both panes on the same source snapshot. Empty placeholder lists would
     // hide saved paths and shift the rows below them as each database query returns.
     val sources by remember {
@@ -627,8 +639,18 @@ private fun ExplorerPanel(
         return
     }
     val choosingUpload = UploadTransfers.choosingDestination
-    LaunchedEffect(choosingUpload) { if (choosingUpload) showFavorites = false }
-    var gridReady by remember { mutableStateOf(showFavorites) }
+    val togglePrimaryMode = {
+        if (!choosingUpload) {
+            panelMode = if (panelMode == ExplorerPanelMode.Explorer) ExplorerPanelMode.History else ExplorerPanelMode.Explorer
+        }
+    }
+    val openQuickAccess = {
+        if (!choosingUpload) {
+            panelMode = if (panelMode == ExplorerPanelMode.QuickAccess) ExplorerPanelMode.Explorer else ExplorerPanelMode.QuickAccess
+        }
+    }
+    LaunchedEffect(choosingUpload) { if (choosingUpload) panelMode = ExplorerPanelMode.Explorer }
+    var gridReady by remember { mutableStateOf(showSecondary) }
     LaunchedEffect(panelOpen) {
         if (panelOpen && !gridReady) {
             withFrameNanos { }
@@ -636,7 +658,7 @@ private fun ExplorerPanel(
         }
     }
     val modeProgress by animateFloatAsState(
-        targetValue = if (showFavorites) 1f else 0f,
+        targetValue = if (showSecondary) 1f else 0f,
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "explorerMode",
     )
@@ -646,11 +668,10 @@ private fun ExplorerPanel(
     var showEasyTierDialog by remember { mutableStateOf(false) }
     val easyTierState by EasyTierRuntime.state.collectAsState()
     val startEasyTierVpn = rememberEasyTierStartButtonAction()
-    val haptic = LocalHapticFeedback.current
     Column(
         Modifier
             .fillMaxSize()
-            .pointerInput(showFavorites, layoutDirection, choosingUpload) {
+            .pointerInput(panelMode, layoutDirection, choosingUpload) {
                 if (choosingUpload) return@pointerInput
                 val slop = viewConfiguration.touchSlop
                 val threshold = 48.dp.toPx()
@@ -679,7 +700,7 @@ private fun ExplorerPanel(
                         if (switchMode) change.consume()
                         if (!change.pressed) {
                             if (switchMode && abs(totalX) >= threshold) {
-                                showFavorites = !showFavorites
+                                togglePrimaryMode()
                             }
                             break
                         }
@@ -700,30 +721,36 @@ private fun ExplorerPanel(
             }
             val headerIconSize = with(LocalDensity.current) { headerStyle.fontSize.toDp() }
             AnimatedContent(
-                targetState = showFavorites,
+                targetState = panelMode,
                 modifier = Modifier.weight(1f),
                 transitionSpec = {
                     fadeIn(tween(160)) togetherWith fadeOut(tween(120))
                 },
                 label = "explorerTitle",
-            ) { quickAccess ->
+            ) { mode ->
                 Text(
                     text = stringResource(
-                        if (choosingUpload) {
-                            R.string.transfer_upload_to
-                        } else if (quickAccess) {
-                            R.string.explorer_quick_access
-                        } else {
-                            R.string.explorer
+                        when {
+                            choosingUpload -> R.string.transfer_upload_to
+                            mode == ExplorerPanelMode.History -> R.string.history
+                            mode == ExplorerPanelMode.QuickAccess -> R.string.explorer_quick_access
+                            else -> R.string.explorer
                         },
                     ),
                     style = headerStyle,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(
+                        .combinedClickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null,
-                        ) { if (!choosingUpload) showFavorites = !showFavorites },
+                            onClick = togglePrimaryMode,
+                            onLongClick = {
+                                if (!choosingUpload) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    openQuickAccess()
+                                }
+                            },
+                        ),
                 )
             }
             val music = LocalMusicPlayer.current
@@ -860,11 +887,11 @@ private fun ExplorerPanel(
                     activeFromLibrary = activeFromLibrary,
                     navTab = navTab,
                     tablet = tablet,
-                    onToggleMode = { if (!choosingUpload) showFavorites = !showFavorites },
+                    onToggleMode = togglePrimaryMode,
                     onNavigated = onNavigated,
                 )
             }
-            if (gridReady || showFavorites) {
+            if (gridReady || showSecondary) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -874,14 +901,23 @@ private fun ExplorerPanel(
                             alpha = modeProgress,
                         ),
                 ) {
-                    ExplorerFavoritesGrid(
-                        sources = sources,
-                        navigator = navigator,
-                        navTab = navTab,
-                        tablet = tablet,
-                        onToggleMode = { if (!choosingUpload) showFavorites = !showFavorites },
-                        onNavigated = onNavigated,
-                    )
+                    if (secondaryMode == ExplorerPanelMode.QuickAccess) {
+                        ExplorerFavoritesGrid(
+                            sources = sources,
+                            navigator = navigator,
+                            navTab = navTab,
+                            tablet = tablet,
+                            onToggleMode = togglePrimaryMode,
+                            onNavigated = onNavigated,
+                        )
+                    } else {
+                        ExplorerHistoryGrid(
+                            sources = sources,
+                            navigator = navigator,
+                            tablet = tablet,
+                            onNavigated = onNavigated,
+                        )
+                    }
                 }
             }
         }
