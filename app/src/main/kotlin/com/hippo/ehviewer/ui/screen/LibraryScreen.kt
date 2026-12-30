@@ -1327,8 +1327,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
         var selectedExtra by rememberSaveable { mutableStateOf<String?>(null) }
         var selectedMusicExtra by rememberSaveable { mutableStateOf<String?>(null) }
-        val activePinnedLibrary = remember(selectedExtra, pinnedLibraryTabs, libraryTabs) {
-            if (!libraryTabs) null else pinnedLibraryTabs.firstOrNull { "pin:${it.key}" == selectedExtra }
+        val activePinnedLibrary = remember(selectedExtra, pinnedLibraryTabs, libraryTabs, showMusic) {
+            if (!libraryTabs || showMusic) null else pinnedLibraryTabs.firstOrNull { "pin:${it.key}" == selectedExtra }
         }
         val activePinnedLibraryListing = rememberPinnedPathListing(activePinnedLibrary, roots, smbSources, webDavSources)
         val hasLocalMusicSources = musicCatalog.key.sources.isNotEmpty()
