@@ -191,5 +191,6 @@
     <string name="backup_history_export_failed">無法準備要匯出的歷史紀錄、收藏和閱讀進度。</string>
     <string name="backup_failed">備份操作失敗。請檢查檔案、密鑰和可用儲存空間。</string>
     <string name="backup_done">匯入完成。請重新啟動應用程式。你可能需要重新授予本機資料夾的存取權限。</string>
+    <string name="cloud_scan_media_slow">掃描媒體（慢）</string>
     <string name="cloud_enable_media_scanning">啟用媒體掃描</string>
 </resources>

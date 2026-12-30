@@ -390,7 +390,7 @@ fun AlistStorageEditDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(com.hippo.ehviewer.R.string.cloud_enable_media_scanning))
+                    Text(stringResource(com.hippo.ehviewer.R.string.cloud_scan_media_slow))
                     Switch(checked = mediaScanning, onCheckedChange = null, enabled = !saving)
                 }
 
