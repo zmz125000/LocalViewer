@@ -184,9 +184,9 @@ class SeekPlayerView @JvmOverloads constructor(
         }
 
         override fun onCues(cueGroup: CueGroup) {
-            val merged = mergeCoincidentPositionedCues(cueGroup.cues)
-            if (merged !== cueGroup.cues) {
-                subtitleView?.setCues(merged)
+            val prepared = prepareSubtitleCues(cueGroup.cues)
+            if (prepared !== cueGroup.cues) {
+                subtitleView?.setCues(prepared)
             }
         }
     }
@@ -289,9 +289,9 @@ class SeekPlayerView @JvmOverloads constructor(
         super.setPlayer(player)
         if (player != null && player.isCommandAvailable(Player.COMMAND_GET_TEXT)) {
             val current = player.currentCues.cues
-            val merged = mergeCoincidentPositionedCues(current)
-            if (merged !== current) {
-                subtitleView?.setCues(merged)
+            val prepared = prepareSubtitleCues(current)
+            if (prepared !== current) {
+                subtitleView?.setCues(prepared)
             }
         }
         player?.addListener(playbackListener)
