@@ -69,8 +69,12 @@ fun ThemeSelectorDialog() {
                     state = colorfulDark,
                 )
                 SwitchPreference(
-                    title = stringResource(R.string.grid_cards),
-                    state = Settings.gridCards.asMutableState(),
+                    title = stringResource(R.string.library_tabs),
+                    state = Settings.libraryTabs.asMutableState(),
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.music_tabs),
+                    state = Settings.musicTabs.asMutableState(),
                 )
                 GridCellSizePreference()
                 SimpleMenuPreferenceInt(

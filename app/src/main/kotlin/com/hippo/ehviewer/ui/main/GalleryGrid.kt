@@ -222,8 +222,7 @@ internal val LocalBrowseCoverAspectRatio = compositionLocalOf<Float?> { null }
  * Column count follows the window, including fold and free-form sizes.
  */
 object GalleryGridDefaults {
-    /** M3 NavigationRail container width. Medium+ windows place it beside the grid. */
-    private val MainNavRailWidth = 80.dp
+    internal val LocalContentWidth = compositionLocalOf<Dp?> { null }
 
     @Composable
     fun squareGridMode(): SquareGridMode {
@@ -288,34 +287,19 @@ object GalleryGridDefaults {
     @Composable
     fun columns(): GridCells = GridCells.Adaptive(cellSize())
 
-    /** Decode edge for a fitted grid cell (after stretch), not the raw minimum. */
+    // Cover cache keys include the decode size. Keep it stable across rail and
+    // orientation changes. CoverThumb already requests twice the minimum edge.
     @Composable
     fun gridDecodePx(): Int {
-        val columns = columnCount()
-        val gutter = gutter()
-        val available = contentWidth()
-        val density = LocalDensity.current
-        return remember(columns, gutter, available, density) {
-            val cols = columns.coerceAtLeast(1)
-            val cell = ((available - gutter * (cols - 1)) / cols).coerceAtLeast(1.dp)
-            CoverThumb.decodePx(with(density) { cell.roundToPx() })
-        }
+        val cell = cellSize()
+        return CoverThumb.decodePx(with(LocalDensity.current) { cell.roundToPx() })
     }
 
-    /**
-     * Width the main grid actually lays out in: window width, minus the nav rail
-     * on medium+ windows, minus horizontal [margin].
-     */
+    // The navigation rail can include a landscape display cutout or navigation inset.
     @Composable
     private fun contentWidth(): Dp {
-        val screenWidthDp = LocalConfiguration.current.screenWidthDp
-        val rail = if (LocalWindowSizeClass.current.isMediumWidthOrWider) {
-            MainNavRailWidth
-        } else {
-            0.dp
-        }
-        val horizontalInset = margin() * 2
-        return (screenWidthDp.dp - rail - horizontalInset).coerceAtLeast(0.dp)
+        val width = LocalContentWidth.current ?: LocalConfiguration.current.screenWidthDp.dp
+        return (width - margin() * 2).coerceAtLeast(0.dp)
     }
 
     /**

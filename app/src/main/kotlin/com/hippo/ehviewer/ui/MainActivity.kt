@@ -44,6 +44,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -161,6 +162,7 @@ import com.hippo.ehviewer.ui.destinations.SmbBrowserScreenDestination
 import com.hippo.ehviewer.ui.destinations.WebDavBrowserScreenDestination
 import com.hippo.ehviewer.ui.main.BrowseSaveSnackbars
 import com.hippo.ehviewer.ui.main.FolderSelectBars
+import com.hippo.ehviewer.ui.main.GalleryGridDefaults
 import com.hippo.ehviewer.ui.main.HttpShareAccessPromptDialog
 import com.hippo.ehviewer.ui.main.HttpShareSnackbars
 import com.hippo.ehviewer.ui.main.UploadTransferBars
@@ -930,7 +932,8 @@ open class MainActivity : AppCompatActivity() {
                             AnimatedVisibility(
                                 visible = showMainNav && useRail,
                                 enter = slideInHorizontally { -it } + fadeIn(),
-                                // exit = slideOutHorizontally { -it } + fadeOut(),
+                                // Shrinking the rail would reflow the grid on every rotation frame.
+                                exit = androidx.compose.animation.ExitTransition.None,
                             ) {
                                 // M3 NavigationRail is top-aligned with 4.dp item spacing
                                 // (NavigationRailVerticalPadding). No header/FAB → center the
@@ -982,14 +985,18 @@ open class MainActivity : AppCompatActivity() {
                                     .padding(bottom = paddingValues.calculateBottomPadding()),
                                 enabled = drawerEnabled,
                             ) {
-                                Box(Modifier.fillMaxSize()) {
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val contentWidth = maxWidth
                                     val tabScroll = if (!useRail && currentDestination in mainTabDestinations) {
                                         mainTabMusicScroll(currentDestination)
                                     } else {
                                         Modifier
                                     }
                                     SharedTransitionLayout(modifier = tabScroll) {
-                                        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                                        CompositionLocalProvider(
+                                            LocalSharedTransitionScope provides this,
+                                            GalleryGridDefaults.LocalContentWidth provides contentWidth,
+                                        ) {
                                             val start = LibraryScreenDestination
                                             DestinationsNavHost(
                                                 navGraph = NavGraphs.root,

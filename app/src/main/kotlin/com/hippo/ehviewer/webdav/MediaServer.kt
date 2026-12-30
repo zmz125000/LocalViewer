@@ -196,7 +196,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
                 if (membership) {
                     addQueryParameter("EnableImages", "false")
                 } else {
-                    val fields = "MediaSources,DateCreated,MediaStreams,Path,Genres"
+                    val fields = "MediaSources,DateCreated,MediaStreams,Path,Genres,Overview"
                     addQueryParameter("Fields", if (itemType == "MusicAlbum") "$fields,ChildCount" else fields)
                 }
             }
@@ -378,7 +378,10 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         },
         plexKey = if (episode) item.str("SeasonId") else id, serverItemId = id, mediaSourceId = mediaId,
         size = media?.num("Size") ?: 0L,
+        episodeNumber = if (episode) item.str("IndexNumber").toIntOrNull() else null,
         plexMetadata = PlexMetadata(
+            synopsis = item.str("Overview"),
+            videoTitle = listOf(item.str("SeriesName"), item.str("Name")).filter(String::isNotBlank).joinToString(" - "),
             serverPath = media?.str("Path").orEmpty().mediaFilePath().ifBlank { item.str("Path").mediaFilePath() },
             genres = (item["Genres"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }.filter(String::isNotBlank).distinct(),
             releaseDate = item.str("PremiereDate").substringBefore('T').ifBlank { item.str("ProductionYear") },

@@ -130,6 +130,20 @@ internal fun historyIcon(
 @Composable
 internal fun rememberHistoryCoverKey(info: GalleryInfo, catalog: HistorySection? = null): String? {
     val stored = remember(info.gid, info.thumbKey, info.token, info.uploader, catalog) { historyCoverKey(info, catalog) }
+    if (stored != null && catalog != HistorySection.Plex && catalog != HistorySection.Opds &&
+        Settings.fetchNetworkHistoryCovers.collectAsState().value && Settings.saveHistory.collectAsState().value &&
+        (!LocalHistory.isBrowseDirectory(info) || Settings.browseFolderThumbs.collectAsState().value)
+    ) {
+        val cover = remember(stored) { HistoryThumbKey.networkCover(stored) }
+        if (cover != null && (!LocalHistory.isBrowseDirectory(info) || !HistoryThumbKey.isVideoThumbKey(stored) || Settings.videoFolderCover.collectAsState().value)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            return androidx.compose.runtime.key(info.gid, stored) {
+                androidx.compose.runtime.produceState(stored) {
+                    value = withIOContext { cover.resolve(context, info, stored) ?: stored }
+                }.value
+            }
+        }
+    }
     if (catalog == HistorySection.Plex && stored != null && Settings.fetchHistoryPosters.collectAsState().value &&
         Settings.saveHistory.collectAsState().value && Settings.downloadRemoteThumbs.collectAsState().value
     ) {
@@ -189,11 +203,9 @@ private fun historyCoverKey(info: GalleryInfo, catalog: HistorySection?): String
         is LocalHistoryTarget.LocalFile ->
             target.path.takeIf { isVideoFileName(it) }?.let { HistoryThumbKey.videoLocal(it) }
         is LocalHistoryTarget.SmbFile ->
-            target.remotePath.takeIf { isVideoFileName(it) }
-                ?.let { HistoryThumbKey.videoSmb(target.sourceId, it) }
+            target.remotePath.takeIf { isVideoFileName(it) || com.hippo.ehviewer.library.isThumbnailImageFileName(it) }?.let { HistoryThumbKey.looseRemoteCoverKey(true, target.sourceId, it) }
         is LocalHistoryTarget.WebDavFile ->
-            target.remotePath.takeIf { isVideoFileName(it) }
-                ?.let { HistoryThumbKey.videoWebdav(target.sourceId, it) }
+            target.remotePath.takeIf { isVideoFileName(it) || com.hippo.ehviewer.library.isThumbnailImageFileName(it) }?.let { HistoryThumbKey.looseRemoteCoverKey(false, target.sourceId, it) }
         else -> null
     }
 }
@@ -694,7 +706,7 @@ fun HistoryGridItem(
     catalog: HistorySection? = null,
     catalogIcon: ImageVector? = null,
 ) {
-    if (Settings.gridCards.collectAsState().value) {
+    if (Settings.gridCards) {
         HistoryGridItemCard(info, onClick, onLongClick, onCaptionLongClick, showPages, showProgress, modifier, overflow, catalog, catalogIcon)
         return
     }
@@ -753,17 +765,7 @@ fun HistoryGridItem(
                 append(" ")
                 append(breakableTitle)
             }
-            val inlineContent = mapOf(
-                "kind" to InlineTextContent(
-                    Placeholder(
-                        MaterialTheme.typography.labelMedium.fontSize,
-                        MaterialTheme.typography.labelMedium.fontSize,
-                        PlaceholderVerticalAlign.TextCenter,
-                    ),
-                ) {
-                    Icon(placeholderIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                },
-            )
+            val inlineContent = historyCaptionIcon(placeholderIcon, MaterialTheme.colorScheme.onSurfaceVariant)
             if (overflow != null) {
                 BrowseItemOverflowButton(
                     actions = overflow,
@@ -806,6 +808,17 @@ fun HistoryGridItem(
     }
 }
 
+@Composable
+private fun historyCaptionIcon(icon: ImageVector, tint: Color) = mapOf(
+    "kind" to InlineTextContent(
+        Placeholder(
+            MaterialTheme.typography.labelMedium.fontSize,
+            MaterialTheme.typography.labelMedium.fontSize,
+            PlaceholderVerticalAlign.TextCenter,
+        ),
+    ) { Icon(icon, contentDescription = null, tint = tint) },
+)
+
 /** Library Recents uses a full-bleed caption only after a cover decodes. */
 @Composable
 fun HistorySquareGridItem(
@@ -821,6 +834,7 @@ fun HistorySquareGridItem(
     placeholderIcon: ImageVector = historyIcon(info),
     onCaptionClick: (() -> Unit)? = null,
     itemCount: Int? = null,
+    showCaptionIcon: Boolean = false,
 ) {
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -887,9 +901,17 @@ fun HistorySquareGridItem(
                         )
                     }
                 }
+                val captionColor = if (loaded.value) Color.White else MaterialTheme.colorScheme.onSurface
                 Text(
-                    text = info.title.orEmpty(),
-                    color = if (loaded.value) Color.White else MaterialTheme.colorScheme.onSurface,
+                    text = buildAnnotatedString {
+                        if (showCaptionIcon) {
+                            appendInlineContent("kind", " ")
+                            append(" ")
+                        }
+                        append(info.title.orEmpty())
+                    },
+                    inlineContent = if (showCaptionIcon) historyCaptionIcon(placeholderIcon, captionColor) else emptyMap(),
+                    color = captionColor,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = historyCaptionMaxLines(info, aspectRatio),
                     overflow = TextOverflow.Ellipsis,
@@ -1087,7 +1109,7 @@ fun LocalGalleryGridItem(
     modifier: Modifier = Modifier,
     captionMenu: LocalGalleryCaptionMenu? = null,
 ) {
-    if (Settings.gridCards.collectAsState().value) {
+    if (Settings.gridCards) {
         LocalGalleryGridItemCard(gallery, onClick, onLongClick, showPages, showProgress, modifier, captionMenu)
         return
     }

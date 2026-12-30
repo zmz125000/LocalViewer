@@ -305,8 +305,21 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
             position = engine.currentPosition
             duration = engine.duration.coerceAtLeast(0)
             val audio = engine.audioFormat
+            val extension = track.name.substringAfterLast('.').uppercase()
+            val sourceFormat = if (track.entry?.dvdAudio.orEmpty().isNotEmpty() || extension == "AOB") {
+                when (audio?.sampleMimeType) {
+                    "audio/x-lv-mlp" -> "MLP"
+                    "audio/x-lv-pcm_dvd", "audio/x-lv-pcm_dvda", "audio/raw" -> "PCM"
+                    "audio/true-hd" -> "TrueHD"
+                    "audio/ac3" -> "AC-3"
+                    "audio/vnd.dts" -> "DTS"
+                    else -> "DVD-Audio"
+                }
+            } else {
+                extension
+            }
             format = listOfNotNull(
-                track.name.substringAfterLast('.').uppercase(),
+                sourceFormat,
                 output.rateLabel(track, audio?.sampleRate, tags.rate),
                 audio?.channelCount?.takeIf { it > 0 }?.let { "$it ch" },
                 audio?.bitrate?.takeIf { it > 0 && !output.usesNative(track) && !output.usesDop(track) }?.let { "${it / 1000} kbps" },

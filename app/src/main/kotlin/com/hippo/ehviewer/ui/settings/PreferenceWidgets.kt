@@ -77,7 +77,7 @@ fun SwitchPreference(title: String, summary: String? = null, state: MutableState
 }
 
 @Composable
-fun IntSliderPreference(maxValue: Int, minValue: Int = 0, step: Int = maxValue - minValue - 1, title: String, summary: String? = null, state: MutableState<Int>, enabled: Boolean = true, display: (Int) -> Int = { it }) {
+fun IntSliderPreference(maxValue: Int, minValue: Int = 0, step: Int = maxValue - minValue - 1, title: String, summary: String? = null, state: MutableState<Int>, enabled: Boolean = true, updateWhileDragging: Boolean = false, display: (Int) -> Int = { it }) {
     val sliderState = remember { mutableIntStateOf(state.value) }
     IntSliderPreference(
         state = state,
@@ -85,6 +85,7 @@ fun IntSliderPreference(maxValue: Int, minValue: Int = 0, step: Int = maxValue -
         valueRange = minValue..maxValue,
         valueSteps = step,
         sliderState = sliderState,
+        updateWhileDragging = updateWhileDragging,
         enabled = enabled,
         summary = summary?.let { { Text(it) } },
         valueText = {
@@ -181,5 +182,6 @@ internal fun GridCellSizePreference() {
         step = (Settings.GRID_CELL_MAX_DP - Settings.GRID_CELL_MIN_DP) / Settings.GRID_CELL_STEP_DP - 1,
         title = stringResource(id = R.string.settings_eh_thumb_columns),
         state = Settings.gridCellSize.asMutableState(),
+        updateWhileDragging = true,
     )
 }

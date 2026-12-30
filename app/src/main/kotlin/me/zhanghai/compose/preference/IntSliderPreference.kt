@@ -41,6 +41,7 @@ fun IntSliderPreference(
     valueSteps: Int = 0,
     sliderState: MutableIntState = remember { mutableIntStateOf(state.value) },
     enabled: Boolean = true,
+    updateWhileDragging: Boolean = false,
     icon: @Composable (() -> Unit)? = null,
     summary: @Composable (() -> Unit)? = null,
     valueText: @Composable (() -> Unit)? = null,
@@ -49,7 +50,8 @@ fun IntSliderPreference(
     var sliderValue by sliderState
     var lastValue by remember { mutableIntStateOf(value) }
     SideEffect {
-        if (value != lastValue) {
+        // Live preference writes are asynchronous. A previous step can arrive mid-drag.
+        if (!updateWhileDragging && value != lastValue) {
             sliderValue = value
             lastValue = value
         }
@@ -65,12 +67,17 @@ fun IntSliderPreference(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Slider(
                         value = sliderValue,
-                        onValueChange = { sliderValue = it },
+                        onValueChange = {
+                            if (sliderValue != it) {
+                                sliderValue = it
+                                if (updateWhileDragging) value = it
+                            }
+                        },
                         modifier = Modifier.weight(1f),
                         enabled = enabled,
                         valueRange = valueRange,
                         steps = valueSteps,
-                        onValueChangeFinished = { value = sliderValue },
+                        onValueChangeFinished = { if (!updateWhileDragging) value = sliderValue },
                     )
                     if (valueText != null) {
                         val theme = LocalPreferenceTheme.current
