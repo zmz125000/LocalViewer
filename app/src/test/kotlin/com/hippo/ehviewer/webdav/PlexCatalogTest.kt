@@ -307,7 +307,7 @@ class PlexCatalogTest {
                         <Media container="mp4"><Part key="/part/1"/></Media>
                     </Video>
                     <Video type="episode" title="Second" grandparentTitle="Show" parentIndex="2" index="1" parentRatingKey="12">
-                        <Media container="mp4"><Part key="/part/2"/></Media>
+                        <Media container="mp4"><Part key="/part/2" size="1234"/></Media>
                     </Video>
                 """
                 else -> error(url.toString())
@@ -320,6 +320,10 @@ class PlexCatalogTest {
         assertEquals(release, episodes.first().lastModifiedMs)
         assertEquals(0L, episodes.last().lastModifiedMs)
         assertEquals("https://plex.tv/part/2", catalog.readUrl(source, "", "TV/Show/${episodes.last().fileName}"))
+        val playback = requireNotNull(catalog.playbackMetadata(source.id, "TV/Show/${episodes.last().fileName}"))
+        assertEquals("Show - Second", playback.details.videoTitle)
+        assertEquals(1, playback.episodeNumber)
+        assertEquals(1234L, playback.size)
         assertEquals(4, calls.size)
     }
 

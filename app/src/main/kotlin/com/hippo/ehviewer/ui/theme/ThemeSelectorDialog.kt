@@ -69,10 +69,6 @@ fun ThemeSelectorDialog() {
                     state = colorfulDark,
                 )
                 SwitchPreference(
-                    title = stringResource(R.string.grid_cards),
-                    state = Settings.gridCards.asMutableState(),
-                )
-                SwitchPreference(
                     title = stringResource(R.string.library_tabs),
                     state = Settings.libraryTabs.asMutableState(),
                 )

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,9 +63,12 @@ import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
+import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.serverDisplayPath
+import com.hippo.ehviewer.provider.StreamDocumentRegistry
+import com.hippo.ehviewer.ui.main.browseListSizeLabel
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.theme.EhTheme
@@ -78,6 +84,7 @@ internal fun VideoPlaybackOverlay(
     source: () -> InternalVideoSource?,
     view: SeekPlayerView,
     visible: Boolean,
+    streamToken: String?,
     dismiss: () -> Unit,
 ) {
     if (!visible) return
@@ -97,7 +104,9 @@ internal fun VideoPlaybackOverlay(
         }
         dismiss()
     }
-    val path = info?.serverPath.orEmpty().ifBlank {
+    val server = info
+    val details = server?.details
+    val path = details?.serverPath.orEmpty().ifBlank {
         when (current) {
             is InternalVideoSource.Local -> current.path
             is InternalVideoSource.Smb -> current.remotePath
@@ -105,17 +114,32 @@ internal fun VideoPlaybackOverlay(
             null -> item?.localConfiguration?.uri?.path.orEmpty()
         }
     }
-    val name = info?.serverFileName.orEmpty().ifBlank {
-        current?.displayName ?: exo.mediaMetadata.title?.toString() ?: path.substringAfterLast('/')
+    val name = details?.videoTitle.orEmpty().ifBlank {
+        details?.serverFileName.orEmpty().ifBlank {
+            current?.displayName ?: exo.mediaMetadata.title?.toString() ?: path.substringAfterLast('/')
+        }
     }
+    val subtitle = server?.let {
+        val episode = it.episodeNumber?.let { number -> stringResource(R.string.video_info_episode, number) }
+        val size = it.size.takeIf { bytes -> bytes > 0 } ?: streamToken?.let(StreamDocumentRegistry::get)?.videoSizeBytes ?: 0L
+        listOfNotNull(episode, it.details.releaseDate, browseListSizeLabel(size)).filter(String::isNotBlank).joinToString(" · ")
+    }.orEmpty()
+    val displayPath = if (details != null) path else path.take(path.lastIndexOfAny(charArrayOf('/', '\\')) + 1)
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val tablet = configuration.smallestScreenWidthDp >= 600
-    val height = configuration.screenHeightDp.dp * if (landscape) 0.7f else 0.5f
+    val height = configuration.screenHeightDp.dp * when {
+        tablet && !landscape -> 0.4f
+        landscape && !tablet -> 0.7f
+        else -> 0.5f
+    }
+    // A centered, width-capped sheet already clears part or all of the side insets.
+    val margin = ((configuration.screenWidthDp.dp - BottomSheetDefaults.SheetMaxWidth) / 2).coerceAtLeast(0.dp)
+    val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        .exclude(WindowInsets(left = margin, right = margin))
     EhTheme(useDarkTheme = true, applySystemBarAppearance = false) {
         ModalBottomSheet(
             onDismissRequest = dismiss,
-            sheetMaxWidth = if (tablet) 640.dp else configuration.screenWidthDp.dp,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             scrimColor = Color.Transparent,
             dragHandle = null,
@@ -123,7 +147,7 @@ internal fun VideoPlaybackOverlay(
         ) {
             Column(
                 Modifier.fillMaxWidth().height(height)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .windowInsetsPadding(insets)
                     .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -138,21 +162,21 @@ internal fun VideoPlaybackOverlay(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(name, style = MaterialTheme.typography.titleMedium)
-                        Text(path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelLarge)
+                        if (displayPath.isNotBlank()) Text(displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (label in formatLabels(video, audio)) {
+                                Text(
+                                    label,
+                                    Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)).padding(9.dp, 5.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (label in formatLabels(video, audio)) {
-                        Text(
-                            label,
-                            Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)).padding(9.dp, 5.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
-                info?.let { details ->
-                    if (details.videoTitle.isNotBlank()) Text(details.videoTitle, style = MaterialTheme.typography.titleLarge)
-                    val description = (listOf(details.releaseDate) + details.genres).filter(String::isNotBlank).joinToString(" · ")
+                details?.let {
+                    val description = details.genres.filter(String::isNotBlank).joinToString(" · ")
                     if (description.isNotEmpty()) Text(description, style = MaterialTheme.typography.labelLarge)
                     if (details.synopsis.isNotBlank()) Text(details.synopsis, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -184,12 +208,13 @@ private fun formatLabels(video: Format?, audio: Format?) = buildList {
         it.sampleMimeType?.let { mime -> add(mime.substringAfter('/').uppercase()) }
         if (it.frameRate > 0) add("${it.frameRate} fps")
         it.colorInfo?.let { color ->
-            if (color.isDataSpaceValid) add(color.toLogString().split('/').take(3).joinToString(" · "))
+            if (color.isDataSpaceValid) addAll(color.toLogString().split('/').take(3))
             if (color.isBitdepthValid) {
                 if (color.lumaBitdepth == color.chromaBitdepth) {
                     add("${color.lumaBitdepth}-bit")
                 } else {
-                    add("${color.lumaBitdepth}-bit luma · ${color.chromaBitdepth}-bit chroma")
+                    add("${color.lumaBitdepth}-bit luma")
+                    add("${color.chromaBitdepth}-bit chroma")
                 }
             }
         }

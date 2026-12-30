@@ -196,9 +196,10 @@
     <string name="video_field_single">Single-rate</string>
     <string name="video_field_auto">Double-rate · Auto</string>
     <string name="video_field_force">Double-rate · Forced</string>
-    <string name="video_field_single_dvd">Single-rate · DVD</string>
-    <string name="video_field_auto_dvd">Double-rate · Auto · DVD</string>
-    <string name="video_field_force_dvd">Double-rate · Forced · DVD</string>
+    <string name="video_info_episode">Episode %1$d</string>
+    <string name="video_field_single_dvd">Single-rate (DVD)</string>
+    <string name="video_field_auto_dvd">Double-rate · Auto (DVD)</string>
+    <string name="video_field_force_dvd">Double-rate · Forced (DVD)</string>
     <string name="video_field_order">Field order · %1$s</string>
     <string name="video_field_order_auto">Auto</string>
     <string name="video_field_order_top">Top field first</string>

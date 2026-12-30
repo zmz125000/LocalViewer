@@ -190,9 +190,10 @@
     <string name="video_field_single">單倍影格率</string>
     <string name="video_field_auto">雙倍影格率 · 自動</string>
     <string name="video_field_force">雙倍影格率 · 強制</string>
-    <string name="video_field_single_dvd">單倍影格率 · DVD</string>
-    <string name="video_field_auto_dvd">雙倍影格率 · 自動 · DVD</string>
-    <string name="video_field_force_dvd">雙倍影格率 · 強制 · DVD</string>
+    <string name="video_info_episode">第 %1$d 集</string>
+    <string name="video_field_single_dvd">單倍影格率 (DVD)</string>
+    <string name="video_field_auto_dvd">雙倍影格率 · 自動 (DVD)</string>
+    <string name="video_field_force_dvd">雙倍影格率 · 強制 (DVD)</string>
     <string name="video_field_order">場序 · %1$s</string>
     <string name="video_field_order_auto">自動</string>
     <string name="video_field_order_top">上場優先</string>

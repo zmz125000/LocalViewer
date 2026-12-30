@@ -913,7 +913,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val overlay = androidx.compose.ui.platform.ComposeView(this)
         view.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
         overlay.setContent {
-            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value) { infoVisible.value = false }
+            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value, streamToken) { infoVisible.value = false }
         }
     }
 

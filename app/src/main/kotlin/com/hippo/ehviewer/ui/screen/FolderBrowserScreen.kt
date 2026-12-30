@@ -3904,7 +3904,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                         BrowseSectionHeader(
                                             stringResource(R.string.browse_files),
                                             section = BrowseFolderSection.Files,
-                                            compactTop = followsGrid && !Settings.gridCards.collectAsState().value,
+                                            compactTop = followsGrid && !Settings.gridCards,
                                             onClick = { toggleSection(BrowseFolderSection.Files) },
                                         )
                                     }

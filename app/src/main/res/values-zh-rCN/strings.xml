@@ -190,9 +190,10 @@
     <string name="video_field_single">单倍帧率</string>
     <string name="video_field_auto">双倍帧率 · 自动</string>
     <string name="video_field_force">双倍帧率 · 强制</string>
-    <string name="video_field_single_dvd">单倍帧率 · DVD</string>
-    <string name="video_field_auto_dvd">双倍帧率 · 自动 · DVD</string>
-    <string name="video_field_force_dvd">双倍帧率 · 强制 · DVD</string>
+    <string name="video_info_episode">第 %1$d 集</string>
+    <string name="video_field_single_dvd">单倍帧率 (DVD)</string>
+    <string name="video_field_auto_dvd">双倍帧率 · 自动 (DVD)</string>
+    <string name="video_field_force_dvd">双倍帧率 · 强制 (DVD)</string>
     <string name="video_field_order">场序 · %1$s</string>
     <string name="video_field_order_auto">自动</string>
     <string name="video_field_order_top">顶场优先</string>

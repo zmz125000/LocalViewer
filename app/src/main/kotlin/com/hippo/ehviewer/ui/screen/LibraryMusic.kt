@@ -909,11 +909,6 @@ internal fun LazyGridScope.libraryFilterRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val toggle = if (preview.empty) Modifier else Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = preview::toggle)
-    if (preview.visibleCount > 0) {
-        item(key = "library-preview-gap", span = { GridItemSpan(maxLineSpan) }) {
-            Box(Modifier.fillMaxWidth().height(6.dp).then(toggle))
-        }
-    }
     item(key = "library-tabs", span = { GridItemSpan(maxLineSpan) }) {
         BrowseFilterButtons(labels, active, { it }, select, toggle, trailing = trailing)
     }

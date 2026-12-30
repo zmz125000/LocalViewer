@@ -814,7 +814,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
 }
 
 /** Max browse-dir pins shown per column in History list mode (collapsed). */
-private const val HISTORY_DIRECTORY_LIST_LIMIT = 3
+private const val HISTORY_DIRECTORY_LIST_LIMIT = 2
 
 /** Max rows of browse-dir pins shown in History grid mode (collapsed). */
 private const val HISTORY_DIRECTORY_GRID_ROWS = 1

@@ -706,7 +706,7 @@ fun HistoryGridItem(
     catalog: HistorySection? = null,
     catalogIcon: ImageVector? = null,
 ) {
-    if (Settings.gridCards.collectAsState().value) {
+    if (Settings.gridCards) {
         HistoryGridItemCard(info, onClick, onLongClick, onCaptionLongClick, showPages, showProgress, modifier, overflow, catalog, catalogIcon)
         return
     }
@@ -765,17 +765,7 @@ fun HistoryGridItem(
                 append(" ")
                 append(breakableTitle)
             }
-            val inlineContent = mapOf(
-                "kind" to InlineTextContent(
-                    Placeholder(
-                        MaterialTheme.typography.labelMedium.fontSize,
-                        MaterialTheme.typography.labelMedium.fontSize,
-                        PlaceholderVerticalAlign.TextCenter,
-                    ),
-                ) {
-                    Icon(placeholderIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                },
-            )
+            val inlineContent = historyCaptionIcon(placeholderIcon, MaterialTheme.colorScheme.onSurfaceVariant)
             if (overflow != null) {
                 BrowseItemOverflowButton(
                     actions = overflow,
@@ -818,6 +808,17 @@ fun HistoryGridItem(
     }
 }
 
+@Composable
+private fun historyCaptionIcon(icon: ImageVector, tint: Color) = mapOf(
+    "kind" to InlineTextContent(
+        Placeholder(
+            MaterialTheme.typography.labelMedium.fontSize,
+            MaterialTheme.typography.labelMedium.fontSize,
+            PlaceholderVerticalAlign.TextCenter,
+        ),
+    ) { Icon(icon, contentDescription = null, tint = tint) },
+)
+
 /** Library Recents uses a full-bleed caption only after a cover decodes. */
 @Composable
 fun HistorySquareGridItem(
@@ -833,6 +834,7 @@ fun HistorySquareGridItem(
     placeholderIcon: ImageVector = historyIcon(info),
     onCaptionClick: (() -> Unit)? = null,
     itemCount: Int? = null,
+    showCaptionIcon: Boolean = false,
 ) {
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
@@ -899,9 +901,17 @@ fun HistorySquareGridItem(
                         )
                     }
                 }
+                val captionColor = if (loaded.value) Color.White else MaterialTheme.colorScheme.onSurface
                 Text(
-                    text = info.title.orEmpty(),
-                    color = if (loaded.value) Color.White else MaterialTheme.colorScheme.onSurface,
+                    text = buildAnnotatedString {
+                        if (showCaptionIcon) {
+                            appendInlineContent("kind", " ")
+                            append(" ")
+                        }
+                        append(info.title.orEmpty())
+                    },
+                    inlineContent = if (showCaptionIcon) historyCaptionIcon(placeholderIcon, captionColor) else emptyMap(),
+                    color = captionColor,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = historyCaptionMaxLines(info, aspectRatio),
                     overflow = TextOverflow.Ellipsis,
@@ -1099,7 +1109,7 @@ fun LocalGalleryGridItem(
     modifier: Modifier = Modifier,
     captionMenu: LocalGalleryCaptionMenu? = null,
 ) {
-    if (Settings.gridCards.collectAsState().value) {
+    if (Settings.gridCards) {
         LocalGalleryGridItemCard(gallery, onClick, onLongClick, showPages, showProgress, modifier, captionMenu)
         return
     }

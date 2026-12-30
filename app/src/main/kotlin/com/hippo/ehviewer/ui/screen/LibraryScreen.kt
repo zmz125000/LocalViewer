@@ -48,6 +48,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -171,6 +172,7 @@ import com.hippo.ehviewer.ui.main.browseRecentPreviewLimit
 import com.hippo.ehviewer.ui.main.collectTransferFilesForAction
 import com.hippo.ehviewer.ui.main.coverCaptionScrim
 import com.hippo.ehviewer.ui.main.hiddenBadge
+import com.hippo.ehviewer.ui.main.historyIcon
 import com.hippo.ehviewer.ui.main.libraryCaptionMaxLines
 import com.hippo.ehviewer.ui.main.onRecentHeaderGesture
 import com.hippo.ehviewer.ui.main.rememberBrowseSectionCollapse
@@ -188,6 +190,8 @@ import com.hippo.ehviewer.ui.openLocalVideoFolder
 import com.hippo.ehviewer.ui.openSmbBrowseDir
 import com.hippo.ehviewer.ui.openWebDavBrowseDir
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isMediaServer
+import com.hippo.ehviewer.webdav.isOpds
 import com.hippo.ehviewer.webdav.mediaServer
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
@@ -307,7 +311,16 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     val librarySortModePref by Settings.librarySortMode.collectAsState()
     val librarySortMode = LibrarySortMode.fromPref(librarySortModePref)
     val librarySectionPref by Settings.librarySection.collectAsState()
-    val librarySection = LibrarySection.fromPref(librarySectionPref)
+    // Switch the listing and tab together while the DataStore write is in flight.
+    var pendingSection by remember { mutableStateOf<LibrarySection?>(null) }
+    val librarySection = pendingSection ?: LibrarySection.fromPref(librarySectionPref)
+    LaunchedEffect(librarySectionPref, pendingSection) {
+        if (pendingSection?.prefValue == librarySectionPref) pendingSection = null
+    }
+    fun selectMediaSection(section: LibrarySection) {
+        pendingSection = section
+        Settings.librarySection.value = section.prefValue
+    }
     val libraryVideoModePref by Settings.libraryVideoMode.collectAsState()
     val libraryVideoMode = LibraryVideoMode.fromPref(libraryVideoModePref)
     val libraryPhotoModePref by Settings.libraryPhotoMode.collectAsState()
@@ -1353,8 +1366,9 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             val active = selected?.label ?: if (librarySection == LibrarySection.Videos) R.string.browse_videos else R.string.browse_photos
             libraryFilterRow(mediaTabs + tabs.map { it.label }, active, preview?.strip ?: recentStrip, { choice ->
                 selectedExtra = choice.takeUnless { it in mediaTabs }
-                if (choice in mediaTabs) {
-                    Settings.librarySection.value = if (choice == R.string.browse_videos) LibrarySection.Videos.prefValue else LibrarySection.Galleries.prefValue
+                when (choice) {
+                    R.string.browse_videos -> if (active == choice) toggleLibraryVideoMode() else selectMediaSection(LibrarySection.Videos)
+                    R.string.browse_photos -> if (active == choice) toggleLibraryPhotoMode() else selectMediaSection(LibrarySection.Galleries)
                 }
             })
             if (selected != null) selected.content(this, selected.strip.count) else mediaListing(grid)
@@ -1450,7 +1464,13 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
 
         val pullState = rememberPullToRefreshState()
-        CompositionLocalProvider(LocalSquareGridModeOverride provides effectiveSquareGridMode) {
+        val recentIcons = remember(webDavSources) {
+            webDavSources.filter { it.isMediaServer || it.isOpds }.associate { it.id to it.sourceIcon() }
+        }
+        CompositionLocalProvider(
+            LocalSquareGridModeOverride provides effectiveSquareGridMode,
+            LocalRecentIcons provides recentIcons,
+        ) {
             PullToRefreshBox(
                 state = pullState,
                 isRefreshing = false,
@@ -1855,6 +1875,8 @@ private fun favoriteListTypeIcon(fav: FavoriteBrowseSource): ImageVector = when 
         }
 }
 
+private val LocalRecentIcons = compositionLocalOf<Map<Long, ImageVector>> { emptyMap() }
+
 @Composable
 internal fun LibraryRecentItem(
     info: GalleryEntity,
@@ -1865,10 +1887,11 @@ internal fun LibraryRecentItem(
     open: () -> Unit,
     folder: () -> Unit,
 ) {
+    val icon = LocalRecentIcons.current[info.historyWebDavSourceId()] ?: historyIcon(info)
     if (grid) {
-        HistorySquareGridItem(info, open, folder, showPages, showProgress, modifier)
+        HistorySquareGridItem(info, open, folder, showPages, showProgress, modifier, placeholderIcon = icon, showCaptionIcon = true)
     } else {
-        HistoryListItem(info, open, folder, showPages = showPages, showProgress = showProgress, modifier = modifier.fillMaxWidth())
+        HistoryListItem(info, open, folder, catalogIcon = icon, showPages = showPages, showProgress = showProgress, modifier = modifier.fillMaxWidth())
     }
 }
 
