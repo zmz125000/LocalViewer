@@ -175,7 +175,7 @@ private fun musicSectionHeader(
             stringResource(title),
             modifier = Modifier.thenIf(buttons) { padding(end = 80.dp) },
             section = section,
-            compactTop = compact && !Settings.gridCards.collectAsState().value,
+            compactTop = compact && !Settings.gridCards,
             onClick = click,
         )
         if (buttons) {

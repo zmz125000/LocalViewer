@@ -166,6 +166,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -189,6 +190,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val playbackThread = lazy {
         HandlerThread("LocalViewer:Playback", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     }
+    private val infoVisible = androidx.compose.runtime.mutableStateOf(false)
     private var player: ExoPlayer? = null
     private var plexAudioTranscode: PlexAudioTranscode? = null
     private var plexAudioFallback: Job? = null
@@ -345,6 +347,10 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val view = findViewById<SeekPlayerView>(R.id.player_view)
         playerView = view
+        findViewById<ImageButton>(R.id.video_info).apply {
+            tooltipText = contentDescription
+            setOnClickListener { showVideoInfo() }
+        }
         view.controllerShowTimeoutMs = CONTROLLER_TIMEOUT_MS
         view.controllerAutoShow = false
 
@@ -357,6 +363,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (!applyPlayIntent(intent, replacePlaylist = false)) {
             finish()
             return
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Settings.media3Stats.valueFlow().collectLatest { enabled ->
+                    if (enabled) view.showPlaybackStats { player }
+                }
+            }
         }
         registerPipControl()
         view.hideController()
@@ -717,6 +730,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         applyBrightness(isInPictureInPictureMode)
         playerView?.useController = !isInPictureInPictureMode
         if (isInPictureInPictureMode) {
+            infoVisible.value = false
             playerView?.cancelSurfaceDrag()
             playerView?.hideController()
         } else {
@@ -884,6 +898,25 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private var overlayAttached = false
+
+    private fun showVideoInfo() {
+        if (isInPictureInPictureMode) return
+        ensurePlaybackOverlay()
+        infoVisible.value = true
+    }
+
+    private fun ensurePlaybackOverlay() {
+        if (overlayAttached) return
+        val view = playerView ?: return
+        overlayAttached = true
+        val overlay = androidx.compose.ui.platform.ComposeView(this)
+        view.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
+        overlay.setContent {
+            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value, streamToken) { infoVisible.value = false }
+        }
+    }
+
     private fun showPlayerSettingsMenu(anchor: View) {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         fun menuChoice(title: Int, labels: List<String>, modes: IntArray, current: Int, select: (Int) -> Unit) {
@@ -900,6 +933,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             val state = if (enabled) I18nR.string.pref_keep_screen_on_on else I18nR.string.pref_keep_screen_on_off
             actions += "${getString(title)} · ${getString(state)}" to { change(!enabled) }
         }
+        actions += getString(R.string.video_playback_speed) to { playerView?.showPlaybackSpeedMenu(anchor) }
+        toggle(R.string.video_stats, Settings.media3Stats.value) { Settings.media3Stats.value = it }
         actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
         actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
@@ -1065,6 +1100,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3PlaybackResume)
             prefs.remove(Settings.videoScrollToNext)
             prefs.remove(Settings.media3FilenameToastMinutes)
+            prefs.remove(Settings.media3Stats)
             prefs.remove(Settings.media3HoldSpeedPercent)
             prefs.remove(Settings.media3FastSeeking)
             prefs.remove(Settings.media3SwapLevelGestures)
@@ -1237,7 +1273,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.id.video_subtitle,
             R.id.video_audio_boost,
             R.id.video_audio_output,
-            R.id.video_playback_speed,
+            R.id.video_info,
             R.id.video_hdr,
             R.id.video_history,
             R.id.video_playlist,
@@ -1251,7 +1287,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_subtitle -> view.showTrackMenu(anchor, C.TRACK_TYPE_TEXT)
                 R.id.video_audio_boost -> showAudioBoostMenu(anchor)
                 R.id.video_audio_output -> showPlayerSettingsMenu(anchor)
-                R.id.video_playback_speed -> view.showPlaybackSpeedMenu(anchor)
+                R.id.video_info -> showVideoInfo()
                 R.id.video_hdr -> showHdrMenu(anchor)
                 R.id.video_history -> showVideoHistory(anchor)
                 R.id.video_playlist -> showPlaylist(anchor)
@@ -2573,6 +2609,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (isInPictureInPictureMode) return
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         val params = pipParams(autoEnter = false) ?: return
+        infoVisible.value = false
         enterPictureInPictureMode(params)
     }
 

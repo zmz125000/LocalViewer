@@ -120,7 +120,7 @@ object Settings : DataStorePreferences(null) {
     val darkColorPalette = intPref("dark_color_palette", 21) // Glacier Mist
     val defaultBackgroundColor = boolPref("default_background_color", false)
     val colorfulDarkTheme = boolPref("colorful_dark_theme", true).observed(::updateWhenColorfulDarkThemeChanges)
-    val gridCards = boolPref("grid_cards", false)
+    val gridCards = false
     val blackDarkTheme = boolPref("black_dark_theme", false)
     val harmonizeCategoryColor = boolPref("harmonize_category_color", true)
     val launchPage = intPref("launch_page_2", 0)
@@ -210,6 +210,7 @@ object Settings : DataStorePreferences(null) {
      */
     val useMedia3Player = boolPref("use_media3_player_v2", true)
     val media3KeepScreenOnMode = intPref("media3_keep_screen_on_mode", KeepScreenOnMode.ON.prefValue)
+    val media3Stats = boolPref("media3_stats", false)
     val media3HoldSpeedPercent = intPref("media3_hold_speed_percent", 200)
     internal val media3DeinterlaceMode = stringPref("media3_deinterlace_mode", "auto_dvd")
     val media3FastSeeking = boolPref("media3_fast_seeking", true)
@@ -709,6 +710,9 @@ object Settings : DataStorePreferences(null) {
     val fetchPlexMusicHistory = boolPref("fetch_plex_music_history", true)
     val syncMusicHistory = boolPref("sync_music_history", true)
     val allowImplicitHttpConnections = boolPref("allow_implicit_http_connections", false)
+    val libraryTabs = boolPref("library_tabs", false)
+    val musicTabs = boolPref("music_tabs", true)
+    val fetchNetworkHistoryCovers = boolPref("fetch_network_history_covers", false)
     val fetchHistoryPosters = boolPref("fetch_history_posters", true)
     val syncMediaHistory = boolPref("sync_media_history", true)
     val saveHistory = boolPref("save_history", true)

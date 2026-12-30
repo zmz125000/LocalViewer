@@ -146,15 +146,15 @@
                     android:tint="@android:color/white" />
 
                 <ImageButton
-                    android:id="@+id/video_playback_speed"
+                    android:id="@+id/video_info"
                     android:layout_width="@dimen/video_action_size"
                     android:layout_height="@dimen/video_action_height"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/video_playback_speed"
+                    android:contentDescription="@string/video_info"
                     android:paddingHorizontal="@dimen/video_action_icon_padding"
                     android:paddingVertical="@dimen/video_action_icon_padding_vertical"
                     android:scaleType="centerInside"
-                    android:src="@drawable/exo_ic_speed"
+                    android:src="@drawable/ic_video_info"
                     android:tint="@android:color/white" />
 
                 <ImageButton

@@ -521,7 +521,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         scrollScope.launch {
             try {
                 if (!with(context) { ensureLocalNetworkPermission() }) return@launch
-                val failed = mutableListOf<String>()
                 for (server in servers) {
                     if (!Settings.saveHistory.value) break
                     if (server.isNavidrome && !musicSyncEnabled || server.isVideoServer && !mediaSyncEnabled) continue
@@ -533,10 +532,9 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
-                        failed += server.displayName
+                        // Continue refreshing the remaining servers.
                     }
                 }
-                if (failed.isNotEmpty()) snackbar(context.getString(R.string.history_server_error, failed.joinToString()))
             } finally {
                 refreshing = false
             }
@@ -816,7 +814,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
 }
 
 /** Max browse-dir pins shown per column in History list mode (collapsed). */
-private const val HISTORY_DIRECTORY_LIST_LIMIT = 3
+private const val HISTORY_DIRECTORY_LIST_LIMIT = 2
 
 /** Max rows of browse-dir pins shown in History grid mode (collapsed). */
 private const val HISTORY_DIRECTORY_GRID_ROWS = 1
