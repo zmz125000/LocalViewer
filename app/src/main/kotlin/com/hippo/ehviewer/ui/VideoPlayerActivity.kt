@@ -198,6 +198,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         HandlerThread("LocalViewer:Playback", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     }
     private val infoVisible = androidx.compose.runtime.mutableStateOf(false)
+    private var pendingFolderShortcut: Intent? = null
     private var player: ExoPlayer? = null
     private var plexAudioTranscode: PlexAudioTranscode? = null
     private var selectedPlexAudioStreamId: Long? = null
@@ -748,6 +749,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             infoVisible.value = false
             playerView?.cancelSurfaceDrag()
             playerView?.hideController()
+            pendingFolderShortcut?.let { intent ->
+                pendingFolderShortcut = null
+                startActivity(intent)
+            }
         } else {
             hideSystemBars()
             applySystemOrientationForVideo(lastVideoSize)
@@ -1111,22 +1116,25 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun launchFolderShortcut(kind: String, ownerId: Long, path: String) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = FolderHomeShortcut.ACTION
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(FolderHomeShortcut.EXTRA_KIND, kind)
+            putExtra(FolderHomeShortcut.EXTRA_OWNER, ownerId)
+            putExtra(FolderHomeShortcut.EXTRA_PATH, path)
+        }
         infoVisible.value = false
-        val inPip = enterPip()
-        startActivity(
-            Intent(this, MainActivity::class.java).apply {
-                action = FolderHomeShortcut.ACTION
-                flags = if (inPip) {
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                } else {
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                }
-                putExtra(FolderHomeShortcut.EXTRA_KIND, kind)
-                putExtra(FolderHomeShortcut.EXTRA_OWNER, ownerId)
-                putExtra(FolderHomeShortcut.EXTRA_PATH, path)
-            },
-        )
-        if (!inPip) finish()
+        if (isInPictureInPictureMode) {
+            startActivity(intent)
+            return
+        }
+        pendingFolderShortcut = intent
+        if (!enterPip()) {
+            pendingFolderShortcut = null
+            intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            startActivity(intent)
+            finish()
+        }
     }
 
     private fun openEpisodeFolder(path: String) {
@@ -1151,6 +1159,17 @@ class VideoPlayerActivity : AppCompatActivity() {
                 launchFolderShortcut(FolderHomeShortcut.KIND_LOCAL, parent.rootId, parent.parentRelativePath)
             }
             null -> Unit
+        }
+    }
+
+    private fun currentQualityIndex(): Int? = when {
+        isCellularPlayback() -> 2
+        plexAudioTranscode != null -> if (plexAudioTranscode?.local == true) 0 else 1
+        activeQualityIndex in 0..2 -> activeQualityIndex
+        else -> when (streamToken?.let(StreamDocumentRegistry::get)?.videoSourceLabel?.invoke()) {
+            "Local" -> 0
+            "Remote" -> 1
+            else -> null
         }
     }
 
@@ -1303,7 +1322,9 @@ class VideoPlayerActivity : AppCompatActivity() {
                         val next = PlexQuality.entries[selected]
                         if (next != current) {
                             pref.value = next.kbps
-                            if (sessionPlexQuality == null && (activeQualityIndex == -1 || index == activeQualityIndex)) restartCurrentMediaItem(playerHdrMode, resetQuality = true)
+                            if (sessionPlexQuality == null && currentQualityIndex() == index) {
+                                restartCurrentMediaItem(playerHdrMode, resetQuality = true)
+                            }
                         }
                     }
                 }
