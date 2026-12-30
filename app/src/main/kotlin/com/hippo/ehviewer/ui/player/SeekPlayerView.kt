@@ -335,15 +335,19 @@ class SeekPlayerView @JvmOverloads constructor(
         }
     }
 
+    internal class TrackMenu(val labels: List<String>, val selected: Int, val action: String?, val select: (Int) -> Unit)
+
     internal fun showTrackMenu(anchor: View, trackType: Int) {
+        val menu = trackMenu(trackType) ?: return
+        showControlMenu(anchor, menu.labels, menu.selected, menu.action, spacedRows = true, wrapText = true, onSelection = menu.select)
+    }
+
+    internal fun trackMenu(trackType: Int): TrackMenu? {
         val isSubtitle = trackType == C.TRACK_TYPE_TEXT
         val captionPreferences = if (isSubtitle) context.getString(R.string.video_caption_preferences) else null
         val current = player
         if (current == null || !current.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) {
-            if (captionPreferences != null) {
-                showControlMenu(anchor, listOf(captionPreferences), -1, wrapText = true) { openCaptionPreferences() }
-            }
-            return
+            return captionPreferences?.let { TrackMenu(listOf(it), -1, null) { openCaptionPreferences() } }
         }
         val nameProvider = DefaultTrackNameProvider(resources)
         val mediaItem = current.currentMediaItem
@@ -380,7 +384,7 @@ class SeekPlayerView @JvmOverloads constructor(
             labels += context.getString(I18nR.string.pref_keep_screen_on_off)
             if (trackTypeDisabled) selected = audioOff
         }
-        showControlMenu(anchor, labels, selected, captionPreferences, spacedRows = true, wrapText = true) { choice ->
+        return TrackMenu(labels, selected, captionPreferences) { choice ->
             if (choice == labels.size) {
                 openCaptionPreferences()
             } else if (player === current && current.currentMediaItem == mediaItem) {

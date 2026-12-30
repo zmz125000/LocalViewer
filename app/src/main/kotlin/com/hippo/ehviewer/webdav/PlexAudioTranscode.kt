@@ -12,11 +12,24 @@ import okhttp3.Request
 import okhttp3.Response
 import org.w3c.dom.Element
 
+internal enum class PlexQuality(val label: String, val kbps: Int, val resolution: String) {
+    Original("Original", 0, ""),
+    FullHDHigh("1080p · 20 Mbps", 20000, "1920x1080"),
+    FullHD("1080p · 12 Mbps", 12000, "1920x1080"),
+    FullHDLow("1080p · 8 Mbps", 8000, "1920x1080"),
+    HDHigh("720p · 6 Mbps", 6000, "1280x720"),
+    HD("720p · 4 Mbps", 4000, "1280x720"),
+    HDLow("720p · 3 Mbps", 3000, "1280x720"),
+    SD("480p · 2 Mbps", 2000, "854x480"),
+    Low("360p · 720 Kbps", 720, "640x360"),
+}
+
 internal class PlexAudioTranscode private constructor(
     private val route: PlexRoutes.Route,
     private val session: String,
     val url: HttpUrl,
     private val profile: String,
+    val original: RemoteCatalog.PlaybackMetadata,
 ) {
     val calls: Call.Factory = streamClient.newBuilder()
         .addInterceptor { chain ->
@@ -38,7 +51,7 @@ internal class PlexAudioTranscode private constructor(
     }
 
     companion object {
-        suspend fun prepare(route: PlexRoutes.Route, remotePath: String): PlexAudioTranscode? {
+        suspend fun prepare(route: PlexRoutes.Route, remotePath: String, quality: PlexQuality = PlexQuality.Original): PlexAudioTranscode? {
             val location = ServerLocation.parse(remotePath)?.takeIf { it.service == "p" } ?: return null
             val metadataPath = "library/metadata/${location.id}"
             val metadata = serverRequest(
@@ -46,10 +59,20 @@ internal class PlexAudioTranscode private constructor(
                     .plexHeaders(route).header("Accept", "application/xml").build(),
                 client = plexDecisionClient,
             )
-            val selection = plexTranscodePart(catalogXml(metadata), location) ?: return null
+            val root = catalogXml(metadata)
+            val selection = plexTranscodePart(root, location) ?: return null
+            val video = root.children("Video").single { it.getAttribute("ratingKey") == location.id }
+            val media = video.children("Media").elementAt(selection.mediaIndex)
+            val part = media.children("Part").elementAt(selection.partIndex)
+            val original = RemoteCatalog.PlaybackMetadata(
+                video.plexMetadata(media, part),
+                video.getAttribute("index").toIntOrNull().takeIf { video.getAttribute("type") == "episode" },
+                part.getAttribute("size").toLongOrNull() ?: 0L,
+            )
+            val convert = quality != PlexQuality.Original
             suspend fun requestStream(copyAudio: Set<String>): PlexAudioTranscode? {
                 val remux = copyAudio.isNotEmpty()
-                val profile = if (remux) hlsProfile(copyAudio.joinToString(",")) else hlsProfile("aac")
+                val profile = if (convert) plexVideoProfile(part) else hlsProfile(if (remux) copyAudio.joinToString(",") else "aac")
                 val session = UUID.randomUUID().toString()
                 fun endpoint(action: String) = route.url.plexPath("video/:/transcode/universal/$action").newBuilder()
                     .addQueryParameter("path", "/$metadataPath")
@@ -57,7 +80,14 @@ internal class PlexAudioTranscode private constructor(
                     .addQueryParameter("partIndex", selection.partIndex.toString())
                     .addQueryParameter("protocol", "hls")
                     .addQueryParameter("directPlay", "0")
-                    .addQueryParameter("directStream", "1")
+                    .addQueryParameter("directStream", if (convert) "0" else "1")
+                    .apply {
+                        if (convert) {
+                            addQueryParameter("maxVideoBitrate", quality.kbps.toString())
+                            addQueryParameter("videoResolution", quality.resolution)
+                            addQueryParameter("videoQuality", "100")
+                        }
+                    }
                     .addQueryParameter("directStreamAudio", if (remux) "1" else "0")
                     .addQueryParameter("skipSubtitles", "1")
                     .addQueryParameter("subtitles", "none")
@@ -68,10 +98,11 @@ internal class PlexAudioTranscode private constructor(
                 val decision = Request.Builder().url(endpoint("decision"))
                     .plexHeaders(route, session, profile).header("Accept", "application/xml").build()
                 val result = catalogXml(serverRequest(decision, client = plexDecisionClient))
-                if (!plexAcceptsStreamDecision(result, location.id, selection.id, copyAudio)) return null
-                return PlexAudioTranscode(route, session, endpoint("start.m3u8"), profile)
+                if (!plexAcceptsStreamDecision(result, location.id, selection.id, copyAudio, convert)) return null
+                return PlexAudioTranscode(route, session, endpoint("start.m3u8"), profile, original)
             }
 
+            if (convert) return requestStream(emptySet())
             val copyAudio = plexHlsCopyAudioCodecs(::plexPlaybackSupports)
             if (copyAudio.isNotEmpty()) {
                 val remux = try {
@@ -99,7 +130,20 @@ internal val plexDecisionClient by lazy { streamClient.newBuilder().callTimeout(
 
 internal fun HttpUrl.plexPath(path: String): HttpUrl = newBuilder().addPathSegments(path).build()
 
-private fun hlsProfile(audioCodecs: String) = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=h264,hevc&audioCodec=$audioCodecs&replace=true)"
+internal fun plexVideoProfile(part: Element): String {
+    val video = part.children("Stream").firstOrNull { it.getAttribute("streamType") == "1" }
+    val transfer = video?.getAttribute("colorTrc").orEmpty().lowercase()
+    val hdr = transfer in setOf("smpte2084", "arib-std-b67", "pq", "hlg") ||
+        video?.getAttribute("DOVIPresent") == "1" || video?.getAttribute("displayTitle").orEmpty().contains("HDR", ignoreCase = true)
+    val target = hlsProfile("aac", "hevc,h264")
+    if (!hdr) return target
+    val scope = "scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=hls"
+    return target +
+        "+add-limitation($scope&type=match&name=video.bitDepth&list=10&isRequired=false)" +
+        "+add-limitation($scope&type=match&name=video.colorTrc&list=smpte2084|arib-std-b67&isRequired=false)"
+}
+
+private fun hlsProfile(audioCodecs: String, videoCodecs: String = "h264,hevc") = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=$videoCodecs&audioCodec=$audioCodecs&replace=true)"
 
 internal fun Request.Builder.plexHeaders(route: PlexRoutes.Route, session: String? = null, profile: String = hlsProfile("aac")) = apply {
     header("X-Plex-Token", route.token)
@@ -132,16 +176,18 @@ internal fun plexTranscodePart(root: Element, location: ServerLocation): PlexTra
     return null
 }
 
-internal fun plexAcceptsStreamDecision(root: Element, ratingKey: String, partId: Long, copyAudio: Set<String> = emptySet()): Boolean {
+internal fun plexAcceptsStreamDecision(root: Element, ratingKey: String, partId: Long, copyAudio: Set<String> = emptySet(), convert: Boolean = false): Boolean {
     val video = root.children("Video").singleOrNull { it.getAttribute("ratingKey") == ratingKey } ?: return false
     val part = video.children("Media").flatMap { it.children("Part") }
         .singleOrNull { it.getAttribute("id").toLongOrNull() == partId } ?: return false
     if (part.getAttribute("protocol") != "hls") return false
     val streams = part.children("Stream").toList()
     val videoStreams = streams.filter { it.getAttribute("streamType") == "1" }
-    if (videoStreams.isEmpty() || videoStreams.any { it.getAttribute("decision") != "copy" }) return false
+    val expected = if (convert) "transcode" else "copy"
+    if (videoStreams.isEmpty() || videoStreams.any { it.getAttribute("decision") != expected }) return false
+    if (convert && videoStreams.any { it.getAttribute("codec") !in setOf("hevc", "h264") }) return false
     val audio = streams.filter { it.getAttribute("streamType") == "2" && it.getAttribute("decision") !in setOf("ignore", "none") }
-    return audio.isNotEmpty() && audio.all {
+    return (audio.isNotEmpty() || convert) && audio.all {
         val decision = it.getAttribute("decision")
         val codec = it.getAttribute("codec")
         if (copyAudio.isEmpty()) decision == "transcode" && codec == "aac" else decision == "copy" && codec in copyAudio
