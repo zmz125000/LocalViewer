@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
@@ -1095,6 +1096,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
     }
 
+    var musicShuffleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     BackHandler(enabled = showMusic) { showMusic = false }
     SearchBarScreen(
         onFilterChange = { keyword = it },
@@ -1107,15 +1109,29 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             LibraryViewModeMenu(showMusic = showMusic, onAddMediaSource = { showAddMediaSource = true })
         },
         trailingIcon = {
-            IconButton(
-                onClick = {
-                    MusicLibrarySession.invalidate()
-                    if (showMusic) MediaStoreWatch.resumeAfterManualRefresh() else refresh()
-                },
-                enabled = !scanning && !refreshing,
-                shapes = IconButtonDefaults.shapes(),
-            ) {
-                Icon(imageVector = Icons.Default.Refresh, contentDescription = stringResource(R.string.library_rescan))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showMusic) {
+                    IconButton(
+                        onClick = { musicShuffleAction?.invoke() },
+                        enabled = musicShuffleAction != null,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = stringResource(com.hippo.ehviewer.R.string.music_shuffle),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        MusicLibrarySession.invalidate()
+                        if (showMusic) MediaStoreWatch.resumeAfterManualRefresh() else refresh()
+                    },
+                    enabled = !scanning && !refreshing,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(imageVector = Icons.Default.Refresh, contentDescription = stringResource(R.string.library_rescan))
+                }
             }
         },
     ) { paddingValues ->
@@ -1607,6 +1623,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                             Toast.makeText(context, R.string.explorer_removed_from_music_tabs, Toast.LENGTH_SHORT).show()
                                         }
                                     },
+                                    onShuffleAction = { musicShuffleAction = it },
                                     mediaPreview = mediaPreview,
                                     favoritesPreview = favoritesPreview,
                                     collapsePreview = collapsePreview,
