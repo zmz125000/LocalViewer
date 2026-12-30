@@ -458,7 +458,8 @@ internal fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
-            if (!hideContentModes && !mediaServer) {
+            val showContentModes = !hideContentModes && !mediaServer
+            if (showContentModes) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
                     ContentModeItem(
@@ -500,7 +501,6 @@ internal fun BrowseViewModeMenu(
                 ModeItem(BrowseContentMode.Video, R.string.browse_mode_video)
                 ModeItem(BrowseContentMode.Document, R.string.browse_mode_document)
                 ModeItem(BrowseContentMode.Folder, R.string.browse_mode_folder)
-                HorizontalDivider()
             }
             if (cloudMediaScanning != null && onToggleCloudMediaScanning != null) {
                 ToggleMenuItem(
@@ -508,6 +508,8 @@ internal fun BrowseViewModeMenu(
                     checked = cloudMediaScanning,
                     onClick = onToggleCloudMediaScanning,
                 )
+                HorizontalDivider()
+            } else if (showContentModes) {
                 HorizontalDivider()
             }
             @Composable
