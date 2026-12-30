@@ -987,6 +987,8 @@ object Settings : DataStorePreferences(null) {
     /** Save to… actions use the Download location when prompts are disabled. */
     val askWhereToSave = boolPref("ask_where_to_save", true)
     val imageConversionLocation = stringOrNullPref("image_conversion_location")
+    val frameGrabAskWhereToSave = boolPref("frame_grab_ask_where_to_save", false)
+    val frameGrabLocation = stringOrNullPref("frame_grab_location")
 
     /** 0 lossless (JPEG Q95), 1 high (Q95), 2 mid (Q90), 3 low (Q85), 4 custom. JPEG always uses 4:4:4. */
     val imageConversionQuality = intPref("image_conversion_quality", 2)

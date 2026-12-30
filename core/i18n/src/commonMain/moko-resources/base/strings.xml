@@ -209,6 +209,8 @@
     <string name="browse_convert_accept_sdr">Accept SDR formats</string>
     <string name="image_conversion_default_location">Image conversion folder</string>
     <string name="image_conversion_default_location_not_set">No folder selected</string>
+    <string name="frame_grab_default_location">Frame grab folder</string>
+    <string name="frame_grab_ask_where_to_save">Ask for frame grab dest</string>
     <string name="settings_default_video_player">Default video player</string>
     <string name="settings_default_video_player_always_ask">Always ask</string>
     <string name="settings_default_video_player_none">No video apps found</string>

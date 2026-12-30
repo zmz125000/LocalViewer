@@ -188,6 +188,8 @@
     <string name="browse_convert_accept_sdr">接受 SDR 格式</string>
     <string name="image_conversion_default_location">圖片轉換資料夾</string>
     <string name="image_conversion_default_location_not_set">尚未選擇資料夾</string>
+    <string name="frame_grab_default_location">影格擷取資料夾</string>
+    <string name="frame_grab_ask_where_to_save">詢問影格擷取儲存位置</string>
     <string name="browse_task_progress_for_item">%1$s · %2$s</string>
     <string name="raw_hdr_conversion_hdr">原始高光</string>
     <string name="raw_hdr_conversion_boost">HDR 增強</string>

@@ -176,6 +176,8 @@
     <string name="browse_convert_accept_sdr">SDR 形式も含める</string>
     <string name="image_conversion_default_location">画像変換フォルダー</string>
     <string name="image_conversion_default_location_not_set">フォルダー未選択</string>
+    <string name="frame_grab_default_location">フレーム保存フォルダー</string>
+    <string name="frame_grab_ask_where_to_save">フレーム保存先を確認</string>
     <string name="browse_task_progress_for_item">%1$s · %2$s</string>
     <string name="raw_hdr_conversion_hdr">ソースのハイライトヘッドルーム</string>
     <string name="raw_hdr_conversion_boost">HDR ブースト</string>

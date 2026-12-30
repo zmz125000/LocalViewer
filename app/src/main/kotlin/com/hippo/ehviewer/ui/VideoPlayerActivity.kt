@@ -363,9 +363,11 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val view = findViewById<SeekPlayerView>(R.id.player_view)
         playerView = view
-        findViewById<ImageButton>(R.id.video_info).apply {
-            tooltipText = contentDescription
-            setOnClickListener { showVideoInfo() }
+        for (id in listOf(R.id.video_info, R.id.video_portrait_info)) {
+            findViewById<ImageButton>(id).apply {
+                tooltipText = contentDescription
+                setOnClickListener { showVideoInfo() }
+            }
         }
         view.controllerShowTimeoutMs = CONTROLLER_TIMEOUT_MS
         view.controllerAutoShow = false
@@ -790,17 +792,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         findViewById<ImageButton>(R.id.video_previous).setOnClickListener { moveChapterOrFile(-1) }
         findViewById<ImageButton>(R.id.video_next).setOnClickListener { moveChapterOrFile(1) }
-        for (id in listOf(R.id.video_frame_grab, R.id.video_portrait_frame_grab)) {
-            findViewById<ImageButton>(id).apply {
-                tooltipText = contentDescription
-                setOnClickListener { requestFrameGrab(longPress = false) }
-                setOnLongClickListener {
-                    if (Settings.media3FrameGrab.value == Settings.MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS) {
-                        requestFrameGrab(longPress = true)
-                        true
-                    } else {
-                        false
-                    }
+        findViewById<ImageButton>(R.id.video_frame_grab).apply {
+            tooltipText = contentDescription
+            setOnClickListener { requestFrameGrab(longPress = false) }
+            setOnLongClickListener {
+                if (Settings.media3FrameGrab.value == Settings.MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS) {
+                    requestFrameGrab(longPress = true)
+                    true
+                } else {
+                    false
                 }
             }
         }
@@ -1545,6 +1545,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showMoreControls(anchor: View) {
         val view = playerView ?: return
+        val portraitInfoVisible = findViewById<ImageButton>(R.id.video_portrait_info).visibility == View.VISIBLE
         val buttons = listOf(
             androidx.media3.ui.R.id.exo_audio_track,
             R.id.video_subtitle,
@@ -1552,10 +1553,13 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.id.video_audio_output,
             R.id.video_info,
             R.id.video_hdr,
+            R.id.video_frame_grab,
             R.id.video_history,
             R.id.video_playlist,
             R.id.video_fit,
-        ).map { findViewById<ImageButton>(it) }.filter { it.isEnabled && it.visibility == View.GONE }
+        ).map { findViewById<ImageButton>(it) }.filter {
+            it.isEnabled && it.visibility == View.GONE && !(it.id == R.id.video_info && portraitInfoVisible)
+        }
         val labels = buttons.map { it.contentDescription.toString() }
         view.showControlMenu(anchor, labels, -1) { index ->
             val button = buttons[index]
@@ -1566,6 +1570,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_audio_output -> showPlayerSettingsMenu(anchor)
                 R.id.video_info -> showVideoInfo()
                 R.id.video_hdr -> showHdrMenu(anchor)
+                R.id.video_frame_grab -> requestFrameGrab(longPress = false)
                 R.id.video_history -> showVideoHistory(anchor)
                 R.id.video_playlist -> showPlaylist(anchor)
                 R.id.video_fit -> toggleVideoFit()
@@ -1648,11 +1653,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         val name = currentSource()?.displayName ?: streamToken?.let(StreamDocumentRegistry::get)?.displayName
             ?: exo.mediaMetadata.title?.toString() ?: "video"
         grabbingFrame = true
-        val cameras = listOf(
-            findViewById<ImageButton>(R.id.video_frame_grab),
-            findViewById<ImageButton>(R.id.video_portrait_frame_grab),
-        )
-        cameras.forEach { it.setEnabledAppearance(false) }
+        val camera = findViewById<ImageButton>(R.id.video_frame_grab)
+        camera.setEnabledAppearance(false)
         updatePipParams()
         lifecycleScope.launch {
             try {
@@ -1678,7 +1680,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 showPlayerToast(getString(com.ehviewer.core.i18n.R.string.error_cant_save_image))
             } finally {
                 grabbingFrame = false
-                cameras.forEach { it.setEnabledAppearance(true) }
+                camera.setEnabledAppearance(true)
                 updatePipParams()
             }
         }
