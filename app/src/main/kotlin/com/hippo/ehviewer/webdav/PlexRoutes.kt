@@ -74,8 +74,8 @@ internal object PlexRoutes {
                 entry.network = network
                 entry.route = route
                 entry.failedUrl = null
-                entry.refreshAt = now + 25 * MINUTE
-                entry.expiresAt = now + 30 * MINUTE
+                entry.refreshAt = now + 30 * MINUTE
+                entry.expiresAt = now + 24 * 60 * MINUTE
                 return route
             }
         }

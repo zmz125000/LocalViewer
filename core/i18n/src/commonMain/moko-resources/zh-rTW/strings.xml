@@ -317,7 +317,6 @@
     <string name="media_http_warning">HTTP 未加密。請僅在可信任的區域網路中使用。</string>
     <string name="history_server_covers">在歷史紀錄中取得 Plex 封面</string>
     <string name="history_server_refresh">從媒體伺服器重新整理繼續觀看</string>
-    <string name="history_server_error">無法從 %s 重新整理歷史紀錄</string>
     <string name="media_sync">同步 Plex 影片播放進度</string>
     <string name="opds_edit">編輯 OPDS</string>
     <string name="plex_edit">編輯 Plex</string>

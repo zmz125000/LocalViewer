@@ -342,7 +342,6 @@
     <string name="history_server_covers">Fetch Plex covers in history</string>
     <string name="history_server_refresh">Refresh Continue Watching from media servers</string>
     <string name="video_server_http_error">Video server error (HTTP %d)</string>
-    <string name="history_server_error">Could not refresh history from %s</string>
     <string name="media_sync">Sync Plex video playback</string>
     <string name="opds_edit">Edit OPDS</string>
     <string name="plex_edit">Edit Plex</string>

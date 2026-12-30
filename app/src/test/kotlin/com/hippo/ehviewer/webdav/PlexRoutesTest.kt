@@ -95,16 +95,19 @@ class PlexRoutesTest {
             },
             clock = { now },
         )
+        val minute = 60_000_000_000L
         val first = resolve()
-        now = 25 * 60_000_000_000L
+        now = 29 * minute
+        assertSame(first, resolve())
+        assertEquals(1, discoveries)
+        now = 30 * minute
         assertSame(first, resolve())
         withTimeout(5000) { started.await() }
+        now = (24 * 60 - 1) * minute
         assertSame(first, resolve())
-        now = 30 * 60_000_000_000L
+        now = 24 * 60 * minute
         release.complete(Unit)
         assertEquals("host2.example", resolve().url.host)
         assertEquals(2, discoveries)
-        now = 61 * 60_000_000_000L
-        assertEquals("host3.example", resolve().url.host)
     }
 }

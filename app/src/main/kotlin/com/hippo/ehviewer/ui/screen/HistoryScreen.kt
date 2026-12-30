@@ -521,7 +521,6 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         scrollScope.launch {
             try {
                 if (!with(context) { ensureLocalNetworkPermission() }) return@launch
-                val failed = mutableListOf<String>()
                 for (server in servers) {
                     if (!Settings.saveHistory.value) break
                     if (server.isNavidrome && !musicSyncEnabled || server.isVideoServer && !mediaSyncEnabled) continue
@@ -533,10 +532,9 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
-                        failed += server.displayName
+                        // Continue refreshing the remaining servers.
                     }
                 }
-                if (failed.isNotEmpty()) snackbar(context.getString(R.string.history_server_error, failed.joinToString()))
             } finally {
                 refreshing = false
             }
