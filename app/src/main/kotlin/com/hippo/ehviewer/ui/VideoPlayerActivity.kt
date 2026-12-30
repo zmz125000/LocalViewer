@@ -81,6 +81,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.hdr.StillExportTarget
 import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.library.stableGalleryId
@@ -926,7 +927,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         overlay.setContent {
             VideoPlaybackOverlay(
                 { player }, { currentSource() }, view, infoVisible.value, streamToken,
-                plexAudioTranscode?.original, plexSeasonPath, ::openEpisodeFolder,
+                plexAudioTranscode?.original, plexSeasonPath, ::openEpisodeFolder, ::openSourceFolder,
                 sessionPlexQuality, if (originalPlexItem != null) ::selectSessionQuality else null,
                 ::isCellularPlayback, plexAudioTranscode?.local,
             ) { infoVisible.value = false }
@@ -944,19 +945,48 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun openEpisodeFolder(path: String) {
-        val video = currentSource() as? InternalVideoSource.WebDav ?: return
+    private fun launchFolderShortcut(kind: String, ownerId: Long, path: String) {
         infoVisible.value = false
+        val inPip = enterPip()
         startActivity(
             Intent(this, MainActivity::class.java).apply {
                 action = FolderHomeShortcut.ACTION
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra(FolderHomeShortcut.EXTRA_KIND, FolderHomeShortcut.KIND_WEBDAV)
-                putExtra(FolderHomeShortcut.EXTRA_OWNER, video.sourceId)
+                flags = if (inPip) {
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                } else {
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                putExtra(FolderHomeShortcut.EXTRA_KIND, kind)
+                putExtra(FolderHomeShortcut.EXTRA_OWNER, ownerId)
                 putExtra(FolderHomeShortcut.EXTRA_PATH, path)
             },
         )
-        finish()
+        if (!inPip) finish()
+    }
+
+    private fun openEpisodeFolder(path: String) {
+        val video = currentSource() as? InternalVideoSource.WebDav ?: return
+        launchFolderShortcut(FolderHomeShortcut.KIND_WEBDAV, video.sourceId, path)
+    }
+
+    private fun openSourceFolder() {
+        when (val video = currentSource()) {
+            is InternalVideoSource.Smb -> launchFolderShortcut(
+                FolderHomeShortcut.KIND_SMB,
+                video.sourceId,
+                video.remotePath.trim('/').substringBeforeLast('/', ""),
+            )
+            is InternalVideoSource.WebDav -> launchFolderShortcut(
+                FolderHomeShortcut.KIND_WEBDAV,
+                video.sourceId,
+                video.remotePath.trim('/').substringBeforeLast('/', ""),
+            )
+            is InternalVideoSource.Local -> lifecycleScope.launch {
+                val parent = withIOContext { LocalLibrary.resolveArchiveBrowseParent(video.path) } ?: return@launch
+                launchFolderShortcut(FolderHomeShortcut.KIND_LOCAL, parent.rootId, parent.parentRelativePath)
+            }
+            null -> Unit
+        }
     }
 
     private fun showPlayerSettingsMenu(anchor: View) {
@@ -2724,12 +2754,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         return position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    private fun enterPip() {
-        if (isInPictureInPictureMode) return
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        val params = pipParams(autoEnter = false) ?: return
+    private fun enterPip(): Boolean {
+        if (isInPictureInPictureMode) return true
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        val params = pipParams(autoEnter = false) ?: return false
         infoVisible.value = false
-        enterPictureInPictureMode(params)
+        return runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)
     }
 
     /** Home leaves a playing video in the system PiP window. Paused playback does not. */

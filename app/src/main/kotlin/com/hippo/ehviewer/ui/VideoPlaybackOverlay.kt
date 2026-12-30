@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -55,10 +56,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -70,9 +71,11 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
+import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
@@ -112,6 +115,7 @@ internal fun VideoPlaybackOverlay(
     original: RemoteCatalog.PlaybackMetadata?,
     seasonPath: String?,
     openFolder: (String) -> Unit,
+    openSourceFolder: () -> Unit,
     sessionQuality: PlexQuality?,
     selectQuality: ((PlexQuality?) -> Unit)?,
     isCellular: () -> Boolean,
@@ -260,6 +264,28 @@ internal fun VideoPlaybackOverlay(
                                     )
                                 }
                             }
+                            val isServerSource = selectQuality != null || (current is InternalVideoSource.WebDav && ServerLocation.parse(current.remotePath) != null)
+                            val canOpenFolder = when (current) {
+                                is InternalVideoSource.Smb -> true
+                                is InternalVideoSource.WebDav -> !isServerSource
+                                is InternalVideoSource.Local -> {
+                                    var hasRoot by remember(current) { mutableStateOf(false) }
+                                    LaunchedEffect(current) {
+                                        hasRoot = withIOContext { LocalLibrary.resolveArchiveBrowseParent(current.path) != null }
+                                    }
+                                    hasRoot
+                                }
+                                null -> false
+                            }
+                            if (canOpenFolder) {
+                                Text(
+                                    "Folder",
+                                    Modifier.clip(chipShape).background(MaterialTheme.colorScheme.primaryContainer)
+                                        .clickable { openSourceFolder() }.padding(9.dp, 5.dp),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                         }
                     }
                 }
@@ -312,6 +338,20 @@ internal fun subtitleChipLabels(mime: String?, codecs: String?, language: String
     return listOfNotNull(lang?.let { "Subtitles · $it" }, format).ifEmpty { listOf("Subtitles") }
 }
 
+// Extend only the popup anchor above and below the chip. The visible chip and
+// its touch target keep their normal size in the flow row.
+@Composable
+private fun BoxScope.ChipMenuAnchor(content: @Composable () -> Unit) {
+    Box(
+        Modifier.matchParentSize().layout { measurable, constraints ->
+            val gap = chipGap.roundToPx()
+            val height = constraints.maxHeight + 2 * gap
+            val anchor = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+            layout(anchor.width, constraints.maxHeight) { anchor.place(0, -gap) }
+        },
+    ) { content() }
+}
+
 @UnstableApi
 @Composable
 private fun TrackChip(label: String, view: SeekPlayerView, type: Int) {
@@ -325,22 +365,24 @@ private fun TrackChip(label: String, view: SeekPlayerView, type: Int) {
             style = MaterialTheme.typography.labelMedium,
         )
         menu?.let { choices ->
-            DropdownMenu(shape = chipShape, offset = DpOffset(0.dp, chipGap), expanded = true, onDismissRequest = { menu = null }) {
-                choices.labels.forEachIndexed { index, name ->
-                    DropdownMenuItem(
-                        text = { Text(name) },
-                        leadingIcon = { RadioButton(selected = choices.selected == index, onClick = null) },
-                        onClick = {
+            ChipMenuAnchor {
+                DropdownMenu(shape = chipShape, expanded = true, onDismissRequest = { menu = null }) {
+                    choices.labels.forEachIndexed { index, name ->
+                        DropdownMenuItem(
+                            text = { Text(name) },
+                            leadingIcon = { RadioButton(selected = choices.selected == index, onClick = null) },
+                            onClick = {
+                                menu = null
+                                choices.select(index)
+                            },
+                        )
+                    }
+                    choices.action?.let { action ->
+                        DropdownMenuItem(text = { Text(action) }, onClick = {
                             menu = null
-                            choices.select(index)
-                        },
-                    )
-                }
-                choices.action?.let { action ->
-                    DropdownMenuItem(text = { Text(action) }, onClick = {
-                        menu = null
-                        choices.select(choices.labels.size)
-                    })
+                            choices.select(choices.labels.size)
+                        })
+                    }
                 }
             }
         }
@@ -358,16 +400,18 @@ private fun ResolutionChip(label: String, selected: PlexQuality?, select: (PlexQ
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             style = MaterialTheme.typography.labelMedium,
         )
-        DropdownMenu(shape = chipShape, offset = DpOffset(0.dp, chipGap), expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (quality in listOf(null) + PlexQuality.entries) {
-                DropdownMenuItem(
-                    text = { Text(quality?.label ?: "Use settings") },
-                    leadingIcon = { RadioButton(selected = selected == quality, onClick = null) },
-                    onClick = {
-                        expanded = false
-                        select(quality)
-                    },
-                )
+        ChipMenuAnchor {
+            DropdownMenu(shape = chipShape, expanded = expanded, onDismissRequest = { expanded = false }) {
+                for (quality in listOf(null) + PlexQuality.entries) {
+                    DropdownMenuItem(
+                        text = { Text(quality?.label ?: "Use settings") },
+                        leadingIcon = { RadioButton(selected = selected == quality, onClick = null) },
+                        onClick = {
+                            expanded = false
+                            select(quality)
+                        },
+                    )
+                }
             }
         }
     }
