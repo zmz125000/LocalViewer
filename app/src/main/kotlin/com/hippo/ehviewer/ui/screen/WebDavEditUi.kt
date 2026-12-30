@@ -35,6 +35,7 @@ import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
+import com.hippo.ehviewer.util.alternateWebDavBase
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
 import com.hippo.ehviewer.webdav.MediaAccess
 import com.hippo.ehviewer.webdav.MediaServer
@@ -158,7 +159,15 @@ private fun UrlSourceEditDialog(
 ) {
     var displayName by remember(state.id) { mutableStateOf(state.displayName) }
     var baseUrl by remember(state.id) { mutableStateOf(state.baseUrl.removeSuffix(OPDS_MARKER)) }
-    var easytierHost by remember(state.id) { mutableStateOf(state.easytierHost) }
+    var alternateUrl by remember(state.id) {
+        val saved = state.easytierHost
+        val expanded = if (saved.isNotBlank() && "://" !in saved) {
+            runCatching { alternateWebDavBase(finBase(state.baseUrl), saved) }.getOrNull()
+        } else {
+            null
+        }
+        mutableStateOf(expanded?.toString() ?: saved)
+    }
     var pathPrefix by remember(state.id) { mutableStateOf(state.pathPrefix) }
     var username by remember(state.id) { mutableStateOf(state.username) }
     var password by remember(state.id) { mutableStateOf(state.password) }
@@ -175,18 +184,24 @@ private fun UrlSourceEditDialog(
     val userFocus = remember { FocusRequester() }
     val passFocus = remember { FocusRequester() }
 
+    val base = if (opds) null else runCatching { finBase(baseUrl) }.getOrNull()
+    val alternate = if (opds || alternateUrl.isBlank()) null else runCatching { finBase(alternateUrl) }.getOrNull()
+    // WebDAV route selection probes host and port, so a path alone cannot distinguish routes.
+    val alternateValid = opds || alternateUrl.isBlank() ||
+        alternate != null && (base == null || alternate.host != base.host || alternate.port != base.port)
+
     fun current() = WebDavEditorState(
         id = state.id,
         displayName = displayName,
-        baseUrl = if (opds) WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER) else baseUrl,
+        baseUrl = if (opds) WebDavClient.normalizeBaseUrl(baseUrl.trim().substringBefore('#') + OPDS_MARKER) else base?.toString().orEmpty(),
         pathPrefix = if (opds) "" else pathPrefix,
         username = if (anonymous) "" else username,
         password = if (anonymous) "" else password,
-        easytierHost = if (opds) "" else easytierHost,
+        easytierHost = alternate?.toString().orEmpty(),
     )
 
-    val validUrl = !opds || runCatching { validatedSourceUrl(current().baseUrl) }.isSuccess
-    val canSave = baseUrl.isNotBlank() && validUrl
+    val validUrl = if (opds) runCatching { validatedSourceUrl(current().baseUrl) }.isSuccess else base != null
+    val canSave = baseUrl.isNotBlank() && validUrl && alternateValid
     fun submit() {
         if (!canSave) return
         focusManager.clearFocus()
@@ -220,6 +235,7 @@ private fun UrlSourceEditDialog(
                 urlLabel,
                 urlHint,
                 modifier = Modifier.focusRequester(baseFocus),
+                isError = baseUrl.isNotBlank() && !validUrl,
                 done = opds && anonymous,
                 actions = KeyboardActions(
                     onNext = { if (opds) userFocus.requestFocus() else easytierHostFocus.requestFocus() },
@@ -227,14 +243,14 @@ private fun UrlSourceEditDialog(
                 ),
             )
             if (!opds) {
-                OutlinedTextField(
-                    value = easytierHost,
-                    onValueChange = { easytierHost = it },
-                    label = { Text(stringResource(R.string.alternate_address)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(easytierHostFocus),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { pathFocus.requestFocus() }),
+                SourceUrlField(
+                    alternateUrl,
+                    { alternateUrl = it },
+                    stringResource(R.string.alternate_server_url),
+                    urlHint,
+                    modifier = Modifier.focusRequester(easytierHostFocus),
+                    isError = !alternateValid,
+                    actions = KeyboardActions(onNext = { pathFocus.requestFocus() }),
                 )
                 OutlinedTextField(
                     value = pathPrefix,
@@ -512,12 +528,17 @@ private fun FinEditDialog(
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
-    val implicitHttpPort = 8096.takeIf { server != MediaServer.Navidrome && (state.id == 0L || url.trim() != savedUrl) }
-    val base = runCatching { finBase(url, defaultHttpPort = implicitHttpPort) }.getOrNull()
-    val alternate = alternateUrl.takeIf { it.isNotBlank() }?.let { input ->
-        val port = 8096.takeIf { server != MediaServer.Navidrome && input != state.alternateServerUrl }
-        runCatching { finBase(input, defaultHttpPort = port) }.getOrNull()?.takeUnless { it == base }
+    fun parseAddress(input: String, saved: String) = runCatching {
+        val port = 8096.takeIf { server != MediaServer.Navidrome && (state.id == 0L || input.trim() != saved) }
+        finBase(input, defaultHttpPort = port)
+    }.getOrNull()
+    val addressHint = when {
+        server == MediaServer.Navidrome -> "https://server:4533/"
+        WebDavClient.isExplicitHttp(url) -> "http://server:8096/"
+        else -> "https://server:8920/"
     }
+    val base = parseAddress(url, savedUrl)
+    val alternate = alternateUrl.takeIf { it.isNotBlank() }?.let { parseAddress(it, state.alternateServerUrl) }?.takeUnless { it == base }
     var testBeforeSave by remember { mutableStateOf(false) }
     val alternateValid = alternateUrl.isBlank() || alternate != null
     val error = stringResource(R.string.network_test_fail, server.name)
@@ -609,11 +630,7 @@ private fun FinEditDialog(
                 url,
                 { url = it },
                 stringResource(R.string.webdav_base_url),
-                when {
-                    server == MediaServer.Navidrome -> "https://server:4533/"
-                    WebDavClient.isExplicitHttp(url) -> "http://server:8096/"
-                    else -> "https://server:8920/"
-                },
+                addressHint,
                 enabled = !busy,
                 isError = url.isNotBlank() && base == null,
             )
@@ -621,7 +638,7 @@ private fun FinEditDialog(
                 alternateUrl,
                 { alternateUrl = it },
                 stringResource(R.string.alternate_server_url),
-                "https://server.example/",
+                addressHint,
                 enabled = !busy,
                 isError = !alternateValid,
             )
