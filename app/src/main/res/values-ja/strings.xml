@@ -223,5 +223,6 @@
     <string name="backup_history_export_failed">履歴、お気に入り、読書の進捗をエクスポート用に準備できませんでした。</string>
     <string name="backup_failed">バックアップの処理に失敗しました。ファイル、キー、空き容量を確認してください。</string>
     <string name="backup_done">インポートが完了しました。アプリを再起動してください。端末内のフォルダへのアクセスを再度許可する必要がある場合があります。</string>
+    <string name="cloud_scan_media_slow">メディアをスキャン（低速）</string>
     <string name="cloud_enable_media_scanning">メディアスキャンを有効にする</string>
 </resources>
