@@ -1059,7 +1059,8 @@ private fun ExplorerWindowList(
                     val path = item.relativePath
                     path.isEmpty() || '/' in path && com.hippo.ehviewer.library.serverLibraryViewParent(path) == null
                 }
-                val isServerMusic = source != null && (source.isNavidrome || rootLibrary == com.hippo.ehviewer.library.MediaLibrary.Music)
+                val isServerMusic = (source != null && (source.isNavidrome || rootLibrary == com.hippo.ehviewer.library.MediaLibrary.Music)) ||
+                    LibraryPinnedTabs.isMusicFolderMode(item.kind, item.sourceId, item.relativePath)
                 val pinned = LibraryPinnedTabs.contains(
                     item.key,
                     music = isServerMusic,

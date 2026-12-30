@@ -560,6 +560,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
     fun isWebDavMusicTab(name: String): Boolean {
         if (source?.isNavidrome == true || libraryType == com.hippo.ehviewer.library.MediaLibrary.Music) return true
+        if (com.hippo.ehviewer.library.LibraryPinnedTabs.isMusicFolderMode(ExplorerWindows.Kind.WebDav, sourceId, dirRelative(name))) return true
         if (relativeDir.isNotEmpty()) return false
         return entries.filterIsInstance<BrowseEntryRemote.Directory>()
             .firstOrNull { it.relativeName == name }?.library == com.hippo.ehviewer.library.MediaLibrary.Music

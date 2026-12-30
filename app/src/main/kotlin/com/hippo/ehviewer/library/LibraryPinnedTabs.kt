@@ -19,6 +19,15 @@ object LibraryPinnedTabs {
         .map { it.trim() }
         .filter { it.isNotEmpty() }
 
+    fun isMusicFolderMode(kind: ExplorerWindows.Kind, sourceId: Long, relativePath: String): Boolean {
+        val folder = when (kind) {
+            ExplorerWindows.Kind.Local -> BrowseFolderId.local(sourceId, relativePath)
+            ExplorerWindows.Kind.Smb -> BrowseFolderId.smb(sourceId, relativePath)
+            ExplorerWindows.Kind.WebDav -> BrowseFolderId.webDav(sourceId, relativePath)
+        }
+        return BrowseModePersist.effective(folder) == BrowseContentMode.Music
+    }
+
     fun keys(music: Boolean): List<String> = parseKeys(pref(music).value)
 
     fun contains(key: String, music: Boolean, stored: Collection<String> = keys(music)): Boolean {
