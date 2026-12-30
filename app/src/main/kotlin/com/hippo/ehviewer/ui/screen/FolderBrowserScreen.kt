@@ -1231,6 +1231,26 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         )
     }
 
+    fun localLibraryTabTarget(name: String, path: okio.Path, relativeName: String): Pair<String, Boolean>? {
+        val frame = childStack(name, path, relativeName)?.lastOrNull() ?: return null
+        val rel = displayRelative(frame)
+        val key = com.hippo.ehviewer.library.SavedExplorerPaths.encode(ExplorerWindows.Kind.Local, frame.rootId, rel)
+        val music = com.hippo.ehviewer.library.LibraryPinnedTabs.isMusicFolderMode(ExplorerWindows.Kind.Local, frame.rootId, rel)
+        return key to music
+    }
+
+    fun toggleLocalLibraryTab(name: String, path: okio.Path, relativeName: String) {
+        val (key, music) = localLibraryTabTarget(name, path, relativeName) ?: return
+        val added = com.hippo.ehviewer.library.LibraryPinnedTabs.toggle(key, music = music)
+        val msg = when {
+            added && music -> R.string.explorer_added_to_music_tabs
+            added -> R.string.explorer_added_to_library_tabs
+            music -> R.string.explorer_removed_from_music_tabs
+            else -> R.string.explorer_removed_from_library_tabs
+        }
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     fun saveLocalFolderToPaths(name: String, path: okio.Path, relativeName: String, pressedFolder: BrowseEntry.Directory? = null) {
         val frame = childStack(name, path, relativeName)?.lastOrNull() ?: return
         launchUI { context.saveExplorerPath(ExplorerWindows.Kind.Local, frame.rootId, displayRelative(frame), name, pressedFolder) }
@@ -2787,6 +2807,10 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         },
         favorited = isDirFavorite(dir),
         onFavorite = { toggleDirFavorite(dir) },
+        pinnedAsLibraryTab = localLibraryTabTarget(dir.name, dir.path, dir.relativeName)?.let { (key, music) ->
+            com.hippo.ehviewer.library.LibraryPinnedTabs.contains(key, music = music)
+        } == true,
+        onToggleLibraryTab = { toggleLocalLibraryTab(dir.name, dir.path, dir.relativeName) },
         onSaveAs = { saveLocalFolder(dir.path, dir.name, dir.relativeName) },
         onShareViaHttp = localHttpShareFolder(dir.path, dir.name, dir.relativeName),
         onOpenFolder = {
@@ -2824,6 +2848,10 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isFolderGalleryFavorite(entry),
         onFavorite = { toggleFolderGalleryFavorite(entry) },
+        pinnedAsLibraryTab = localLibraryTabTarget(entry.name, entry.path, entry.relativeName)?.let { (key, music) ->
+            com.hippo.ehviewer.library.LibraryPinnedTabs.contains(key, music = music)
+        } == true,
+        onToggleLibraryTab = { toggleLocalLibraryTab(entry.name, entry.path, entry.relativeName) },
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveLocalFolder(entry.path, entry.name, entry.relativeName) },

@@ -741,8 +741,11 @@ fun HistoryGridItem(
             )
             if (info.isMusicHistoryItem()) info.musicDiscBadge()?.let { MusicCoverBadge(it) }
             if (showPages && LocalHistory.showsPageProgress(info)) {
-                val savedPage by remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0)
-                val readProgress = if (showProgress) savedPage else 0
+                val readProgress = if (showProgress) {
+                    remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0).value
+                } else {
+                    0
+                }
                 CaptionBelowPageBadge(
                     text = if (readProgress > 0) {
                         "${readProgress + 1}/${info.pages}"
@@ -877,8 +880,11 @@ fun HistorySquareGridItem(
                         .widthIn(min = 32.dp)
                         .height(24.dp),
                 ) {
-                    val savedPage by remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0)
-                    val readProgress = if (showProgress) savedPage else 0
+                    val readProgress = if (itemCount == null && showProgress) {
+                        remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0).value
+                    } else {
+                        0
+                    }
                     Text(
                         text = if (itemCount != null) {
                             itemCount.toString()
@@ -1273,8 +1279,11 @@ private fun HistoryGridItemCard(
                             .widthIn(min = 32.dp)
                             .height(24.dp),
                     ) {
-                        val savedPage by remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0)
-                        val readProgress = if (showProgress) savedPage else 0
+                        val readProgress = if (showProgress) {
+                            remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0).value
+                        } else {
+                            0
+                        }
                         Text(
                             text = if (readProgress > 0) {
                                 "${readProgress + 1}/${info.pages}"

@@ -11,29 +11,54 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 internal expect fun getDateStore(name: String?): DataStore<Preferences>
 
 abstract class DataStorePreferences(protected val dataStore: DataStore<Preferences>) {
     constructor(name: String?) : this(getDateStore(name))
 
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Volatile
+    private var cachedSnapshot: Snapshot? = null
+
+    @Volatile
+    private var observing = false
+
     val data: Flow<Snapshot>
         get() = dataStore.data.map { Snapshot(it) }
 
-    suspend fun snapshot(): Snapshot = data.first()
+    fun currentSnapshot(): Snapshot {
+        if (!observing) {
+            observing = true
+            cacheScope.launch {
+                dataStore.data.collect { cachedSnapshot = Snapshot(it) }
+            }
+        }
+        return cachedSnapshot ?: runBlocking { snapshot() }.also { cachedSnapshot = it }
+    }
+
+    suspend fun snapshot(): Snapshot = data.first().also { cachedSnapshot = it }
 
     /** Remove saved overrides atomically so every preference uses its declared default. */
     suspend fun resetToDefaults() {
-        dataStore.edit { it.clear() }
+        cachedSnapshot = Snapshot(dataStore.edit { it.clear() })
     }
 
     suspend fun withMutableSnapshot(block: (MutableSnapshot) -> Unit) {
-        dataStore.edit {
+        val updated = dataStore.edit {
             block(MutableSnapshot(it))
         }
+        cachedSnapshot = Snapshot(updated)
     }
 
     private val validators = mutableMapOf<String, (Any) -> Boolean>()

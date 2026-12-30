@@ -62,8 +62,10 @@ fun Path.toUri(): Uri {
                 null,
                 null,
             )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(Document.COLUMN_DOCUMENT_ID).takeIf { it >= 0 } ?: 0
+                val nameIdx = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME).takeIf { it >= 0 } ?: 1
                 while (cursor.moveToNext()) {
-                    if (cursor.getString(1) == name) return@use cursor.getString(0)
+                    if (cursor.getString(nameIdx) == name) return@use cursor.getString(idIdx)
                 }
                 null
             } ?: throw FileNotFoundException("Document not found: $child")

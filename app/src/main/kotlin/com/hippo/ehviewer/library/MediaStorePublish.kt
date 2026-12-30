@@ -77,7 +77,8 @@ object MediaStorePublish {
         if (!Settings.mediaScan.value) {
             val download = runCatching { downloadLocation.toUri().sharedPath() }.getOrNull()
             val conversion = Settings.imageConversionLocation.value?.let { Uri.parse(it).sharedPath() }
-            if (inConfiguredFolder(filePath, download, conversion)) return
+            val frameGrab = Settings.frameGrabLocation.value?.let { Uri.parse(it).sharedPath() }
+            if (inConfiguredFolder(filePath, download, conversion, frameGrab)) return
         }
         val mime = mimeTypeForFileName(filePath.substringAfterLast('/'))
         if (!mime.startsWith("image/")) return

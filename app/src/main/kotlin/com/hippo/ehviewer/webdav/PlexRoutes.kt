@@ -110,6 +110,10 @@ internal object PlexRoutes {
         }
     }
 
+    fun cachedLocal(serverId: String, profileToken: String): Boolean? = synchronized(routes) {
+        routes[serverId to profileToken]?.route?.local
+    }
+
     fun invalidate(route: Route, unauthorized: Boolean = false) {
         synchronized(routes) {
             val entry = routes.values.firstOrNull { it.route === route } ?: return
