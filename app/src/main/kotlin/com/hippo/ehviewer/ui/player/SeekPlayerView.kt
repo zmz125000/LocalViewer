@@ -45,6 +45,7 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.DefaultTrackNameProvider
 import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
@@ -251,7 +252,14 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     private fun updateCaptionStyle() {
-        subtitleView?.setUserDefaultStyle()
+        subtitleView?.apply {
+            if (captions?.isEnabled == true) {
+                setUserDefaultStyle()
+            } else {
+                // Media3's default adds a black box even to styled ASS cues.
+                setStyle(embeddedCaptionStyle)
+            }
+        }
         layoutSubtitles()
     }
 
@@ -1332,6 +1340,15 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     companion object {
+        private val embeddedCaptionStyle = CaptionStyleCompat(
+            Color.WHITE,
+            Color.TRANSPARENT,
+            Color.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+            Color.BLACK,
+            null,
+        )
+
         internal fun speedLabel(percent: Int): String = "${percent / 100f}×"
 
         private const val FADE_MS = 120L
