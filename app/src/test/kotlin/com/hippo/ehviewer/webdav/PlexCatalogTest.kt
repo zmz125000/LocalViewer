@@ -306,7 +306,7 @@ class PlexCatalogTest {
                     <Video type="episode" title="First" grandparentTitle="Show" parentIndex="1" index="1" parentRatingKey="11" originallyAvailableAt="2021-05-01" updatedAt="1700000000">
                         <Media container="mp4"><Part key="/part/1"/></Media>
                     </Video>
-                    <Video type="episode" title="Second" grandparentTitle="Show" parentIndex="2" index="1" parentRatingKey="12">
+                    <Video type="episode" title="Second" summary="Episode synopsis" ratingKey="122" grandparentTitle="Show" parentIndex="2" index="1" parentRatingKey="12">
                         <Media container="mp4"><Part key="/part/2" size="1234"/></Media>
                     </Video>
                 """
@@ -319,9 +319,13 @@ class PlexCatalogTest {
         val release = java.time.LocalDate.of(2021, 5, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertEquals(release, episodes.first().lastModifiedMs)
         assertEquals(0L, episodes.last().lastModifiedMs)
+        assertEquals("Episode synopsis", episodes.last().plexMetadata?.synopsis)
+        val listingCalls = calls.size
         assertEquals("https://plex.tv/part/2", catalog.readUrl(source, "", "TV/Show/${episodes.last().fileName}"))
         val playback = requireNotNull(catalog.playbackMetadata(source.id, "TV/Show/${episodes.last().fileName}"))
         assertEquals("Show - Second", playback.details.videoTitle)
+        assertEquals("Episode synopsis", playback.details.synopsis)
+        assertEquals(listingCalls, calls.size)
         assertEquals(1, playback.episodeNumber)
         assertEquals(1234L, playback.size)
         assertEquals(4, calls.size)

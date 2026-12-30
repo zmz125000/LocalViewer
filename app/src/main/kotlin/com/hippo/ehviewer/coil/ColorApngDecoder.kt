@@ -39,6 +39,7 @@ internal class ColorApngDecoder private constructor(
                 info[10] = tags.primaries
                 info[11] = tags.transfer
                 delay[0] = frame.delay
+                delay[1] = animation.frames.size
                 index++
             }
         }

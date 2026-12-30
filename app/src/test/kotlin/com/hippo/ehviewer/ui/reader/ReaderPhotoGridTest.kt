@@ -2,7 +2,9 @@ package com.hippo.ehviewer.ui.reader
 
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.ui.unit.dp
+import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.library.ZipPaths
+import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.main.browseCoverThumbIdentity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +12,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderPhotoGridTest {
+    @Test
+    fun serverFolderCoverSurvivesConnectionStatusRefresh() {
+        val source = WebDavSourceEntity(id = 1, displayName = "TV", baseUrl = "https://server/", addedAt = 0)
+        val cover = BrowseCover.WebDav(source.id, "TV/Show/All Episodes/poster", source)
+        val refreshed = cover.copy(browserSource = source.copy(lastOkAt = 42))
+        assertEquals(browseCoverThumbIdentity(cover), browseCoverThumbIdentity(refreshed))
+        assertFalse(browseCoverThumbIdentity(cover) == browseCoverThumbIdentity(cover.copy(remoteRelativeFile = "TV/Other/poster")))
+    }
+
     @Test
     fun sortingKeepsExplicitImageTapsAndNumericSlideshowStartsDistinct() {
         val sorted = listOf("b.jpg", "a.jpg")

@@ -245,32 +245,36 @@ data class RemoteChild(
  * Windows / NAS system junk that must not appear as browsable folders or count as
  * child dirs for dual-gallery / leaf promotion (e.g. Synology `@eaDir` next to images).
  *
- * Names starting with `$` are Windows admin/hidden shares (`ADMIN$`, `C$`, `$Recycle.Bin`).
+ * Match Windows system names exactly so user files and folders can start with `$`.
  * Synology recycle is the exact name `#recycle` only — do **not** hide every `#…` folder
  * (user galleries may start with `#`).
  * Dot-prefixed names are handled separately by callers / [classifyRemoteListingWithPeeks].
  */
-fun isProtectedSystemName(name: String): Boolean {
-    if (name.startsWith('$')) return true
-    return when (name.uppercase(Locale.ROOT)) {
-        // Windows volume / recycle
-        "RECYCLER",
-        "RECYCLED",
-        "SYSTEM VOLUME INFORMATION",
-        "RECOVERY",
-        "CONFIG.MSI",
-        // Synology DSM (exact names — not a generic `#` prefix)
-        "#RECYCLE",
-        "@EADIR",
-        "@RECENTLY-SNAPSHOT",
-        // QNAP
-        "@RECYCLE",
-        "@RECYCLINGBIN",
-        // Linux / ext*
-        "LOST+FOUND",
-        -> true
-        else -> false
-    }
+fun isProtectedSystemName(name: String): Boolean = when (name.uppercase(Locale.ROOT)) {
+    // Windows volume, recycle, upgrade and recovery entries
+    "\$RECYCLE.BIN",
+    "\$EXTEND",
+    "\$WINDOWS.~BT",
+    "\$WINDOWS.~WS",
+    "\$WINREAGENT",
+    "\$GETCURRENT",
+    "\$SYSRESET",
+    "RECYCLER",
+    "RECYCLED",
+    "SYSTEM VOLUME INFORMATION",
+    "RECOVERY",
+    "CONFIG.MSI",
+    // Synology DSM (exact names — not a generic `#` prefix)
+    "#RECYCLE",
+    "@EADIR",
+    "@RECENTLY-SNAPSHOT",
+    // QNAP
+    "@RECYCLE",
+    "@RECYCLINGBIN",
+    // Linux / ext*
+    "LOST+FOUND",
+    -> true
+    else -> false
 }
 
 fun List<RemoteChild>.withoutProtectedSystemNames(): List<RemoteChild> = filterNot { isProtectedSystemName(it.name) }
