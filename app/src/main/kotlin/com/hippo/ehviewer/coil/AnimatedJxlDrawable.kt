@@ -8,6 +8,7 @@ import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.image.AnimationProgress
 import com.hippo.ehviewer.image.hdr.LibDirectDecode
 import com.hippo.ehviewer.image.hdr.LibDirectResult
 import java.nio.ByteBuffer
@@ -23,7 +24,7 @@ internal interface ReaderFrameDecoder : AutoCloseable {
     fun next(restart: Boolean, advanced: Boolean, info: IntArray, boost: FloatArray, delay: IntArray): ByteArray?
 }
 
-internal data class ReaderAnimationFrame(val result: LibDirectResult, val duration: Int)
+internal data class ReaderAnimationFrame(val result: LibDirectResult, val duration: Int, val count: Int)
 
 /** Presents one frame while decoding at most one more. All drawable state belongs to the UI thread. */
 internal class ReaderColorAnimation private constructor(
@@ -44,6 +45,10 @@ internal class ReaderColorAnimation private constructor(
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var current: ReaderAnimationFrame? = first
     private var pending: ReaderAnimationFrame? = null
+    private var frameNumber = 1
+    private var frameCount = first.count
+    val progress: AnimationProgress?
+        get() = current?.let { AnimationProgress(frameNumber, frameCount, it.duration) }
     private var decoding = false
     private var running = false
     private var finished = false
@@ -55,6 +60,7 @@ internal class ReaderColorAnimation private constructor(
             pending?.let { frame ->
                 pending = null
                 current = frame
+                frameNumber = if (frameNumber == frameCount) 1 else frameNumber + 1
                 shownAt = SystemClock.uptimeMillis()
                 invalidateSelf()
                 prefetch()
@@ -71,9 +77,11 @@ internal class ReaderColorAnimation private constructor(
         } else if (!decoding && !finished) {
             decoding = true
             scope.launch {
+                var reachedEnd = false
                 val frame = withContext(Dispatchers.IO) {
                     try {
                         val (next, end) = decode(decoder, advanced, hdrDisplay, false)
+                        reachedEnd = end
                         if (end && (++completedLoops < decoder.loops || decoder.loops == 0)) {
                             decode(decoder, advanced, hdrDisplay, true).first
                         } else {
@@ -83,6 +91,9 @@ internal class ReaderColorAnimation private constructor(
                         null
                     }
                 }
+                // Streaming JXL has no up-front count. Learn it at the first loop
+                // boundary without decoding the entire animation twice.
+                if (reachedEnd) frameCount = frameNumber
                 decoding = false
                 if (disposed) {
                     decoder.close()
@@ -174,11 +185,11 @@ internal class ReaderColorAnimation private constructor(
         ): Pair<ReaderAnimationFrame?, Boolean> {
             val info = IntArray(13)
             val boost = FloatArray(1)
-            val delay = intArrayOf(-1)
+            val delay = intArrayOf(-1, 0)
             val frame = LibDirectDecode.decodeAnimationFrame(info, boost, hdrDisplay, advanced) {
                 decoder.next(restart, advanced, info, boost, delay)
             }
-            return frame?.let { ReaderAnimationFrame(it, delay[0]) } to (delay[0] == 0)
+            return frame?.let { ReaderAnimationFrame(it, delay[0], delay[1]) } to (delay[0] == 0)
         }
     }
 }

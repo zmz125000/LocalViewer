@@ -368,7 +368,14 @@ fun PagerItem(
                             ) { visible ->
                                 drawable!!.setVisible(visible, false)
                                 val anim = drawable as Animatable
-                                if (visible) anim.start() else anim.stop()
+                                if (visible) {
+                                    if (displayedImage.animationStartedAt == 0L || !anim.isRunning) {
+                                        displayedImage.animationStartedAt = android.os.SystemClock.uptimeMillis()
+                                    }
+                                    anim.start()
+                                } else {
+                                    anim.stop()
+                                }
                             }
                         }.then(modifier),
                     contentModifier = contentModifier,
