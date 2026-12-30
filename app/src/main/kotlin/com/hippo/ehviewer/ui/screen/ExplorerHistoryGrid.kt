@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Icon
@@ -112,7 +111,6 @@ internal fun ExplorerHistoryGrid(
             HistoryListMemory.prepare(historySource, historyKey)
         }
     }
-    val directoryItems = snapshot?.directories.orEmpty()
     val historyItems = snapshot?.shownFiles.orEmpty()
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
@@ -162,7 +160,7 @@ internal fun ExplorerHistoryGrid(
         onNavigated()
     }
 
-    if (directoryItems.isEmpty() && historyItems.isEmpty() && window?.hasMore == false) {
+    if (historyItems.isEmpty() && window?.hasMore == false) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = EhIcons.Big.Default.History,
@@ -180,31 +178,11 @@ internal fun ExplorerHistoryGrid(
             verticalArrangement = GalleryGridDefaults.spacedBy(),
             horizontalArrangement = GalleryGridDefaults.spacedBy(),
         ) {
-            if (directoryItems.isNotEmpty()) {
-                items(directoryItems, key = { "dir-${it.gid}" }) { info ->
-                    HistoryGridItem(
-                        info = info,
-                        onClick = { openEntry(info) },
-                        onCaptionLongClick = { openFolder(info) },
-                        showPages = showPages,
-                        showProgress = showProgress,
-                        modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
-                        catalog = catalogs[info.historyWebDavSourceId()],
-                        catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
-                        containerColor = cellContainerColor,
-                        placeholderSize = cellIconSize,
-                    )
-                }
-                if (historyItems.isNotEmpty()) {
-                    item(key = "dir-spacer", span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.padding(vertical = 2.dp))
-                    }
-                }
-            }
             items(historyItems, key = { it.gid }) { info ->
                 HistoryGridItem(
                     info = info,
                     onClick = { openEntry(info) },
+                    onLongClick = { openFolder(info) },
                     onCaptionLongClick = { openFolder(info) },
                     showPages = showPages,
                     showProgress = showProgress,
