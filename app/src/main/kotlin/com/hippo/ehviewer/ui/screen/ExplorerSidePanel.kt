@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.screen
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
@@ -51,9 +52,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
@@ -141,6 +144,7 @@ import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.FavoriteBrowseSource
+import com.hippo.ehviewer.library.LibraryPinnedTabs
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NavTabWindows
 import com.hippo.ehviewer.library.SavedExplorerPaths
@@ -189,6 +193,7 @@ import com.hippo.ehviewer.ui.openWebDavBrowseDir
 import com.hippo.ehviewer.ui.theme.ThemeSelectorRequest
 import com.hippo.ehviewer.util.findActivity
 import com.hippo.ehviewer.webdav.WebDavRepository
+import com.hippo.ehviewer.webdav.isNavidrome
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -909,7 +914,12 @@ private fun ExplorerWindowList(
     onNavigated: () -> Unit,
 ) {
     val (roots, smb, webDav) = sources ?: return
+    val context = LocalContext.current
     val savedRaw by Settings.savedExplorerPaths.collectAsState()
+    val libraryPinnedRaw by Settings.libraryPinnedTabs.collectAsState()
+    val musicPinnedRaw by Settings.musicPinnedTabs.collectAsState()
+    val libraryPinnedKeys = remember(libraryPinnedRaw) { LibraryPinnedTabs.parseKeys(libraryPinnedRaw) }
+    val musicPinnedKeys = remember(musicPinnedRaw) { LibraryPinnedTabs.parseKeys(musicPinnedRaw) }
     val musicPlayer = LocalMusicPlayer.current
     val openMusicFolder = LocalOpenMusicFolder.current
     val showPlaylists by Settings.musicShowPlaylists.collectAsState()
@@ -1074,10 +1084,10 @@ private fun ExplorerWindowList(
             }
             items(saved, key = { "s-${it.key}" }) { item ->
                 val source = webDav.firstOrNull { item.kind == ExplorerWindows.Kind.WebDav && it.id == item.sourceId }
-                val library by produceState<com.hippo.ehviewer.library.MediaLibrary?>(null, source, item.relativePath) {
+                val rootLibrary by produceState<com.hippo.ehviewer.library.MediaLibrary?>(null, source, item.relativePath) {
                     if (source == null) return@produceState
                     val path = item.relativePath
-                    if (path.isEmpty() || '/' in path && com.hippo.ehviewer.library.serverLibraryViewParent(path) == null) return@produceState
+                    if (path.isEmpty()) return@produceState
                     val root = path.substringBefore('/')
                     value = com.ehviewer.core.util.withIOContext {
                         com.hippo.ehviewer.webdav.remoteCatalog.cachedLibrary(source, root)
@@ -1089,6 +1099,17 @@ private fun ExplorerWindowList(
                                 ?.firstOrNull { com.hippo.ehviewer.library.serverHistoryKey(it.relativeName) == com.hippo.ehviewer.library.serverHistoryKey(root) }?.library
                     }
                 }
+                val library = rootLibrary.takeUnless {
+                    val path = item.relativePath
+                    path.isEmpty() || '/' in path && com.hippo.ehviewer.library.serverLibraryViewParent(path) == null
+                }
+                val isServerMusic = (source != null && (source.isNavidrome || rootLibrary == com.hippo.ehviewer.library.MediaLibrary.Music)) ||
+                    LibraryPinnedTabs.isMusicFolderMode(item.kind, item.sourceId, item.relativePath)
+                val pinned = LibraryPinnedTabs.contains(
+                    item.key,
+                    music = isServerMusic,
+                    stored = if (isServerMusic) musicPinnedKeys else libraryPinnedKeys,
+                )
                 ExplorerPathRow(
                     title = item.title,
                     leadingIcon = if (choosingUpload && item.kind != ExplorerWindows.Kind.Local) Icons.Default.FileDownload else library?.folderIcon() ?: explorerSourceIcon(item.kind),
@@ -1104,6 +1125,20 @@ private fun ExplorerWindowList(
                     },
                     trailing = {
                         if (!choosingUpload) {
+                            ExplorerRowAction(
+                                onClick = {
+                                    val added = LibraryPinnedTabs.toggle(item.key, music = isServerMusic)
+                                    val message = when {
+                                        added && isServerMusic -> R.string.explorer_added_to_music_tabs
+                                        added -> R.string.explorer_added_to_library_tabs
+                                        isServerMusic -> R.string.explorer_removed_from_music_tabs
+                                        else -> R.string.explorer_removed_from_library_tabs
+                                    }
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                },
+                                icon = if (pinned) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,
+                                contentDescription = stringResource(if (pinned) R.string.explorer_remove_library_tab else R.string.explorer_add_library_tab),
+                            )
                             ExplorerRowAction(
                                 onClick = { SavedExplorerPaths.forget(item.key) },
                                 icon = Icons.Default.Delete,

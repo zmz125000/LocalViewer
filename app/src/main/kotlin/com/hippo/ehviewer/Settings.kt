@@ -731,6 +731,8 @@ object Settings : DataStorePreferences(null) {
     val allowImplicitHttpConnections = boolPref("allow_implicit_http_connections", false)
     val libraryTabs = boolPref("library_tabs", false)
     val musicTabs = boolPref("music_tabs", true)
+    val libraryPinnedTabs = stringPref("library_pinned_tabs", "")
+    val musicPinnedTabs = stringPref("music_pinned_tabs", "")
     val fetchNetworkHistoryCovers = boolPref("fetch_network_history_covers", false)
     val fetchHistoryPosters = boolPref("fetch_history_posters", true)
     val syncMediaHistory = boolPref("sync_media_history", true)

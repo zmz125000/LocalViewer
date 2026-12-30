@@ -192,8 +192,8 @@ internal class MusicPlayer(
         private set
 
     // A menu open restores the latest visible album without starting playback.
-    fun loadAlbum(album: com.ehviewer.core.model.GalleryInfo?, append: Boolean = false) {
-        loadTracks(append, restore = album == null, history = true) {
+    fun loadAlbum(album: com.ehviewer.core.model.GalleryInfo?, append: Boolean = false, preview: Boolean = false) {
+        loadTracks(append, restore = album == null, history = true, preview = preview) {
             val row = album ?: MusicHistory.latestAlbum() ?: return@loadTracks emptyList()
             if (album != null || LocalHistory.parse(row) is LocalHistoryTarget.LocalFile) {
                 return@loadTracks MusicHistory.reopen(row)
@@ -277,6 +277,7 @@ internal class MusicPlayer(
         restore: Boolean,
         history: Boolean,
         browser: MusicFolder<*>? = null,
+        preview: Boolean = false,
         load: suspend () -> List<MusicTrack>,
     ) {
         cancelAlbumLoad()
@@ -301,7 +302,9 @@ internal class MusicPlayer(
                         if (browser != null) {
                             playFromBrowser(tracks, 0, browser = browser)
                         } else {
-                            play(tracks, 0, resumeAlbum = history && !append, autoplay = !restore && !append)
+                            val autoplay = !restore && !append
+                            play(tracks, 0, resumeAlbum = history && !append, autoplay = autoplay)
+                            if (preview && autoplay) showDockedPreview()
                         }
                         showAlbums = keepHistory
                     }
@@ -657,9 +660,7 @@ internal class MusicPlayer(
         hiddenByScroll = false
     }
 
-    fun playFromBrowser(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, folder: List<MusicTrack>? = null, browser: MusicFolder<*>? = null) {
-        if (start !in tracks.indices) return
-        play(tracks, start, resumeAlbum, folder = folder, browser = browser)
+    private fun showDockedPreview() {
         if (!docked) return
         hidePreview()
         previewJob = scope.launch {
@@ -667,6 +668,12 @@ internal class MusicPlayer(
             androidx.compose.runtime.snapshotFlow { expanded || settingsOpen }.first { !it }
             previewJob = null
         }
+    }
+
+    fun playFromBrowser(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, folder: List<MusicTrack>? = null, browser: MusicFolder<*>? = null) {
+        if (start !in tracks.indices) return
+        play(tracks, start, resumeAlbum, folder = folder, browser = browser)
+        showDockedPreview()
     }
 
     fun play(tracks: List<MusicTrack>, start: Int, resumeAlbum: Boolean = false, autoplay: Boolean = true, folder: List<MusicTrack>? = null, browser: MusicFolder<*>? = null) {
