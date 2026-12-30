@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -1264,8 +1265,10 @@ fun BrowseDirectoryGridItem(
     val namePadH = GalleryGridDefaults.namePaddingH()
     val namePadBottom = GalleryGridDefaults.namePaddingBottom()
     val displayCover = cover.folderThumbDisplayCover()
-    // A candidate (especially an ebook page) may never produce a drawable.
-    val coverLoaded = remember(displayCover, showFolderThumb) { mutableStateOf(false) }
+    // A server status update can replace browserSource without changing the poster.
+    // Coil keeps that image and won't emit a second success for the same request.
+    val coverKey = browseCoverThumbIdentity(displayCover) ?: displayCover
+    val coverLoaded = remember(coverKey, showFolderThumb) { mutableStateOf(false) }
     val useThumbStyle = coverLoaded.value
     val tap = folderSelectTap(overflow)
     val useCardStyle = Settings.gridCards
@@ -1345,8 +1348,8 @@ fun BrowseDirectoryGridItem(
                     }
                 }
             } else {
-                // Classic icon + caption (no cover, or folder thumbs off).
-                Column(Modifier.fillMaxSize()) {
+                // A cache hit can draw before the success callback recomposes the caption.
+                Column(Modifier.fillMaxSize().zIndex(-1f)) {
                     Box(
                         modifier = Modifier
                             .weight(1f)

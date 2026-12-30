@@ -30,6 +30,14 @@ class PacketizedTsExtractorTest {
             head[192 + 4 + 5 + 17] = audio.toByte()
             assertEquals(true, TsIndex.isClockedAvchd(head))
         }
+        val remux = unpack(head, 0, 192, 940)
+        assertEquals(true, TsIndex.isClockedAvchd(remux))
+        remux[188 + 5 + 17] = 0x81.toByte()
+        assertEquals(false, TsIndex.isClockedAvchd(remux))
+        remux[188 + 5 + 17] = 0x82.toByte()
+        assertEquals(true, TsIndex.isClockedAvchd(remux))
+        remux[188 * 2 + 5] = 0
+        assertEquals(false, TsIndex.isClockedAvchd(remux))
         head[192 + 4 + 5 + 12] = 0x24 // HEVC
         assertEquals(true, TsIndex.isClockedAvchd(head))
         head[192 + 4 + 5 + 12] = 0x10 // unsupported video
@@ -68,6 +76,14 @@ class PacketizedTsExtractorTest {
             val large = 3_700_000_000L
             assertEquals(large, layout.logical(layout.physical(large)))
         }
+    }
+
+    @Test
+    fun dtsRemuxSample() {
+        val path = System.getenv("LV_DTS_TS_SAMPLE") ?: return
+        val head = File(path).inputStream().use { it.readNBytes(512 * 192) }
+        assertEquals(188, TsIndex.detectStride(head))
+        assertEquals(true, TsIndex.isClockedAvchd(head))
     }
 
     @Test

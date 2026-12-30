@@ -9,6 +9,7 @@ import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseFolderId
 import com.hippo.ehviewer.library.BrowseHiddenFilesPersist
 import com.hippo.ehviewer.library.BrowseManualHidePersist
+import com.hippo.ehviewer.library.HistoryHidePersist
 import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.PlexKind
@@ -30,10 +31,26 @@ internal class PlexSeason(
     val current: InternalVideoSource.WebDav,
     val labels: List<String>,
     val title: String,
+)
+
+internal fun InternalVideoSource.WebDav.seasonHistoryTitle(seasonName: String = displayName): String {
+    val show = remotePath.substringBeforeLast('/', "").substringAfterLast('/').serverLabel()
+    return listOf(show, seasonName).filter(String::isNotBlank).joinToString(" · ")
+}
+
+internal suspend fun markSeasonPlaying(
+    folder: InternalVideoSource.WebDav,
+    episode: InternalVideoSource.WebDav,
+    bundleTitle: String?,
 ) {
-    suspend fun markPlaying(episode: InternalVideoSource.WebDav) {
-        val folderId = BrowseFolderId.webDav(folder.sourceId, folder.remotePath)
-        if (!BrowseManualHidePersist.isDirectlyHidden(folderId, episode.remotePath.substringAfterLast('/'))) {
+    val title = bundleTitle ?: folder.seasonHistoryTitle()
+    val folderId = BrowseFolderId.webDav(folder.sourceId, folder.remotePath)
+    val info = LocalHistory.webDavFileInfo(episode.sourceId, episode.remotePath, episode.displayName, null, isVideo = true)
+    if (LocalHistory.isHistoryWriteAllowed(info) && !HistoryHidePersist.blocksWrite(info) &&
+        !BrowseManualHidePersist.isDirectlyHidden(folderId, episode.remotePath.substringAfterLast('/'))
+    ) {
+        // Direct opens already record the episode when the stream is prepared.
+        if (bundleTitle != null) {
             LocalHistory.recordWebDavFile(
                 episode.sourceId,
                 episode.remotePath,
@@ -41,25 +58,24 @@ internal class PlexSeason(
                 HistoryThumbKey.plexPoster(episode.sourceId, episode.remotePath),
                 confirmedVideo = true,
             )
-            val poster = HistoryThumbKey.plexPoster(folder.sourceId, folder.remotePath)
-            LocalHistory.recordWebDavFile(folder.sourceId, folder.remotePath, title, poster, confirmedVideo = true, plexSeason = true)
         }
-        val gid = folder.progressGid()
-        LocalHistory.ensureGalleryForProgress(
-            BaseGalleryInfo(gid = gid, token = WEBDAV_FILE_TOKEN, title = title, uploader = "${folder.sourceId}\u0000${folder.remotePath}"),
-        )
-        // Keep a single pointer. Episode positions stay under their own file identities.
-        val saved = EhDB.getVideoProgress(gid)
-        val pointer = ProgressInfo(gid, 0).mergeTitle(episode.remotePath, null)
-        EhDB.putVideoProgress(ProgressInfo(gid, 0, saved?.audioTrack, saved?.subtitleTrack, pointer.discTitles))
+        val poster = HistoryThumbKey.plexPoster(folder.sourceId, folder.remotePath)
+        LocalHistory.recordWebDavFile(folder.sourceId, folder.remotePath, title, poster, confirmedVideo = true, plexSeason = true)
     }
+    val gid = folder.progressGid()
+    LocalHistory.ensureGalleryForProgress(
+        BaseGalleryInfo(gid = gid, token = WEBDAV_FILE_TOKEN, title = title, uploader = "${folder.sourceId}\u0000${folder.remotePath}"),
+    )
+    // Keep a single pointer. Episode positions stay under their own file identities.
+    val saved = EhDB.getVideoProgress(gid)
+    val pointer = ProgressInfo(gid, 0).mergeTitle(episode.remotePath, null)
+    EhDB.putVideoProgress(ProgressInfo(gid, 0, saved?.audioTrack, saved?.subtitleTrack, pointer.discTitles))
 }
 
 internal suspend fun InternalVideoSource.WebDav.plexSeason(): PlexSeason = withIOContext {
     val source = requireNotNull(WebDavRepository.load(sourceId))
     require(source.isMediaServer)
     val password = WebDavPasswordStore.get(sourceId)
-    val parent = remotePath.substringBeforeLast('/', "")
     val season = remoteCatalog.item(source, password, remotePath)
     require(season.plexKind == PlexKind.Season)
     val folder = BrowseFolderId.webDav(sourceId, remotePath)
@@ -80,6 +96,6 @@ internal suspend fun InternalVideoSource.WebDav.plexSeason(): PlexSeason = withI
     val current = episodes.firstOrNull { it.progressGid() == recent }
         ?: episodes.firstOrNull { lastEpisode != null && serverHistoryKey(it.remotePath) == serverHistoryKey(lastEpisode) }
         ?: episodes.first()
-    val title = parent.substringAfterLast('/').serverLabel().let { if (it.isBlank()) season.name else "$it · ${season.name}" }
+    val title = seasonHistoryTitle(season.name)
     PlexSeason(this@plexSeason, episodes, current, entries.map { it.caption?.title ?: it.name }, title)
 }
