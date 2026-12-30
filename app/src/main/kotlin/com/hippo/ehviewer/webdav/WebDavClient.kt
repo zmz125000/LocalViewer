@@ -1193,12 +1193,14 @@ object WebDavClient {
 
     private suspend fun readUrl(source: WebDavSourceEntity, password: String, path: String): Url = if (source.isCatalog) Url(remoteCatalog.readUrl(source, password, path)) else absoluteUrl(source, path)
 
-    internal suspend fun preparePlexAudioTranscode(source: WebDavSourceEntity, token: String, remotePath: String): PlexAudioTranscode? {
+    internal suspend fun preparePlexAudioTranscode(source: WebDavSourceEntity, token: String, remotePath: String, select: ((Boolean) -> PlexQuality)? = null): PlexAudioTranscode? {
         val serverId = source.baseUrl.linkedPlexId() ?: return null
         val network = playbackRoute.get()
         val route = PlexRoutes.resolve(serverId, token, network, ::probePlexRoute)
         if (playbackRoute.get() != network) throw SocketException("Network changed during Plex discovery")
-        return PlexAudioTranscode.prepare(route, remotePath)
+        val quality = select?.invoke(route.local)
+        if (quality == PlexQuality.Original) return null
+        return PlexAudioTranscode.prepare(route, remotePath, quality ?: PlexQuality.Original)
     }
 
     internal suspend fun reportPlex(source: WebDavSourceEntity, token: String, url: HttpUrl) {

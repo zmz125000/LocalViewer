@@ -34,6 +34,14 @@ class PlexAudioTranscodeTest {
         )
         assertTrue(plexAcceptsStreamDecision(decision("copy", "transcode", "aac"), "1134198", 21))
         assertFalse(plexAcceptsStreamDecision(decision("transcode", "transcode", "aac"), "1134198", 21))
+        val converted = decision("transcode", "transcode", "aac")
+        assertTrue(plexAcceptsStreamDecision(converted, "1134198", 21, convert = true))
+        (converted.getElementsByTagName("Stream").item(0) as org.w3c.dom.Element).setAttribute("codec", "h264")
+        assertTrue(plexAcceptsStreamDecision(converted, "1134198", 21, convert = true))
+        (converted.getElementsByTagName("Stream").item(0) as org.w3c.dom.Element).setAttribute("codec", "vp9")
+        assertFalse(plexAcceptsStreamDecision(converted, "1134198", 21, convert = true))
+        assertFalse(plexAcceptsStreamDecision(decision("copy", "transcode", "aac"), "1134198", 21, convert = true))
+        assertFalse(plexAcceptsStreamDecision(decision("transcode", "transcode", "aac"), "1134198", 20, convert = true))
         assertTrue(plexAcceptsStreamDecision(decision("copy", "copy", "opus"), "1134198", 21, setOf("opus")))
         assertTrue(plexAcceptsStreamDecision(decision("copy", "copy", "flac"), "1134198", 21, setOf("flac")))
         assertFalse(plexAcceptsStreamDecision(decision("copy", "copy", "opus"), "1134198", 21, setOf("aac")))
@@ -42,6 +50,21 @@ class PlexAudioTranscodeTest {
         assertFalse(plexAcceptsStreamDecision(decision("copy", "copy", "opus"), "1134198", 21))
         assertFalse(plexAcceptsStreamDecision(decision("copy", "transcode", "aac", "dash"), "1134198", 21))
         assertFalse(plexAcceptsStreamDecision(decision("copy", "transcode", "aac"), "1134198", 20))
+    }
+
+    @Test
+    fun qualityPrefersHevcAndSignalsHdrOnlyForHdrVideo() {
+        fun profile(transfer: String) = plexVideoProfile(catalogXml("""<Part><Stream streamType="1" colorTrc="$transfer" bitDepth="10"/></Part>"""))
+        val sdr = profile("bt709")
+        assertTrue(sdr.contains("videoCodec=hevc,h264&"))
+        assertFalse(sdr.contains("video.colorTrc"))
+        for (transfer in listOf("smpte2084", "arib-std-b67")) {
+            val hdr = profile(transfer)
+            assertTrue(hdr.contains("videoCodec=hevc,h264&"))
+            assertTrue(hdr.contains("video.bitDepth&list=10"))
+            assertTrue(hdr.contains(transfer))
+        }
+        assertEquals(PlexQuality.entries.size, PlexQuality.entries.distinctBy { it.kbps }.size)
     }
 
     @Test
