@@ -122,7 +122,9 @@ internal fun VideoPlaybackOverlay(
     val subtitle = server?.let {
         val episode = it.episodeNumber?.let { number -> stringResource(R.string.video_info_episode, number) }
         val size = it.size.takeIf { bytes -> bytes > 0 } ?: streamToken?.let(StreamDocumentRegistry::get)?.videoSizeBytes ?: 0L
-        listOfNotNull(episode, it.details.releaseDate, browseListSizeLabel(size)).filter(String::isNotBlank).joinToString(" · ")
+        val labels = if (episode == null) it.details.genres else listOf(episode)
+        (labels + it.details.releaseDate + browseListSizeLabel(size))
+            .filter(String::isNotBlank).joinToString(" · ")
     }.orEmpty()
     val displayPath = if (details != null) path else path.take(path.lastIndexOfAny(charArrayOf('/', '\\')) + 1)
     val configuration = LocalConfiguration.current
@@ -180,8 +182,10 @@ internal fun VideoPlaybackOverlay(
                     }
                 }
                 details?.let {
-                    val description = details.genres.filter(String::isNotBlank).joinToString(" · ")
-                    if (description.isNotEmpty()) Text(description, style = MaterialTheme.typography.labelLarge)
+                    if (server.episodeNumber != null) {
+                        val genres = details.genres.filter(String::isNotBlank).joinToString(" · ")
+                        if (genres.isNotEmpty()) Text(genres, style = MaterialTheme.typography.labelLarge)
+                    }
                     if (details.synopsis.isNotBlank()) Text(details.synopsis, style = MaterialTheme.typography.bodyMedium)
                 }
             }
