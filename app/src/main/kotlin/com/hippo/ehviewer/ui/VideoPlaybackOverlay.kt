@@ -36,9 +36,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -74,6 +77,7 @@ import com.hippo.ehviewer.ui.main.browseListSizeLabel
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.theme.EhTheme
+import com.hippo.ehviewer.webdav.PlexQuality
 import com.hippo.ehviewer.webdav.RemoteCatalog
 import com.hippo.ehviewer.webdav.remoteCatalog
 import kotlin.math.roundToInt
@@ -102,6 +106,8 @@ internal fun VideoPlaybackOverlay(
     original: RemoteCatalog.PlaybackMetadata?,
     seasonPath: String?,
     openFolder: (String) -> Unit,
+    sessionQuality: PlexQuality?,
+    selectQuality: ((PlexQuality?) -> Unit)?,
     dismiss: () -> Unit,
 ) {
     if (!visible) return
@@ -188,7 +194,13 @@ internal fun VideoPlaybackOverlay(
                         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelLarge)
                         if (displayPath.isNotBlank()) Text(remember(displayPath) { breakableVideoPath(displayPath) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (label in formatLabels(video, audio, original)) {
+                            val resolution = resolutionLabel(video, original)
+                            if (resolution != null && selectQuality != null) {
+                                ResolutionChip(resolution, sessionQuality) { quality ->
+                                    if (player() === exo && exo.currentMediaItem == item) selectQuality(quality)
+                                }
+                            }
+                            for (label in formatLabels(video, audio, original, includeResolution = selectQuality == null)) {
                                 Text(
                                     label,
                                     Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)).padding(9.dp, 5.dp),
@@ -240,8 +252,41 @@ private fun FramePreview(surface: SurfaceView?, modifier: Modifier) {
     frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop) }
 }
 
+@Composable
+private fun ResolutionChip(label: String, selected: PlexQuality?, select: (PlexQuality?) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Text(
+            label,
+            Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                .clickable { expanded = true }.padding(9.dp, 5.dp),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for (quality in listOf(null) + PlexQuality.entries) {
+                DropdownMenuItem(
+                    text = { Text(quality?.label ?: "Use settings") },
+                    leadingIcon = { RadioButton(selected = selected == quality, onClick = null) },
+                    onClick = {
+                        expanded = false
+                        select(quality)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun resolutionLabel(video: Format?, original: RemoteCatalog.PlaybackMetadata?): String? {
+    if (video == null || video.width <= 0 || video.height <= 0) return null
+    val output = "${video.width} × ${video.height}"
+    val source = original?.details?.resolution
+    return if (source.isNullOrBlank() || source == output) output else "$source → $output"
+}
+
 @UnstableApi
-private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog.PlaybackMetadata? = null) = buildList {
+private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog.PlaybackMetadata? = null, includeResolution: Boolean = true) = buildList {
     fun codec(mime: String) = when (mime) {
         "audio/mp4a-latm" -> "AAC"
         "video/avc" -> "H264"
@@ -249,7 +294,7 @@ private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog
     }
     fun paired(source: String?, output: String) = if (source.isNullOrBlank() || source == output) output else "$source → $output"
     video?.let {
-        if (it.width > 0 && it.height > 0) add(paired(original?.details?.resolution, "${it.width} × ${it.height}"))
+        if (includeResolution) resolutionLabel(it, original)?.let { label -> add(label) }
         it.sampleMimeType?.let { mime -> add(paired(original?.details?.videoCodec, codec(mime))) }
         if (it.frameRate > 0) add("${it.frameRate} fps")
         it.colorInfo?.let { color ->

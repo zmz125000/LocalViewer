@@ -201,6 +201,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var originalPlexItem: MediaItem? = null
     private var qualityJob: Job? = null
     private var activeQualityIndex = -1
+    private fun effectiveQualityRates() = qualityPrefs.map { sessionPlexQuality?.kbps ?: it.value }
     private val qualityPrefs get() = listOf(Settings.plexLocalQuality, Settings.plexRemoteQuality, Settings.plexCellularQuality)
     private var plexSeasonPath by androidx.compose.runtime.mutableStateOf<String?>(null)
     private var plexAudioFallback: Job? = null
@@ -923,7 +924,22 @@ class VideoPlayerActivity : AppCompatActivity() {
         val overlay = androidx.compose.ui.platform.ComposeView(this)
         view.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
         overlay.setContent {
-            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value, streamToken, plexAudioTranscode?.original, plexSeasonPath, ::openEpisodeFolder) { infoVisible.value = false }
+            VideoPlaybackOverlay(
+                { player }, { currentSource() }, view, infoVisible.value, streamToken,
+                plexAudioTranscode?.original, plexSeasonPath, ::openEpisodeFolder,
+                sessionPlexQuality, if (originalPlexItem != null) ::selectSessionQuality else null,
+            ) { infoVisible.value = false }
+        }
+    }
+
+    private fun selectSessionQuality(quality: PlexQuality?) {
+        if (changingItem || originalPlexItem == null) return
+        val previous = sessionPlexQuality
+        sessionPlexQuality = quality
+        if (restartCurrentMediaItem(playerHdrMode, resetQuality = true)) {
+            infoVisible.value = false
+        } else {
+            sessionPlexQuality = previous
         }
     }
 
@@ -969,7 +985,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                         val next = PlexQuality.entries[selected]
                         if (next != current) {
                             pref.value = next.kbps
-                            if (activeQualityIndex == -1 || index == activeQualityIndex) restartCurrentMediaItem(playerHdrMode, resetQuality = true)
+                            if (sessionPlexQuality == null && (activeQualityIndex == -1 || index == activeQualityIndex)) restartCurrentMediaItem(playerHdrMode, resetQuality = true)
                         }
                     }
                 }
@@ -1107,7 +1123,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         refreshHdrButton()
         val target = effectiveVideoColorMode(requestedHdrMode)
         val defaultDeinterlace = DeinterlaceMode.fromPref(Settings.media3DeinterlaceMode.defaultValue)
-        val resetQuality = originalPlexItem != null && qualityPrefs.any { it.value != 0 }
+        val resetQuality = originalPlexItem != null && (sessionPlexQuality != null || qualityPrefs.any { it.value != 0 })
+        sessionPlexQuality = null
         val restart = resetQuality || target != playerHdrMode || audio != playerAudioMode || deinterlace != defaultDeinterlace ||
             (defaultDeinterlace != DeinterlaceMode.OFF && fieldOrder != FieldOrder.AUTO)
         deinterlace = defaultDeinterlace
@@ -2339,7 +2356,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             exo.playWhenReady = playWhenReady
             fun prepare() {
                 attachVideoSurface(exo)
-                if (plex == null || transcode != null || qualityPrefs.all { it.value == 0 }) {
+                if (plex == null || transcode != null || effectiveQualityRates().all { it == 0 }) {
                     exo.prepare()
                     return
                 }
@@ -2426,7 +2443,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private suspend fun selectedPlexStream(video: InternalVideoSource.WebDav): PlexAudioTranscode? {
-        val prefs = qualityPrefs.map { it.value }
+        val prefs = effectiveQualityRates()
         var index = -1
         val session = try {
             withIOContext {
@@ -2876,6 +2893,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         const val EXTRA_PLAYLIST_INDEX = "playlist_index"
 
         private val progressIo = Mutex()
+        private var sessionPlexQuality: PlexQuality? = null
         private val sessionAudioBoostByFolder = mutableMapOf<String, Int>()
 
         private const val CONTROLLER_TIMEOUT_MS = 2_800
