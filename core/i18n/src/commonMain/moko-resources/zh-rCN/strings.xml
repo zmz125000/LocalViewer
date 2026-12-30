@@ -315,9 +315,11 @@
     <string name="allow_implicit_http_connections_summary">允许通过未加密的 HTTP 在后台访问本地 Emby、Jellyfin 和 Navidrome 服务器，包括获取历史封面。</string>
     <string name="media_alternate_credentials">此来源的凭据可能会发送到两个网址。</string>
     <string name="media_http_warning">HTTP 未加密。请仅在可信的本地网络中使用。</string>
+    <string name="history_network_covers">获取历史记录中的网络封面</string>
+    <string name="library_tabs">媒体库标签页</string>
+    <string name="music_tabs">音乐标签页</string>
     <string name="history_server_covers">在历史记录中获取 Plex 封面</string>
     <string name="history_server_refresh">从媒体服务器刷新继续观看</string>
-    <string name="history_server_error">无法从 %s 刷新历史记录</string>
     <string name="media_sync">同步 Plex 视频播放进度</string>
     <string name="opds_edit">编辑 OPDS</string>
     <string name="plex_edit">编辑 Plex</string>

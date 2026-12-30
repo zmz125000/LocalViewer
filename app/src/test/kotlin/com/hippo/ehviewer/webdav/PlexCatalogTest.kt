@@ -24,7 +24,7 @@ class PlexCatalogTest {
         val episode = BrowseEntryRemote.VideoFile(
             "Episode",
             fileName = "~lv1~p~42~0~~Old name.mkv",
-            plexMetadata = PlexMetadata(lastViewedAtMs = 50, videoCodec = "hevc"),
+            plexMetadata = PlexMetadata(synopsis = "Episode summary", lastViewedAtMs = 50, videoCodec = "hevc"),
         )
         fun folder(id: String, name: String) = BrowseEntryRemote.Directory(
             name,
@@ -38,14 +38,14 @@ class PlexCatalogTest {
         val fresh = BrowseEntryRemote.VideoFile(
             "New name",
             fileName = "@continue-watching/~lv1~p~42~0~~New name.mkv",
-            plexMetadata = PlexMetadata(lastViewedAtMs = 200, viewOffsetMs = 80, audioCodec = "opus"),
+            plexMetadata = PlexMetadata(videoTitle = "New title", lastViewedAtMs = 200, viewOffsetMs = 80, audioCodec = "opus"),
             caption = CatalogCaption("New name", "", movie = true, relations = ServerItemRelations(showId = "6", seasonId = "7")),
         )
 
         val rows = listOf(episode, show, season).withServerFeedMetadata(listOf(listOf(fresh)))
         val updated = rows.first() as BrowseEntryRemote.VideoFile
         assertEquals(episode.fileName, updated.fileName)
-        assertEquals(PlexMetadata(lastViewedAtMs = 200, viewOffsetMs = 80, videoCodec = "hevc", audioCodec = "opus"), updated.plexMetadata)
+        assertEquals(PlexMetadata(synopsis = "Episode summary", videoTitle = "New title", lastViewedAtMs = 200, viewOffsetMs = 80, videoCodec = "hevc", audioCodec = "opus"), updated.plexMetadata)
         assertEquals(listOf(200L, 200L), rows.filterIsInstance<BrowseEntryRemote.Directory>().map { it.plexMetadata?.lastViewedAtMs })
     }
 
@@ -55,12 +55,14 @@ class PlexCatalogTest {
             <Media><Part key="/library/parts/40/film.mkv"/></Media></Video></MediaContainer>"""
         val item = plexContinuePage(plexContinueWatchingUrl, hub.encodeToByteArray()) { details ->
             assertEquals("/library/metadata/42", details.encodedPath)
-            """<MediaContainer><Video ratingKey="42" title="Film" lastViewedAt="100" viewOffset="4000">
+            """<MediaContainer><Video ratingKey="42" title="Film" summary="Film synopsis" lastViewedAt="100" viewOffset="4000">
                 <Media videoCodec="hevc"><Part key="/library/parts/40/film.mkv"/></Media>
                 </Video></MediaContainer>""".encodeToByteArray()
         }.values.single()
         assertEquals(100_000L, item.plexMetadata?.lastViewedAtMs)
         assertEquals(5_000L, item.plexMetadata?.viewOffsetMs)
+        assertEquals("Film synopsis", item.plexMetadata?.synopsis)
+        assertEquals("Film", item.plexMetadata?.videoTitle)
         assertEquals("HEVC", item.plexMetadata?.videoCodec)
     }
 
@@ -305,7 +307,7 @@ class PlexCatalogTest {
                         <Media container="mp4"><Part key="/part/1"/></Media>
                     </Video>
                     <Video type="episode" title="Second" grandparentTitle="Show" parentIndex="2" index="1" parentRatingKey="12">
-                        <Media container="mp4"><Part key="/part/2"/></Media>
+                        <Media container="mp4"><Part key="/part/2" size="1234"/></Media>
                     </Video>
                 """
                 else -> error(url.toString())
@@ -318,6 +320,10 @@ class PlexCatalogTest {
         assertEquals(release, episodes.first().lastModifiedMs)
         assertEquals(0L, episodes.last().lastModifiedMs)
         assertEquals("https://plex.tv/part/2", catalog.readUrl(source, "", "TV/Show/${episodes.last().fileName}"))
+        val playback = requireNotNull(catalog.playbackMetadata(source.id, "TV/Show/${episodes.last().fileName}"))
+        assertEquals("Show - Second", playback.details.videoTitle)
+        assertEquals(1, playback.episodeNumber)
+        assertEquals(1234L, playback.size)
         assertEquals(4, calls.size)
     }
 

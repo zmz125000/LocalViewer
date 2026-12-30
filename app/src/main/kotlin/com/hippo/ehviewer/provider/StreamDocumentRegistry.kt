@@ -44,6 +44,9 @@ object StreamDocumentRegistry {
         val openCount: AtomicInteger = AtomicInteger(0),
     ) {
         @Volatile
+        internal var videoSizeBytes: Long = sizeBytes
+
+        @Volatile
         internal var videoChapters: com.hippo.ehviewer.ui.player.MatroskaChapters? = null
     }
 

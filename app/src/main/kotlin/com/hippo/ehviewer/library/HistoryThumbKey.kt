@@ -43,6 +43,18 @@ object HistoryThumbKey {
         return "$DAV_PREFIX$sourceId:$remote"
     }
 
+    internal fun networkCover(key: String): NetworkHistoryCover? {
+        val prefix = listOf(SMB_PREFIX, DAV_PREFIX, SMB_ARCH_PREFIX, DAV_ARCH_PREFIX, SMB_ZIP_PREFIX, DAV_ZIP_PREFIX, VID_SMB_PREFIX, VID_DAV_PREFIX)
+            .firstOrNull { key.startsWith(it) } ?: return null
+        val smb = "smb" in prefix
+        if (prefix == SMB_ZIP_PREFIX || prefix == DAV_ZIP_PREFIX) {
+            val (id, path, member) = parseZipMemberKey(key, prefix) ?: return null
+            return NetworkHistoryCover(id, smb, path, member)
+        }
+        val (id, path) = parseSourceRemote(key, prefix) ?: return null
+        return NetworkHistoryCover(id, smb, path, video = isVideoThumbKey(key), archive = archiveCacheKey(key))
+    }
+
     internal fun serverPosterTarget(key: String): com.hippo.ehviewer.ui.player.InternalVideoSource.WebDav? {
         if (!key.startsWith(DAV_PREFIX) || !key.endsWith("/$POSTER")) return null
         val (sourceId, remote) = parseSourceRemote(key, DAV_PREFIX) ?: return null

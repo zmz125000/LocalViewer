@@ -432,7 +432,7 @@ private fun GalleryPagesBadge(
 
 @Composable
 internal fun GridCountBadge(text: String, modifier: Modifier = Modifier) {
-    val cards by Settings.gridCards.collectAsState()
+    val cards = Settings.gridCards
     if (cards) {
         Badge(modifier = modifier.widthIn(min = 32.dp).height(24.dp)) {
             Text(text = text)
@@ -1268,7 +1268,7 @@ fun BrowseDirectoryGridItem(
     val coverLoaded = remember(displayCover, showFolderThumb) { mutableStateOf(false) }
     val useThumbStyle = coverLoaded.value
     val tap = folderSelectTap(overflow)
-    val useCardStyle by Settings.gridCards.collectAsState()
+    val useCardStyle = Settings.gridCards
     val aspectRatio = GalleryGridDefaults.cellAspectRatio(isGallery = false)
     val captionLines = LocalBrowseCoverAspectRatio.current?.let(::fixedCaptionLines) ?: 2
     ElevatedCard(
@@ -1727,7 +1727,7 @@ private fun BrowseGridCell(
     onCaptionLongClick: (() -> Unit)? = null,
     onCaptionClick: (() -> Unit)? = null,
 ) {
-    if (Settings.gridCards.collectAsState().value) {
+    if (Settings.gridCards) {
         BrowseGridCellCard(
             name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails, onCaptionLongClick, onCaptionClick,
         )

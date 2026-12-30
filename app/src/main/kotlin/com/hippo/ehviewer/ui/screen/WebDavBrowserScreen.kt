@@ -1633,6 +1633,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
         val previousSeries = collectionTrail.lastOrNull()
         if (previousSeries != null && previousSeries.second == segments) {
+            folderExitHistory.record()
             collectionTrail = collectionTrail.dropLast(1)
             switchSeries(previousSeries.first)
             return
@@ -1662,25 +1663,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         deepestDepth,
                         landsOnFolder = true,
                     )
-                val leavingRel = relativeDir
-                val leavingTitle = segments.lastOrNull()?.serverLabel() ?: source?.displayName ?: "WebDAV"
-                val cached = if (listedDir == leavingRel) {
-                    entries
-                } else {
-                    BrowseSession.getWebDavListing(sourceId, leavingRel).orEmpty()
-                }
+                if (writeDeepest) folderExitHistory.record()
                 enterHopStack = emptyList()
                 updateSegments(originSegs)
-                if (writeDeepest && !plexSource) {
-                    launchIO {
-                        LocalHistory.recordWebDavBrowseFolder(
-                            sourceId = sourceId,
-                            relativePath = leavingRel,
-                            title = leavingTitle,
-                            thumbKey = LocalHistory.webDavBrowseFolderThumbKey(sourceId, leavingRel, cached),
-                        )
-                    }
-                }
                 if (!applyCachedListing(target)) {
                     entries = emptyList()
                     listedDir = null
@@ -1704,24 +1689,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 deepestDepth,
                 landsOnFolder = true,
             )
-            val leavingRel = relativeDir
-            val leavingTitle = segments.lastOrNull()?.serverLabel() ?: source?.displayName ?: "WebDAV"
-            val cached = if (listedDir == leavingRel) {
-                entries
-            } else {
-                BrowseSession.getWebDavListing(sourceId, leavingRel).orEmpty()
-            }
+            if (writeDeepest) folderExitHistory.record()
             updateSegments(next)
-            if (writeDeepest && !plexSource) {
-                launchIO {
-                    LocalHistory.recordWebDavBrowseFolder(
-                        sourceId = sourceId,
-                        relativePath = leavingRel,
-                        title = leavingTitle,
-                        thumbKey = LocalHistory.webDavBrowseFolderThumbKey(sourceId, leavingRel, cached),
-                    )
-                }
-            }
             // History deep-link parents are often already in session cache — paint now so
             // the second/third go-up never flashes empty+infinite refresh while effect starts.
             if (!applyCachedListing(nextDir)) {
@@ -1782,7 +1751,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     }
 
     BindFolderExitHistory {
-        source?.takeUnless { it.isMediaServer }?.id?.let { recordListedFolderHistory(it) }
+        if (source != null && !(plexSource && plexRoot)) {
+            val path = recentAlbumDir ?: relativeDir
+            val cached = entries.takeIf { listedDir == path }
+            withIOContext {
+                val listing = cached ?: BrowseSession.getWebDavListing(sourceId, path).orEmpty()
+                val thumb = LocalHistory.webDavBrowseFolderThumbKey(sourceId, path, listing)
+                LocalHistory.recordWebDavBrowseFolder(sourceId, path, title, thumb)
+            }
+        }
     }
 
     /**
@@ -4285,6 +4262,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         scrollToTop.BindTitleTap(if (previewsEnabled && titleRecents != null) titleRecents::toggle else null)
                         val recentsToggle = if (previewsEnabled && titleRecents != null) {
                             Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = titleRecents::toggle)
+                                .padding(top = if (titleRecents.visibleCount > 0) 6.dp else 0.dp)
                         } else {
                             Modifier
                         }
@@ -5003,7 +4981,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         BrowseSectionHeader(
                                             stringResource(R.string.browse_files),
                                             section = BrowseFolderSection.Files,
-                                            compactTop = followsGrid && !Settings.gridCards.collectAsState().value,
+                                            compactTop = followsGrid && !Settings.gridCards,
                                             onClick = { toggleSection(BrowseFolderSection.Files) },
                                         )
                                     }
