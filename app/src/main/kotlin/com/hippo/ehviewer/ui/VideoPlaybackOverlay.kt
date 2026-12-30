@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -192,7 +193,7 @@ internal fun VideoPlaybackOverlay(
     val margin = ((screenWidth - sheetWidth) / 2).coerceAtLeast(0.dp)
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
         .exclude(WindowInsets(left = margin, right = margin))
-    EhTheme(useDarkTheme = true, applySystemBarAppearance = false) {
+    EhTheme(useDarkTheme = isSystemInDarkTheme(), applySystemBarAppearance = false) {
         ModalBottomSheet(
             onDismissRequest = dismiss,
             sheetMaxWidth = sheetWidth,
