@@ -1895,13 +1895,13 @@ fun BrowseCoverThumb(
                         else -> null
                     }
                 }
+                is BrowseCover.Smb -> SmbCache.peekCachedThumb(cover.sourceId, cover.remoteRelativeFile)
+                is BrowseCover.WebDav -> WebDavCache.peekCachedThumb(cover.sourceId, cover.remoteRelativeFile)
                 is BrowseCover.LocalArchive,
                 is BrowseCover.SmbArchive,
                 is BrowseCover.WebDavArchive,
                 is BrowseCover.SmbZipMember,
                 is BrowseCover.WebDavZipMember,
-                is BrowseCover.Smb,
-                is BrowseCover.WebDav,
                 is BrowseCover.DocumentPage,
                 null,
                 -> null
@@ -1923,11 +1923,17 @@ fun BrowseCoverThumb(
         ) {
             return@DisposableEffect onDispose { }
         }
+        var paused = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                // Disk probe / re-download is owned by LaunchedEffect (IO).
-                fetchFailed = false
-                resumeEpoch++
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> paused = true
+                Lifecycle.Event.ON_RESUME -> if (paused) {
+                    paused = false
+                    // Disk probe / re-download is owned by LaunchedEffect (IO).
+                    fetchFailed = false
+                    resumeEpoch++
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -2127,6 +2133,10 @@ fun BrowseCoverThumb(
                 }
             }
             is BrowseCover.Smb -> {
+                if (localPath != null && !retryMissingPageThumb && resumeEpoch == 0) {
+                    fetchFailed = false
+                    return@LaunchedEffect
+                }
                 val cached = withIOContext {
                     SmbCache.cachedThumbIfPresent(cover.sourceId, cover.remoteRelativeFile)
                 }
@@ -2187,6 +2197,10 @@ fun BrowseCoverThumb(
                 fetchFailed = true
             }
             is BrowseCover.WebDav -> {
+                if (localPath != null && !retryMissingPageThumb && resumeEpoch == 0) {
+                    fetchFailed = false
+                    return@LaunchedEffect
+                }
                 val cached = withIOContext {
                     WebDavCache.cachedThumbIfPresent(cover.sourceId, cover.remoteRelativeFile)
                 }
@@ -2450,10 +2464,19 @@ fun BrowseCoverThumb(
                     loaded?.value = false
                     // The file can also be trimmed between the disk probe and Coil opening it.
                     if (requestPath != null && localPath == requestPath &&
-                        ReaderPageThumb.isThumbPath(requestPath) &&
                         state.result.throwable is FileNotFoundException
                     ) {
-                        retryMissingPageThumb = true
+                        if (ReaderPageThumb.isThumbPath(requestPath)) {
+                            retryMissingPageThumb = true
+                        } else if (cover is BrowseCover.WebDav) {
+                            WebDavCache.markAbsent(requestPath)
+                            localPath = null
+                            retryMissingPageThumb = true
+                        } else if (cover is BrowseCover.Smb) {
+                            SmbCache.markAbsent(requestPath)
+                            localPath = null
+                            retryMissingPageThumb = true
+                        }
                     }
                 },
             )

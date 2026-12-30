@@ -6,11 +6,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.runBlocking
 
 @Suppress("NOTHING_TO_INLINE")
 class PrefDelegate<T> internal constructor(
-    private val preferences: DataStorePreferences,
+    internal val preferences: DataStorePreferences,
     val key: Preferences.Key<T & Any>,
     val defaultValue: T,
 ) {
@@ -19,7 +18,7 @@ class PrefDelegate<T> internal constructor(
     fun valueFlow(): Flow<T> = preferences.data.map { it[this] }.distinctUntilChanged()
 
     var value: T
-        get() = runBlocking { preferences.snapshot() }[this]
+        get() = preferences.currentSnapshot()[this]
         set(value) = preferences.edit { it[this@PrefDelegate] = value }
 
     inline operator fun getValue(thisRef: Any?, prop: KProperty<*>?): T = value

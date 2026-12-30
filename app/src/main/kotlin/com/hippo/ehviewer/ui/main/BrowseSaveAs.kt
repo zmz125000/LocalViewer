@@ -349,6 +349,43 @@ object BrowseSaveAs {
         Settings.browseAskWhereToSave.value = ask
     }
 
+    context(_: Context)
+    internal suspend fun pickFrameGrabDirectory(onError: suspend (Int) -> Unit): Path? = if (!Settings.frameGrabAskWhereToSave.value) {
+        configuredFrameGrabDirectory() ?: pickTreeDir(onError)
+    } else {
+        pickTreeDir(onError)
+    }
+
+    internal suspend fun configuredFrameGrabDirectory(): Path? = withIOContext {
+        Settings.frameGrabLocation.value
+            ?.let { saved ->
+                runCatching {
+                    val treeUri = Uri.parse(saved)
+                    DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri,
+                        DocumentsContract.getTreeDocumentId(treeUri),
+                    ).toOkioPath()
+                }.getOrNull()
+            }
+            ?.takeIf { runCatching { it.isDirectory }.getOrDefault(false) }
+    }
+
+    /** Disabling prompts requires a usable default folder; cancellation keeps prompts enabled. */
+    context(_: SnackbarHostState, _: Context)
+    internal suspend fun updateFrameGrabAskWhereToSave(ask: Boolean) {
+        if (!ask && configuredFrameGrabDirectory() == null) {
+            val directory = pickTreeDir() ?: return
+            withIOContext { keepNoMediaFileStatus(directory) }
+            val documentUri = directory.toUri()
+            val treeUri = DocumentsContract.buildTreeDocumentUri(
+                documentUri.authority!!,
+                DocumentsContract.getTreeDocumentId(documentUri),
+            )
+            Settings.frameGrabLocation.value = treeUri.toString()
+        }
+        Settings.frameGrabAskWhereToSave.value = ask
+    }
+
     /** Like conversion prompts, keep Save to… prompts enabled until a default folder is usable. */
     context(_: SnackbarHostState, _: Context)
     internal suspend fun updateAskForSaveDestination(ask: Boolean) {

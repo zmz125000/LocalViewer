@@ -1,29 +1,43 @@
 package com.hippo.ehviewer.ui.screen
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShapeDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.util.thenIf
@@ -196,6 +210,32 @@ internal fun <T> BrowseFilterButtons(
     scroll: ScrollState = rememberScrollState(),
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    BrowseFilterButtons(
+        choices = choices,
+        active = active,
+        text = { stringResource(label(it)) },
+        select = select,
+        modifier = modifier,
+        scroll = scroll,
+        trailing = trailing,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun <T> BrowseFilterButtons(
+    choices: Iterable<T>,
+    active: T,
+    text: @Composable (T) -> String,
+    select: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+    icon: ((T) -> ImageVector?)? = null,
+    maxTextWidth: ((T) -> Dp?)? = null,
+    onLongClick: ((T) -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -207,16 +247,71 @@ internal fun <T> BrowseFilterButtons(
             val colors = MaterialTheme.colorScheme
             for (choice in choices) {
                 val selected = choice == active
-                TextButton(
-                    onClick = { select(choice) },
-                    modifier = Modifier.semantics { this.selected = selected },
-                    shape = ShapeDefaults.Medium,
-                    colors = ButtonDefaults.textButtonColors(
-                        containerColor = if (selected) colors.secondaryContainer else colors.surfaceContainer,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    Text(stringResource(label(choice)), color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                val container = if (selected) colors.secondaryContainer else colors.surfaceContainer
+                val content = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+                val choiceIcon = icon?.invoke(choice)
+                val maxW = maxTextWidth?.invoke(choice)
+
+                @Composable
+                fun ButtonLabel() {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (choiceIcon != null) {
+                            Icon(
+                                imageVector = choiceIcon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = content,
+                            )
+                        }
+                        Text(
+                            text = text(choice),
+                            modifier = if (maxW != null) Modifier.widthIn(max = maxW) else Modifier,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (onLongClick == null) {
+                    TextButton(
+                        onClick = { select(choice) },
+                        modifier = Modifier.semantics { this.selected = selected },
+                        shape = ShapeDefaults.Medium,
+                        colors = ButtonDefaults.textButtonColors(containerColor = container),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        ButtonLabel()
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier
+                            .clip(ShapeDefaults.Medium)
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClick = { select(choice) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongClick(choice)
+                                },
+                            )
+                            .semantics { this.selected = selected },
+                        shape = ShapeDefaults.Medium,
+                        color = container,
+                        contentColor = content,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ButtonLabel()
+                        }
+                    }
                 }
             }
         }

@@ -11,4 +11,13 @@ class SubtitleChipTest {
         assertEquals(listOf("Subtitles · en", "PGS"), subtitleChipLabels("application/pgs", null, "en"))
         assertEquals(listOf("Subtitles"), subtitleChipLabels(null, null, null))
     }
+
+    @Test
+    fun formatsEpisodeCodeAsSeasonAndZeroPaddedEpisode() {
+        assertEquals("S01E01", episodeCodeLabel(1, 1))
+        assertEquals("S01E203", episodeCodeLabel(1, 203))
+        assertEquals("S12E05", episodeCodeLabel(12, 5))
+        assertEquals(null, episodeCodeLabel(null, 5))
+        assertEquals(null, episodeCodeLabel(1, null))
+    }
 }

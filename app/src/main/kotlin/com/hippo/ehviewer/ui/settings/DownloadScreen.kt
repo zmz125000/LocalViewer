@@ -91,9 +91,11 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
             var downloadLocationState by ::downloadLocation.observed
             val cannotGetDownloadLocation = stringResource(id = R.string.settings_download_cant_get_download_location)
             val conversionLocation = Settings.imageConversionLocation.asMutableState()
+            val frameGrabLocation = Settings.frameGrabLocation.asMutableState()
             val askWhereToSave = Settings.browseAskWhereToSave.asMutableState()
+            val frameGrabAskWhereToSave = Settings.frameGrabAskWhereToSave.asMutableState()
             val askForSaveDestination = Settings.askWhereToSave.asMutableState()
-            fun saveDirectory(selectedUri: Uri, previous: Uri?, otherFolder: Uri?, save: (Path) -> Unit) {
+            fun saveDirectory(selectedUri: Uri, previous: Uri?, otherFolders: Set<Uri>, save: (Path) -> Unit) {
                 launchIO {
                     val ctx = contextOf<Context>()
                     runCatching {
@@ -104,7 +106,7 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                         ).toOkioPath()
                         check(path.isDirectory) { "$path is not a directory" }
                         keepNoMediaFileStatus(path)
-                        previous?.takeIf { it != selectedUri && it != otherFolder }?.let {
+                        previous?.takeIf { it != selectedUri && it !in otherFolders }?.let {
                             runCatching { ctx.contentResolver.releasePersistableUriPermission(it, URI_FLAGS) }
                         }
                         save(path)
@@ -116,15 +118,34 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
             }
             val selectDownloadDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
                 treeUri?.let { selectedUri ->
-                    saveDirectory(selectedUri, downloadLocationState.treeUri(), conversionLocation.value?.let(Uri::parse)) { downloadLocationState = it }
+                    val others = listOfNotNull(conversionLocation.value?.let(Uri::parse), frameGrabLocation.value?.let(Uri::parse)).toSet()
+                    saveDirectory(selectedUri, downloadLocationState.treeUri(), others) { downloadLocationState = it }
                 }
             }
             val selectConversionDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
                 treeUri?.let { selectedUri ->
-                    saveDirectory(selectedUri, conversionLocation.value?.let(Uri::parse), downloadLocationState.treeUri()) {
+                    val others = listOfNotNull(downloadLocationState.treeUri(), frameGrabLocation.value?.let(Uri::parse)).toSet()
+                    saveDirectory(selectedUri, conversionLocation.value?.let(Uri::parse), others) {
                         conversionLocation.value = selectedUri.toString()
                     }
                 }
+            }
+            val selectFrameGrabDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+                treeUri?.let { selectedUri ->
+                    val others = listOfNotNull(downloadLocationState.treeUri(), conversionLocation.value?.let(Uri::parse)).toSet()
+                    saveDirectory(selectedUri, frameGrabLocation.value?.let(Uri::parse), others) {
+                        frameGrabLocation.value = selectedUri.toString()
+                    }
+                }
+            }
+            fun treeSummary(saved: String?): String? = saved?.let {
+                runCatching {
+                    val treeUri = Uri.parse(it)
+                    DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri,
+                        DocumentsContract.getTreeDocumentId(treeUri),
+                    ).toOkioPath().toUri().displayPath
+                }.getOrNull()
             }
             Preference(
                 title = stringResource(id = R.string.settings_download_download_location),
@@ -147,15 +168,8 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                     title = { Text(stringResource(R.string.ask_where_to_save)) },
                 )
             }
-            val conversionLocationSummary = conversionLocation.value?.let { saved ->
-                runCatching {
-                    val treeUri = Uri.parse(saved)
-                    DocumentsContract.buildDocumentUriUsingTree(
-                        treeUri,
-                        DocumentsContract.getTreeDocumentId(treeUri),
-                    ).toOkioPath().toUri().displayPath
-                }.getOrNull()
-            } ?: stringResource(R.string.image_conversion_default_location_not_set)
+            val conversionLocationSummary = treeSummary(conversionLocation.value)
+                ?: stringResource(R.string.image_conversion_default_location_not_set)
             Preference(
                 title = stringResource(R.string.image_conversion_default_location),
                 summary = conversionLocationSummary,
@@ -175,6 +189,29 @@ fun AnimatedVisibilityScope.DownloadScreen(navigator: DestinationsNavigator) = S
                         }
                     },
                     title = { Text(stringResource(R.string.browse_ask_where_to_save)) },
+                )
+            }
+            val frameGrabLocationSummary = treeSummary(frameGrabLocation.value)
+                ?: stringResource(R.string.image_conversion_default_location_not_set)
+            Preference(
+                title = stringResource(R.string.frame_grab_default_location),
+                summary = frameGrabLocationSummary,
+            ) {
+                try {
+                    selectFrameGrabDirLauncher.launch(null)
+                } catch (_: ActivityNotFoundException) {
+                    launchSnackbar(cannotGetDownloadLocation)
+                }
+            }
+            DarkSwitchTheme {
+                me.zhanghai.compose.preference.SwitchPreference(
+                    value = frameGrabAskWhereToSave.value,
+                    onValueChange = { ask ->
+                        launchIO {
+                            with(contextOf<Context>()) { BrowseSaveAs.updateFrameGrabAskWhereToSave(ask) }
+                        }
+                    },
+                    title = { Text(stringResource(R.string.frame_grab_ask_where_to_save)) },
                 )
             }
             val mediaScan = Settings.mediaScan.asMutableState()

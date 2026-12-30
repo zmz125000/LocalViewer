@@ -152,6 +152,12 @@ object SmbCache {
         return thumbRoot / OriginDiskCache.thumbFileName(sha256Hex(key))
     }
 
+    /** In-memory only check for main-thread grid composition (no disk I/O). */
+    fun peekCachedThumb(sourceId: Long, remoteRelativeFile: String): Path? {
+        val path = thumbCachePath(sourceId, remoteRelativeFile)
+        return path.takeIf { knownPresent.contains(it.toString()) }
+    }
+
     /** WebP if present, else leftover JPEG of the same hash. Disk probe — not for main. */
     fun cachedThumbIfPresent(sourceId: Long, remoteRelativeFile: String): Path? {
         val hit = OriginDiskCache.existingThumb(thumbCachePath(sourceId, remoteRelativeFile)) ?: return null

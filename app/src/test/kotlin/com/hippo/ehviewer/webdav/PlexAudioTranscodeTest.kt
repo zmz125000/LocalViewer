@@ -50,6 +50,48 @@ class PlexAudioTranscodeTest {
         assertFalse(plexAcceptsStreamDecision(decision("copy", "copy", "opus"), "1134198", 21))
         assertFalse(plexAcceptsStreamDecision(decision("copy", "transcode", "aac", "dash"), "1134198", 21))
         assertFalse(plexAcceptsStreamDecision(decision("copy", "transcode", "aac"), "1134198", 20))
+        val burned = catalogXml(
+            """
+            <MediaContainer><Video ratingKey="1134198"><Media><Part id="21" protocol="hls">
+              <Stream streamType="1" decision="transcode" codec="hevc"/>
+              <Stream streamType="2" decision="transcode" codec="aac"/>
+              <Stream streamType="3" decision="burn" codec="srt"/>
+            </Part></Media></Video></MediaContainer>
+            """.trimIndent(),
+        )
+        assertFalse(plexAcceptsStreamDecision(burned, "1134198", 21, convert = true))
+        val sidecar = catalogXml(
+            """
+            <MediaContainer><Video ratingKey="1134198"><Media><Part id="21" protocol="hls">
+              <Stream streamType="1" decision="transcode" codec="hevc"/>
+              <Stream streamType="2" decision="transcode" codec="aac"/>
+              <Stream streamType="3" decision="copy" codec="srt"/>
+            </Part></Media></Video></MediaContainer>
+            """.trimIndent(),
+        )
+        assertTrue(plexAcceptsStreamDecision(sidecar, "1134198", 21, convert = true))
+    }
+
+    @Test
+    fun parsesOriginalAudioAndNonBitmapSubtitleTracksFromPart() {
+        val part = catalogXml(
+            """
+            <Part id="21">
+              <Stream id="1" streamType="1" codec="hevc"/>
+              <Stream id="10" streamType="2" codec="truehd" displayTitle="English (TrueHD 7.1)" selected="1"/>
+              <Stream id="11" streamType="2" codec="flac" extendedDisplayTitle="Japanese (FLAC 2.0)"/>
+              <Stream id="20" streamType="3" codec="srt" displayTitle="English (SRT)" selected="1"/>
+              <Stream id="21" streamType="3" codec="ass" key="/library/streams/21" displayTitle="Chinese (ASS External)"/>
+              <Stream id="22" streamType="3" codec="pgs" displayTitle="English (PGS)"/>
+            </Part>
+            """.trimIndent(),
+        )
+        val (audio, subtitles) = plexStreamTracks(part)
+        assertEquals(listOf(10L, 11L), audio.map { it.id })
+        assertEquals(listOf("English (TrueHD 7.1)", "Japanese (FLAC 2.0)"), audio.map { it.label })
+        assertEquals(listOf(true, false), audio.map { it.selected })
+        assertEquals(listOf(20L, 21L), subtitles.map { it.id })
+        assertEquals(listOf(false, true), subtitles.map { it.external })
     }
 
     @Test
