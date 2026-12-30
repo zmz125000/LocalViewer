@@ -3,6 +3,7 @@ package com.hippo.ehviewer.ui.player
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
@@ -546,12 +547,12 @@ class SeekPlayerView @JvmOverloads constructor(
         }
         button(R.id.video_rewind, plan.steps)
         button(R.id.video_forward, plan.steps)
-        button(R.id.video_portrait_frame_grab, phonePortrait)
+        button(R.id.video_portrait_info, phonePortrait)
         button(R.id.video_frame_grab, !phonePortrait)
         button(R.id.video_subtitle, plan.slots >= 3)
         button(androidx.media3.ui.R.id.exo_audio_track, plan.slots >= 3)
         button(R.id.video_audio_output, plan.slots >= 4)
-        button(R.id.video_info, plan.slots >= 5)
+        button(R.id.video_info, !phonePortrait && plan.slots >= 5)
         button(R.id.video_audio_boost, plan.slots >= 6)
         button(R.id.video_hdr, plan.slots >= 6)
         button(R.id.video_playlist, showLibraryControls && plan.slots >= 4)
@@ -597,20 +598,21 @@ class SeekPlayerView @JvmOverloads constructor(
         } else {
             android.R.layout.simple_list_item_1
         }
-        val adapter = object : ArrayAdapter<String>(context, itemLayout, labels) {
+        val menuContext = controlMenuContext()
+        val adapter = object : ArrayAdapter<String>(menuContext, itemLayout, labels) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val item = super.getView(position, convertView, parent) as TextView
                 if (convertView == null) item.applyControlMenuRowStyle(wrapText)
                 return item
             }
         }
-        val list = ListView(context).apply {
+        val list = ListView(menuContext).apply {
             divider = if (spacedRows) ColorDrawable(Color.TRANSPARENT) else null
             dividerHeight = if (spacedRows) dp(4) else 0
             setPadding(0, gap, 0, gap)
         }
         if (actionLabel != null) {
-            val action = LayoutInflater.from(context).inflate(android.R.layout.simple_list_item_1, list, false) as TextView
+            val action = LayoutInflater.from(menuContext).inflate(android.R.layout.simple_list_item_1, list, false) as TextView
             action.applyControlMenuRowStyle(wrapText)
             action.text = actionLabel
             list.addFooterView(action, null, true)
@@ -666,22 +668,29 @@ class SeekPlayerView @JvmOverloads constructor(
     internal fun showPlaybackSpeedMenu(anchor: View) {
         val current = player ?: return
         if (!current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return
-        val panel = LayoutInflater.from(context).inflate(R.layout.video_level_popup, null)
+        val scheme = controlMenuColorScheme()
+        val panel = LayoutInflater.from(controlMenuContext()).inflate(R.layout.video_level_popup, null)
         fun setSpeed(speed: Float) {
             val active = player ?: return
             if (active.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) active.setPlaybackSpeed(speed)
         }
         panel.findViewById<ImageView>(R.id.video_level_icon).apply {
             setImageResource(androidx.media3.ui.R.drawable.exo_ic_speed)
+            imageTintList = ColorStateList.valueOf(scheme.onSurface.toArgb())
             contentDescription = context.getString(R.string.video_speed_reset)
             setOnClickListener { setSpeed(1f) }
         }
         val value = panel.findViewById<TextView>(R.id.video_level_value).apply {
             applyControlMenuTextSize()
+            setTextColor(scheme.onSurface.toArgb())
             isFocusable = true
             setOnClickListener { setSpeed(1f) }
         }
-        val slider = panel.findViewById<SeekBar>(R.id.video_level_slider)
+        val slider = panel.findViewById<SeekBar>(R.id.video_level_slider).apply {
+            val accent = ColorStateList.valueOf(scheme.primary.toArgb())
+            progressTintList = accent
+            thumbTintList = accent
+        }
         val format = NumberFormat.getNumberInstance(resources.configuration.locales[0]).apply {
             minimumFractionDigits = 1
             maximumFractionDigits = 2
@@ -731,7 +740,7 @@ class SeekPlayerView @JvmOverloads constructor(
         private val adjustment: VideoLevelAdjustment,
         vertical: Boolean = false,
     ) {
-        val view: View = LayoutInflater.from(context).inflate(
+        val view: View = LayoutInflater.from(controlMenuContext()).inflate(
             if (vertical) R.layout.video_level_gesture_overlay else R.layout.video_level_popup,
             null,
         )
@@ -743,7 +752,14 @@ class SeekPlayerView @JvmOverloads constructor(
         private val valueWidth: Int
 
         init {
+            val scheme = controlMenuColorScheme()
+            val onSurface = ColorStateList.valueOf(scheme.onSurface.toArgb())
+            val accent = ColorStateList.valueOf(scheme.primary.toArgb())
+            icon.imageTintList = onSurface
             value.applyControlMenuTextSize()
+            value.setTextColor(onSurface)
+            slider.progressTintList = accent
+            (slider as? SeekBar)?.thumbTintList = accent
             slider.contentDescription = context.getString(control.title)
             slider.min = adjustment.range.first
             slider.max = adjustment.range.last
@@ -1005,10 +1021,21 @@ class SeekPlayerView @JvmOverloads constructor(
         canStartDrag = false
     }
 
-    private fun controlMenuColorScheme(): ColorScheme {
-        val useDarkTheme = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        return resolveEhColorScheme(context, useDarkTheme)
+    private fun useDarkControlMenuTheme(): Boolean = AppSettings.media3DarkTheme.value ||
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun controlMenuContext(): Context {
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        if (!useDarkControlMenuTheme() || isNight) return context
+        val config = Configuration(resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        }
+        return context.createConfigurationContext(config).apply {
+            setTheme(R.style.AppTheme_VideoPlayer)
+        }
     }
+
+    private fun controlMenuColorScheme(): ColorScheme = resolveEhColorScheme(context, useDarkControlMenuTheme())
 
     private fun controlMenuBackground(): GradientDrawable {
         val color = controlMenuColorScheme().surfaceContainer.toArgb()

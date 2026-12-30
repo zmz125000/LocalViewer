@@ -606,10 +606,11 @@ object LocalFolderListing {
         val childrenUri = dir.toUri().safChildrenUri()
         appCtx.contentResolver.query(childrenUri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) return@use null
+            val nameIdx = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME).takeIf { it >= 0 } ?: 0
             val names = HashSet<String>()
             while (cursor.moveToNext()) {
-                if (cursor.isNull(0)) return@use null
-                names += cursor.getString(0)
+                if (cursor.isNull(nameIdx)) return@use null
+                names += cursor.getString(nameIdx)
             }
             if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) null else names
         }

@@ -7,13 +7,15 @@ import androidx.compose.runtime.DisallowComposableCalls
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesFileSerializer
 import androidx.datastore.preferences.core.edit
 import com.ehviewer.core.preferences.DataStorePreferences
 import com.ehviewer.core.preferences.PrefDelegate
+import com.ehviewer.core.preferences.Snapshot
 import com.ehviewer.core.preferences.edit
 import com.hippo.ehviewer.ui.reader.DEFAULT_PRESS_HOLD_ZOOM
 import com.hippo.ehviewer.ui.reader.KeepScreenOnMode
@@ -27,7 +29,11 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeQuickSwitch
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.setting.SlideshowPlaybackMode
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KProperty
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asFlow
@@ -36,22 +42,31 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapMerge
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+private val settingsStateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+private val settingsSnapshotState: MutableState<Snapshot> by lazy {
+    mutableStateOf(Settings.currentSnapshot()).also { state ->
+        settingsStateScope.launch {
+            Settings.data.collect { state.value = it }
+        }
+    }
+}
+private val prefStates = ConcurrentHashMap<PrefDelegate<*>, State<Any?>>()
 
 @Stable
 @Composable
 inline fun <R, T> PrefDelegate<T>.collectAsState(crossinline transform: @DisallowComposableCalls (T) -> R): State<R> {
-    val flow = remember(this) { valueFlow().map { transform(it) } }
-    val init = value
-    return flow.collectAsState(transform(init))
+    val state = collectAsState()
+    return remember(state) { derivedStateOf { transform(state.value) } }
 }
 
+@Suppress("UNCHECKED_CAST")
 @Stable
 @Composable
-fun <T> PrefDelegate<T>.collectAsState(): State<T> {
-    val flow = remember(this) { valueFlow() }
-    val init = value
-    return flow.collectAsState(init)
-}
+fun <T> PrefDelegate<T>.collectAsState(): State<T> = prefStates.getOrPut(this) {
+    derivedStateOf { settingsSnapshotState.value[this] }
+} as State<T>
 
 @Stable
 @Composable
@@ -213,6 +228,7 @@ object Settings : DataStorePreferences(null) {
     val plexLocalQuality = intPref("plex_local_quality", 0)
     val plexRemoteQuality = intPref("plex_remote_quality", 0)
     val plexCellularQuality = intPref("plex_cellular_quality", 0)
+    val media3DarkTheme = boolPref("media3_dark_theme", true)
     val media3Stats = boolPref("media3_stats", false)
     val media3HoldSpeedPercent = intPref("media3_hold_speed_percent", 200)
     internal val media3DeinterlaceMode = stringPref("media3_deinterlace_mode", "auto_dvd")
@@ -992,6 +1008,8 @@ object Settings : DataStorePreferences(null) {
     /** Save to… actions use the Download location when prompts are disabled. */
     val askWhereToSave = boolPref("ask_where_to_save", true)
     val imageConversionLocation = stringOrNullPref("image_conversion_location")
+    val frameGrabAskWhereToSave = boolPref("frame_grab_ask_where_to_save", false)
+    val frameGrabLocation = stringOrNullPref("frame_grab_location")
 
     /** 0 lossless (JPEG Q95), 1 high (Q95), 2 mid (Q90), 3 low (Q85), 4 custom. JPEG always uses 4:4:4. */
     val imageConversionQuality = intPref("image_conversion_quality", 2)

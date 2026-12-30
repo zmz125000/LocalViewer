@@ -584,6 +584,8 @@
     <string name="transfer_delete_trash_protected">.trash 內的項目無法刪除。</string>
     <string name="browse_ask_for_dest">詢問目的地</string>
     <string name="browse_ask_where_to_save">詢問影像轉換儲存位置</string>
+    <string name="frame_grab_default_location">影格擷取資料夾</string>
+    <string name="frame_grab_ask_where_to_save">詢問影格擷取儲存位置</string>
     <string name="ask_where_to_save">詢問儲存位置</string>
     <string name="transfer_upload_action">上傳到…</string>
     <string name="settings_enable_file_deletion">啟用檔案刪除</string>

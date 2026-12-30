@@ -23,6 +23,7 @@ import android.os.StrictMode
 import android.provider.Settings as AndroidSettings
 import android.util.Log
 import android.util.Rational
+import android.view.ContextThemeWrapper
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -198,6 +199,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         HandlerThread("LocalViewer:Playback", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     }
     private val infoVisible = androidx.compose.runtime.mutableStateOf(false)
+    private var pendingFolderShortcut: Intent? = null
     private var player: ExoPlayer? = null
     private var plexAudioTranscode: PlexAudioTranscode? = null
     private var selectedPlexAudioStreamId: Long? = null
@@ -362,9 +364,11 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val view = findViewById<SeekPlayerView>(R.id.player_view)
         playerView = view
-        findViewById<ImageButton>(R.id.video_info).apply {
-            tooltipText = contentDescription
-            setOnClickListener { showVideoInfo() }
+        for (id in listOf(R.id.video_info, R.id.video_portrait_info)) {
+            findViewById<ImageButton>(id).apply {
+                tooltipText = contentDescription
+                setOnClickListener { showVideoInfo() }
+            }
         }
         view.controllerShowTimeoutMs = CONTROLLER_TIMEOUT_MS
         view.controllerAutoShow = false
@@ -748,6 +752,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             infoVisible.value = false
             playerView?.cancelSurfaceDrag()
             playerView?.hideController()
+            pendingFolderShortcut?.let { intent ->
+                pendingFolderShortcut = null
+                startActivity(intent)
+            }
         } else {
             hideSystemBars()
             applySystemOrientationForVideo(lastVideoSize)
@@ -785,17 +793,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         findViewById<ImageButton>(R.id.video_previous).setOnClickListener { moveChapterOrFile(-1) }
         findViewById<ImageButton>(R.id.video_next).setOnClickListener { moveChapterOrFile(1) }
-        for (id in listOf(R.id.video_frame_grab, R.id.video_portrait_frame_grab)) {
-            findViewById<ImageButton>(id).apply {
-                tooltipText = contentDescription
-                setOnClickListener { requestFrameGrab(longPress = false) }
-                setOnLongClickListener {
-                    if (Settings.media3FrameGrab.value == Settings.MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS) {
-                        requestFrameGrab(longPress = true)
-                        true
-                    } else {
-                        false
-                    }
+        findViewById<ImageButton>(R.id.video_frame_grab).apply {
+            tooltipText = contentDescription
+            setOnClickListener { requestFrameGrab(longPress = false) }
+            setOnLongClickListener {
+                if (Settings.media3FrameGrab.value == Settings.MEDIA3_FRAME_GRAB_HIDDEN_LONG_PRESS) {
+                    requestFrameGrab(longPress = true)
+                    true
+                } else {
+                    false
                 }
             }
         }
@@ -1111,22 +1117,25 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun launchFolderShortcut(kind: String, ownerId: Long, path: String) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = FolderHomeShortcut.ACTION
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(FolderHomeShortcut.EXTRA_KIND, kind)
+            putExtra(FolderHomeShortcut.EXTRA_OWNER, ownerId)
+            putExtra(FolderHomeShortcut.EXTRA_PATH, path)
+        }
         infoVisible.value = false
-        val inPip = enterPip()
-        startActivity(
-            Intent(this, MainActivity::class.java).apply {
-                action = FolderHomeShortcut.ACTION
-                flags = if (inPip) {
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                } else {
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                }
-                putExtra(FolderHomeShortcut.EXTRA_KIND, kind)
-                putExtra(FolderHomeShortcut.EXTRA_OWNER, ownerId)
-                putExtra(FolderHomeShortcut.EXTRA_PATH, path)
-            },
-        )
-        if (!inPip) finish()
+        if (isInPictureInPictureMode) {
+            startActivity(intent)
+            return
+        }
+        pendingFolderShortcut = intent
+        if (!enterPip()) {
+            pendingFolderShortcut = null
+            intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            startActivity(intent)
+            finish()
+        }
     }
 
     private fun openEpisodeFolder(path: String) {
@@ -1154,6 +1163,17 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun currentQualityIndex(): Int? = when {
+        isCellularPlayback() -> 2
+        plexAudioTranscode != null -> if (plexAudioTranscode?.local == true) 0 else 1
+        activeQualityIndex in 0..2 -> activeQualityIndex
+        else -> when (streamToken?.let(StreamDocumentRegistry::get)?.videoSourceLabel?.invoke()) {
+            "Local" -> 0
+            "Remote" -> 1
+            else -> null
+        }
+    }
+
     private fun showPlayerSettingsMenu(anchor: View) {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         fun menuChoice(title: Int, labels: List<String>, modes: IntArray, current: Int, select: (Int) -> Unit) {
@@ -1172,6 +1192,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
         actions += getString(R.string.video_playback_speed) to { playerView?.showPlaybackSpeedMenu(anchor) }
+        toggle(I18nR.string.dark_theme, Settings.media3DarkTheme.value) { Settings.media3DarkTheme.value = it }
         toggle(R.string.video_stats, Settings.media3Stats.value) { Settings.media3Stats.value = it }
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
         actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
@@ -1303,14 +1324,22 @@ class VideoPlayerActivity : AppCompatActivity() {
                         val next = PlexQuality.entries[selected]
                         if (next != current) {
                             pref.value = next.kbps
-                            if (sessionPlexQuality == null && (activeQualityIndex == -1 || index == activeQualityIndex)) restartCurrentMediaItem(playerHdrMode, resetQuality = true)
+                            if (sessionPlexQuality == null && currentQualityIndex() == index) {
+                                restartCurrentMediaItem(playerHdrMode, resetQuality = true)
+                            }
                         }
                     }
                 }
             }
         }
-        actions += getString(R.string.reset_menu_settings) to { confirmMenuReset(::resetPlayerSettings) }
+        actions += getString(R.string.reset_menu_settings) to { playerDialogContext().confirmMenuReset(::resetPlayerSettings) }
         playerView?.showControlMenu(anchor, actions.map { it.first }, -1, wrapText = true) { actions[it].second() }
+    }
+
+    private fun playerDialogContext(): Context = if (Settings.media3DarkTheme.value) {
+        ContextThemeWrapper(this, androidx.appcompat.R.style.Theme_AppCompat_Dialog)
+    } else {
+        this
     }
 
     private fun resetPlayerSettings() {
@@ -1356,6 +1385,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.videoScrollToNext)
             prefs.remove(Settings.media3FilenameToastMinutes)
             qualityPrefs.forEach { prefs.remove(it) }
+            prefs.remove(Settings.media3DarkTheme)
             prefs.remove(Settings.media3Stats)
             prefs.remove(Settings.media3HoldSpeedPercent)
             prefs.remove(Settings.media3FastSeeking)
@@ -1524,6 +1554,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showMoreControls(anchor: View) {
         val view = playerView ?: return
+        val portraitInfoVisible = findViewById<ImageButton>(R.id.video_portrait_info).visibility == View.VISIBLE
         val buttons = listOf(
             androidx.media3.ui.R.id.exo_audio_track,
             R.id.video_subtitle,
@@ -1531,10 +1562,13 @@ class VideoPlayerActivity : AppCompatActivity() {
             R.id.video_audio_output,
             R.id.video_info,
             R.id.video_hdr,
+            R.id.video_frame_grab,
             R.id.video_history,
             R.id.video_playlist,
             R.id.video_fit,
-        ).map { findViewById<ImageButton>(it) }.filter { it.isEnabled && it.visibility == View.GONE }
+        ).map { findViewById<ImageButton>(it) }.filter {
+            it.isEnabled && it.visibility == View.GONE && !(it.id == R.id.video_info && portraitInfoVisible)
+        }
         val labels = buttons.map { it.contentDescription.toString() }
         view.showControlMenu(anchor, labels, -1) { index ->
             val button = buttons[index]
@@ -1545,6 +1579,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 R.id.video_audio_output -> showPlayerSettingsMenu(anchor)
                 R.id.video_info -> showVideoInfo()
                 R.id.video_hdr -> showHdrMenu(anchor)
+                R.id.video_frame_grab -> requestFrameGrab(longPress = false)
                 R.id.video_history -> showVideoHistory(anchor)
                 R.id.video_playlist -> showPlaylist(anchor)
                 R.id.video_fit -> toggleVideoFit()
@@ -1627,11 +1662,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         val name = currentSource()?.displayName ?: streamToken?.let(StreamDocumentRegistry::get)?.displayName
             ?: exo.mediaMetadata.title?.toString() ?: "video"
         grabbingFrame = true
-        val cameras = listOf(
-            findViewById<ImageButton>(R.id.video_frame_grab),
-            findViewById<ImageButton>(R.id.video_portrait_frame_grab),
-        )
-        cameras.forEach { it.setEnabledAppearance(false) }
+        val camera = findViewById<ImageButton>(R.id.video_frame_grab)
+        camera.setEnabledAppearance(false)
         updatePipParams()
         lifecycleScope.launch {
             try {
@@ -1657,7 +1689,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 showPlayerToast(getString(com.ehviewer.core.i18n.R.string.error_cant_save_image))
             } finally {
                 grabbingFrame = false
-                cameras.forEach { it.setEnabledAppearance(true) }
+                camera.setEnabledAppearance(true)
                 updatePipParams()
             }
         }

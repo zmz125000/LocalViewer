@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -192,7 +193,8 @@ internal fun VideoPlaybackOverlay(
     val margin = ((screenWidth - sheetWidth) / 2).coerceAtLeast(0.dp)
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
         .exclude(WindowInsets(left = margin, right = margin))
-    EhTheme(useDarkTheme = true, applySystemBarAppearance = false) {
+    val darkTheme by Settings.media3DarkTheme.collectAsState()
+    EhTheme(useDarkTheme = darkTheme || isSystemInDarkTheme(), applySystemBarAppearance = false) {
         ModalBottomSheet(
             onDismissRequest = dismiss,
             sheetMaxWidth = sheetWidth,
@@ -488,7 +490,8 @@ internal suspend fun SeekPlayerView.showPlaybackStats(player: () -> ExoPlayer?) 
             val exo = player()
             val counters = exo?.videoDecoderCounters
             counters?.ensureUpdated()
-            val before = counters?.renderedOutputBufferCount ?: 0
+            val beforeRendered = counters?.renderedOutputBufferCount ?: 0
+            val beforeDecoded = counters?.let { it.renderedOutputBufferCount + it.droppedBufferCount + it.skippedOutputBufferCount - it.droppedInputBufferCount } ?: 0
             val start = SystemClock.elapsedRealtime()
             delay(1000)
             if (exo == null || player() !== exo || counters == null || counters !== exo.videoDecoderCounters) {
@@ -496,12 +499,18 @@ internal suspend fun SeekPlayerView.showPlaybackStats(player: () -> ExoPlayer?) 
                 continue
             }
             counters.ensureUpdated()
+            val elapsed = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1)
             val rendered = counters.renderedOutputBufferCount
-            val fps = (rendered - before) * 1000.0 / (SystemClock.elapsedRealtime() - start).coerceAtLeast(1)
+            val decoded = rendered + counters.droppedBufferCount + counters.skippedOutputBufferCount - counters.droppedInputBufferCount
+            val renderedDelta = (rendered - beforeRendered).coerceAtLeast(0)
+            val decodedDelta = (decoded - beforeDecoded).coerceAtLeast(0)
+            val fps = renderedDelta * 1000.0 / elapsed
+            val decodeFps = decodedDelta * 1000.0 / elapsed
             label.visibility = View.VISIBLE
             label.text = buildString {
                 appendLine(formatLabels(exo.videoFormat, exo.audioFormat).joinToString(" · "))
-                appendLine("%.1f fps · %d rendered · %d dropped".format(fps, rendered, counters.droppedBufferCount))
+                val rate = if (decodedDelta > renderedDelta) "%.1f fps (%.1f dec)".format(fps, decodeFps) else "%.1f fps".format(fps)
+                appendLine("$rate · $rendered rendered · ${counters.droppedBufferCount} dropped")
                 append("${counters.skippedOutputBufferCount} skipped · ${exo.totalBufferedDuration} ms buffered")
             }
         }

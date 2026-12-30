@@ -235,7 +235,7 @@ internal suspend fun saveVideoFrame(
     if (directHdr != null) {
         try {
             val filename = buildFrameFilename(name, directHdr.presentationTimeMs, StillExportTarget.JxlHlg.fileExtension())
-            val directory = with(context) { BrowseSaveAs.pickConvertDirectory(onPickerError) } ?: return null
+            val directory = with(context) { BrowseSaveAs.pickFrameGrabDirectory(onPickerError) } ?: return null
             with(context) { awaitPickerReturn() }
             return withIOContext {
                 val path = BrowseSaveAs.writeConvertFile(directory, filename, directHdr.file)
@@ -252,7 +252,7 @@ internal suspend fun saveVideoFrame(
         val target = if (hdr) StillExportTarget.JxlHlg else StillExportTarget.Jpeg
         check(target.available) { "Video frame export target is unavailable" }
         val filename = buildFrameFilename(name, frame.presentationTimeMs, target.fileExtension(), resized = screenCapture && rendered != null)
-        val directory = with(context) { BrowseSaveAs.pickConvertDirectory(onPickerError) } ?: return null
+        val directory = with(context) { BrowseSaveAs.pickFrameGrabDirectory(onPickerError) } ?: return null
         with(context) { awaitPickerReturn() }
         return withIOContext {
             val encoded = File.createTempFile("video-frame-", ".${target.fileExtension()}", context.cacheDir)
