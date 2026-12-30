@@ -373,6 +373,8 @@ data class CatalogMusic(
 
 @Serializable
 data class PlexMetadata(
+    val synopsis: String = "",
+    val videoTitle: String = "",
     val lastViewedAtMs: Long = 0L,
     val addedAtMs: Long = 0L,
     val durationMs: Long = 0L,

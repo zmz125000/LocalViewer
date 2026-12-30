@@ -23,6 +23,8 @@
     <string name="video_crop_to_fill">画面いっぱいに切り抜く</string>
     <string name="video_volume">音量</string>
     <string name="video_brightness">明るさ</string>
+    <string name="video_info">動画情報</string>
+    <string name="video_stats">詳細統計情報</string>
     <string name="video_playback_speed">再生速度</string>
     <string name="video_speed_reset">再生速度をリセット</string>
     <string name="video_level_system">システム</string>

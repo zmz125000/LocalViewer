@@ -23,6 +23,8 @@
     <string name="video_crop_to_fill">裁剪填充</string>
     <string name="video_volume">音量</string>
     <string name="video_brightness">亮度</string>
+    <string name="video_info">视频信息</string>
+    <string name="video_stats">详细统计信息</string>
     <string name="video_playback_speed">播放速度</string>
     <string name="video_speed_reset">重置播放速度</string>
     <string name="video_level_system">系统</string>

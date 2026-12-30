@@ -23,6 +23,8 @@
     <string name="video_crop_to_fill">Crop to fill</string>
     <string name="video_volume">Volume</string>
     <string name="video_brightness">Brightness</string>
+    <string name="video_info">Video information</string>
+    <string name="video_stats">Stats for nerds</string>
     <string name="video_playback_speed">Playback speed</string>
     <string name="video_speed_reset">Reset playback speed</string>
     <string name="video_level_system">System</string>

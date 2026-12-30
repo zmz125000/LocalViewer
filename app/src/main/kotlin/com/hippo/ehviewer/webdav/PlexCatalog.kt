@@ -41,6 +41,8 @@ private fun Element.plexMetadata(media: Element? = null, part: Element? = null):
     val resolution = media?.getAttribute("videoResolution").orEmpty()
     return PlexMetadata(
         lastViewedAtMs = getAttribute("lastViewedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
+        synopsis = if (part != null) getAttribute("summary") else "",
+        videoTitle = if (part != null) listOf(getAttribute("grandparentTitle"), getAttribute("title")).filter(String::isNotBlank).joinToString(" · ") else "",
         serverPath = part?.getAttribute("file").orEmpty().mediaFilePath(),
         libraryId = getAttribute("librarySectionID"),
         genres = children("Genre").map { it.getAttribute("tag") }.filter(String::isNotBlank).distinct().toList(),

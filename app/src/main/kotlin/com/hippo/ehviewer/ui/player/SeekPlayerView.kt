@@ -231,10 +231,6 @@ class SeekPlayerView @JvmOverloads constructor(
         findViewById<View>(R.id.video_subtitle)?.setOnClickListener {
             showTrackMenu(it, C.TRACK_TYPE_TEXT)
         }
-        findViewById<View>(R.id.video_playback_speed)?.apply {
-            tooltipText = contentDescription
-            setOnClickListener(::showPlaybackSpeedMenu)
-        }
         subtitleView?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutSubtitles() }
     }
 
@@ -541,7 +537,7 @@ class SeekPlayerView @JvmOverloads constructor(
         button(R.id.video_subtitle, plan.slots >= 3)
         button(androidx.media3.ui.R.id.exo_audio_track, plan.slots >= 3)
         button(R.id.video_audio_output, plan.slots >= 4)
-        button(R.id.video_playback_speed, plan.slots >= 5)
+        button(R.id.video_info, plan.slots >= 5)
         button(R.id.video_audio_boost, plan.slots >= 6)
         button(R.id.video_hdr, plan.slots >= 6)
         button(R.id.video_playlist, showLibraryControls && plan.slots >= 4)
