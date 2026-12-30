@@ -14,6 +14,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +30,9 @@ import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.database.model.SmbSourceEntity
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
+import com.ehviewer.core.model.GalleryInfo
 import com.ehviewer.core.util.withIOContext
+import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.BrowseEntry
@@ -41,10 +44,10 @@ import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
-import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.SavedExplorerPaths
 import com.hippo.ehviewer.library.isArchiveFileName
 import com.hippo.ehviewer.library.resolveRelative
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.ui.OpenFileExternally
@@ -65,10 +68,12 @@ import com.hippo.ehviewer.ui.main.HistoryListItem
 import com.hippo.ehviewer.ui.openLocalBrowseDir
 import com.hippo.ehviewer.ui.openSmbBrowseDir
 import com.hippo.ehviewer.ui.openWebDavBrowseDir
+import com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG
 import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.webdav.NAVIDROME_ALBUMS_BY_ID
 import com.hippo.ehviewer.webdav.NavidromeAlbumFeed
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
+import com.hippo.ehviewer.webdav.SERVER_HISTORY_LIMIT
 import com.hippo.ehviewer.webdav.SERVER_REFRESH_INTERVAL_MS
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
@@ -92,6 +97,7 @@ internal data class PinnedPathListing(
     val error: String? = null,
     val localEntries: List<BrowseEntry> = emptyList(),
     val remoteEntries: List<BrowseEntryRemote> = emptyList(),
+    val historyEntries: List<GalleryInfo>? = null,
     val localRoot: LibraryRootEntity? = null,
     val webDavSource: WebDavSourceEntity? = null,
 )
@@ -114,21 +120,34 @@ internal fun rememberPinnedPathListing(
         if (target.kind == ExplorerWindows.Kind.WebDav) webDavSources.firstOrNull { it.id == target.sourceId } else null
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isServerRootFeed = target.kind == ExplorerWindows.Kind.WebDav &&
+    val isPlexContinueWatching = target.kind == ExplorerWindows.Kind.WebDav &&
         target.relativePath == PLEX_CONTINUE_WATCHING &&
-        webDavSource != null &&
-        (webDavSource.isVideoServer || webDavSource.isNavidrome)
-    val rootFeedKey = if (webDavSource?.isNavidrome == true) NavidromeAlbumFeed.Recent.type else null
+        webDavSource?.isVideoServer == true
+    val isNavidromeRecent = target.kind == ExplorerWindows.Kind.WebDav &&
+        target.relativePath == PLEX_CONTINUE_WATCHING &&
+        webDavSource?.isNavidrome == true
+    val plexHistory = if (isPlexContinueWatching) {
+        remember(target.sourceId) {
+            EhDB.sourceVideoHistory(target.sourceId, SERVER_HISTORY_LIMIT, includeHidden = false)
+        }.collectAsState(initial = null).value?.mapNotNull { row ->
+            val path = LocalHistory.webDavHistoryPath(target.sourceId, row.uploader)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val name = row.title?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/').serverLabel()
+            val season = PLEX_SEASON_TAG in row.simpleTags.orEmpty()
+            LocalHistory.webDavFileInfo(target.sourceId, path, name, null, isVideo = true, plexSeason = season)
+        }
+    } else {
+        null
+    }
     var state by remember(target.key, webDavSource) {
-        val ramCached = if (isServerRootFeed) {
-            remoteCatalog.cachedRootEntries(webDavSource, listOf(rootFeedKey))[rootFeedKey]
+        val ramCached = if (isNavidromeRecent) {
+            remoteCatalog.cachedRootEntries(webDavSource!!, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
         } else {
             null
         }
         mutableStateOf(
             PinnedPathListing(
                 target = target,
-                loading = ramCached == null,
+                loading = if (isPlexContinueWatching) false else ramCached == null,
                 remoteEntries = ramCached.orEmpty(),
                 localRoot = localRoot,
                 webDavSource = webDavSource,
@@ -136,11 +155,30 @@ internal fun rememberPinnedPathListing(
         )
     }
     LaunchedEffect(lifecycleOwner, target.key, localRoot, smbSource, webDavSource) {
-        if (isServerRootFeed) {
-            val source = webDavSource
+        if (isPlexContinueWatching) {
+            val source = requireNotNull(webDavSource)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (!LocalNetworkPermission.isGranted()) return@repeatOnLifecycle
+                val password = withIOContext { WebDavPasswordStore.get(source.id) }
+                while (isActive) {
+                    val started = SystemClock.elapsedRealtime()
+                    try {
+                        withIOContext { refreshServerHistory(source, password) }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // Cached EhDB rows stay visible when server is unreachable.
+                    }
+                    delay((started + SERVER_REFRESH_INTERVAL_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                }
+            }
+            return@LaunchedEffect
+        }
+        if (isNavidromeRecent) {
+            val source = requireNotNull(webDavSource)
             if (state.remoteEntries.isEmpty()) {
                 val diskCached = withIOContext {
-                    remoteCatalog.loadCachedRootEntries(source, listOf(rootFeedKey))[rootFeedKey]
+                    remoteCatalog.loadCachedRootEntries(source, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
                 }
                 if (diskCached != null) {
                     state = state.copy(remoteEntries = diskCached, loading = false, error = null)
@@ -156,11 +194,7 @@ internal fun rememberPinnedPathListing(
                     val started = SystemClock.elapsedRealtime()
                     try {
                         val rows: List<BrowseEntryRemote> = withIOContext {
-                            if (source.isNavidrome) {
-                                remoteCatalog.rootAlbums(source, password, NavidromeAlbumFeed.Recent)
-                            } else {
-                                refreshServerHistory(source, password)
-                            }
+                            remoteCatalog.rootAlbums(source, password, NavidromeAlbumFeed.Recent)
                         }
                         if (state.remoteEntries != rows || state.loading || state.error != null) {
                             state = state.copy(remoteEntries = rows, loading = false, error = null)
@@ -258,7 +292,14 @@ internal fun rememberPinnedPathListing(
             state = state.copy(loading = false, error = err.message ?: err.javaClass.simpleName)
         }
     }
-    return state
+    return if (isPlexContinueWatching) {
+        state.copy(
+            loading = plexHistory == null,
+            historyEntries = plexHistory,
+        )
+    } else {
+        state
+    }
 }
 
 private fun joinRel(parent: String, child: String): String {
@@ -446,6 +487,66 @@ internal fun LazyGridScope.pinnedPathItems(
         return
     }
 
+    val webDavSource = listing.webDavSource
+    val isPlexContinueWatching = target.kind == ExplorerWindows.Kind.WebDav &&
+        target.relativePath == PLEX_CONTINUE_WATCHING &&
+        webDavSource?.isVideoServer == true
+    val showPages = Settings.showGalleryPages.value
+    val showProgress = Settings.showReadingProgress.value
+    if (isPlexContinueWatching) {
+        val serverSource = requireNotNull(webDavSource)
+        val rows = listing.historyEntries.orEmpty().filter { info ->
+            q.isEmpty() || info.title.orEmpty().contains(q, ignoreCase = true)
+        }
+        if (rows.isEmpty()) {
+            pinnedPathStatusItem(listing.loading, listing.error, q.isNotEmpty())
+            return
+        }
+        items(rows.size, key = { "pin-plex-${target.key}-${rows[it].gid}" }) { idx ->
+            val info = rows[idx]
+            val path = LocalHistory.webDavHistoryPath(target.sourceId, info.uploader).orEmpty()
+            val season = PLEX_SEASON_TAG in info.simpleTags.orEmpty()
+            val open = {
+                if (path.isNotEmpty()) {
+                    if (season) {
+                        with(navigator) { openWebDavBrowseDir(target.sourceId, path, fromLibrary = true) }
+                    } else {
+                        scope.launch { OpenFileExternally.openWebDav(context, target.sourceId, path, info.title.orEmpty()) }
+                        Unit
+                    }
+                }
+            }
+            val openFolder = {
+                if (path.isNotEmpty()) {
+                    with(navigator) { openWebDavBrowseDir(target.sourceId, path.substringBeforeLast('/', ""), fromLibrary = true) }
+                }
+            }
+            if (grid) {
+                HistoryGridItem(
+                    info = info,
+                    onClick = open,
+                    onCaptionLongClick = openFolder,
+                    showPages = showPages,
+                    showProgress = showProgress,
+                    catalog = HistorySection.Plex,
+                    catalogIcon = serverSource.sourceIcon(),
+                )
+            } else {
+                HistoryListItem(
+                    onClick = open,
+                    onLongClick = open,
+                    onCaptionLongClick = openFolder,
+                    info = info,
+                    showPages = showPages,
+                    showProgress = showProgress,
+                    catalog = HistorySection.Plex,
+                    catalogIcon = serverSource.sourceIcon(),
+                )
+            }
+        }
+        return
+    }
+
     val visible = listing.remoteEntries.filter { entry ->
         !entry.hidden &&
             (showVirtual || !entry.virtual) &&
@@ -456,17 +557,11 @@ internal fun LazyGridScope.pinnedPathItems(
         pinnedPathStatusItem(listing.loading, listing.error, q.isNotEmpty())
         return
     }
-    val webDavSource = listing.webDavSource
-    val isPlexContinueWatching = target.kind == ExplorerWindows.Kind.WebDav &&
-        target.relativePath == PLEX_CONTINUE_WATCHING &&
-        webDavSource?.isVideoServer == true
     val entryBasePath = if (target.kind == ExplorerWindows.Kind.WebDav && target.relativePath == PLEX_CONTINUE_WATCHING && webDavSource?.isNavidrome == true) {
         NAVIDROME_ALBUMS_BY_ID
     } else {
         target.relativePath
     }
-    val showPages = Settings.showGalleryPages.value
-    val showProgress = Settings.showReadingProgress.value
     items(visible.size, key = { "pin-remote-${target.key}-${visible[it].javaClass.simpleName}-${visible[it].name}-$it" }) { idx ->
         when (val entry = visible[idx]) {
             is BrowseEntryRemote.Directory -> {
@@ -566,80 +661,38 @@ internal fun LazyGridScope.pinnedPathItems(
                 }
             }
             is BrowseEntryRemote.VideoFile -> {
-                if (isPlexContinueWatching) {
-                    val serverSource = requireNotNull(webDavSource)
-                    val path = entry.fileName
-                    val season = entry.plexKind == PlexKind.Season
-                    val info = remember(target.sourceId, path, entry.name, season) {
-                        LocalHistory.webDavFileInfo(target.sourceId, path, entry.name, null, isVideo = true, plexSeason = season)
-                    }
-                    val open = {
-                        if (season) {
-                            with(navigator) { openWebDavBrowseDir(target.sourceId, path, fromLibrary = true) }
-                        } else {
-                            scope.launch { OpenFileExternally.openWebDav(context, target.sourceId, path, entry.name) }
-                            Unit
-                        }
-                    }
-                    val openFolder = {
-                        with(navigator) { openWebDavBrowseDir(target.sourceId, path.substringBeforeLast('/', ""), fromLibrary = true) }
-                    }
-                    if (grid) {
-                        HistoryGridItem(
-                            info = info,
-                            onClick = open,
-                            onCaptionLongClick = openFolder,
-                            showPages = showPages,
-                            showProgress = showProgress,
-                            catalog = HistorySection.Plex,
-                            catalogIcon = serverSource.sourceIcon(),
-                        )
-                    } else {
-                        HistoryListItem(
-                            onClick = open,
-                            onLongClick = open,
-                            onCaptionLongClick = openFolder,
-                            info = info,
-                            showPages = showPages,
-                            showProgress = showProgress,
-                            catalog = HistorySection.Plex,
-                            catalogIcon = serverSource.sourceIcon(),
-                        )
-                    }
+                val fileRel = joinRel(target.relativePath, entry.fileName)
+                val cover = if (webDavSource?.isMediaServer == true && entry.caption?.poster == true) {
+                    BrowseCover.WebDav(target.sourceId, HistoryThumbKey.plexPosterPath(fileRel), webDavSource)
                 } else {
-                    val fileRel = joinRel(target.relativePath, entry.fileName)
-                    val cover = if (webDavSource?.isMediaServer == true && entry.caption?.poster == true) {
-                        BrowseCover.WebDav(target.sourceId, HistoryThumbKey.plexPosterPath(fileRel), webDavSource)
-                    } else {
-                        null
-                    }
-                    val open = {
-                        scope.launch {
-                            if (target.kind == ExplorerWindows.Kind.WebDav) {
-                                OpenFileExternally.openWebDav(context, target.sourceId, fileRel, entry.name)
-                            } else {
-                                OpenFileExternally.openSmb(context, target.sourceId, fileRel, entry.name)
-                            }
+                    null
+                }
+                val open = {
+                    scope.launch {
+                        if (target.kind == ExplorerWindows.Kind.WebDav) {
+                            OpenFileExternally.openWebDav(context, target.sourceId, fileRel, entry.name)
+                        } else {
+                            OpenFileExternally.openSmb(context, target.sourceId, fileRel, entry.name)
                         }
-                        Unit
                     }
-                    if (grid) {
-                        BrowseVideoGridItem(
-                            name = entry.name,
-                            onClick = open,
-                            folderCover = cover,
-                        )
-                    } else {
-                        BrowseVideoRow(
-                            name = entry.name,
-                            onClick = open,
-                            folderCover = cover,
-                            fileName = entry.fileName,
-                            sizeBytes = entry.size,
-                            lastModifiedMs = entry.lastModifiedMs,
-                            plexMetadata = entry.plexMetadata,
-                        )
-                    }
+                    Unit
+                }
+                if (grid) {
+                    BrowseVideoGridItem(
+                        name = entry.name,
+                        onClick = open,
+                        folderCover = cover,
+                    )
+                } else {
+                    BrowseVideoRow(
+                        name = entry.name,
+                        onClick = open,
+                        folderCover = cover,
+                        fileName = entry.fileName,
+                        sizeBytes = entry.size,
+                        lastModifiedMs = entry.lastModifiedMs,
+                        plexMetadata = entry.plexMetadata,
+                    )
                 }
             }
             is BrowseEntryRemote.RegularFile -> {
