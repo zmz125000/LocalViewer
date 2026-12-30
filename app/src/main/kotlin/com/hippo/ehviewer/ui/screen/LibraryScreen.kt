@@ -1397,6 +1397,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             context = context,
                             scope = tabScope,
                             navigator = navigator,
+                            onOpenHistory = { info -> openHistoryRecord(context, info, keyword) },
                         )
                     },
                 )

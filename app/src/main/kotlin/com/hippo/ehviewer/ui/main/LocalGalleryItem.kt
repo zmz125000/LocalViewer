@@ -91,6 +91,7 @@ import com.hippo.ehviewer.library.safFolderLabel
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.isMusicHistoryItem
 import com.hippo.ehviewer.ui.music.musicDiscBadge
+import com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.screen.HistorySection
 import com.hippo.ehviewer.ui.screen.OpdsSourceIcon
@@ -741,7 +742,11 @@ fun HistoryGridItem(
                 placeholderSize = placeholderSize,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (info.isMusicHistoryItem()) info.musicDiscBadge()?.let { MusicCoverBadge(it) }
+            if (info.isMusicHistoryItem()) {
+                info.musicDiscBadge()?.let { MusicCoverBadge(it) }
+            } else if (PLEX_SEASON_TAG in info.simpleTags.orEmpty()) {
+                MusicCoverBadge(disc = false)
+            }
             if (showPages && LocalHistory.showsPageProgress(info)) {
                 val readProgress = if (showProgress) {
                     remember(info.gid) { EhDB.getReadProgressFlow(info.gid) }.collectAsState(0).value
@@ -874,6 +879,11 @@ fun HistorySquareGridItem(
                     triggerContent = {},
                     expandedState = overflowExpanded,
                 )
+            }
+            if (info.isMusicHistoryItem()) {
+                info.musicDiscBadge()?.let { MusicCoverBadge(it) }
+            } else if (PLEX_SEASON_TAG in info.simpleTags.orEmpty()) {
+                MusicCoverBadge(disc = false)
             }
             if (itemCount != null || showPages && LocalHistory.showsPageProgress(info)) {
                 Badge(
@@ -1277,7 +1287,11 @@ private fun HistoryGridItemCard(
                     placeholderSize = BrowseGridPlaceholderIconSize,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (info.isMusicHistoryItem()) info.musicDiscBadge()?.let { MusicCoverBadge(it) }
+                if (info.isMusicHistoryItem()) {
+                    info.musicDiscBadge()?.let { MusicCoverBadge(it) }
+                } else if (PLEX_SEASON_TAG in info.simpleTags.orEmpty()) {
+                    MusicCoverBadge(disc = false)
+                }
                 if (showPages && LocalHistory.showsPageProgress(info)) {
                     Badge(
                         modifier = Modifier

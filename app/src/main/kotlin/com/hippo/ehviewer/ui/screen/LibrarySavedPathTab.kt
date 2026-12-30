@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.ehviewer.core.data.model.asEntity
+import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.database.model.SmbSourceEntity
 import com.ehviewer.core.database.model.WebDavSourceEntity
@@ -342,6 +344,7 @@ internal fun LazyGridScope.pinnedPathItems(
     context: Context,
     scope: CoroutineScope,
     navigator: DestinationsNavigator,
+    onOpenHistory: (GalleryEntity) -> Unit,
 ) {
     if (listing == null) return
     val target = listing.target
@@ -506,19 +509,11 @@ internal fun LazyGridScope.pinnedPathItems(
             val info = rows[idx]
             val path = LocalHistory.webDavHistoryPath(target.sourceId, info.uploader).orEmpty()
             val season = PLEX_SEASON_TAG in info.simpleTags.orEmpty()
-            val open = {
-                if (path.isNotEmpty()) {
-                    if (season) {
-                        with(navigator) { openWebDavBrowseDir(target.sourceId, path, fromLibrary = true) }
-                    } else {
-                        scope.launch { OpenFileExternally.openWebDav(context, target.sourceId, path, info.title.orEmpty()) }
-                        Unit
-                    }
-                }
-            }
+            val open = { onOpenHistory(info.asEntity()) }
             val openFolder = {
                 if (path.isNotEmpty()) {
-                    with(navigator) { openWebDavBrowseDir(target.sourceId, path.substringBeforeLast('/', ""), fromLibrary = true) }
+                    val folderPath = if (season) path else path.substringBeforeLast('/', "")
+                    with(navigator) { openWebDavBrowseDir(target.sourceId, folderPath, fromLibrary = true) }
                 }
             }
             if (grid) {
