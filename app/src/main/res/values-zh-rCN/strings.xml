@@ -223,5 +223,6 @@
     <string name="backup_history_export_failed">无法准备要导出的历史记录、收藏和阅读进度。</string>
     <string name="backup_failed">备份操作失败。请检查文件、密钥和可用存储空间。</string>
     <string name="backup_done">导入完成。请重启应用。你可能需要重新授予本地文件夹的访问权限。</string>
+    <string name="cloud_scan_media_slow">扫描媒体（慢）</string>
     <string name="cloud_enable_media_scanning">启用媒体扫描</string>
 </resources>
