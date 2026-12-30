@@ -1131,6 +1131,170 @@ object LocalHistory {
         EhDB.putHistoryInfo(webDavFileInfo(sourceId, rel, name, resolveThumbKey(gid, cover), isVideo, discFolder, plexSeason))
     }
 
+    internal fun localFolderGalleryInfo(
+        rootId: Long,
+        relativePath: String,
+        title: String,
+        thumbKey: String? = null,
+        pages: Int = 0,
+    ): BaseGalleryInfo {
+        val rel = normalizeRel(relativePath)
+        return BaseGalleryInfo(
+            gid = folderGalleryGid(rootId, rel),
+            token = LOCAL_FOLDER_TOKEN,
+            title = title.ifBlank { humanizePathName(rel.substringAfterLast('/').ifEmpty { "Folder" }) },
+            thumbKey = thumbKey?.takeIf { it.isNotBlank() },
+            category = 0,
+            uploader = encodeLocalBrowse(rootId, rel),
+            rating = -1f,
+            pages = pages,
+            favoriteSlot = NOT_FAVORITED,
+        )
+    }
+
+    internal fun smbFolderGalleryInfo(
+        sourceId: Long,
+        remoteDir: String,
+        title: String,
+        thumbKey: String? = null,
+        pages: Int = 0,
+    ): BaseGalleryInfo {
+        val rel = normalizeRel(remoteDir)
+        return BaseGalleryInfo(
+            gid = stableGalleryId(sourceId, "smb:$rel"),
+            token = SMB_FOLDER_TOKEN,
+            title = title.ifBlank { rel.substringAfterLast('/').ifEmpty { "Share" } },
+            thumbKey = thumbKey?.takeIf { it.isNotBlank() },
+            category = 2,
+            uploader = encodeSmbBrowse(sourceId, rel),
+            rating = -1f,
+            pages = pages,
+            favoriteSlot = NOT_FAVORITED,
+        )
+    }
+
+    internal fun webDavFolderGalleryInfo(
+        sourceId: Long,
+        remoteDir: String,
+        title: String,
+        thumbKey: String? = null,
+        pages: Int = 0,
+    ): BaseGalleryInfo {
+        val rel = normalizeRel(remoteDir)
+        return BaseGalleryInfo(
+            gid = stableGalleryId(sourceId, "webdav:$rel"),
+            token = WEBDAV_FOLDER_TOKEN,
+            title = title.ifBlank { rel.substringAfterLast('/').ifEmpty { "WebDAV" } },
+            thumbKey = thumbKey?.takeIf { it.isNotBlank() },
+            category = 3,
+            uploader = encodeWebDavBrowse(sourceId, rel),
+            rating = -1f,
+            pages = pages,
+            favoriteSlot = NOT_FAVORITED,
+        )
+    }
+
+    internal fun localArchiveInfo(
+        path: String,
+        title: String,
+        thumbKey: String? = null,
+        pages: Int = 0,
+    ): BaseGalleryInfo = BaseGalleryInfo(
+        gid = stableGalleryId(0L, "local-archive:$path"),
+        token = LOCAL_ARCHIVE_TOKEN,
+        title = title.ifBlank { path.trimEnd('/').substringAfterLast('/').ifEmpty { "Archive" } },
+        thumbKey = thumbKey?.takeIf { it.isNotBlank() },
+        category = 1,
+        uploader = path,
+        rating = -1f,
+        pages = pages,
+        favoriteSlot = NOT_FAVORITED,
+    )
+
+    internal fun smbArchiveInfo(
+        sourceId: Long,
+        remotePath: String,
+        title: String,
+        thumbKey: String? = null,
+        pages: Int = 0,
+    ): BaseGalleryInfo {
+        val rel = normalizeRel(remotePath)
+        return BaseGalleryInfo(
+            gid = stableGalleryId(sourceId, "smba:$rel"),
+            token = SMB_ARCHIVE_TOKEN,
+            title = title.ifBlank { rel.substringAfterLast('/').ifEmpty { "Archive" } },
+            thumbKey = thumbKey ?: HistoryThumbKey.smbArchive(sourceId, rel),
+            category = 1,
+            uploader = encodeSmbBrowse(sourceId, rel),
+            rating = -1f,
+            pages = pages,
+            favoriteSlot = NOT_FAVORITED,
+        )
+    }
+
+    internal fun webDavArchiveInfo(
+        sourceId: Long,
+        remotePath: String,
+        title: String,
+        thumbKey: String? = null,
+        pages: Int = 0,
+    ): BaseGalleryInfo {
+        val rel = normalizeRel(remotePath)
+        return BaseGalleryInfo(
+            gid = stableGalleryId(sourceId, "dava:$rel"),
+            token = WEBDAV_ARCHIVE_TOKEN,
+            title = title.ifBlank { rel.substringAfterLast('/').ifEmpty { "Archive" } },
+            thumbKey = thumbKey ?: HistoryThumbKey.webdavArchive(sourceId, rel),
+            category = 1,
+            uploader = encodeWebDavBrowse(sourceId, rel),
+            rating = -1f,
+            pages = pages,
+            favoriteSlot = NOT_FAVORITED,
+        )
+    }
+
+    internal fun localFileInfo(
+        path: String,
+        title: String,
+        thumbKey: String? = null,
+        isVideo: Boolean,
+        discFolder: Boolean = false,
+    ): BaseGalleryInfo = BaseGalleryInfo(
+        gid = stableGalleryId(0L, "local-file:$path"),
+        token = LOCAL_FILE_TOKEN,
+        title = title.ifBlank { path.trimEnd('/').substringAfterLast('/').ifEmpty { "File" } },
+        thumbKey = thumbKey ?: if (isVideo) HistoryThumbKey.videoLocal(path) else null,
+        category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+        simpleTags = if (discFolder) listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG) else emptyList(),
+        uploader = path,
+        rating = -1f,
+        pages = 0,
+        favoriteSlot = NOT_FAVORITED,
+    )
+
+    internal fun smbFileInfo(
+        sourceId: Long,
+        remotePath: String,
+        title: String,
+        thumbKey: String? = null,
+        isVideo: Boolean,
+        discFolder: Boolean = false,
+    ): BaseGalleryInfo {
+        val rel = normalizeRel(remotePath)
+        return BaseGalleryInfo(
+            gid = stableGalleryId(sourceId, "smbf:$rel"),
+            token = SMB_FILE_TOKEN,
+            title = title.ifBlank { rel.substringAfterLast('/').ifEmpty { "File" } },
+            thumbKey = thumbKey ?: if (isVideo) HistoryThumbKey.videoSmb(sourceId, rel) else null,
+            category = if (isVideo) HISTORY_FILE_CATEGORY_VIDEO else HISTORY_FILE_CATEGORY_OTHER,
+            simpleTags = if (discFolder) listOf(com.hippo.ehviewer.ui.player.DISC_FOLDER_TAG) else emptyList(),
+            uploader = encodeSmbBrowse(sourceId, rel),
+            rating = -1f,
+            pages = 0,
+            favoriteSlot = NOT_FAVORITED,
+        )
+    }
+
     internal fun webDavFileInfo(
         sourceId: Long,
         rel: String,

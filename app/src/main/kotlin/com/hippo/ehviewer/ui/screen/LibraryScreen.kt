@@ -1364,6 +1364,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
         val activePinnedMusicListing = rememberPinnedPathListing(activePinnedMusic, roots, smbSources, webDavSources)
         val tabScope = rememberCoroutineScope()
+        val tabMusicPlayer = LocalMusicPlayer.current
         fun extraTabs(grid: Boolean, music: Boolean) = buildList {
             val favoritesTab = if (music) musicFavorites else favoritesStrip
             if (!favoritesTab.empty) {
@@ -1399,10 +1400,12 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         pinnedPathItems(
                             listing = listing,
                             grid = grid,
+                            animateItems = animateItems,
                             query = keyword,
                             context = context,
                             scope = tabScope,
                             navigator = navigator,
+                            musicPlayer = tabMusicPlayer,
                             onOpenHistory = { info -> openHistoryRecord(context, info, keyword) },
                         )
                     },

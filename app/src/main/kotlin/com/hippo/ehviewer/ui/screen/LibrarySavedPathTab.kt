@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.screen
 
 import android.content.Context
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,7 @@ import com.ehviewer.core.database.model.SmbSourceEntity
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.model.GalleryInfo
+import com.ehviewer.core.ui.util.thenIf
 import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
@@ -46,13 +48,14 @@ import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
+import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.SavedExplorerPaths
+import com.hippo.ehviewer.library.VideoThumbnailSource
 import com.hippo.ehviewer.library.isArchiveFileName
 import com.hippo.ehviewer.library.resolveRelative
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
-import com.hippo.ehviewer.ui.OpenFileExternally
 import com.hippo.ehviewer.ui.main.BrowseArchiveGalleryRow
 import com.hippo.ehviewer.ui.main.BrowseArchiveGridItem
 import com.hippo.ehviewer.ui.main.BrowseCover
@@ -67,6 +70,12 @@ import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.main.HistoryGridItem
 import com.hippo.ehviewer.ui.main.HistoryListItem
+import com.hippo.ehviewer.ui.music.MusicCoverBadge
+import com.hippo.ehviewer.ui.music.MusicOpenMode
+import com.hippo.ehviewer.ui.music.MusicPlayer
+import com.hippo.ehviewer.ui.music.MusicTrack
+import com.hippo.ehviewer.ui.music.isMusic
+import com.hippo.ehviewer.ui.music.loadServerAlbum
 import com.hippo.ehviewer.ui.openLocalBrowseDir
 import com.hippo.ehviewer.ui.openSmbBrowseDir
 import com.hippo.ehviewer.ui.openWebDavBrowseDir
@@ -142,7 +151,7 @@ internal fun rememberPinnedPathListing(
     }
     var state by remember(target.key, webDavSource) {
         val ramCached = if (isNavidromeRecent) {
-            remoteCatalog.cachedRootEntries(webDavSource!!, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
+            remoteCatalog.cachedRootEntries(webDavSource, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
         } else {
             null
         }
@@ -340,10 +349,12 @@ private fun remoteCover(
 internal fun LazyGridScope.pinnedPathItems(
     listing: PinnedPathListing?,
     grid: Boolean,
+    animateItems: Boolean,
     query: String,
     context: Context,
     scope: CoroutineScope,
     navigator: DestinationsNavigator,
+    musicPlayer: MusicPlayer,
     onOpenHistory: (GalleryEntity) -> Unit,
 ) {
     if (listing == null) return
@@ -364,6 +375,16 @@ internal fun LazyGridScope.pinnedPathItems(
         }
         val root = listing.localRoot ?: return
         val rootPath = LocalLibrary.rootPath(root) ?: return
+        val localMusicQueue = visible.filterIsInstance<BrowseEntry.RegularFile>()
+            .filter { isMusic(it.name) }
+            .map { file ->
+                MusicTrack(
+                    name = file.name,
+                    source = BrowseCover.Local(file.path),
+                    size = file.size,
+                    modified = file.lastModifiedMs,
+                )
+            }
         items(visible.size, key = { "pin-local-${target.key}-${visible[it].javaClass.simpleName}-${visible[it].name}-$it" }) { idx ->
             when (val entry = visible[idx]) {
                 is BrowseEntry.Directory -> {
@@ -405,16 +426,15 @@ internal fun LazyGridScope.pinnedPathItems(
                     val childRel = joinRel(target.relativePath, entry.relativeName)
                     val cover = entry.coverPath?.let { BrowseCover.Local(it) }
                     val open = {
-                        with(navigator) {
-                            openLocalBrowseDir(
+                        onOpenHistory(
+                            LocalHistory.localFolderGalleryInfo(
                                 rootId = root.id,
-                                rootDisplayName = root.displayName,
-                                rootPath = rootPath,
                                 relativePath = childRel,
-                                preferMediaStore = root.prefersMediaStore,
-                                fromLibrary = true,
-                            )
-                        }
+                                title = entry.name,
+                                thumbKey = entry.coverPath?.toString(),
+                                pages = entry.pageCount,
+                            ).asEntity(),
+                        )
                     }
                     if (grid) {
                         BrowseFolderGalleryGridItem(
@@ -435,8 +455,13 @@ internal fun LazyGridScope.pinnedPathItems(
                 is BrowseEntry.ArchiveGallery -> {
                     val cover = BrowseCover.LocalArchive(entry.path)
                     val open = {
-                        scope.launch { OpenFileExternally.openLocal(context, entry.path.toString(), entry.name) }
-                        Unit
+                        onOpenHistory(
+                            LocalHistory.localArchiveInfo(
+                                path = entry.path.toString(),
+                                title = entry.name,
+                                pages = entry.pageCount,
+                            ).asEntity(),
+                        )
                     }
                     if (grid) {
                         BrowseArchiveGridItem(name = entry.name, onClick = open, cover = cover, pageCount = entry.pageCount)
@@ -452,16 +477,23 @@ internal fun LazyGridScope.pinnedPathItems(
                     }
                 }
                 is BrowseEntry.VideoFile -> {
+                    val thumb = VideoThumbnailSource.Local(entry.path.toString())
                     val open = {
-                        scope.launch { OpenFileExternally.openLocal(context, entry.path.toString(), entry.name) }
-                        Unit
+                        onOpenHistory(
+                            LocalHistory.localFileInfo(
+                                path = entry.path.toString(),
+                                title = entry.name,
+                                isVideo = true,
+                            ).asEntity(),
+                        )
                     }
                     if (grid) {
-                        BrowseVideoGridItem(name = entry.name, onClick = open)
+                        BrowseVideoGridItem(name = entry.name, onClick = open, thumbnailSource = thumb)
                     } else {
                         BrowseVideoRow(
                             name = entry.name,
                             onClick = open,
+                            thumbnailSource = thumb,
                             fileName = entry.name,
                             sizeBytes = entry.size,
                             lastModifiedMs = entry.lastModifiedMs,
@@ -470,8 +502,26 @@ internal fun LazyGridScope.pinnedPathItems(
                 }
                 is BrowseEntry.RegularFile -> {
                     val open = {
-                        scope.launch { OpenFileExternally.openLocal(context, entry.path.toString(), entry.name) }
-                        Unit
+                        if (isMusic(entry.name) && localMusicQueue.isNotEmpty()) {
+                            val trackIdx = localMusicQueue.indexOfFirst { (it.source as? BrowseCover.Local)?.path == entry.path }.coerceAtLeast(0)
+                            val song = localMusicQueue[trackIdx]
+                            scope.launch {
+                                when (musicPlayer.openMode) {
+                                    MusicOpenMode.AddTrack -> musicPlayer.appendTrack(song)
+                                    MusicOpenMode.AddAlbum -> musicPlayer.appendTracks(localMusicQueue)
+                                    MusicOpenMode.PlayAlbum -> musicPlayer.playFromBrowser(localMusicQueue, trackIdx)
+                                }
+                            }
+                            Unit
+                        } else {
+                            onOpenHistory(
+                                LocalHistory.localFileInfo(
+                                    path = entry.path.toString(),
+                                    title = entry.name,
+                                    isVideo = false,
+                                ).asEntity(),
+                            )
+                        }
                     }
                     if (grid) {
                         BrowseFileGridItem(name = entry.name, onClick = open)
@@ -516,6 +566,7 @@ internal fun LazyGridScope.pinnedPathItems(
                     with(navigator) { openWebDavBrowseDir(target.sourceId, folderPath, fromLibrary = true) }
                 }
             }
+            val itemMod = Modifier.thenIf(animateItems) { animateItem() }
             if (grid) {
                 HistoryGridItem(
                     info = info,
@@ -523,6 +574,7 @@ internal fun LazyGridScope.pinnedPathItems(
                     onCaptionLongClick = openFolder,
                     showPages = showPages,
                     showProgress = showProgress,
+                    modifier = itemMod,
                     catalog = HistorySection.Plex,
                     catalogIcon = serverSource.sourceIcon(),
                 )
@@ -534,6 +586,7 @@ internal fun LazyGridScope.pinnedPathItems(
                     info = info,
                     showPages = showPages,
                     showProgress = showProgress,
+                    modifier = itemMod,
                     catalog = HistorySection.Plex,
                     catalogIcon = serverSource.sourceIcon(),
                 )
@@ -557,13 +610,30 @@ internal fun LazyGridScope.pinnedPathItems(
     } else {
         target.relativePath
     }
+    val remoteMusicQueue = visible.filterIsInstance<BrowseEntryRemote.RegularFile>()
+        .filter { isMusic(it.fileName) }
+        .mapNotNull { file ->
+            val fileRel = joinRel(entryBasePath, file.fileName)
+            val src = when (target.kind) {
+                ExplorerWindows.Kind.WebDav -> BrowseCover.WebDav(target.sourceId, fileRel, webDavSource)
+                ExplorerWindows.Kind.Smb -> BrowseCover.Smb(target.sourceId, fileRel)
+                ExplorerWindows.Kind.Local -> null
+            } ?: return@mapNotNull null
+            MusicTrack(
+                name = file.fileName.substringAfterLast('/'),
+                source = src,
+                size = file.size,
+                modified = file.lastModifiedMs,
+                serverRelations = file.caption?.relations,
+            )
+        }
     items(visible.size, key = { "pin-remote-${target.key}-${visible[it].javaClass.simpleName}-${visible[it].name}-$it" }) { idx ->
         when (val entry = visible[idx]) {
             is BrowseEntryRemote.Directory -> {
                 val childRel = joinRel(entryBasePath, entry.relativeName)
-                val coverRel = entry.coverFileName?.let { joinRel(childRel, it) }
+                val coverRel = entry.caption?.artworkPath ?: entry.coverFileName?.let { joinRel(childRel, it) }
                 val cover = remoteCover(target.kind, target.sourceId, webDavSource, coverRel)
-                val open = {
+                val browse = {
                     with(navigator) {
                         if (target.kind == ExplorerWindows.Kind.WebDav) {
                             openWebDavBrowseDir(target.sourceId, childRel, fromLibrary = true)
@@ -572,31 +642,110 @@ internal fun LazyGridScope.pinnedPathItems(
                         }
                     }
                 }
-                val icon = when {
-                    entry.relativeName.startsWith("@playlist-") -> Icons.Default.MusicNote
-                    webDavSource?.isCatalog == true -> entry.library.folderIcon()
-                    else -> Icons.Default.Folder
-                }
-                if (grid) {
-                    BrowseDirectoryGridItem(
-                        name = entry.name,
-                        onClick = open,
-                        cover = cover,
-                        showFolderThumb = showThumbs || webDavSource?.isMediaServer == true,
-                        folderIcon = icon,
-                        captionBelow = webDavSource?.isMediaServer == true,
-                        musicDetails = entry.caption?.details,
-                    )
+                if (target.kind == ExplorerWindows.Kind.WebDav && entry.plexKind == PlexKind.Season) {
+                    val play = {
+                        onOpenHistory(
+                            LocalHistory.webDavFileInfo(
+                                sourceId = target.sourceId,
+                                rel = childRel,
+                                name = entry.name,
+                                cover = null,
+                                isVideo = true,
+                                plexSeason = true,
+                            ).asEntity(),
+                        )
+                    }
+                    if (grid) {
+                        BrowseVideoGridItem(
+                            name = entry.name,
+                            onClick = play,
+                            onLongClick = browse,
+                            onCaptionClick = browse,
+                            folderCover = cover,
+                        ) { MusicCoverBadge(disc = false) }
+                    } else {
+                        BrowseVideoRow(
+                            name = entry.name,
+                            onClick = play,
+                            onLongClick = browse,
+                            onCaptionClick = browse,
+                            folderCover = cover,
+                            plexMetadata = entry.plexMetadata,
+                            typeLabel = stringResource(R.string.plex_seasons),
+                            lastModifiedMs = entry.lastModifiedMs,
+                        )
+                    }
+                } else if (target.kind == ExplorerWindows.Kind.WebDav && entry.caption?.musicAlbum == true && webDavSource != null) {
+                    val playAlbum = {
+                        scope.launch {
+                            val tracks = try {
+                                loadServerAlbum(webDavSource, childRel, cover)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                Toast.makeText(context, com.hippo.ehviewer.R.string.music_load_failed, Toast.LENGTH_SHORT).show()
+                                return@launch
+                            }
+                            if (tracks.isEmpty()) {
+                                Toast.makeText(context, com.hippo.ehviewer.R.string.music_empty_folder, Toast.LENGTH_SHORT).show()
+                            } else if (musicPlayer.openMode == MusicOpenMode.PlayAlbum) {
+                                musicPlayer.playFromBrowser(tracks, 0, resumeAlbum = true)
+                            } else {
+                                musicPlayer.appendTracks(tracks)
+                            }
+                        }
+                        Unit
+                    }
+                    if (grid) {
+                        BrowseDirectoryGridItem(
+                            name = entry.name,
+                            onClick = playAlbum,
+                            onLongClick = browse,
+                            cover = cover,
+                            showFolderThumb = true,
+                            folderIcon = Icons.Default.MusicNote,
+                            captionBelow = true,
+                            musicDetails = entry.caption.details,
+                        )
+                    } else {
+                        BrowseDirectoryRow(
+                            name = entry.name,
+                            onClick = playAlbum,
+                            onLongClick = browse,
+                            cover = cover,
+                            showFolderThumb = true,
+                            folderIcon = Icons.Default.MusicNote,
+                            lastModifiedMs = entry.lastModifiedMs,
+                            sizeBytes = entry.size,
+                        )
+                    }
                 } else {
-                    BrowseDirectoryRow(
-                        name = entry.name,
-                        onClick = open,
-                        cover = cover,
-                        showFolderThumb = showThumbs || webDavSource?.isMediaServer == true,
-                        folderIcon = icon,
-                        lastModifiedMs = entry.lastModifiedMs,
-                        sizeBytes = entry.size,
-                    )
+                    val icon = when {
+                        entry.relativeName.startsWith("@playlist-") -> Icons.Default.MusicNote
+                        webDavSource?.isCatalog == true -> entry.library.folderIcon()
+                        else -> Icons.Default.Folder
+                    }
+                    if (grid) {
+                        BrowseDirectoryGridItem(
+                            name = entry.name,
+                            onClick = browse,
+                            cover = cover,
+                            showFolderThumb = showThumbs || webDavSource?.isMediaServer == true,
+                            folderIcon = icon,
+                            captionBelow = webDavSource?.isMediaServer == true,
+                            musicDetails = entry.caption?.details,
+                        )
+                    } else {
+                        BrowseDirectoryRow(
+                            name = entry.name,
+                            onClick = browse,
+                            cover = cover,
+                            showFolderThumb = showThumbs || webDavSource?.isMediaServer == true,
+                            folderIcon = icon,
+                            lastModifiedMs = entry.lastModifiedMs,
+                            sizeBytes = entry.size,
+                        )
+                    }
                 }
             }
             is BrowseEntryRemote.FolderGallery -> {
@@ -604,13 +753,24 @@ internal fun LazyGridScope.pinnedPathItems(
                 val coverRel = entry.coverFileName?.let { joinRel(childRel, it) }
                 val cover = remoteCover(target.kind, target.sourceId, webDavSource, coverRel)
                 val open = {
-                    with(navigator) {
-                        if (target.kind == ExplorerWindows.Kind.WebDav) {
-                            openWebDavBrowseDir(target.sourceId, childRel, fromLibrary = true)
-                        } else {
-                            openSmbBrowseDir(target.sourceId, childRel, fromLibrary = true)
-                        }
+                    val info = if (target.kind == ExplorerWindows.Kind.WebDav) {
+                        LocalHistory.webDavFolderGalleryInfo(
+                            sourceId = target.sourceId,
+                            remoteDir = childRel,
+                            title = entry.name,
+                            thumbKey = coverRel?.let { HistoryThumbKey.webdav(target.sourceId, it) },
+                            pages = entry.pageCount,
+                        )
+                    } else {
+                        LocalHistory.smbFolderGalleryInfo(
+                            sourceId = target.sourceId,
+                            remoteDir = childRel,
+                            title = entry.name,
+                            thumbKey = coverRel?.let { HistoryThumbKey.smb(target.sourceId, it) },
+                            pages = entry.pageCount,
+                        )
                     }
+                    onOpenHistory(info.asEntity())
                 }
                 if (grid) {
                     BrowseFolderGalleryGridItem(
@@ -633,14 +793,12 @@ internal fun LazyGridScope.pinnedPathItems(
                 val fileRel = joinRel(target.relativePath, archiveRel)
                 val cover = remoteCover(target.kind, target.sourceId, webDavSource, fileRel)
                 val open = {
-                    scope.launch {
-                        if (target.kind == ExplorerWindows.Kind.WebDav) {
-                            OpenFileExternally.openWebDav(context, target.sourceId, fileRel, entry.name)
-                        } else {
-                            OpenFileExternally.openSmb(context, target.sourceId, fileRel, entry.name)
-                        }
+                    val info = if (target.kind == ExplorerWindows.Kind.WebDav) {
+                        LocalHistory.webDavArchiveInfo(target.sourceId, fileRel, entry.name, pages = entry.pageCount)
+                    } else {
+                        LocalHistory.smbArchiveInfo(target.sourceId, fileRel, entry.name, pages = entry.pageCount)
                     }
-                    Unit
+                    onOpenHistory(info.asEntity())
                 }
                 if (grid) {
                     BrowseArchiveGridItem(name = entry.name, onClick = open, cover = cover, pageCount = entry.pageCount)
@@ -657,31 +815,67 @@ internal fun LazyGridScope.pinnedPathItems(
             }
             is BrowseEntryRemote.VideoFile -> {
                 val fileRel = joinRel(target.relativePath, entry.fileName)
+                val season = target.kind == ExplorerWindows.Kind.WebDav && entry.plexKind == PlexKind.Season
                 val cover = if (webDavSource?.isMediaServer == true && entry.caption?.poster == true) {
                     BrowseCover.WebDav(target.sourceId, HistoryThumbKey.plexPosterPath(fileRel), webDavSource)
                 } else {
                     null
                 }
-                val open = {
-                    scope.launch {
-                        if (target.kind == ExplorerWindows.Kind.WebDav) {
-                            OpenFileExternally.openWebDav(context, target.sourceId, fileRel, entry.name)
-                        } else {
-                            OpenFileExternally.openSmb(context, target.sourceId, fileRel, entry.name)
-                        }
+                val thumb = if (cover == null) {
+                    when (target.kind) {
+                        ExplorerWindows.Kind.WebDav -> VideoThumbnailSource.WebDav(target.sourceId, fileRel)
+                        ExplorerWindows.Kind.Smb -> VideoThumbnailSource.Smb(target.sourceId, fileRel)
+                        ExplorerWindows.Kind.Local -> null
                     }
-                    Unit
+                } else {
+                    null
+                }
+                val open = {
+                    val info = if (target.kind == ExplorerWindows.Kind.WebDav) {
+                        LocalHistory.webDavFileInfo(
+                            sourceId = target.sourceId,
+                            rel = fileRel,
+                            name = entry.name,
+                            cover = null,
+                            isVideo = true,
+                            plexSeason = season,
+                        )
+                    } else {
+                        LocalHistory.smbFileInfo(
+                            sourceId = target.sourceId,
+                            remotePath = fileRel,
+                            title = entry.name,
+                            isVideo = true,
+                        )
+                    }
+                    onOpenHistory(info.asEntity())
+                }
+                val openSeasonFolder = if (season) {
+                    { with(navigator) { openWebDavBrowseDir(target.sourceId, fileRel, fromLibrary = true) } }
+                } else {
+                    null
                 }
                 if (grid) {
                     BrowseVideoGridItem(
                         name = entry.name,
                         onClick = open,
+                        thumbnailSource = thumb,
+                        onLongClick = openSeasonFolder,
+                        onCaptionClick = openSeasonFolder,
                         folderCover = cover,
+                        badge = if (season) {
+                            { MusicCoverBadge(disc = false) }
+                        } else {
+                            null
+                        },
                     )
                 } else {
                     BrowseVideoRow(
                         name = entry.name,
                         onClick = open,
+                        thumbnailSource = thumb,
+                        onLongClick = openSeasonFolder,
+                        onCaptionClick = openSeasonFolder,
                         folderCover = cover,
                         fileName = entry.fileName,
                         sizeBytes = entry.size,
@@ -691,16 +885,33 @@ internal fun LazyGridScope.pinnedPathItems(
                 }
             }
             is BrowseEntryRemote.RegularFile -> {
-                val fileRel = joinRel(target.relativePath, entry.fileName)
+                val fileRel = joinRel(entryBasePath, entry.fileName)
                 val open = {
-                    scope.launch {
-                        if (target.kind == ExplorerWindows.Kind.WebDav) {
-                            OpenFileExternally.openWebDav(context, target.sourceId, fileRel, entry.name)
-                        } else {
-                            OpenFileExternally.openSmb(context, target.sourceId, fileRel, entry.name)
+                    if (isMusic(entry.fileName) && remoteMusicQueue.isNotEmpty()) {
+                        val trackIdx = remoteMusicQueue.indexOfFirst { track ->
+                            when (val src = track.source) {
+                                is BrowseCover.WebDav -> src.remoteRelativeFile == fileRel
+                                is BrowseCover.Smb -> src.remoteRelativeFile == fileRel
+                                else -> false
+                            }
+                        }.coerceAtLeast(0)
+                        val song = remoteMusicQueue[trackIdx]
+                        scope.launch {
+                            when (musicPlayer.openMode) {
+                                MusicOpenMode.AddTrack -> musicPlayer.appendTrack(song)
+                                MusicOpenMode.AddAlbum -> musicPlayer.appendTracks(remoteMusicQueue)
+                                MusicOpenMode.PlayAlbum -> musicPlayer.playFromBrowser(remoteMusicQueue, trackIdx)
+                            }
                         }
+                        Unit
+                    } else {
+                        val info = if (target.kind == ExplorerWindows.Kind.WebDav) {
+                            LocalHistory.webDavFileInfo(target.sourceId, fileRel, entry.name, null, isVideo = false)
+                        } else {
+                            LocalHistory.smbFileInfo(target.sourceId, fileRel, entry.name, isVideo = false)
+                        }
+                        onOpenHistory(info.asEntity())
                     }
-                    Unit
                 }
                 if (grid) {
                     BrowseFileGridItem(
