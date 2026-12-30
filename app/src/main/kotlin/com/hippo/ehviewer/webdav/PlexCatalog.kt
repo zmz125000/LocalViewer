@@ -37,7 +37,7 @@ internal fun String.linkedPlexId(): String? {
 internal const val PLEX_CONTINUE_WATCHING = "Continue Watching"
 internal val plexContinueWatchingUrl = plexCatalogOrigin.newBuilder().addPathSegments("hubs/continueWatching").addQueryParameter("count", LATEST_VIDEO_LIMIT.toString()).build()
 
-private fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
+internal fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
     val resolution = media?.getAttribute("videoResolution").orEmpty()
     return PlexMetadata(
         lastViewedAtMs = getAttribute("lastViewedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,

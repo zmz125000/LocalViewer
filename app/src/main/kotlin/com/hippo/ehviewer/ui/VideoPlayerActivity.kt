@@ -34,6 +34,8 @@ import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -84,6 +86,7 @@ import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
+import com.hippo.ehviewer.shortcuts.FolderHomeShortcut
 import com.hippo.ehviewer.ui.music.UsbDirectProcessor
 import com.hippo.ehviewer.ui.music.usbAudioDevice
 import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
@@ -152,6 +155,7 @@ import com.hippo.ehviewer.util.supportsWideColorGamut
 import com.hippo.ehviewer.webdav.MediaSync
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.PlexAudioTranscode
+import com.hippo.ehviewer.webdav.PlexQuality
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -194,6 +198,11 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val infoVisible = androidx.compose.runtime.mutableStateOf(false)
     private var player: ExoPlayer? = null
     private var plexAudioTranscode: PlexAudioTranscode? = null
+    private var originalPlexItem: MediaItem? = null
+    private var qualityJob: Job? = null
+    private var activeQualityIndex = -1
+    private val qualityPrefs get() = listOf(Settings.plexLocalQuality, Settings.plexRemoteQuality, Settings.plexCellularQuality)
+    private var plexSeasonPath by androidx.compose.runtime.mutableStateOf<String?>(null)
     private var plexAudioFallback: Job? = null
     private var ffmpegVideo = false
     private var resetVideoSurface = false
@@ -914,8 +923,23 @@ class VideoPlayerActivity : AppCompatActivity() {
         val overlay = androidx.compose.ui.platform.ComposeView(this)
         view.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
         overlay.setContent {
-            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value, streamToken) { infoVisible.value = false }
+            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value, streamToken, plexAudioTranscode?.original, plexSeasonPath, ::openEpisodeFolder) { infoVisible.value = false }
         }
+    }
+
+    private fun openEpisodeFolder(path: String) {
+        val video = currentSource() as? InternalVideoSource.WebDav ?: return
+        infoVisible.value = false
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                action = FolderHomeShortcut.ACTION
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(FolderHomeShortcut.EXTRA_KIND, FolderHomeShortcut.KIND_WEBDAV)
+                putExtra(FolderHomeShortcut.EXTRA_OWNER, video.sourceId)
+                putExtra(FolderHomeShortcut.EXTRA_PATH, path)
+            },
+        )
+        finish()
     }
 
     private fun showPlayerSettingsMenu(anchor: View) {
@@ -935,6 +959,22 @@ class VideoPlayerActivity : AppCompatActivity() {
             actions += "${getString(title)} · ${getString(state)}" to { change(!enabled) }
         }
         actions += getString(R.string.video_playback_speed) to { playerView?.showPlaybackSpeedMenu(anchor) }
+        if (originalPlexItem != null) {
+            val labels = PlexQuality.entries.map { it.label }
+            val titles = listOf("Local Quality", "Remote Quality", "Cellular Quality")
+            qualityPrefs.forEachIndexed { index, pref ->
+                val current = PlexQuality.entries.firstOrNull { it.kbps == pref.value } ?: PlexQuality.Original
+                actions += "${titles[index]} · ${current.label}" to {
+                    playerView?.showControlMenu(anchor, labels, current.ordinal, wrapText = true) { selected ->
+                        val next = PlexQuality.entries[selected]
+                        if (next != current) {
+                            pref.value = next.kbps
+                            if (activeQualityIndex == -1 || index == activeQualityIndex) restartCurrentMediaItem(playerHdrMode, resetQuality = true)
+                        }
+                    }
+                }
+            }
+        }
         toggle(R.string.video_stats, Settings.media3Stats.value) { Settings.media3Stats.value = it }
         actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
@@ -1067,7 +1107,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         refreshHdrButton()
         val target = effectiveVideoColorMode(requestedHdrMode)
         val defaultDeinterlace = DeinterlaceMode.fromPref(Settings.media3DeinterlaceMode.defaultValue)
-        val restart = target != playerHdrMode || audio != playerAudioMode || deinterlace != defaultDeinterlace ||
+        val resetQuality = originalPlexItem != null && qualityPrefs.any { it.value != 0 }
+        val restart = resetQuality || target != playerHdrMode || audio != playerAudioMode || deinterlace != defaultDeinterlace ||
             (defaultDeinterlace != DeinterlaceMode.OFF && fieldOrder != FieldOrder.AUTO)
         deinterlace = defaultDeinterlace
         fieldOrder = FieldOrder.AUTO
@@ -1101,12 +1142,13 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3PlaybackResume)
             prefs.remove(Settings.videoScrollToNext)
             prefs.remove(Settings.media3FilenameToastMinutes)
+            qualityPrefs.forEach { prefs.remove(it) }
             prefs.remove(Settings.media3Stats)
             prefs.remove(Settings.media3HoldSpeedPercent)
             prefs.remove(Settings.media3FastSeeking)
             prefs.remove(Settings.media3SwapLevelGestures)
         }
-        if (restart) restartCurrentMediaItem(target, audio)
+        if (restart) restartCurrentMediaItem(target, audio, resetQuality)
         applyVideoColorMode(playerHdrMode)
     }
 
@@ -1902,10 +1944,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         audioBoostFolder = boostFolder
     }
 
-    private fun restartCurrentMediaItem(hdrMode: Int, audioOutputMode: Int = playerAudioMode): Boolean {
+    private fun restartCurrentMediaItem(hdrMode: Int, audioOutputMode: Int = playerAudioMode, resetQuality: Boolean = false): Boolean {
         val current = player ?: return false
         if (playerView?.player !== current) return false
-        val mediaItem = current.currentMediaItem ?: return false
+        val mediaItem = (if (resetQuality) originalPlexItem else current.currentMediaItem) ?: return false
         return runCatching {
             startMediaItem(
                 mediaItem,
@@ -1915,7 +1957,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 current.currentPosition,
                 preservePlaybackSettings = true,
                 audioOutputMode = audioOutputMode,
-                transcode = plexAudioTranscode,
+                transcode = plexAudioTranscode.takeUnless { resetQuality },
             )
         }.onFailure { Log.e("VideoPlayer", "Unable to restart playback", it) }.isSuccess
     }
@@ -2028,13 +2070,12 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val subtitles = Media3SubtitleParserFactory()
         val directSources = if (network) DefaultDataSource.Factory(this, streams) else DefaultDataSource.Factory(this)
-        val sources = if (transcode == null) {
-            directSources
-        } else {
-            val http = OkHttpDataSource.Factory(transcode.calls)
+        fun hlsSources(session: PlexAudioTranscode): DataSource.Factory {
+            val http = OkHttpDataSource.Factory(session.calls)
             val subtitleUris = mediaItem.localConfiguration?.subtitleConfigurations.orEmpty().mapTo(mutableSetOf()) { it.uri }
-            DataSource.Factory { PlexPlaybackDataSource(http.createDataSource(), directSources.createDataSource(), subtitleUris) }
+            return DataSource.Factory { PlexPlaybackDataSource(http.createDataSource(), directSources.createDataSource(), subtitleUris) }
         }
+        val sources = transcode?.let(::hlsSources) ?: directSources
         val loadErrors = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long = if (playbackServerError(loadErrorInfo.exception) != null) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
         }
@@ -2193,7 +2234,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     val status = playbackServerError(error)
                     if (status != null && player === exo && !isFinishing) {
                         retry.reset()
-                        if (transcode == null && tryPlexAudioFallback(exo, source, status)) return
+                        if (plexAudioTranscode == null && tryPlexAudioFallback(exo, source, status)) return
                         finishForServerError(status)
                         return
                     }
@@ -2279,6 +2320,11 @@ class VideoPlayerActivity : AppCompatActivity() {
                 exo.setVideoEffects(effects)
             }
             releasePlayer(nextMode = hdrMode, keepTranscode = transcode)
+            val plex = (source as? InternalVideoSource.WebDav)?.takeIf { ServerLocation.parse(it.remotePath)?.service == "p" }
+            if (transcode == null) {
+                originalPlexItem = mediaItem.takeIf { plex != null }
+                activeQualityIndex = -1
+            }
             plexAudioTranscode = transcode
             streamFactory = streams
             mediaControlSource = source
@@ -2291,8 +2337,25 @@ class VideoPlayerActivity : AppCompatActivity() {
             audioBoostDb = boostDb
             updatePlaybackOptionButtons()
             exo.playWhenReady = playWhenReady
+            fun prepare() {
+                attachVideoSurface(exo)
+                if (plex == null || transcode != null || qualityPrefs.all { it.value == 0 }) {
+                    exo.prepare()
+                    return
+                }
+                qualityJob = playbackReads.launch {
+                    val session = selectedPlexStream(plex)
+                    if (player !== exo || isFinishing) return@launch
+                    if (session != null) {
+                        plexAudioTranscode = session
+                        val hls = mediaItem.buildUpon().setUri(Uri.parse(session.url.toString())).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+                        exo.setMediaSource(factory(hlsSources(session)).createMediaSource(hls), exo.currentPosition)
+                    }
+                    exo.prepare()
+                }
+            }
             if (previous == null) {
-                attachAndPrepare(exo)
+                prepare()
             } else {
                 // release() can return before the playback thread has released its
                 // codec and video graph. Keep the SurfaceView detached until then.
@@ -2300,7 +2363,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 Handler(exo.playbackLooper).post {
                     main.post prepare@{
                         if (player !== exo || isFinishing || isDestroyed) return@prepare
-                        runCatching { attachAndPrepare(exo) }.onFailure {
+                        runCatching { prepare() }.onFailure {
                             Log.e("VideoPlayer", "Unable to prepare replacement player", it)
                             releasePlayer()
                         }
@@ -2317,7 +2380,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun attachAndPrepare(exo: ExoPlayer) {
+    private fun attachVideoSurface(exo: ExoPlayer) {
         applyVideoColorMode(playerHdrMode)
         if (resetVideoSurface) {
             // Renew the Surface after the old playback thread drains. The previous
@@ -2332,7 +2395,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             resetVideoSurface = false
         }
         playerView?.player = exo
-        exo.prepare()
     }
 
     private fun applySystemOrientationForVideo(videoSize: VideoSize) {
@@ -2361,6 +2423,35 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun finishForServerError(status: Int) {
         Toast.makeText(this, getString(I18nR.string.video_server_http_error, status), Toast.LENGTH_LONG).show()
         finish()
+    }
+
+    private suspend fun selectedPlexStream(video: InternalVideoSource.WebDav): PlexAudioTranscode? {
+        val prefs = qualityPrefs.map { it.value }
+        var index = -1
+        val session = try {
+            withIOContext {
+                val source = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
+                val manager = getSystemService(android.net.ConnectivityManager::class.java)
+                val cellular = manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+                WebDavClient.preparePlexAudioTranscode(source, WebDavPasswordStore.get(video.sourceId), video.remotePath) { local ->
+                    index = if (cellular) {
+                        2
+                    } else if (local) {
+                        0
+                    } else {
+                        1
+                    }
+                    PlexQuality.entries.firstOrNull { it.kbps == prefs[index] } ?: PlexQuality.Original
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+        activeQualityIndex = index
+        if (session == null && prefs.getOrNull(index) != 0) showPlayerToast("Plex quality unavailable · Playing original")
+        return session
     }
 
     private fun tryPlexAudioFallback(exo: ExoPlayer, source: InternalVideoSource?, status: Int): Boolean {
@@ -2424,11 +2515,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         progressGid = gid
         pendingResumeGid = gid
         seasonTrackFolder = null
+        plexSeasonPath = null
         readProgressJob = playbackReads.launch {
             val saved = try {
                 val folder = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason?.folder
                     ?: (source as? InternalVideoSource.WebDav)?.let { resolveTrackSeason(it) }
-                if (progressGid == gid) seasonTrackFolder = folder
+                if (progressGid == gid) {
+                    seasonTrackFolder = folder
+                    plexSeasonPath = folder?.remotePath
+                }
                 val seasonGid = folder?.progressGid()
                 val local = progressIo.withLock {
                     val episode = member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key)
@@ -2719,6 +2814,8 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun releasePlayer(nextMode: Int? = null, keepTranscode: PlexAudioTranscode? = null) {
         val previous = player
+        qualityJob?.cancel()
+        qualityJob = null
         PlaybackFocus.cancel(previous)
         player = null
         playbackStarted = false

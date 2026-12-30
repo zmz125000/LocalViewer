@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,12 +67,14 @@ import coil3.compose.AsyncImage
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.main.browseListSizeLabel
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.theme.EhTheme
+import com.hippo.ehviewer.webdav.RemoteCatalog
 import com.hippo.ehviewer.webdav.remoteCatalog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -96,6 +99,9 @@ internal fun VideoPlaybackOverlay(
     view: SeekPlayerView,
     visible: Boolean,
     streamToken: String?,
+    original: RemoteCatalog.PlaybackMetadata?,
+    seasonPath: String?,
+    openFolder: (String) -> Unit,
     dismiss: () -> Unit,
 ) {
     if (!visible) return
@@ -104,7 +110,7 @@ internal fun VideoPlaybackOverlay(
     val current = source()
     var video by remember(item) { mutableStateOf(exo.videoFormat) }
     var audio by remember(item) { mutableStateOf(exo.audioFormat) }
-    fun metadata() = (current as? InternalVideoSource.WebDav)?.let { remoteCatalog.playbackMetadata(it.sourceId, it.remotePath) }
+    fun metadata() = original ?: (current as? InternalVideoSource.WebDav)?.let { remoteCatalog.playbackMetadata(it.sourceId, it.remotePath) }
     var info by remember(item) { mutableStateOf(metadata()) }
     LaunchedEffect(item) {
         while (player() === exo && exo.currentMediaItem == item) {
@@ -182,12 +188,26 @@ internal fun VideoPlaybackOverlay(
                         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelLarge)
                         if (displayPath.isNotBlank()) Text(remember(displayPath) { breakableVideoPath(displayPath) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (label in formatLabels(video, audio)) {
+                            for (label in formatLabels(video, audio, original)) {
                                 Text(
                                     label,
                                     Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)).padding(9.dp, 5.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
+                            }
+                            if (seasonPath != null) {
+                                val show = seasonPath.substringBeforeLast('/', "")
+                                fun valid(path: String) = ServerLocation.parse(path)?.service in setOf("p", "j", "e")
+                                for ((label, target) in listOf("TV show" to show, "Season" to seasonPath)) {
+                                    if (!valid(target)) continue
+                                    Text(
+                                        label,
+                                        Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                                            .clickable { openFolder(target) }.padding(9.dp, 5.dp),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
                             }
                         }
                     }
@@ -221,10 +241,16 @@ private fun FramePreview(surface: SurfaceView?, modifier: Modifier) {
 }
 
 @UnstableApi
-private fun formatLabels(video: Format?, audio: Format?) = buildList {
+private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog.PlaybackMetadata? = null) = buildList {
+    fun codec(mime: String) = when (mime) {
+        "audio/mp4a-latm" -> "AAC"
+        "video/avc" -> "H264"
+        else -> mime.substringAfter('/').uppercase()
+    }
+    fun paired(source: String?, output: String) = if (source.isNullOrBlank() || source == output) output else "$source → $output"
     video?.let {
-        if (it.width > 0 && it.height > 0) add("${it.width} × ${it.height}")
-        it.sampleMimeType?.let { mime -> add(mime.substringAfter('/').uppercase()) }
+        if (it.width > 0 && it.height > 0) add(paired(original?.details?.resolution, "${it.width} × ${it.height}"))
+        it.sampleMimeType?.let { mime -> add(paired(original?.details?.videoCodec, codec(mime))) }
         if (it.frameRate > 0) add("${it.frameRate} fps")
         it.colorInfo?.let { color ->
             if (color.isDataSpaceValid) addAll(color.toLogString().split('/').take(3))
@@ -239,7 +265,7 @@ private fun formatLabels(video: Format?, audio: Format?) = buildList {
         }
     }
     audio?.let {
-        it.sampleMimeType?.let { mime -> add(mime.substringAfter('/').uppercase()) }
+        it.sampleMimeType?.let { mime -> add(paired(original?.details?.audioCodec, codec(mime))) }
         if (it.channelCount > 0) add("${it.channelCount} ch")
         if (it.sampleRate > 0) add("${it.sampleRate} Hz")
     }
