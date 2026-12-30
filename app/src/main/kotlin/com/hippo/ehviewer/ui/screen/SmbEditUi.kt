@@ -31,6 +31,7 @@ import com.ehviewer.core.database.model.SmbSourceEntity
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
+import com.hippo.ehviewer.util.alternateHost
 
 data class SmbEditorState(
     val id: Long = 0,
@@ -154,7 +155,10 @@ fun SmbEditDialog(
     fun currentPassword(): String = if (anonymous) "" else password
 
     // Share is optional: empty → list disk shares via MS-SRVS RPC after connect.
-    val canSave = host.isNotBlank()
+    val primary = alternateHost(host)
+    val alternate = alternateHost(easytierHost)
+    val alternateValid = easytierHost.isBlank() || alternate != null && alternate != primary
+    val canSave = primary != null && alternateValid
 
     fun submit() {
         if (!canSave) return
@@ -205,6 +209,8 @@ fun SmbEditDialog(
                 value = host,
                 onValueChange = { host = it },
                 label = { Text(stringResource(R.string.network_host)) },
+                placeholder = { Text("192.168.1.100") },
+                isError = host.isNotBlank() && primary == null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { portFocus.requestFocus() }),
@@ -232,6 +238,8 @@ fun SmbEditDialog(
                 value = easytierHost,
                 onValueChange = { easytierHost = it },
                 label = { Text(stringResource(R.string.alternate_address)) },
+                placeholder = { Text("192.168.1.100") },
+                isError = !alternateValid,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { shareFocus.requestFocus() }),
