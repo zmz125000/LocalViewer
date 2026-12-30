@@ -269,7 +269,7 @@ internal class LegacyVideoExtractor(
             deferredIndex = deferAviIndex(bytes)
             return true
         }
-        if (bytes[4] == 0x47.toByte() && input.length >= 5 * 192) {
+        if ((bytes[4] == 0x47.toByte() || bytes[0] == 0x47.toByte()) && input.length >= 5 * 188) {
             val head = ByteArray(minOf(input.length, 512L * 192).toInt())
             input.resetPeekPosition()
             input.peekFully(head, 0, head.size)

@@ -137,6 +137,20 @@ class Image private constructor(
      */
     private var src: ImageSource? = src
 
+    internal var animationStartedAt = 0L
+
+    // Borrow the encoded source only while pinned. Called on IO by the info widget.
+    internal val platformAnimationTiming by lazy {
+        if (!pin()) return@lazy null
+        try {
+            this.src?.let { withStillInput(it, ::animationTiming) }
+        } catch (_: Exception) {
+            null
+        } finally {
+            unpin()
+        }
+    }
+
     fun pin() = refcnt.updateAndFetch { if (it != 0) it + 1 else 0 } != 0
 
     fun unpin() = (refcnt.decrementAndFetch() == 0).also { if (it) recycle() }

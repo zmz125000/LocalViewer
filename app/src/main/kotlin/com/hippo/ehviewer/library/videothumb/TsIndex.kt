@@ -235,10 +235,12 @@ class TsIndex private constructor(
         // Keep clockless recordings on the PTS-based seeker. Only claim AVCHD
         // programs whose picture and sound can both use the legacy extractor.
         internal fun isClockedAvchd(head: ByteArray): Boolean {
-            if (detectStride(head) != 192) return false
+            val stride = detectStride(head) ?: return false
+            if (stride != 192 && stride != 188) return false
+            val prefix = if (stride == 192) 4 else 0
             var pmt = -1
             var clock = -1
-            for (at in 4..head.size - TS_PACKET step 192) {
+            for (at in prefix..head.size - TS_PACKET step stride) {
                 if (head.u8(at) != SYNC) return false
                 val stream = pid(head, at)
                 if (stream == clock && head.u8(at + 3) and 32 != 0 &&
@@ -261,7 +263,9 @@ class TsIndex private constructor(
                 while (pos + 4 <= table.last) {
                     when (head.u8(pos)) {
                         0x02, 0x1b, 0x24, 0xea -> video = true // MPEG-2, AVC, HEVC, VC-1
-                        0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86 -> audio = true // LPCM, Dolby and DTS families
+                        // Blu-ray remuxes can retain HDMV DTS types after losing the M2TS prefix.
+                        0x82, 0x85, 0x86 -> audio = true
+                        0x80, 0x81, 0x83, 0x84 -> if (stride == 192) audio = true
                     }
                     pos += 5 + (head.u16(pos + 3) and 0xfff)
                 }

@@ -822,3 +822,45 @@ private fun ByteBuffer.view(from: Int, to: Int): ByteBuffer = duplicate().apply 
     position(from)
     limit(to)
 }.slice()
+
+// Platform HEIF sequences store frame durations in the picture track's time-to-sample table.
+internal fun heifFrameEnds(file: ByteBuffer): LongArray? {
+    fun ByteBuffer.child(name: String): ByteBuffer? {
+        var result: ByteBuffer? = null
+        walk(this, 0, limit()) { type, start, size ->
+            if (result == null && type == name) {
+                result = view(start + if (getInt(start) == 1) 16 else 8, start + size)
+            }
+        }
+        return result
+    }
+    val media = file.child("moov")?.child("trak")?.child("mdia") ?: return null
+    val header = media.child("mdhd") ?: return null
+    if (header.limit() < 16) return null
+    val offset = if (header[0].toInt() == 1) 20 else 12
+    if (header.limit() < offset + 4) return null
+    val scale = header.getInt(offset).takeIf { it > 0 } ?: return null
+    val table = media.child("minf")?.child("stbl")?.child("stts") ?: return null
+    if (table.limit() < 8) return null
+    val runs = table.getInt(4)
+    if (runs !in 1..minOf(100_000, (table.limit() - 8) / 8)) return null
+    var frames = 0
+    repeat(runs) {
+        val count = table.getInt(8 + it * 8)
+        if (count !in 1..(100_000 - frames)) return null
+        frames += count
+    }
+    if (frames < 2) return null
+    val ends = LongArray(frames)
+    var ticks = 0L
+    var index = 0
+    repeat(runs) {
+        val delta = table.getInt(12 + it * 8)
+        if (delta <= 0) return null
+        repeat(table.getInt(8 + it * 8)) {
+            ticks += delta
+            ends[index++] = ticks * 1000 / scale
+        }
+    }
+    return ends.takeIf { it.last() > 0 }
+}

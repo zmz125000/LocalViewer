@@ -45,6 +45,7 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.DefaultTrackNameProvider
 import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
@@ -251,7 +252,14 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     private fun updateCaptionStyle() {
-        subtitleView?.setUserDefaultStyle()
+        subtitleView?.apply {
+            if (captions?.isEnabled == true) {
+                setUserDefaultStyle()
+            } else {
+                // Media3's default adds a black box even to styled ASS cues.
+                setStyle(embeddedCaptionStyle)
+            }
+        }
         layoutSubtitles()
     }
 
@@ -902,12 +910,21 @@ class SeekPlayerView @JvmOverloads constructor(
         }
         val percent = AppSettings.media3HoldSpeedPercent.value
         if (percent <= 0) return@Runnable
+        clearTapSeek()
         heldSpeed = current.playbackParameters
         current.setPlaybackSpeed(percent / 100f)
+        showSpeedBadge(speedLabel(percent))
+    }
+
+    private fun showSpeedBadge(label: String) {
+        speedBadge?.let {
+            it.text = label
+            return
+        }
         speedBadge = TextView(context).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
-            text = speedLabel(percent)
+            text = label
             textSize = 16f
             setTextColor(Color.WHITE)
             setPadding(dp(16), dp(6), dp(16), dp(6))
@@ -931,12 +948,37 @@ class SeekPlayerView @JvmOverloads constructor(
         removeCallbacks(startFastForward)
         val original = heldSpeed ?: return
         heldSpeed = null
-        speedBadge?.let { removeView(it) }
-        speedBadge = null
+        removeSpeedBadge()
         restorePlaybackSpeed?.invoke(original)
     }
 
-    internal fun cancelSurfaceDrag() {
+    private fun removeSpeedBadge() {
+        speedBadge?.let { removeView(it) }
+        speedBadge = null
+    }
+
+    private var tapSeekSeconds = 0
+    private val finishTapSeek = Runnable { clearTapSeek() }
+
+    private fun clearTapSeek() {
+        removeCallbacks(finishTapSeek)
+        if (tapSeekSeconds != 0) removeSpeedBadge()
+        tapSeekSeconds = 0
+    }
+
+    private fun tapSeek(step: Int) {
+        val current = player ?: return
+        val duration = current.duration
+        if (!canStartDrag || !useController || duration <= 0 || !current.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) return
+        current.seekTo((current.currentPosition + step * 1000L).coerceIn(0L, duration - 1))
+        tapSeekSeconds = accumulateTapSeek(tapSeekSeconds, step)
+        showSpeedBadge(if (tapSeekSeconds > 0) "+${tapSeekSeconds}s" else "${tapSeekSeconds}s")
+        removeCallbacks(finishTapSeek)
+        postDelayed(finishTapSeek, 600L)
+    }
+
+    internal fun cancelSurfaceDrag(keepTapSeek: Boolean = false) {
+        if (!keepTapSeek) clearTapSeek()
         endFastForward()
         twoFingerGesture = null
         twoFingerAction = null
@@ -1073,6 +1115,14 @@ class SeekPlayerView @JvmOverloads constructor(
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 if (seeking) return true
+                if (tapSeekSeconds != 0) {
+                    val step = videoTapSeekSeconds(downX, width)
+                    if (step != 0) {
+                        shownOnThisTap = true
+                        tapSeek(step)
+                        return true
+                    }
+                }
                 // Show on first tap — do not wait for double-tap confirmation.
                 if (!isControllerFullyVisible) {
                     showController()
@@ -1097,7 +1147,8 @@ class SeekPlayerView @JvmOverloads constructor(
                 if (e.actionMasked == MotionEvent.ACTION_UP &&
                     hypot(e.x - downX, e.y - downY) <= touchSlop
                 ) {
-                    onClosePlayer?.invoke()
+                    val step = videoTapSeekSeconds(downX, width)
+                    if (step == 0) onClosePlayer?.invoke() else tapSeek(step)
                 }
                 return true
             }
@@ -1110,6 +1161,7 @@ class SeekPlayerView @JvmOverloads constructor(
             ): Boolean {
                 if (!canStartDrag || !useController) return false
                 val current = player ?: return false
+                clearTapSeek()
                 val totalX = e2.x - downX
                 val totalY = e2.y - downY
                 levelDrag?.let {
@@ -1163,7 +1215,7 @@ class SeekPlayerView @JvmOverloads constructor(
             val right = maxOf(edgeGuardPx, (gestureInsets?.right ?: 0).toFloat())
             val top = maxOf(edgeGuardPx, (gestureInsets?.top ?: 0).toFloat(), (barInsets?.top ?: 0).toFloat())
             val bottom = maxOf(edgeGuardPx, (gestureInsets?.bottom ?: 0).toFloat(), (barInsets?.bottom ?: 0).toFloat())
-            cancelSurfaceDrag()
+            cancelSurfaceDrag(keepTapSeek = videoTapSeekSeconds(downX, width) != 0)
             canStartDrag = downX in left..(width - right) && downY in top..(height - bottom)
             lastSeekMs = C.TIME_UNSET
             shownOnThisTap = false
@@ -1332,6 +1384,15 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     companion object {
+        private val embeddedCaptionStyle = CaptionStyleCompat(
+            Color.WHITE,
+            Color.TRANSPARENT,
+            Color.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+            Color.BLACK,
+            null,
+        )
+
         internal fun speedLabel(percent: Int): String = "${percent / 100f}×"
 
         private const val FADE_MS = 120L

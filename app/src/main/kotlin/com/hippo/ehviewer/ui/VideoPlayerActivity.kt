@@ -123,6 +123,7 @@ import com.hippo.ehviewer.ui.player.folderPlaylist
 import com.hippo.ehviewer.ui.player.forTitle
 import com.hippo.ehviewer.ui.player.isHiddenForFrameGrab
 import com.hippo.ehviewer.ui.player.joinedSource
+import com.hippo.ehviewer.ui.player.markSeasonPlaying
 import com.hippo.ehviewer.ui.player.member
 import com.hippo.ehviewer.ui.player.mergeTitle
 import com.hippo.ehviewer.ui.player.playbackServerError
@@ -2539,12 +2540,13 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun markPlexEpisodePlaying() {
-        val season = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason ?: return
+        val season = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason
+        val folder = season?.folder ?: seasonTrackFolder ?: return
         val episode = currentSource() as? InternalVideoSource.WebDav ?: return
         lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withNonCancellableContext {
                 progressIo.withLock {
-                    runCatching { season.markPlaying(episode) }
+                    runCatching { markSeasonPlaying(folder, episode, season?.title) }
                         .onFailure { Log.w("VideoPlayer", "Unable to save Plex season", it) }
                 }
             }

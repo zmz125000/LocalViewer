@@ -1318,7 +1318,8 @@ public:
         const double ms = decoder->imageTiming.duration * 1000.;
         const jint delay = status == AVIF_RESULT_OK && std::isfinite(ms) ? static_cast<jint>(std::clamp(ms, 10., double(INT32_MAX))) :
             status == AVIF_RESULT_OK ? 100 : status == AVIF_RESULT_NO_IMAGES_REMAINING ? 0 : -1;
-        env->SetIntArrayRegion(duration, 0, 1, &delay);
+        const jint timing[] = {delay, decoder->imageCount};
+        env->SetIntArrayRegion(duration, 0, 2, timing);
         if (status != AVIF_RESULT_OK) return nullptr;
         std::vector<uint16_t> rgba;
         unsigned w = 0, h = 0;

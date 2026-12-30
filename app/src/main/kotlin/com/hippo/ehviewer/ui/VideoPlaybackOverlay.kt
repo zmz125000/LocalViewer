@@ -76,6 +76,17 @@ import com.hippo.ehviewer.webdav.remoteCatalog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
+// Give Compose soft wrap points inside long paths.
+internal fun breakableVideoPath(path: String): String = buildString {
+    path.forEachIndexed { index, char ->
+        append(char)
+        if (index == path.lastIndex) return@forEachIndexed
+        when (char) {
+            '/', '\\', '.', '-', '_', '+', ',', ';', '&', '|', '~', '=', '@', '#', ')', ']', '}', '·', '–', '—' -> append('\u200B')
+        }
+    }
+}
+
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,7 +133,9 @@ internal fun VideoPlaybackOverlay(
     val subtitle = server?.let {
         val episode = it.episodeNumber?.let { number -> stringResource(R.string.video_info_episode, number) }
         val size = it.size.takeIf { bytes -> bytes > 0 } ?: streamToken?.let(StreamDocumentRegistry::get)?.videoSizeBytes ?: 0L
-        listOfNotNull(episode, it.details.releaseDate, browseListSizeLabel(size)).filter(String::isNotBlank).joinToString(" · ")
+        val labels = if (episode == null) it.details.genres else listOf(episode)
+        (labels + it.details.releaseDate + browseListSizeLabel(size))
+            .filter(String::isNotBlank).joinToString(" · ")
     }.orEmpty()
     val displayPath = if (details != null) path else path.take(path.lastIndexOfAny(charArrayOf('/', '\\')) + 1)
     val configuration = LocalConfiguration.current
@@ -167,7 +180,7 @@ internal fun VideoPlaybackOverlay(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(name, style = MaterialTheme.typography.titleMedium)
                         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelLarge)
-                        if (displayPath.isNotBlank()) Text(displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (displayPath.isNotBlank()) Text(remember(displayPath) { breakableVideoPath(displayPath) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (label in formatLabels(video, audio)) {
                                 Text(
@@ -180,8 +193,10 @@ internal fun VideoPlaybackOverlay(
                     }
                 }
                 details?.let {
-                    val description = details.genres.filter(String::isNotBlank).joinToString(" · ")
-                    if (description.isNotEmpty()) Text(description, style = MaterialTheme.typography.labelLarge)
+                    if (server.episodeNumber != null) {
+                        val genres = details.genres.filter(String::isNotBlank).joinToString(" · ")
+                        if (genres.isNotEmpty()) Text(genres, style = MaterialTheme.typography.labelLarge)
+                    }
                     if (details.synopsis.isNotBlank()) Text(details.synopsis, style = MaterialTheme.typography.bodyMedium)
                 }
             }
