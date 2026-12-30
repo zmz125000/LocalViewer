@@ -104,6 +104,12 @@
     <string name="explorer_uploads">Uploads</string>
     <string name="explorer_close_window">Close window</string>
     <string name="explorer_delete_saved">Delete saved path</string>
+    <string name="explorer_add_library_tab">Add to Library tabs</string>
+    <string name="explorer_remove_library_tab">Remove from Library tabs</string>
+    <string name="explorer_added_to_library_tabs">Added to Library tabs</string>
+    <string name="explorer_added_to_music_tabs">Added to Music tabs</string>
+    <string name="explorer_removed_from_library_tabs">Removed from Library tabs</string>
+    <string name="explorer_removed_from_music_tabs">Removed from Music tabs</string>
     <string name="browse_videos">Videos</string>
     <string name="browse_files">Files</string>
     <string name="browse_documents">Documents</string>

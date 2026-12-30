@@ -1361,6 +1361,12 @@
     <string name="explorer_uploads">アップロード一覧</string>
     <string name="explorer_close_window">ウィンドウを閉じる</string>
     <string name="explorer_delete_saved">保存済みパスを削除</string>
+    <string name="explorer_add_library_tab">ライブラリタブに追加</string>
+    <string name="explorer_remove_library_tab">ライブラリタブから削除</string>
+    <string name="explorer_added_to_library_tabs">ライブラリタブに追加しました</string>
+    <string name="explorer_added_to_music_tabs">音楽タブに追加しました</string>
+    <string name="explorer_removed_from_library_tabs">ライブラリタブから削除しました</string>
+    <string name="explorer_removed_from_music_tabs">音楽タブから削除しました</string>
     <string name="browse_save_to_upload">クイックアップロードに保存</string>
     <string name="transfer_smb_multiplex">SMB 多重化</string>
     <string name="settings_smb_prefer_multiplex">SMB 多重化を優先</string>

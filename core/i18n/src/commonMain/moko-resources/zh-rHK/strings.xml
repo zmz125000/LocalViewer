@@ -567,6 +567,12 @@
     <string name="explorer_uploads">上傳項目</string>
     <string name="explorer_close_window">關閉視窗</string>
     <string name="explorer_delete_saved">刪除已儲存的路徑</string>
+    <string name="explorer_add_library_tab">新增至媒體庫分頁</string>
+    <string name="explorer_remove_library_tab">從媒體庫分頁移除</string>
+    <string name="explorer_added_to_library_tabs">已新增至媒體庫分頁</string>
+    <string name="explorer_added_to_music_tabs">已新增至音樂分頁</string>
+    <string name="explorer_removed_from_library_tabs">已從媒體庫分頁移除</string>
+    <string name="explorer_removed_from_music_tabs">已從音樂分頁移除</string>
     <string name="browse_save_to_upload">儲存至快速上傳</string>
     <string name="transfer_smb_multiplex">SMB 多路複用</string>
     <string name="settings_smb_prefer_multiplex">優先使用 SMB 多路複用</string>

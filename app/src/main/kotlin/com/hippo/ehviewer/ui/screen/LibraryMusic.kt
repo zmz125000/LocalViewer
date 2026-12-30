@@ -402,6 +402,9 @@ internal fun LibraryMusic(
     historyTimeByGid: Map<Long, Long>?,
     openRecentFolder: (GalleryEntity) -> Unit,
     tabs: List<LibraryTab>?,
+    selectedExtra: String? = null,
+    onSelectExtra: ((String?) -> Unit)? = null,
+    onRemovePinnedTab: ((String) -> Unit)? = null,
     mediaPreview: (LazyGridScope.() -> Unit)?,
     favoritesPreview: (LazyGridScope.() -> Unit)?,
     collapsePreview: (() -> Unit)?,
@@ -452,6 +455,9 @@ internal fun LibraryMusic(
         recent = recent,
         openRecentFolder = openRecentFolder,
         tabs = tabs,
+        selectedExtra = selectedExtra,
+        onSelectExtra = onSelectExtra,
+        onRemovePinnedTab = onRemovePinnedTab,
         mediaPreview = if (artistId == null) mediaPreview else null,
         favoritesPreview = if (artistId == null) favoritesPreview else null,
         opened = opened,
@@ -583,6 +589,9 @@ private fun LibraryMusicContent(
     recent: List<GalleryEntity>,
     openRecentFolder: (GalleryEntity) -> Unit,
     tabs: List<LibraryTab>?,
+    selectedExtra: String?,
+    onSelectExtra: ((String?) -> Unit)?,
+    onRemovePinnedTab: ((String) -> Unit)?,
     mediaPreview: (LazyGridScope.() -> Unit)?,
     favoritesPreview: (LazyGridScope.() -> Unit)?,
     opened: Map<String, Long>,
@@ -662,10 +671,12 @@ private fun LibraryMusicContent(
         else -> stringResource(R.string.music_title)
     }
     val addSource = onAdd?.takeIf { query.isBlank() && artistId == null }
-    var selectedExtra by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
-    val preview = if (recentStrip.empty) tabs?.firstOrNull() else null
+    var localSelectedExtra by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val activeExtra = if (onSelectExtra != null) selectedExtra else localSelectedExtra
+    val setExtra: (String?) -> Unit = onSelectExtra ?: { localSelectedExtra = it }
+    val preview = if (recentStrip.empty) tabs?.firstOrNull { it.strip != null } else null
     val extras = tabs.orEmpty().filter { it != preview }
-    val selected = extras.firstOrNull { it.label == selectedExtra }
+    val selected = extras.firstOrNull { it.id == activeExtra }
     val musicTab = when {
         artistIndex -> R.string.music_artists
         groupByAlbum -> R.string.music_view_albums
@@ -697,19 +708,38 @@ private fun LibraryMusicContent(
                 )
             }
             if (tabs != null) {
-                preview?.let { it.content(this, it.strip.visibleCount) }
+                preview?.let { it.content(this, it.strip?.visibleCount ?: 0) }
                 val modes = listOf(R.string.music_view_albums, R.string.music_artists, R.string.music_view_tracks)
-                libraryFilterRow(modes + extras.map { it.label }, selected?.label ?: musicTab, preview?.strip ?: recentStrip, { choice ->
-                    selectedExtra = choice.takeUnless { it in modes }
-                    if (choice in modes) {
-                        Settings.libraryMusicByArtist.value = choice == R.string.music_artists
-                        if (choice != R.string.music_artists) Settings.libraryGroupByAlbum.value = choice == R.string.music_view_albums
-                    }
-                }) {
+                val modeChoices = modes.map { LibraryFilterChoice.builtin(it) }
+                val extraChoices = extras.map { it.toFilterChoice() }
+                val activeChoice = selected?.toFilterChoice() ?: LibraryFilterChoice.builtin(musicTab)
+                libraryFilterRow(
+                    choices = modeChoices + extraChoices,
+                    active = activeChoice,
+                    preview = preview?.strip ?: recentStrip,
+                    select = { choice ->
+                        val res = choice.labelRes
+                        if (res != null && res in modes) {
+                            setExtra(null)
+                            Settings.libraryMusicByArtist.value = res == R.string.music_artists
+                            if (res != R.string.music_artists) Settings.libraryGroupByAlbum.value = res == R.string.music_view_albums
+                        } else {
+                            setExtra(choice.id)
+                        }
+                    },
+                    onLongClick = onRemovePinnedTab?.let { remove ->
+                        { choice ->
+                            choice.pinnedKey?.let { key ->
+                                if (activeExtra == choice.id) setExtra(null)
+                                remove(key)
+                            }
+                        }
+                    },
+                ) {
                     if (selected == null) MusicPlaybackButtons(Modifier.size(36.dp), visible.isNotEmpty() && !scanning) { index.play(player, it, visible) }
                 }
                 if (selected != null) {
-                    selected.content(this, selected.strip.count)
+                    selected.content(this, selected.strip?.count ?: 0)
                     return@FastScrollLazyVerticalGrid
                 }
             } else {
@@ -899,17 +929,54 @@ internal fun MusicPlaybackButtons(button: Modifier, enabled: Boolean, play: (Boo
     }
 }
 
-internal class LibraryTab(val label: Int, val strip: LibraryStrip, val content: LazyGridScope.(Int) -> Unit)
+internal data class LibraryFilterChoice(
+    val id: String,
+    val labelRes: Int? = null,
+    val labelText: String? = null,
+    val pinnedKey: String? = null,
+) {
+    companion object {
+        fun builtin(labelRes: Int) = LibraryFilterChoice(id = "res:$labelRes", labelRes = labelRes)
+    }
+}
+
+internal class LibraryTab(
+    val id: String,
+    val labelRes: Int? = null,
+    val labelText: String? = null,
+    val strip: LibraryStrip? = null,
+    val pinnedKey: String? = null,
+    val content: LazyGridScope.(Int) -> Unit,
+) {
+    constructor(label: Int, strip: LibraryStrip, content: LazyGridScope.(Int) -> Unit) :
+        this(id = "res:$label", labelRes = label, strip = strip, content = content)
+
+    fun toFilterChoice() = LibraryFilterChoice(
+        id = id,
+        labelRes = labelRes,
+        labelText = labelText,
+        pinnedKey = pinnedKey,
+    )
+}
 
 internal fun LazyGridScope.libraryFilterRow(
-    labels: List<Int>,
-    active: Int,
+    choices: List<LibraryFilterChoice>,
+    active: LibraryFilterChoice,
     preview: LibraryStrip,
-    select: (Int) -> Unit,
+    select: (LibraryFilterChoice) -> Unit,
+    onLongClick: ((LibraryFilterChoice) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val toggle = if (preview.empty) Modifier else Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = preview::toggle)
     item(key = "library-tabs", span = { GridItemSpan(maxLineSpan) }) {
-        BrowseFilterButtons(labels, active, { it }, select, toggle, trailing = trailing)
+        BrowseFilterButtons(
+            choices = choices,
+            active = active,
+            text = { choice -> choice.labelText ?: stringResource(choice.labelRes!!) },
+            select = select,
+            modifier = toggle,
+            onLongClick = onLongClick,
+            trailing = trailing,
+        )
     }
 }
