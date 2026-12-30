@@ -17,6 +17,16 @@ import org.junit.Test
 
 class FolderIndexDiskTest {
     @Test
+    fun previousServerIndexRequiresFreshMetadataAndListings() = withDisk { disk ->
+        val previous = FolderIndexDisk(disk.sourceDir, 1)
+        assertTrue(previous.writeMeta("server"))
+        assertTrue(previous.writeListing("TV", emptyList()))
+        val current = FolderIndexDisk(disk.sourceDir, FolderIndexDisk.SERVER_LAYOUT_VERSION)
+        assertNull(current.readMeta())
+        assertNull(current.readListing("TV"))
+    }
+
+    @Test
     fun serverLayoutRejectsBrowseMetadataAndListings() = withDisk { browse ->
         val server = FolderIndexDisk(browse.sourceDir, FolderIndexDisk.SERVER_LAYOUT_VERSION)
         assertTrue(browse.writeMeta("browse"))
@@ -47,7 +57,7 @@ class FolderIndexDiskTest {
                 "Episode.mkv",
                 plexKind = PlexKind.Episode,
                 caption = CatalogCaption("Episode", "Series", movie = true, poster = true, relations = ServerItemRelations(showId = "17", seasonId = "22")),
-                plexMetadata = PlexMetadata(addedAtMs = 80, viewOffsetMs = 3200),
+                plexMetadata = PlexMetadata(synopsis = "Episode synopsis", addedAtMs = 80, viewOffsetMs = 3200),
             ),
             BrowseEntryRemote.RegularFile(
                 "Track.flac",

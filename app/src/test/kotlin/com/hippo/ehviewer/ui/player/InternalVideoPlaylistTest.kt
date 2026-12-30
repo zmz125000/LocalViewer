@@ -9,6 +9,16 @@ import org.junit.Test
 
 class InternalVideoPlaylistTest {
     @Test
+    fun directEpisodeUsesBundleTitleAndSeasonIdentity() {
+        val show = ServerLocation("p", "12").segment("Series")
+        val season = ServerLocation("p", "34").segment("Season 1")
+        val folder = InternalVideoSource.WebDav(7, "$show/$season")
+        assertEquals("Series · Season 1", folder.seasonHistoryTitle())
+        assertEquals(folder.seasonHistoryTitle("Season 1"), folder.seasonHistoryTitle())
+        assertEquals(folder.progressGid(), folder.copy(remotePath = "TV/$show/$season").progressGid())
+    }
+
+    @Test
     fun filenameToastUsesMinimumDurationForManualNavigation() {
         assertFalse(shouldShowFilenameToast(0, Long.MAX_VALUE))
         assertTrue(shouldShowFilenameToast(-1, Long.MIN_VALUE))

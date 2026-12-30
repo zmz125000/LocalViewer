@@ -137,7 +137,7 @@ internal class FolderIndexDisk(val sourceDir: File, private val layoutVersion: I
 
     companion object {
         const val BROWSE_LAYOUT_VERSION = 14
-        const val SERVER_LAYOUT_VERSION = 1
+        const val SERVER_LAYOUT_VERSION = 2
         const val LEGACY_BLOB_VERSION = 5
 
         private const val MAX_SEGMENT_LEN = 200

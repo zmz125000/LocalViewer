@@ -5,6 +5,15 @@ import org.junit.Test
 
 class SeekScrubTest {
     @Test
+    fun doubleTapUsesOuterQuartersAndAccumulatesUntilDirectionChanges() {
+        assertEquals(-10, videoTapSeekSeconds(249f, 1000))
+        assertEquals(0, videoTapSeekSeconds(250f, 1000))
+        assertEquals(0, videoTapSeekSeconds(749f, 1000))
+        assertEquals(10, videoTapSeekSeconds(750f, 1000))
+        assertEquals(listOf(0, 10, 20, 30, -10, -20, 10), listOf(10, 10, 10, -10, -10, 10).runningFold(0, ::accumulateTapSeek))
+    }
+
+    @Test
     fun fullWidthDragDependsOnOrientation() {
         val width = 1000
         val movie = 20 * 60_000L

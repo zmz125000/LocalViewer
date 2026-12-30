@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.ui.reader
 
+import android.graphics.drawable.Animatable
+import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -28,12 +30,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import coil3.DrawableImage
 import com.ehviewer.core.i18n.R
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.coil.ReaderApngDrawable
+import com.hippo.ehviewer.coil.ReaderColorAnimation
 import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.gallery.Page
 import com.hippo.ehviewer.gallery.PageStatus
 import com.hippo.ehviewer.gallery.statusObserved
+import com.hippo.ehviewer.image.AnimationProgress
+import com.hippo.ehviewer.image.Image
 import com.hippo.ehviewer.image.ImageTransfer
 import com.hippo.ehviewer.image.simpleColorSpaceName
 import com.hippo.ehviewer.util.FileUtils
@@ -43,7 +50,9 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun BoxScope.ReaderScreenWidget(page: Page?, slideshow: Boolean, sourceName: String?) {
@@ -61,7 +70,8 @@ internal fun BoxScope.ReaderScreenWidget(page: Page?, slideshow: Boolean, source
     val autoAlign by (if (slideshow) Settings.slideshowWidgetAutoAlign else Settings.readerWidgetAutoAlign).collectAsState()
     if (!showClock && !showImageInfo && !showExifInfo && !showColorSpace && !showFileName) return
     val status = page?.statusObserved
-    val metadata = (status as? PageStatus.Ready)?.image?.metadata
+    val image = (status as? PageStatus.Ready)?.image
+    val metadata = image?.metadata
     val photoDate = if (useExifDate) metadata?.date?.let(::Date) else null
     val corner = remember(position, page, slideshow) { if (position == 5) Random.nextInt(1, 5) else position }
     val alignment = when (corner) {
@@ -142,6 +152,7 @@ internal fun BoxScope.ReaderScreenWidget(page: Page?, slideshow: Boolean, source
             val fileSize = metadata.fileSize?.takeIf { it > 0 }?.let(FileUtils::humanReadableByteCount)
             val imageInfo = listOfNotNull(dimensions, depth, extension, fileSize).joinToString(" · ")
             if (imageInfo.isNotEmpty()) Text(imageInfo, style = style, fontSize = 16.sp, lineHeight = 22.sp)
+            if (metadata.animated) AnimationInfo(image, style)
         }
         if (showExifInfo && metadata != null) {
             val number = remember(locale) { DecimalFormat("0.####") }
@@ -184,4 +195,40 @@ internal fun BoxScope.ReaderScreenWidget(page: Page?, slideshow: Boolean, source
             }
         }
     }
+}
+
+@Composable
+private fun AnimationInfo(image: Image, style: TextStyle) {
+    val drawable = (image.innerImage as? DrawableImage)?.drawable as? Animatable ?: return
+    val owner = LocalLifecycleOwner.current
+    var progress by remember(image) { mutableStateOf<AnimationProgress?>(null) }
+    LaunchedEffect(image, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val timing = when (drawable) {
+                is ReaderColorAnimation, is ReaderApngDrawable -> null
+                else -> withContext(Dispatchers.IO) { image.platformAnimationTiming } ?: return@repeatOnLifecycle
+            }
+            while (true) {
+                progress = when (drawable) {
+                    is ReaderColorAnimation -> drawable.progress
+                    is ReaderApngDrawable -> drawable.frameSeqDecoder.let { decoder ->
+                        val index = decoder.frameIndex
+                        val count = decoder.frameCount
+                        if (index in 0 until count) {
+                            decoder.getFrame(index)?.let { AnimationProgress(index + 1, count, it.frameDuration) }
+                        } else {
+                            null
+                        }
+                    }
+                    else -> {
+                        val start = image.animationStartedAt
+                        if (start == 0L) null else timing?.progress(SystemClock.uptimeMillis() - start, !drawable.isRunning)
+                    }
+                }
+                val interval = if (drawable.isRunning) (progress?.delayMs?.div(2) ?: 50).coerceIn(16, 100) else 250
+                delay(interval.toLong())
+            }
+        }
+    }
+    progress?.let { Text(it.label, style = style, fontSize = 16.sp, lineHeight = 22.sp) }
 }
