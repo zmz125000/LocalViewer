@@ -1382,7 +1382,7 @@ object Settings : DataStorePreferences(null) {
 
     internal val musicDock = boolPref("music_dock", false)
     internal val musicShowInReader = boolPref("music_show_in_reader", true)
-    internal val musicAutoDock = boolPref("music_auto_dock", false)
+    internal val musicAutoDock = boolPref("music_auto_dock", true)
     internal val musicBackground = boolPref("music_background", true)
     internal val musicPauseForVideo = boolPref("music_pause_for_video", true)
     internal val musicCrossfade = boolPref("music_crossfade", true)

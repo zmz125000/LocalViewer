@@ -350,10 +350,21 @@ object BrowseSaveAs {
     }
 
     context(_: Context)
-    internal suspend fun pickFrameGrabDirectory(onError: suspend (Int) -> Unit): Path? = if (!Settings.frameGrabAskWhereToSave.value) {
-        configuredFrameGrabDirectory() ?: pickTreeDir(onError)
-    } else {
-        pickTreeDir(onError)
+    internal suspend fun pickFrameGrabDirectory(onError: suspend (Int) -> Unit): Path? {
+        if (!Settings.frameGrabAskWhereToSave.value) {
+            configuredFrameGrabDirectory()?.let { return it }
+        }
+        val directory = pickTreeDir(onError) ?: return null
+        if (Settings.frameGrabLocation.value.isNullOrBlank()) {
+            withIOContext { keepNoMediaFileStatus(directory) }
+            val documentUri = directory.toUri()
+            val treeUri = DocumentsContract.buildTreeDocumentUri(
+                documentUri.authority!!,
+                DocumentsContract.getTreeDocumentId(documentUri),
+            )
+            Settings.frameGrabLocation.value = treeUri.toString()
+        }
+        return directory
     }
 
     internal suspend fun configuredFrameGrabDirectory(): Path? = withIOContext {
