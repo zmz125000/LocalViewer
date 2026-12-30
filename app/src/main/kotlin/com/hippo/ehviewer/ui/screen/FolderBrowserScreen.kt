@@ -1231,6 +1231,22 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         )
     }
 
+    fun localLibraryTabKey(name: String, path: okio.Path, relativeName: String): String? {
+        val frame = childStack(name, path, relativeName)?.lastOrNull() ?: return null
+        return com.hippo.ehviewer.library.SavedExplorerPaths.encode(
+            ExplorerWindows.Kind.Local,
+            frame.rootId,
+            displayRelative(frame),
+        )
+    }
+
+    fun toggleLocalLibraryTab(name: String, path: okio.Path, relativeName: String) {
+        val key = localLibraryTabKey(name, path, relativeName) ?: return
+        val added = com.hippo.ehviewer.library.LibraryPinnedTabs.toggle(key, music = false)
+        val msg = if (added) R.string.explorer_added_to_library_tabs else R.string.explorer_removed_from_library_tabs
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     fun saveLocalFolderToPaths(name: String, path: okio.Path, relativeName: String, pressedFolder: BrowseEntry.Directory? = null) {
         val frame = childStack(name, path, relativeName)?.lastOrNull() ?: return
         launchUI { context.saveExplorerPath(ExplorerWindows.Kind.Local, frame.rootId, displayRelative(frame), name, pressedFolder) }
@@ -2787,6 +2803,10 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         },
         favorited = isDirFavorite(dir),
         onFavorite = { toggleDirFavorite(dir) },
+        pinnedAsLibraryTab = localLibraryTabKey(dir.name, dir.path, dir.relativeName)?.let {
+            com.hippo.ehviewer.library.LibraryPinnedTabs.contains(it, music = false)
+        } == true,
+        onToggleLibraryTab = { toggleLocalLibraryTab(dir.name, dir.path, dir.relativeName) },
         onSaveAs = { saveLocalFolder(dir.path, dir.name, dir.relativeName) },
         onShareViaHttp = localHttpShareFolder(dir.path, dir.name, dir.relativeName),
         onOpenFolder = {
@@ -2824,6 +2844,10 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isFolderGalleryFavorite(entry),
         onFavorite = { toggleFolderGalleryFavorite(entry) },
+        pinnedAsLibraryTab = localLibraryTabKey(entry.name, entry.path, entry.relativeName)?.let {
+            com.hippo.ehviewer.library.LibraryPinnedTabs.contains(it, music = false)
+        } == true,
+        onToggleLibraryTab = { toggleLocalLibraryTab(entry.name, entry.path, entry.relativeName) },
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveLocalFolder(entry.path, entry.name, entry.relativeName) },

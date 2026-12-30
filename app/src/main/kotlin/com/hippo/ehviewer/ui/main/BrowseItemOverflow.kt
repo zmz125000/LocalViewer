@@ -89,6 +89,8 @@ data class BrowseOverflowActions(
     val relatedFolders: Map<Int, () -> Unit> = emptyMap(),
     val favorited: Boolean = false,
     val onFavorite: (() -> Unit)? = null,
+    val pinnedAsLibraryTab: Boolean = false,
+    val onToggleLibraryTab: (() -> Unit)? = null,
     val manualHidden: Boolean = false,
     /** Lazy manual-hide lookup when the overflow menu opens (e.g. History rows). */
     val resolveManualHidden: (suspend () -> Boolean)? = null,
@@ -443,6 +445,22 @@ fun BrowseItemOverflowButton(
                 actions.onFavorite?.let { add ->
                     DropdownMenuItem(text = { Text(stringResource(R.string.add_to_favourites)) }, onClick = { run(add) })
                 }
+                actions.onToggleLibraryTab?.let { toggle ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (actions.pinnedAsLibraryTab) {
+                                        R.string.explorer_remove_library_tab
+                                    } else {
+                                        R.string.explorer_add_library_tab
+                                    },
+                                ),
+                            )
+                        },
+                        onClick = { run(toggle) },
+                    )
+                }
                 if (actions.onOpenFolder != null) openFolderItem()
                 if (actions.musicOnly) return@DropdownMenu
                 HorizontalDivider()
@@ -548,6 +566,22 @@ fun BrowseItemOverflowButton(
                         )
                     },
                     onClick = { run(actions.onFavorite) },
+                )
+            }
+            if (actions.onToggleLibraryTab != null && actions.onAddAlbum == null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                if (actions.pinnedAsLibraryTab) {
+                                    R.string.explorer_remove_library_tab
+                                } else {
+                                    R.string.explorer_add_library_tab
+                                },
+                            ),
+                        )
+                    },
+                    onClick = { run(actions.onToggleLibraryTab) },
                 )
             }
             if (actions.onToggleHide != null) {

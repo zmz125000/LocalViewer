@@ -556,6 +556,27 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         )
     }
 
+    fun webDavLibraryTabKey(name: String): String = com.hippo.ehviewer.library.SavedExplorerPaths.encode(ExplorerWindows.Kind.WebDav, sourceId, dirRelative(name))
+
+    fun isWebDavMusicTab(name: String): Boolean {
+        if (source?.isNavidrome == true || libraryType == com.hippo.ehviewer.library.MediaLibrary.Music) return true
+        if (relativeDir.isNotEmpty()) return false
+        return entries.filterIsInstance<BrowseEntryRemote.Directory>()
+            .firstOrNull { it.relativeName == name }?.library == com.hippo.ehviewer.library.MediaLibrary.Music
+    }
+
+    fun toggleWebDavLibraryTab(name: String) {
+        val music = isWebDavMusicTab(name)
+        val added = com.hippo.ehviewer.library.LibraryPinnedTabs.toggle(webDavLibraryTabKey(name), music = music)
+        val msg = when {
+            added && music -> R.string.explorer_added_to_music_tabs
+            added -> R.string.explorer_added_to_library_tabs
+            music -> R.string.explorer_removed_from_music_tabs
+            else -> R.string.explorer_removed_from_library_tabs
+        }
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     fun saveRemoteFolderToPaths(name: String, pressedFolder: BrowseEntryRemote.Directory? = null) {
         launchUI { context.saveExplorerPath(ExplorerWindows.Kind.WebDav, sourceId, dirRelative(name), name, pressedFolder) }
     }
@@ -2846,6 +2867,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         historyFolderTarget = BrowseFolderId.webDav(sourceId, dirRelative(name)).takeUnless { virtual },
         favorited = isDirFavorite(name),
         onFavorite = { toggleDirFavorite(name, coverFileName) },
+        pinnedAsLibraryTab = com.hippo.ehviewer.library.LibraryPinnedTabs.contains(
+            webDavLibraryTabKey(name),
+            music = isWebDavMusicTab(name),
+        ),
+        onToggleLibraryTab = { toggleWebDavLibraryTab(name) },
         onSaveAs = { saveWebDavFolder(name) },
         onShareViaHttp = webDavHttpShareFolder(name),
         onOpenFolder = {
@@ -2877,6 +2903,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isDirFavorite(entry.relativeName),
         onFavorite = { toggleDirFavorite(entry.relativeName, entry.coverFileName) },
+        pinnedAsLibraryTab = com.hippo.ehviewer.library.LibraryPinnedTabs.contains(
+            webDavLibraryTabKey(entry.relativeName),
+            music = isWebDavMusicTab(entry.relativeName),
+        ),
+        onToggleLibraryTab = { toggleWebDavLibraryTab(entry.relativeName) },
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveWebDavFolder(entry.relativeName, entry.name) },
