@@ -1,12 +1,15 @@
 package com.hippo.ehviewer.ui.player
 
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.style.BackgroundColorSpan
+import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.ScaleXSpan
@@ -14,6 +17,7 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.text.style.UnderlineSpan
+import android.text.style.UpdateAppearance
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.text.Cue
@@ -230,15 +234,32 @@ internal fun mergeCoincidentPositionedCues(cues: List<Cue>): List<Cue> {
 
 // --- ASS / SSA basic inline tag parser ---
 
-private data class AssEventColumns(
+internal data class AssEventColumns(
     val styleIndex: Int,
     val textIndex: Int,
 )
 
-private data class AssStyleMeta(
+/**
+ * Overrides Media3 `SubtitlePainter`'s stroke pass color (`edgeLayout`) without affecting the
+ * normal fill pass (`textLayout`). `SubtitlePainter` strips `ForegroundColorSpan` from `edgeLayout`
+ * and draws it with `Paint.Style.FILL_AND_STROKE`, then draws `textLayout` with `Paint.Style.FILL`.
+ */
+internal class AssOutlineColorSpan(val color: Int) : CharacterStyle(), UpdateAppearance {
+    override fun updateDrawState(tp: TextPaint) {
+        if (tp.style == Paint.Style.FILL_AND_STROKE || tp.style == Paint.Style.STROKE) {
+            tp.color = color
+        }
+    }
+}
+
+internal data class AssStyleMeta(
     val fontSize: Float = 0f,
     val borderStyle: Int = 1,
-)
+    val outlineColor: Int? = null,
+    val outlineWidth: Float = 0f,
+) {
+    val hasOutline: Boolean get() = borderStyle != 3 && outlineColor != null && outlineWidth > 0f
+}
 
 internal data class AssInlineStyleState(
     val color: Int? = null,
@@ -264,7 +285,7 @@ internal data class AssInlineStyleRun(
     val style: AssInlineStyleState,
 )
 
-private data class ParsedAssDialogueStyles(
+internal data class ParsedAssDialogueStyles(
     val baseStyle: AssStyleMeta?,
     val runs: List<AssInlineStyleRun>,
 )
@@ -382,12 +403,14 @@ private fun parseSsaHeaderStyles(headerBytes: ByteArray?): Map<String, AssStyleM
     return parseSsaStylesSection(raw)
 }
 
-private fun parseSsaStylesSection(raw: String): Map<String, AssStyleMeta> {
+internal fun parseSsaStylesSection(raw: String): Map<String, AssStyleMeta> {
     val styles = HashMap<String, AssStyleMeta>()
     var inStyles = false
     var nameIdx = 0
     var fontSizeIdx = 2
+    var outlineColorIdx = 5
     var borderStyleIdx = 15
+    var outlineWidthIdx = 16
 
     for (rawLine in raw.lineSequence()) {
         val line = rawLine.trimEnd('\r')
@@ -402,34 +425,45 @@ private fun parseSsaStylesSection(raw: String): Map<String, AssStyleMeta> {
                 val cols = line.substring(7).split(',').map { it.trim().lowercase() }
                 cols.indexOf("name").takeIf { it >= 0 }?.let { nameIdx = it }
                 cols.indexOf("fontsize").takeIf { it >= 0 }?.let { fontSizeIdx = it }
+                cols.indexOf("outlinecolour").takeIf { it >= 0 }?.let { outlineColorIdx = it }
                 cols.indexOf("borderstyle").takeIf { it >= 0 }?.let { borderStyleIdx = it }
+                cols.indexOf("outline").takeIf { it >= 0 }?.let { outlineWidthIdx = it }
             }
             inStyles && line.startsWith("Style:", ignoreCase = true) -> {
                 val parts = line.substring(6).split(',')
                 val name = parts.getOrNull(nameIdx)?.trim().orEmpty()
                 if (name.isEmpty()) continue
                 val fontSize = parts.getOrNull(fontSizeIdx)?.trim()?.toFloatOrNull() ?: 0f
+                val outlineColor = parts.getOrNull(outlineColorIdx)?.let(::parseAssBgrColor)
                 val borderStyle = parts.getOrNull(borderStyleIdx)?.trim()?.toIntOrNull() ?: 1
-                styles[name] = AssStyleMeta(fontSize = fontSize, borderStyle = borderStyle)
+                val outlineWidth = parts.getOrNull(outlineWidthIdx)?.trim()?.toFloatOrNull() ?: 0f
+                styles[name] = AssStyleMeta(
+                    fontSize = fontSize,
+                    borderStyle = borderStyle,
+                    outlineColor = outlineColor,
+                    outlineWidth = outlineWidth,
+                )
             }
         }
     }
     return styles
 }
 
-private fun extractSsaInlineStyles(
+internal fun extractSsaInlineStyles(
     data: ByteArray,
     offset: Int,
     length: Int,
-    initColumns: AssEventColumns?,
-    initStyles: Map<String, AssStyleMeta>,
+    initColumns: AssEventColumns? = null,
+    initStyles: Map<String, AssStyleMeta> = emptyMap(),
 ): Map<String, ParsedAssDialogueStyles> {
     if (length <= 0) return emptyMap()
     val charset = detectUtfCharset(data, offset, length)
     val raw = String(data, offset, length, charset)
-    if (!raw.contains("{\\")) return emptyMap()
 
     val styles = if (initStyles.isNotEmpty()) initStyles else parseSsaStylesSection(raw)
+    val hasOutlineStyles = styles.values.any { it.hasOutline }
+    if (!hasOutlineStyles && !raw.contains("{\\")) return emptyMap()
+
     var styleIdx = initColumns?.styleIndex ?: 3
     var textIdx = initColumns?.textIndex ?: 9
     var inEvents = initColumns != null
@@ -452,13 +486,23 @@ private fun extractSsaInlineStyles(
             line.startsWith("Dialogue:", ignoreCase = true) -> {
                 val body = line.substring(9)
                 val dialogueText = extractCsvFieldFrom(body, textIdx) ?: continue
-                if (!dialogueText.contains("{\\")) continue
-                val parsed = parseAssDialogueInlineStyles(dialogueText) ?: continue
                 val styleName = if (styleIdx >= 0) extractCsvSingleField(body, styleIdx)?.trim() else null
-                result[parsed.first] = ParsedAssDialogueStyles(
-                    baseStyle = styleName?.let(styles::get),
-                    runs = parsed.second,
-                )
+                val baseStyle = styleName?.let(styles::get)
+                val parsed = if (dialogueText.contains("{\\")) parseAssDialogueInlineStyles(dialogueText) else null
+                if (parsed != null) {
+                    result[parsed.first] = ParsedAssDialogueStyles(
+                        baseStyle = baseStyle,
+                        runs = parsed.second,
+                    )
+                } else if (baseStyle?.hasOutline == true) {
+                    val plain = normalizeAssPlainChunk(ASS_BRACES_REGEX.replace(dialogueText, ""))
+                    if (plain.isNotEmpty()) {
+                        result[plain] = ParsedAssDialogueStyles(
+                            baseStyle = baseStyle,
+                            runs = emptyList(),
+                        )
+                    }
+                }
             }
         }
     }
@@ -669,6 +713,10 @@ private fun applyAssInlineStyles(
     val opaqueBox = baseStyle?.borderStyle == 3 || baseBg != null
     val baseFontSize = baseStyle?.fontSize ?: 0f
 
+    if (!opaqueBox && baseStyle?.hasOutline == true && len > 0) {
+        builder.setSpan(AssOutlineColorSpan(baseStyle.outlineColor!!), 0, len, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
     for (run in parsed.runs) {
         val start = run.start.coerceIn(0, len)
         val end = run.end.coerceIn(start, len)
@@ -682,12 +730,20 @@ private fun applyAssInlineStyles(
             clearSpanRange(builder, ForegroundColorSpan::class.java, start, end) { ForegroundColorSpan(it.foregroundColor) }
             builder.setSpan(ForegroundColorSpan(resolved), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        if (opaqueBox && (st.outlineColor != null || st.outlineAlpha != null)) {
-            val rgb = st.outlineColor ?: baseBg ?: Color.BLACK
-            val alpha = st.outlineAlpha ?: Color.alpha(rgb)
-            val resolved = Color.argb(alpha, Color.red(rgb), Color.green(rgb), Color.blue(rgb))
-            clearSpanRange(builder, BackgroundColorSpan::class.java, start, end) { BackgroundColorSpan(it.backgroundColor) }
-            builder.setSpan(BackgroundColorSpan(resolved), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (st.outlineColor != null || st.outlineAlpha != null) {
+            if (opaqueBox) {
+                val rgb = st.outlineColor ?: baseBg ?: Color.BLACK
+                val alpha = st.outlineAlpha ?: Color.alpha(rgb)
+                val resolved = Color.argb(alpha, Color.red(rgb), Color.green(rgb), Color.blue(rgb))
+                clearSpanRange(builder, BackgroundColorSpan::class.java, start, end) { BackgroundColorSpan(it.backgroundColor) }
+                builder.setSpan(BackgroundColorSpan(resolved), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else {
+                val rgb = st.outlineColor ?: baseStyle?.outlineColor ?: Color.BLACK
+                val alpha = st.outlineAlpha ?: Color.alpha(rgb)
+                val resolved = Color.argb(alpha, Color.red(rgb), Color.green(rgb), Color.blue(rgb))
+                clearSpanRange(builder, AssOutlineColorSpan::class.java, start, end) { AssOutlineColorSpan(it.color) }
+                builder.setSpan(AssOutlineColorSpan(resolved), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
         if (st.bold != null || st.italic != null) {
             val existingStyle = effectiveTypefaceStyleAt(builder, start, end)
