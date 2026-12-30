@@ -228,6 +228,7 @@ object Settings : DataStorePreferences(null) {
     val plexLocalQuality = intPref("plex_local_quality", 0)
     val plexRemoteQuality = intPref("plex_remote_quality", 0)
     val plexCellularQuality = intPref("plex_cellular_quality", 0)
+    val media3DarkTheme = boolPref("media3_dark_theme", true)
     val media3Stats = boolPref("media3_stats", false)
     val media3HoldSpeedPercent = intPref("media3_hold_speed_percent", 200)
     internal val media3DeinterlaceMode = stringPref("media3_deinterlace_mode", "auto_dvd")

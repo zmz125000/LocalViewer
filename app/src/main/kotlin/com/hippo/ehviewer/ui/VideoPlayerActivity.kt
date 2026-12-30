@@ -23,6 +23,7 @@ import android.os.StrictMode
 import android.provider.Settings as AndroidSettings
 import android.util.Log
 import android.util.Rational
+import android.view.ContextThemeWrapper
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -1191,6 +1192,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
         actions += getString(R.string.video_playback_speed) to { playerView?.showPlaybackSpeedMenu(anchor) }
+        toggle(I18nR.string.dark_theme, Settings.media3DarkTheme.value) { Settings.media3DarkTheme.value = it }
         toggle(R.string.video_stats, Settings.media3Stats.value) { Settings.media3Stats.value = it }
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
         actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
@@ -1330,8 +1332,14 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
             }
         }
-        actions += getString(R.string.reset_menu_settings) to { confirmMenuReset(::resetPlayerSettings) }
+        actions += getString(R.string.reset_menu_settings) to { playerDialogContext().confirmMenuReset(::resetPlayerSettings) }
         playerView?.showControlMenu(anchor, actions.map { it.first }, -1, wrapText = true) { actions[it].second() }
+    }
+
+    private fun playerDialogContext(): Context = if (Settings.media3DarkTheme.value) {
+        ContextThemeWrapper(this, androidx.appcompat.R.style.Theme_AppCompat_Dialog)
+    } else {
+        this
     }
 
     private fun resetPlayerSettings() {
@@ -1377,6 +1385,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.videoScrollToNext)
             prefs.remove(Settings.media3FilenameToastMinutes)
             qualityPrefs.forEach { prefs.remove(it) }
+            prefs.remove(Settings.media3DarkTheme)
             prefs.remove(Settings.media3Stats)
             prefs.remove(Settings.media3HoldSpeedPercent)
             prefs.remove(Settings.media3FastSeeking)

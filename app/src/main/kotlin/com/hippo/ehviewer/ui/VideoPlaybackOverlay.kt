@@ -193,7 +193,8 @@ internal fun VideoPlaybackOverlay(
     val margin = ((screenWidth - sheetWidth) / 2).coerceAtLeast(0.dp)
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
         .exclude(WindowInsets(left = margin, right = margin))
-    EhTheme(useDarkTheme = isSystemInDarkTheme(), applySystemBarAppearance = false) {
+    val darkTheme by Settings.media3DarkTheme.collectAsState()
+    EhTheme(useDarkTheme = darkTheme || isSystemInDarkTheme(), applySystemBarAppearance = false) {
         ModalBottomSheet(
             onDismissRequest = dismiss,
             sheetMaxWidth = sheetWidth,
