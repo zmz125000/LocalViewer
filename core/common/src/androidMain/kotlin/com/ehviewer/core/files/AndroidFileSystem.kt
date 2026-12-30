@@ -152,9 +152,11 @@ class AndroidFileSystem(context: Context) : FileSystem() {
                 null,
                 null,
             )?.use { c ->
+                val idIdx = c.getColumnIndex(Document.COLUMN_DOCUMENT_ID).takeIf { it >= 0 } ?: 0
+                val nameIdx = c.getColumnIndex(Document.COLUMN_DISPLAY_NAME).takeIf { it >= 0 } ?: 1
                 List(c.count) {
                     c.moveToNext()
-                    dir.safChildPath(uri, c.getString(1), c.getString(0))
+                    dir.safChildPath(uri, c.getString(nameIdx), c.getString(idIdx))
                 }
             }
         }.getOrElse { if (throwOnFailure) throw FileNotFoundException("Failed to list $dir") else null }
@@ -189,15 +191,18 @@ class AndroidFileSystem(context: Context) : FileSystem() {
             contentResolver.query(uri, projection, null, null, null)?.use { c ->
                 if (!c.moveToNext()) return null
 
-                val mimeType = c.getString(0)
-                val lastModified = c.getLongOrNull(1)?.let { if (isMediaUri) it * 1000 else it }
+                val mimeIdx = c.getColumnIndex(if (isMediaUri) MediaStore.MediaColumns.MIME_TYPE else Document.COLUMN_MIME_TYPE)
+                val modIdx = c.getColumnIndex(if (isMediaUri) MediaStore.MediaColumns.DATE_MODIFIED else Document.COLUMN_LAST_MODIFIED)
+                val addIdx = if (isMediaUri) c.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED) else -1
+                val mimeType = if (mimeIdx >= 0 && !c.isNull(mimeIdx)) c.getString(mimeIdx) else contentResolver.getType(uri)
+                val lastModified = if (modIdx >= 0) c.getLongOrNull(modIdx)?.let { if (isMediaUri) it * 1000 else it } else null
                 val isDirectory = mimeType == Document.MIME_TYPE_DIR
 
                 FileMetadata(
                     isRegularFile = !isDirectory,
                     isDirectory = isDirectory,
                     lastModifiedAtMillis = lastModified,
-                    createdAtMillis = if (isMediaUri) c.getLongOrNull(2)?.times(1000) else null,
+                    createdAtMillis = if (addIdx >= 0) c.getLongOrNull(addIdx)?.times(1000) else null,
                 )
             }
         }.getOrNull()

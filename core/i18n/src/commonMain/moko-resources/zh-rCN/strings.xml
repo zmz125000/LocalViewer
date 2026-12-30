@@ -184,6 +184,8 @@
     <string name="browse_convert_accept_sdr">接受 SDR 格式</string>
     <string name="image_conversion_default_location">图像转换文件夹</string>
     <string name="image_conversion_default_location_not_set">尚未选择文件夹</string>
+    <string name="frame_grab_default_location">帧截取文件夹</string>
+    <string name="frame_grab_ask_where_to_save">询问帧截取保存位置</string>
     <string name="browse_task_progress_for_item">%1$s · %2$s</string>
     <string name="raw_hdr_conversion_hdr">原始高光</string>
     <string name="raw_hdr_conversion_boost">HDR 增强</string>
@@ -1515,6 +1517,12 @@
     <string name="explorer_uploads">上传项目</string>
     <string name="explorer_close_window">关闭窗口</string>
     <string name="explorer_delete_saved">删除已保存的路径</string>
+    <string name="explorer_add_library_tab">添加到媒体库标签页</string>
+    <string name="explorer_remove_library_tab">从媒体库标签页移除</string>
+    <string name="explorer_added_to_library_tabs">已添加到媒体库标签页</string>
+    <string name="explorer_added_to_music_tabs">已添加到音乐标签页</string>
+    <string name="explorer_removed_from_library_tabs">已从媒体库标签页移除</string>
+    <string name="explorer_removed_from_music_tabs">已从音乐标签页移除</string>
     <string name="browse_save_to_upload">保存到快捷上传</string>
     <string name="transfer_smb_multiplex">SMB 多路复用</string>
     <string name="settings_smb_prefer_multiplex">优先使用 SMB 多路复用</string>

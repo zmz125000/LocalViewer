@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.library
 
+import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import com.ehviewer.core.files.isExternalStorageDocumentPath
 import com.ehviewer.core.files.safChildPath
@@ -320,17 +321,32 @@ internal inline fun Path.forEachSafDocumentChild(
             Document.COLUMN_FLAGS,
         )
     }
-    appCtx.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
-        val idIdx = c.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
-        val nameIdx = c.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
-        val mimeIdx = c.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
+    var cursor = appCtx.contentResolver.query(childrenUri, projection, null, null, null)
+    if (cursor != null && cursor.count > 0 &&
+        (cursor.getColumnIndex(Document.COLUMN_MIME_TYPE) < 0 || cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME) < 0)
+    ) {
+        cursor.close()
+        cursor = appCtx.contentResolver.query(childrenUri, null, null, null, null)
+    }
+    cursor?.use { c ->
+        val idIdx = c.getColumnIndex(Document.COLUMN_DOCUMENT_ID)
+        val nameIdx = c.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
+        val mimeIdx = c.getColumnIndex(Document.COLUMN_MIME_TYPE)
+        if (c.count == 0 || nameIdx < 0) return
         val sizeIdx = c.getColumnIndex(Document.COLUMN_SIZE)
         val modIdx = c.getColumnIndex(Document.COLUMN_LAST_MODIFIED)
         val flagsIdx = c.getColumnIndex(Document.COLUMN_FLAGS)
         while (c.moveToNext()) {
             val name = c.getString(nameIdx) ?: continue
             if (name in skipNames) continue
-            val mime = c.getString(mimeIdx)
+            val docId = if (idIdx >= 0 && !c.isNull(idIdx)) c.getString(idIdx) else null
+            val mime = if (mimeIdx >= 0 && !c.isNull(mimeIdx)) {
+                c.getString(mimeIdx)
+            } else if (docId != null) {
+                runCatching { appCtx.contentResolver.getType(DocumentsContract.buildDocumentUriUsingTree(uri, docId)) }.getOrNull()
+            } else {
+                null
+            }
             val isDir = mime == Document.MIME_TYPE_DIR
             val size = if (isDir || sizeIdx < 0 || c.isNull(sizeIdx)) {
                 0L
@@ -348,7 +364,7 @@ internal inline fun Path.forEachSafDocumentChild(
                 BrowseChild(
                     name = name,
                     isDirectory = isDir,
-                    path = safChildPath(uri, name, c.getString(idIdx)),
+                    path = if (docId != null) safChildPath(uri, name, docId) else this / name,
                     size = size,
                     lastModifiedMs = lastMod,
                     hidden = isDotHiddenName(name),

@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
@@ -43,6 +45,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -554,6 +557,28 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             source?.displayName.orEmpty(),
             segments,
         )
+    }
+
+    fun webDavLibraryTabKey(name: String): String = com.hippo.ehviewer.library.SavedExplorerPaths.encode(ExplorerWindows.Kind.WebDav, sourceId, dirRelative(name))
+
+    fun isWebDavMusicTab(name: String): Boolean {
+        if (source?.isNavidrome == true || libraryType == com.hippo.ehviewer.library.MediaLibrary.Music) return true
+        if (com.hippo.ehviewer.library.LibraryPinnedTabs.isMusicFolderMode(ExplorerWindows.Kind.WebDav, sourceId, dirRelative(name))) return true
+        if (relativeDir.isNotEmpty()) return false
+        return entries.filterIsInstance<BrowseEntryRemote.Directory>()
+            .firstOrNull { it.relativeName == name }?.library == com.hippo.ehviewer.library.MediaLibrary.Music
+    }
+
+    fun toggleWebDavLibraryTab(name: String) {
+        val music = isWebDavMusicTab(name)
+        val added = com.hippo.ehviewer.library.LibraryPinnedTabs.toggle(webDavLibraryTabKey(name), music = music)
+        val msg = when {
+            added && music -> R.string.explorer_added_to_music_tabs
+            added -> R.string.explorer_added_to_library_tabs
+            music -> R.string.explorer_removed_from_music_tabs
+            else -> R.string.explorer_removed_from_library_tabs
+        }
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     fun saveRemoteFolderToPaths(name: String, pressedFolder: BrowseEntryRemote.Directory? = null) {
@@ -2846,6 +2871,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         historyFolderTarget = BrowseFolderId.webDav(sourceId, dirRelative(name)).takeUnless { virtual },
         favorited = isDirFavorite(name),
         onFavorite = { toggleDirFavorite(name, coverFileName) },
+        pinnedAsLibraryTab = com.hippo.ehviewer.library.LibraryPinnedTabs.contains(
+            webDavLibraryTabKey(name),
+            music = isWebDavMusicTab(name),
+        ),
+        onToggleLibraryTab = { toggleWebDavLibraryTab(name) },
         onSaveAs = { saveWebDavFolder(name) },
         onShareViaHttp = webDavHttpShareFolder(name),
         onOpenFolder = {
@@ -2877,6 +2907,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isDirFavorite(entry.relativeName),
         onFavorite = { toggleDirFavorite(entry.relativeName, entry.coverFileName) },
+        pinnedAsLibraryTab = com.hippo.ehviewer.library.LibraryPinnedTabs.contains(
+            webDavLibraryTabKey(entry.relativeName),
+            music = isWebDavMusicTab(entry.relativeName),
+        ),
+        onToggleLibraryTab = { toggleWebDavLibraryTab(entry.relativeName) },
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveWebDavFolder(entry.relativeName, entry.name) },
@@ -4627,18 +4662,62 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
 
                         fun LazyGridScope.serverSections(grid: Boolean) {
                             if (!plexRoot || folderSelect.selecting || search.keyword.isNotBlank() || searchHits.isNotEmpty()) return
-                            fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote>, albumParent: String? = null) {
+                            fun section(strip: LibraryStrip?, label: Int, rows: List<BrowseEntryRemote>, albumParent: String? = null, pinAction: Boolean = false) {
                                 if (strip == null) return
-                                strip.header(this, label)
+                                if (pinAction) {
+                                    strip.header(this) { tap, hold ->
+                                        val pinnedRaw by (if (navidromeSource) Settings.musicPinnedTabs else Settings.libraryPinnedTabs).collectAsState()
+                                        val pinKey = com.hippo.ehviewer.library.SavedExplorerPaths.encode(
+                                            ExplorerWindows.Kind.WebDav,
+                                            sourceId,
+                                            PLEX_CONTINUE_WATCHING,
+                                        )
+                                        val pinned = com.hippo.ehviewer.library.LibraryPinnedTabs.contains(
+                                            pinKey,
+                                            music = navidromeSource,
+                                            stored = com.hippo.ehviewer.library.LibraryPinnedTabs.parseKeys(pinnedRaw),
+                                        )
+                                        Box {
+                                            BrowseSectionHeader(
+                                                stringResource(label),
+                                                modifier = Modifier.padding(end = 44.dp),
+                                                onClick = tap,
+                                                onLongClick = hold,
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    val added = com.hippo.ehviewer.library.LibraryPinnedTabs.toggle(pinKey, music = navidromeSource)
+                                                    val msg = when {
+                                                        added && navidromeSource -> R.string.explorer_added_to_music_tabs
+                                                        added -> R.string.explorer_added_to_library_tabs
+                                                        navidromeSource -> R.string.explorer_removed_from_music_tabs
+                                                        else -> R.string.explorer_removed_from_library_tabs
+                                                    }
+                                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(36.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (pinned) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,
+                                                    contentDescription = stringResource(if (pinned) R.string.explorer_remove_library_tab else R.string.explorer_add_library_tab),
+                                                    modifier = Modifier.size(20.dp),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    strip.header(this, label)
+                                }
                                 browseItems(rows.take(strip.visibleCount), key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" }) { entry ->
                                     ServerRecentPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid), albumParent)
                                 }
                             }
                             if (navidromeSource) {
-                                section(watching, R.string.music_recently_played, playedAlbums, NAVIDROME_ALBUMS_BY_ID)
+                                section(watching, R.string.music_recently_played, playedAlbums, NAVIDROME_ALBUMS_BY_ID, pinAction = true)
                                 section(newlyAdded, R.string.music_recently_added, newAlbums, NAVIDROME_ALBUMS_BY_ID)
                             } else {
-                                section(watching, R.string.plex_continue_watching, watchingRows)
+                                section(watching, R.string.plex_continue_watching, watchingRows, pinAction = true)
                                 section(newlyAdded, R.string.plex_newly_added, addedRows)
                             }
                         }

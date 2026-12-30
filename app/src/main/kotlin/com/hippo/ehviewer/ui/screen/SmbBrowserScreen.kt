@@ -399,6 +399,22 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         )
     }
 
+    fun smbLibraryTabKey(name: String): String = com.hippo.ehviewer.library.SavedExplorerPaths.encode(ExplorerWindows.Kind.Smb, sourceId, dirRelative(name))
+
+    fun isSmbMusicTab(name: String): Boolean = com.hippo.ehviewer.library.LibraryPinnedTabs.isMusicFolderMode(ExplorerWindows.Kind.Smb, sourceId, dirRelative(name))
+
+    fun toggleSmbLibraryTab(name: String) {
+        val music = isSmbMusicTab(name)
+        val added = com.hippo.ehviewer.library.LibraryPinnedTabs.toggle(smbLibraryTabKey(name), music = music)
+        val msg = when {
+            added && music -> R.string.explorer_added_to_music_tabs
+            added -> R.string.explorer_added_to_library_tabs
+            music -> R.string.explorer_removed_from_music_tabs
+            else -> R.string.explorer_removed_from_library_tabs
+        }
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     fun saveRemoteFolderToPaths(name: String, pressedFolder: BrowseEntryRemote.Directory? = null) {
         launchUI { context.saveExplorerPath(ExplorerWindows.Kind.Smb, sourceId, dirRelative(name), name, pressedFolder) }
     }
@@ -2343,6 +2359,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         folderModeTarget = BrowseFolderId.smb(sourceId, dirRelative(name)).takeUnless { virtual },
         favorited = isDirFavorite(name),
         onFavorite = { toggleDirFavorite(name, coverFileName) },
+        pinnedAsLibraryTab = com.hippo.ehviewer.library.LibraryPinnedTabs.contains(smbLibraryTabKey(name), music = isSmbMusicTab(name)),
+        onToggleLibraryTab = { toggleSmbLibraryTab(name) },
         onSaveAs = { saveSmbFolder(name) },
         onShareViaHttp = smbHttpShareFolder(name),
         onOpenFolder = {
@@ -2373,6 +2391,8 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
         galleryImageNames = entry.imageFileNames.takeIf { it.isNotEmpty() },
         favorited = isDirFavorite(entry.relativeName),
         onFavorite = { toggleDirFavorite(entry.relativeName, entry.coverFileName) },
+        pinnedAsLibraryTab = com.hippo.ehviewer.library.LibraryPinnedTabs.contains(smbLibraryTabKey(entry.relativeName), music = isSmbMusicTab(entry.relativeName)),
+        onToggleLibraryTab = { toggleSmbLibraryTab(entry.relativeName) },
         onRead = { openFolderGallery(entry) },
         onPhotoGrid = { openFolderGalleryPhotoGrid(entry) },
         onSaveAs = { saveSmbFolder(entry.relativeName, entry.name) },
