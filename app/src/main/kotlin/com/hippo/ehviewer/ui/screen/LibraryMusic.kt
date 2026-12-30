@@ -676,13 +676,16 @@ private fun LibraryMusicContent(
     val setExtra: (String?) -> Unit = onSelectExtra ?: { localSelectedExtra = it }
     val preview = if (recentStrip.empty) tabs?.firstOrNull { it.strip != null } else null
     val extras = tabs.orEmpty().filter { it != preview }
+    val hasPinnedTab = extras.any { it.pinnedKey != null }
+    val hideLocalModes = catalog.key.sources.isEmpty() && hasPinnedTab
     val selected = extras.firstOrNull { it.id == activeExtra }
+        ?: if (hideLocalModes) extras.firstOrNull { it.pinnedKey != null } ?: extras.firstOrNull() else null
     val musicTab = when {
         artistIndex -> R.string.music_artists
         groupByAlbum -> R.string.music_view_albums
         else -> R.string.music_view_tracks
     }
-    val centerAddSource = recent.isEmpty() && mediaPreview == null && favoritesPreview == null
+    val centerAddSource = recent.isEmpty() && mediaPreview == null && favoritesPreview == null && !hasPinnedTab
     val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
     val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
     Box(modifier.fillMaxSize()) {
@@ -703,14 +706,14 @@ private fun LibraryMusicContent(
                     (if (animateItems) Modifier.animateItem() else Modifier).hiddenBadge(info.gid in hidden, grid),
                     showPages,
                     showProgress,
-                    open = { player.loadAlbum(info) },
+                    open = { player.loadAlbum(info, preview = true) },
                     folder = { openRecentFolder(info) },
                 )
             }
             if (tabs != null) {
                 preview?.let { it.content(this, it.strip?.visibleCount ?: 0) }
                 val modes = listOf(R.string.music_view_albums, R.string.music_artists, R.string.music_view_tracks)
-                val modeChoices = modes.map { LibraryFilterChoice.builtin(it) }
+                val modeChoices = if (hideLocalModes) emptyList() else modes.map { LibraryFilterChoice.builtin(it) }
                 val extraChoices = extras.map { it.toFilterChoice() }
                 val activeChoice = selected?.toFilterChoice() ?: LibraryFilterChoice.builtin(musicTab)
                 libraryFilterRow(

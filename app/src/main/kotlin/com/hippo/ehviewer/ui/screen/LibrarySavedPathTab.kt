@@ -56,10 +56,16 @@ import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.openLocalBrowseDir
 import com.hippo.ehviewer.ui.openSmbBrowseDir
 import com.hippo.ehviewer.ui.openWebDavBrowseDir
+import com.hippo.ehviewer.webdav.NAVIDROME_ALBUMS_BY_ID
+import com.hippo.ehviewer.webdav.NavidromeAlbumFeed
+import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
+import com.hippo.ehviewer.webdav.isNavidrome
+import com.hippo.ehviewer.webdav.isVideoServer
+import com.hippo.ehviewer.webdav.remoteCatalog
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -155,28 +161,48 @@ internal fun rememberPinnedPathListing(
                 }
                 ExplorerWindows.Kind.WebDav -> {
                     val source = webDavSource ?: return@runCatching
-                    val cached = withIOContext {
-                        BrowseSession.getWebDavCachedListing(source.id, target.relativePath)?.entries
-                            ?: NetworkFolderIndexCache.loadWebDav(
-                                source.id,
-                                WebDavGateway.sourceConfigKey(source),
-                                target.relativePath,
-                            )
-                    }
-                    if (!cached.isNullOrEmpty()) {
-                        state = state.copy(remoteEntries = cached, loading = true)
-                    }
                     val password = withIOContext { WebDavPasswordStore.get(source.id) }
-                    val entries = WebDavGateway.listDirectory(
-                        source = source,
-                        password = password,
-                        relativeDir = target.relativePath,
-                        useCache = true,
-                        onCached = { rows ->
-                            state = state.copy(remoteEntries = rows, loading = true)
-                        },
-                    )
-                    state = state.copy(remoteEntries = entries, loading = false, error = null)
+                    if (target.relativePath == PLEX_CONTINUE_WATCHING && source.isNavidrome) {
+                        val cached = withIOContext {
+                            remoteCatalog.cachedRootEntries(source, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
+                        }
+                        if (!cached.isNullOrEmpty()) {
+                            state = state.copy(remoteEntries = cached, loading = true)
+                        }
+                        val entries = withIOContext { remoteCatalog.rootAlbums(source, password, NavidromeAlbumFeed.Recent) }
+                        state = state.copy(remoteEntries = entries, loading = false, error = null)
+                    } else if (target.relativePath == PLEX_CONTINUE_WATCHING && source.isVideoServer) {
+                        val cached = withIOContext {
+                            remoteCatalog.cachedRootEntries(source, listOf(null))[null]
+                        }
+                        if (!cached.isNullOrEmpty()) {
+                            state = state.copy(remoteEntries = cached, loading = true)
+                        }
+                        val entries = withIOContext { remoteCatalog.rootVideos(source, password, null) }
+                        state = state.copy(remoteEntries = entries, loading = false, error = null)
+                    } else {
+                        val cached = withIOContext {
+                            BrowseSession.getWebDavCachedListing(source.id, target.relativePath)?.entries
+                                ?: NetworkFolderIndexCache.loadWebDav(
+                                    source.id,
+                                    WebDavGateway.sourceConfigKey(source),
+                                    target.relativePath,
+                                )
+                        }
+                        if (!cached.isNullOrEmpty()) {
+                            state = state.copy(remoteEntries = cached, loading = true)
+                        }
+                        val entries = WebDavGateway.listDirectory(
+                            source = source,
+                            password = password,
+                            relativeDir = target.relativePath,
+                            useCache = true,
+                            onCached = { rows ->
+                                state = state.copy(remoteEntries = rows, loading = true)
+                            },
+                        )
+                        state = state.copy(remoteEntries = entries, loading = false, error = null)
+                    }
                 }
             }
         }.onFailure { err ->
@@ -382,10 +408,15 @@ internal fun LazyGridScope.pinnedPathItems(
         return
     }
     val webDavSource = listing.webDavSource
+    val entryBasePath = if (target.kind == ExplorerWindows.Kind.WebDav && target.relativePath == PLEX_CONTINUE_WATCHING && webDavSource?.isNavidrome == true) {
+        NAVIDROME_ALBUMS_BY_ID
+    } else {
+        target.relativePath
+    }
     items(visible.size, key = { "pin-remote-${target.key}-${visible[it].javaClass.simpleName}-${visible[it].name}-$it" }) { idx ->
         when (val entry = visible[idx]) {
             is BrowseEntryRemote.Directory -> {
-                val childRel = joinRel(target.relativePath, entry.relativeName)
+                val childRel = joinRel(entryBasePath, entry.relativeName)
                 val coverRel = entry.coverFileName?.let { joinRel(childRel, it) }
                 val cover = remoteCover(target.kind, target.sourceId, webDavSource, coverRel)
                 val open = {

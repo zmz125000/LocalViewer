@@ -1331,8 +1331,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             if (!libraryTabs) null else pinnedLibraryTabs.firstOrNull { "pin:${it.key}" == selectedExtra }
         }
         val activePinnedLibraryListing = rememberPinnedPathListing(activePinnedLibrary, roots, smbSources, webDavSources)
-        val activePinnedMusic = remember(selectedMusicExtra, pinnedMusicTabs, musicTabs, showMusic) {
-            if (!musicTabs || !showMusic) null else pinnedMusicTabs.firstOrNull { "pin:${it.key}" == selectedMusicExtra }
+        val hasLocalMusicSources = musicCatalog.key.sources.isNotEmpty()
+        val effectiveMusicExtra = selectedMusicExtra ?: if (!hasLocalMusicSources && musicTabs) {
+            pinnedMusicTabs.firstOrNull()?.let { "pin:${it.key}" }
+        } else {
+            null
+        }
+        val activePinnedMusic = remember(effectiveMusicExtra, pinnedMusicTabs, musicTabs, showMusic) {
+            if (!musicTabs || !showMusic) null else pinnedMusicTabs.firstOrNull { "pin:${it.key}" == effectiveMusicExtra }
         }
         val activePinnedMusicListing = rememberPinnedPathListing(activePinnedMusic, roots, smbSources, webDavSources)
         val tabScope = rememberCoroutineScope()

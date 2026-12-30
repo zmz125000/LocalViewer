@@ -4,6 +4,7 @@ import com.ehviewer.core.database.model.LibraryRootEntity
 import com.ehviewer.core.database.model.SmbSourceEntity
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 
 /**
  * Saved explorer paths pinned as tabs on the Library screen or its Music screen.
@@ -85,13 +86,18 @@ object LibraryPinnedTabs {
                 ExplorerWindows.Kind.Smb -> smbById[parsed.sourceId]?.displayName
                 ExplorerWindows.Kind.WebDav -> webById[parsed.sourceId]?.displayName
             } ?: return@mapNotNull null
+            val title = if (parsed.kind == ExplorerWindows.Kind.WebDav && parsed.relativePath == PLEX_CONTINUE_WATCHING) {
+                sourceName
+            } else {
+                leafTitle(parsed.relativePath, sourceName)
+            }
             SavedExplorerPaths.Resolved(
                 key = key,
                 kind = parsed.kind,
                 sourceId = parsed.sourceId,
                 relativePath = parsed.relativePath,
                 sourceName = sourceName,
-                title = leafTitle(parsed.relativePath, sourceName),
+                title = title,
             )
         }
     }
