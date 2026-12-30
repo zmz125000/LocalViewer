@@ -63,7 +63,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
@@ -116,12 +118,14 @@ internal fun VideoPlaybackOverlay(
     val current = source()
     var video by remember(item) { mutableStateOf(exo.videoFormat) }
     var audio by remember(item) { mutableStateOf(exo.audioFormat) }
+    var tracks by remember(item) { mutableStateOf(exo.currentTracks) }
     fun metadata() = original ?: (current as? InternalVideoSource.WebDav)?.let { remoteCatalog.playbackMetadata(it.sourceId, it.remotePath) }
     var info by remember(item) { mutableStateOf(metadata()) }
     LaunchedEffect(item) {
         while (player() === exo && exo.currentMediaItem == item) {
             video = exo.videoFormat
             audio = exo.audioFormat
+            tracks = exo.currentTracks
             if (info == null) info = metadata()
             delay(500)
         }
@@ -200,12 +204,23 @@ internal fun VideoPlaybackOverlay(
                                     if (player() === exo && exo.currentMediaItem == item) selectQuality(quality)
                                 }
                             }
-                            for (label in formatLabels(video, audio, original, includeResolution = selectQuality == null)) {
+                            for (label in formatLabels(video, null, original, includeResolution = selectQuality == null)) {
                                 Text(
                                     label,
                                     Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)).padding(9.dp, 5.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
+                            }
+                            if (audio != null || tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
+                                val labels = formatLabels(null, audio, original).ifEmpty { listOf("Audio") }
+                                for (label in labels) TrackChip(label, view, C.TRACK_TYPE_AUDIO)
+                            }
+                            val textGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+                            val subtitleTrack = textGroup?.let { group ->
+                                (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let(group::getTrackFormat)
+                            }
+                            for (label in subtitleChipLabels(subtitleTrack?.sampleMimeType, subtitleTrack?.codecs, subtitleTrack?.language)) {
+                                TrackChip(label, view, C.TRACK_TYPE_TEXT)
                             }
                             if (seasonPath != null) {
                                 val show = seasonPath.substringBeforeLast('/', "")
@@ -250,6 +265,62 @@ private fun FramePreview(surface: SurfaceView?, modifier: Modifier) {
         }
     }
     frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop) }
+}
+
+@UnstableApi
+internal fun subtitleChipLabels(mime: String?, codecs: String?, language: String?): List<String> {
+    // Media3 keeps the original subtitle MIME in codecs after parsing to cues.
+    val source = if (mime == MimeTypes.APPLICATION_MEDIA3_CUES) codecs?.substringBefore(' ') else mime
+    val format = when (source) {
+        MimeTypes.TEXT_SSA -> "ASS"
+        MimeTypes.APPLICATION_SUBRIP -> "SRT"
+        MimeTypes.TEXT_VTT, MimeTypes.APPLICATION_MP4VTT -> "WebVTT"
+        MimeTypes.APPLICATION_TTML -> "TTML"
+        MimeTypes.APPLICATION_TX3G -> "TX3G"
+        MimeTypes.APPLICATION_VOBSUB -> "VobSub"
+        MimeTypes.APPLICATION_PGS -> "PGS"
+        MimeTypes.APPLICATION_DVBSUBS -> "DVB"
+        MimeTypes.APPLICATION_CEA608, MimeTypes.APPLICATION_MP4CEA608 -> "CEA-608"
+        MimeTypes.APPLICATION_CEA708 -> "CEA-708"
+        else -> null
+    }
+    val lang = language?.trim()?.takeUnless { it.isEmpty() || it.equals("und", ignoreCase = true) }
+    return listOfNotNull(lang?.let { "Subtitles · $it" }, format).ifEmpty { listOf("Subtitles") }
+}
+
+@UnstableApi
+@Composable
+private fun TrackChip(label: String, view: SeekPlayerView, type: Int) {
+    var menu by remember { mutableStateOf<SeekPlayerView.TrackMenu?>(null) }
+    Box {
+        Text(
+            label,
+            Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                .clickable { menu = view.trackMenu(type) }.padding(9.dp, 5.dp),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        menu?.let { choices ->
+            DropdownMenu(expanded = true, onDismissRequest = { menu = null }) {
+                choices.labels.forEachIndexed { index, name ->
+                    DropdownMenuItem(
+                        text = { Text(name) },
+                        leadingIcon = { RadioButton(selected = choices.selected == index, onClick = null) },
+                        onClick = {
+                            menu = null
+                            choices.select(index)
+                        },
+                    )
+                }
+                choices.action?.let { action ->
+                    DropdownMenuItem(text = { Text(action) }, onClick = {
+                        menu = null
+                        choices.select(choices.labels.size)
+                    })
+                }
+            }
+        }
+    }
 }
 
 @Composable
