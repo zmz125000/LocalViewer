@@ -1343,8 +1343,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
         var selectedExtra by rememberSaveable { mutableStateOf<String?>(null) }
         var selectedMusicExtra by rememberSaveable { mutableStateOf<String?>(null) }
-        val activePinnedLibrary = remember(selectedExtra, pinnedLibraryTabs, libraryTabs, showMusic) {
-            if (!libraryTabs || showMusic) null else pinnedLibraryTabs.firstOrNull { "pin:${it.key}" == selectedExtra }
+        val hideLocalMediaTabs = !hasLibrarySources && pinnedLibraryTabs.isNotEmpty()
+        val effectiveLibraryExtra = selectedExtra ?: if (hideLocalMediaTabs && libraryTabs) {
+            pinnedLibraryTabs.firstOrNull()?.let { "pin:${it.key}" }
+        } else {
+            null
+        }
+        val activePinnedLibrary = remember(effectiveLibraryExtra, pinnedLibraryTabs, libraryTabs, showMusic) {
+            if (!libraryTabs || showMusic) null else pinnedLibraryTabs.firstOrNull { "pin:${it.key}" == effectiveLibraryExtra }
         }
         val activePinnedLibraryListing = rememberPinnedPathListing(activePinnedLibrary, roots, smbSources, webDavSources)
         val hasLocalMusicSources = musicCatalog.key.sources.isNotEmpty()
@@ -1433,35 +1439,43 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             val preview = if (recentStrip.empty) extras.firstOrNull { it.strip != null } else null
             preview?.let { it.content(this, it.strip?.visibleCount ?: 0) }
             val tabs = extras.filter { it != preview }
-            val selected = tabs.firstOrNull { it.id == selectedExtra }
-            val active = selected?.toFilterChoice() ?: LibraryFilterChoice.builtin(
-                if (librarySection == LibrarySection.Videos) R.string.browse_videos else R.string.browse_photos,
-            )
-            libraryFilterRow(
-                choices = mediaTabs.map { LibraryFilterChoice.builtin(it) } + tabs.map { it.toFilterChoice() },
-                active = active,
-                preview = preview?.strip ?: recentStrip,
-                select = { choice ->
-                    val res = choice.labelRes
-                    if (res != null && res in mediaTabs) {
-                        selectedExtra = null
-                        when (res) {
-                            R.string.browse_videos -> if (active == choice) toggleLibraryVideoMode() else selectMediaSection(LibrarySection.Videos)
-                            R.string.browse_photos -> if (active == choice) toggleLibraryPhotoMode() else selectMediaSection(LibrarySection.Galleries)
-                        }
-                    } else {
-                        selectedExtra = choice.id
+            val selected = tabs.firstOrNull { it.id == effectiveLibraryExtra }
+                ?: if (hideLocalMediaTabs) tabs.firstOrNull { it.pinnedKey != null } ?: tabs.firstOrNull() else null
+            val mediaChoices = if (hideLocalMediaTabs) emptyList() else mediaTabs.map { LibraryFilterChoice.builtin(it) }
+            val tabChoices = tabs.map { it.toFilterChoice() }
+            val allChoices = mediaChoices + tabChoices
+            if (allChoices.isNotEmpty()) {
+                val active = selected?.toFilterChoice()
+                    ?: mediaChoices.firstOrNull {
+                        it.labelRes == if (librarySection == LibrarySection.Videos) R.string.browse_videos else R.string.browse_photos
                     }
-                },
-                onLongClick = { choice ->
-                    choice.pinnedKey?.let { key ->
-                        if (selectedExtra == choice.id) selectedExtra = null
-                        if (LibraryPinnedTabs.remove(key, music = false)) {
-                            Toast.makeText(context, R.string.explorer_removed_from_library_tabs, Toast.LENGTH_SHORT).show()
+                    ?: allChoices.first()
+                libraryFilterRow(
+                    choices = allChoices,
+                    active = active,
+                    preview = preview?.strip ?: recentStrip,
+                    select = { choice ->
+                        val res = choice.labelRes
+                        if (res != null && res in mediaTabs) {
+                            selectedExtra = null
+                            when (res) {
+                                R.string.browse_videos -> if (active == choice) toggleLibraryVideoMode() else selectMediaSection(LibrarySection.Videos)
+                                R.string.browse_photos -> if (active == choice) toggleLibraryPhotoMode() else selectMediaSection(LibrarySection.Galleries)
+                            }
+                        } else {
+                            selectedExtra = choice.id
                         }
-                    }
-                },
-            )
+                    },
+                    onLongClick = { choice ->
+                        choice.pinnedKey?.let { key ->
+                            if (selectedExtra == choice.id) selectedExtra = null
+                            if (LibraryPinnedTabs.remove(key, music = false)) {
+                                Toast.makeText(context, R.string.explorer_removed_from_library_tabs, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                )
+            }
             if (selected != null) selected.content(this, selected.strip?.count ?: 0) else mediaListing(grid)
         }
         val listPadding = PaddingValues(
