@@ -2,6 +2,7 @@ package com.hippo.ehviewer.util
 
 import android.os.Looper
 import com.hippo.ehviewer.easytier.EasyTierProxy
+import com.hippo.ehviewer.webdav.finBase
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.channels.SocketChannel
@@ -18,6 +19,19 @@ internal fun alternateHost(value: String): String? {
     val input = value.trim().removeSurrounding("[", "]")
     if (input.isEmpty()) return null
     return runCatching { HttpUrl.Builder().scheme("https").host(input).build().host }.getOrNull()
+}
+
+internal fun alternateWebDavBase(base: HttpUrl, alternate: String): HttpUrl? {
+    val input = alternate.trim()
+    if (input.isEmpty()) return null
+    if ("://" in input) return runCatching { finBase(input) }.getOrNull()
+    // Existing host-only entries inherit the primary scheme, port and DAV path.
+    val host = alternateHost(input)
+    if (host != null) return base.newBuilder().host(host).build()
+    val parsed = "https://$input".toHttpUrlOrNull()
+        ?.takeIf { it.username.isEmpty() && it.password.isEmpty() && it.encodedPath == "/" && it.query == null && it.fragment == null }
+        ?: return null
+    return base.newBuilder().host(parsed.host).port(parsed.port).build()
 }
 
 internal object AlternateAddress {
@@ -42,18 +56,10 @@ internal object AlternateAddress {
     }
 
     fun webDavUrl(base: HttpUrl, alternate: String): HttpUrl {
-        val input = alternate.trim()
-        val hostOnly = alternateHost(input)
-        val fallback = if (hostOnly != null) {
-            Endpoint(hostOnly, base.port)
-        } else {
-            val parsed = "https://$input".toHttpUrlOrNull()
-                ?.takeIf { it.username.isEmpty() && it.password.isEmpty() && it.encodedPath == "/" && it.query == null && it.fragment == null }
-                ?: return base
-            Endpoint(parsed.host, parsed.port)
-        }
-        val selected = select(Endpoint(base.host, base.port), fallback)
-        return base.newBuilder().host(selected.host).port(selected.port).build()
+        val fallback = alternateWebDavBase(base, alternate) ?: return base
+        val primary = Endpoint(base.host, base.port)
+        val selected = select(primary, Endpoint(fallback.host, fallback.port))
+        return if (selected == primary) base else fallback
     }
 
     private fun select(primary: Endpoint, alternate: Endpoint): Endpoint {
