@@ -76,6 +76,17 @@ import com.hippo.ehviewer.webdav.remoteCatalog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
+// Give Compose soft wrap points inside long paths.
+internal fun breakableVideoPath(path: String): String = buildString {
+    path.forEachIndexed { index, char ->
+        append(char)
+        if (index == path.lastIndex) return@forEachIndexed
+        when (char) {
+            '/', '\\', '.', '-', '_', '+', ',', ';', '&', '|', '~', '=', '@', '#', ')', ']', '}', '·', '–', '—' -> append('\u200B')
+        }
+    }
+}
+
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -169,7 +180,7 @@ internal fun VideoPlaybackOverlay(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(name, style = MaterialTheme.typography.titleMedium)
                         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelLarge)
-                        if (displayPath.isNotBlank()) Text(displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (displayPath.isNotBlank()) Text(remember(displayPath) { breakableVideoPath(displayPath) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (label in formatLabels(video, audio)) {
                                 Text(
