@@ -113,6 +113,7 @@ class SeekPlayerView @JvmOverloads constructor(
         get() = resources.configuration.smallestScreenWidthDp >= WIDTH_DP_MEDIUM_LOWER_BOUND
 
     internal var onTrackSelectionChanged: ((type: Int, subtitleLanguage: String?) -> Unit)? = null
+    internal var customTrackMenu: ((trackType: Int) -> TrackMenu?)? = null
     internal var levelAdjustment: ((VideoLevelControl) -> VideoLevelAdjustment)? = null
     internal var onPlayerMessage: ((String) -> Unit)? = null
     internal var onTwoFingerTap: (() -> Unit)? = null
@@ -306,7 +307,7 @@ class SeekPlayerView @JvmOverloads constructor(
         button.alpha = if (enabled) 1f else 0.35f
     }
 
-    private fun updateSubtitleButton() {
+    internal fun updateSubtitleButton() {
         val button = findViewById<ImageButton>(R.id.video_subtitle) ?: return
         val current = player
         val enabled = current != null && C.TRACK_TYPE_TEXT !in current.trackSelectionParameters.disabledTrackTypes &&
@@ -327,7 +328,7 @@ class SeekPlayerView @JvmOverloads constructor(
         )
     }
 
-    private fun openCaptionPreferences() {
+    internal fun openCaptionPreferences() {
         try {
             context.startActivity(Intent(Settings.ACTION_CAPTIONING_SETTINGS))
         } catch (_: ActivityNotFoundException) {
@@ -335,15 +336,20 @@ class SeekPlayerView @JvmOverloads constructor(
         }
     }
 
+    internal class TrackMenu(val labels: List<String>, val selected: Int, val action: String?, val select: (Int) -> Unit)
+
     internal fun showTrackMenu(anchor: View, trackType: Int) {
+        val menu = trackMenu(trackType) ?: return
+        showControlMenu(anchor, menu.labels, menu.selected, menu.action, spacedRows = true, wrapText = true, onSelection = menu.select)
+    }
+
+    internal fun trackMenu(trackType: Int): TrackMenu? {
+        customTrackMenu?.invoke(trackType)?.let { return it }
         val isSubtitle = trackType == C.TRACK_TYPE_TEXT
         val captionPreferences = if (isSubtitle) context.getString(R.string.video_caption_preferences) else null
         val current = player
         if (current == null || !current.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) {
-            if (captionPreferences != null) {
-                showControlMenu(anchor, listOf(captionPreferences), -1, wrapText = true) { openCaptionPreferences() }
-            }
-            return
+            return captionPreferences?.let { TrackMenu(listOf(it), -1, null) { openCaptionPreferences() } }
         }
         val nameProvider = DefaultTrackNameProvider(resources)
         val mediaItem = current.currentMediaItem
@@ -380,7 +386,7 @@ class SeekPlayerView @JvmOverloads constructor(
             labels += context.getString(I18nR.string.pref_keep_screen_on_off)
             if (trackTypeDisabled) selected = audioOff
         }
-        showControlMenu(anchor, labels, selected, captionPreferences, spacedRows = true, wrapText = true) { choice ->
+        return TrackMenu(labels, selected, captionPreferences) { choice ->
             if (choice == labels.size) {
                 openCaptionPreferences()
             } else if (player === current && current.currentMediaItem == mediaItem) {

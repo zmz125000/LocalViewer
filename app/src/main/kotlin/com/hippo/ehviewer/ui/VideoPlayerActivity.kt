@@ -34,6 +34,8 @@ import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -79,11 +81,13 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.image.hdr.StillExportTarget
 import com.hippo.ehviewer.library.ArchiveByteSource
+import com.hippo.ehviewer.library.LocalLibrary
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.isMedia3UnsupportedVideoFileName
 import com.hippo.ehviewer.library.stableGalleryId
 import com.hippo.ehviewer.provider.StreamDocumentProvider
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
+import com.hippo.ehviewer.shortcuts.FolderHomeShortcut
 import com.hippo.ehviewer.ui.music.UsbDirectProcessor
 import com.hippo.ehviewer.ui.music.usbAudioDevice
 import com.hippo.ehviewer.ui.player.CurrentNetworkVideoPlay
@@ -98,6 +102,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.Media3AudioBoostProcessor
 import com.hippo.ehviewer.ui.player.Media3AudioRenderersFactory
 import com.hippo.ehviewer.ui.player.Media3SubtitleParserFactory
+import com.hippo.ehviewer.ui.player.NO_VIDEO_SUBTITLES
 import com.hippo.ehviewer.ui.player.NetworkPlaybackRetry
 import com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG
 import com.hippo.ehviewer.ui.player.PlexPlaybackDataSource
@@ -152,6 +157,7 @@ import com.hippo.ehviewer.util.supportsWideColorGamut
 import com.hippo.ehviewer.webdav.MediaSync
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.PlexAudioTranscode
+import com.hippo.ehviewer.webdav.PlexQuality
 import com.hippo.ehviewer.webdav.WebDavClient
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
@@ -194,6 +200,14 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val infoVisible = androidx.compose.runtime.mutableStateOf(false)
     private var player: ExoPlayer? = null
     private var plexAudioTranscode: PlexAudioTranscode? = null
+    private var selectedPlexAudioStreamId: Long? = null
+    private var selectedPlexSubtitleStreamId: Long? = null
+    private var originalPlexItem: MediaItem? = null
+    private var qualityJob: Job? = null
+    private var activeQualityIndex = -1
+    private fun effectiveQualityRates() = qualityPrefs.map { sessionPlexQuality?.kbps ?: it.value }
+    private val qualityPrefs get() = listOf(Settings.plexLocalQuality, Settings.plexRemoteQuality, Settings.plexCellularQuality)
+    private var plexSeasonPath by androidx.compose.runtime.mutableStateOf<String?>(null)
     private var plexAudioFallback: Job? = null
     private var ffmpegVideo = false
     private var resetVideoSurface = false
@@ -826,6 +840,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.onTwoFingerTap = ::togglePlayback
         playerView?.onVideoPinch = ::setVideoFit
         playerView?.onTwoFingerSwipe = { up -> if (up) handleRotation(fromButton = false) else enterPip() }
+        playerView?.customTrackMenu = ::plexTranscodeTrackMenu
         playerView?.onTrackSelectionChanged = { type, subtitleLanguage ->
             if (type == C.TRACK_TYPE_AUDIO) {
                 audioOff = player?.trackSelectionParameters?.disabledTrackTypes?.contains(type) == true
@@ -914,7 +929,228 @@ class VideoPlayerActivity : AppCompatActivity() {
         val overlay = androidx.compose.ui.platform.ComposeView(this)
         view.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
         overlay.setContent {
-            VideoPlaybackOverlay({ player }, { currentSource() }, view, infoVisible.value, streamToken) { infoVisible.value = false }
+            VideoPlaybackOverlay(
+                { player }, { currentSource() }, view, infoVisible.value, streamToken,
+                plexAudioTranscode?.original, plexSeasonPath, ::openEpisodeFolder, ::openSourceFolder,
+                sessionPlexQuality, if (originalPlexItem != null) ::selectSessionQuality else null,
+                ::isCellularPlayback, plexAudioTranscode?.local,
+            ) { infoVisible.value = false }
+        }
+    }
+
+    private fun plexTranscodeTrackMenu(trackType: Int): SeekPlayerView.TrackMenu? {
+        val session = plexAudioTranscode ?: return null
+        val current = player ?: return null
+        if (trackType == C.TRACK_TYPE_AUDIO) {
+            if (session.audioTracks.isEmpty()) return null
+            val offLabel = getString(I18nR.string.pref_keep_screen_on_off)
+            val labels = session.audioTracks.map { it.label } + offLabel
+            val audioOffIndex = session.audioTracks.size
+            val disabled = C.TRACK_TYPE_AUDIO in current.trackSelectionParameters.disabledTrackTypes
+            val selected = if (disabled) {
+                audioOffIndex
+            } else {
+                session.audioTracks.indexOfFirst { it.id == session.selectedAudioId }.takeIf { it >= 0 }
+                    ?: session.audioTracks.indexOfFirst { it.selected }.coerceAtLeast(0)
+            }
+            return SeekPlayerView.TrackMenu(labels, selected, null) { choice ->
+                if (player !== current) return@TrackMenu
+                if (choice == audioOffIndex) {
+                    current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                        .build()
+                    playerView?.onTrackSelectionChanged?.invoke(C.TRACK_TYPE_AUDIO, null)
+                } else {
+                    val track = session.audioTracks.getOrNull(choice) ?: return@TrackMenu
+                    if (disabled) {
+                        current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .build()
+                        playerView?.onTrackSelectionChanged?.invoke(C.TRACK_TYPE_AUDIO, null)
+                    }
+                    if (track.id != session.selectedAudioId) {
+                        switchPlexTranscodeStream(audioStreamId = track.id, subtitleStreamId = selectedPlexSubtitleStreamId)
+                    }
+                }
+            }
+        }
+        if (trackType == C.TRACK_TYPE_TEXT) {
+            if (session.subtitleTracks.isEmpty()) return null
+            val captionPreferences = getString(R.string.video_caption_preferences)
+            val labels = listOf(getString(androidx.media3.ui.R.string.exo_track_selection_none)) + session.subtitleTracks.map { it.label }
+            val disabled = C.TRACK_TYPE_TEXT in current.trackSelectionParameters.disabledTrackTypes
+            val externalTracks = current.currentTracks.groups
+                .filter { it.type == C.TRACK_TYPE_TEXT }
+                .flatMap { group ->
+                    (0 until group.length).filter { group.isTrackSupported(it) }.map { index ->
+                        group to index
+                    }
+                }
+            val selectedExternalIndex = if (disabled || session.selectedSubtitleId != null) {
+                -1
+            } else {
+                val activeExternal = externalTracks.indexOfFirst { (group, index) -> group.isTrackSelected(index) }
+                if (activeExternal >= 0) {
+                    session.subtitleTracks.mapIndexedNotNull { i, t -> i.takeIf { t.external } }.getOrNull(activeExternal) ?: -1
+                } else {
+                    -1
+                }
+            }
+            val selected = when {
+                disabled -> 0
+                session.selectedSubtitleId != null -> session.subtitleTracks.indexOfFirst { it.id == session.selectedSubtitleId }.let { if (it >= 0) it + 1 else 0 }
+                selectedExternalIndex >= 0 -> selectedExternalIndex + 1
+                else -> 0
+            }
+            return SeekPlayerView.TrackMenu(labels, selected, captionPreferences) { choice ->
+                if (choice == labels.size) {
+                    playerView?.openCaptionPreferences()
+                    return@TrackMenu
+                }
+                if (player !== current) return@TrackMenu
+                if (choice == 0) {
+                    current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                    selectedPlexSubtitleStreamId = null
+                    playerView?.updateSubtitleButton()
+                    playerView?.onTrackSelectionChanged?.invoke(C.TRACK_TYPE_TEXT, NO_VIDEO_SUBTITLES)
+                } else {
+                    val track = session.subtitleTracks.getOrNull(choice - 1) ?: return@TrackMenu
+                    if (track.external && session.selectedSubtitleId == null) {
+                        val extOrdinal = session.subtitleTracks.take(choice - 1).count { it.external }
+                        val match = externalTracks.getOrNull(extOrdinal)
+                        if (match != null) {
+                            current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setOverrideForType(androidx.media3.common.TrackSelectionOverride(match.first.mediaTrackGroup, match.second))
+                                .build()
+                            playerView?.updateSubtitleButton()
+                            playerView?.onTrackSelectionChanged?.invoke(C.TRACK_TYPE_TEXT, null)
+                            return@TrackMenu
+                        }
+                    }
+                    current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
+                    if (track.id != session.selectedSubtitleId) {
+                        switchPlexTranscodeStream(audioStreamId = selectedPlexAudioStreamId, subtitleStreamId = track.id)
+                    } else {
+                        playerView?.updateSubtitleButton()
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun switchPlexTranscodeStream(audioStreamId: Long?, subtitleStreamId: Long?) {
+        val current = player ?: return
+        val session = plexAudioTranscode ?: return
+        val video = currentSource() as? InternalVideoSource.WebDav ?: return
+        val base = originalPlexItem ?: current.currentMediaItem ?: return
+        qualityJob?.cancel()
+        qualityJob = playbackReads.launch {
+            val next = try {
+                withIOContext {
+                    val source = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
+                    WebDavClient.preparePlexAudioTranscode(
+                        source,
+                        WebDavPasswordStore.get(video.sourceId),
+                        video.remotePath,
+                        audioStreamId = audioStreamId,
+                        subtitleStreamId = subtitleStreamId,
+                        select = session.quality.takeIf { it != PlexQuality.Original }?.let { q -> { q } },
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+            if (player !== current || isFinishing || changingItem) {
+                next?.stop()
+                return@launch
+            }
+            if (next == null) {
+                showPlayerToast("Track unavailable during transcode")
+                return@launch
+            }
+            selectedPlexAudioStreamId = audioStreamId
+            selectedPlexSubtitleStreamId = subtitleStreamId
+            val hls = base.buildUpon().setUri(Uri.parse(next.url.toString())).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+            try {
+                startMediaItem(
+                    hls,
+                    network = true,
+                    playWhenReady = current.playWhenReady,
+                    hdrMode = playerHdrMode,
+                    positionMs = current.currentPosition,
+                    preservePlaybackSettings = true,
+                    transcode = next,
+                )
+            } catch (_: Exception) {
+                next.stop()
+            }
+        }
+    }
+
+    private fun selectSessionQuality(quality: PlexQuality?) {
+        if (changingItem || originalPlexItem == null) return
+        val previous = sessionPlexQuality
+        sessionPlexQuality = quality
+        if (restartCurrentMediaItem(playerHdrMode, resetQuality = true)) {
+            infoVisible.value = false
+        } else {
+            sessionPlexQuality = previous
+        }
+    }
+
+    private fun launchFolderShortcut(kind: String, ownerId: Long, path: String) {
+        infoVisible.value = false
+        val inPip = enterPip()
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                action = FolderHomeShortcut.ACTION
+                flags = if (inPip) {
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                } else {
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                putExtra(FolderHomeShortcut.EXTRA_KIND, kind)
+                putExtra(FolderHomeShortcut.EXTRA_OWNER, ownerId)
+                putExtra(FolderHomeShortcut.EXTRA_PATH, path)
+            },
+        )
+        if (!inPip) finish()
+    }
+
+    private fun openEpisodeFolder(path: String) {
+        val video = currentSource() as? InternalVideoSource.WebDav ?: return
+        launchFolderShortcut(FolderHomeShortcut.KIND_WEBDAV, video.sourceId, path)
+    }
+
+    private fun openSourceFolder() {
+        when (val video = currentSource()) {
+            is InternalVideoSource.Smb -> launchFolderShortcut(
+                FolderHomeShortcut.KIND_SMB,
+                video.sourceId,
+                video.remotePath.trim('/').substringBeforeLast('/', ""),
+            )
+            is InternalVideoSource.WebDav -> launchFolderShortcut(
+                FolderHomeShortcut.KIND_WEBDAV,
+                video.sourceId,
+                video.remotePath.trim('/').substringBeforeLast('/', ""),
+            )
+            is InternalVideoSource.Local -> lifecycleScope.launch {
+                val parent = withIOContext { LocalLibrary.resolveArchiveBrowseParent(video.path) } ?: return@launch
+                launchFolderShortcut(FolderHomeShortcut.KIND_LOCAL, parent.rootId, parent.parentRelativePath)
+            }
+            null -> Unit
         }
     }
 
@@ -934,9 +1170,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             val state = if (enabled) I18nR.string.pref_keep_screen_on_on else I18nR.string.pref_keep_screen_on_off
             actions += "${getString(title)} · ${getString(state)}" to { change(!enabled) }
         }
+        actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
         actions += getString(R.string.video_playback_speed) to { playerView?.showPlaybackSpeedMenu(anchor) }
         toggle(R.string.video_stats, Settings.media3Stats.value) { Settings.media3Stats.value = it }
-        actions += getString(I18nR.string.settings_media3_audio_downmixing) to { showDownmixingMenu(anchor) }
         actions += getString(R.string.video_deinterlace, getString(deinterlace.label)) to { showDeinterlaceMenu(anchor) }
         actions += getString(R.string.video_field_order, getString(fieldOrder.label)) to { showFieldOrderMenu(anchor) }
         menuChoice(
@@ -1057,6 +1293,22 @@ class VideoPlayerActivity : AppCompatActivity() {
             Settings.media3SwapLevelGestures.value = it
             playerView?.swapLevelGestures = it
         }
+        if (originalPlexItem != null) {
+            val labels = PlexQuality.entries.map { it.label }
+            val titles = listOf("Local Quality", "Remote Quality", "Cellular Quality")
+            qualityPrefs.forEachIndexed { index, pref ->
+                val current = PlexQuality.entries.firstOrNull { it.kbps == pref.value } ?: PlexQuality.Original
+                actions += "${titles[index]} · ${current.label}" to {
+                    playerView?.showControlMenu(anchor, labels, current.ordinal, wrapText = true) { selected ->
+                        val next = PlexQuality.entries[selected]
+                        if (next != current) {
+                            pref.value = next.kbps
+                            if (sessionPlexQuality == null && (activeQualityIndex == -1 || index == activeQualityIndex)) restartCurrentMediaItem(playerHdrMode, resetQuality = true)
+                        }
+                    }
+                }
+            }
+        }
         actions += getString(R.string.reset_menu_settings) to { confirmMenuReset(::resetPlayerSettings) }
         playerView?.showControlMenu(anchor, actions.map { it.first }, -1, wrapText = true) { actions[it].second() }
     }
@@ -1067,7 +1319,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         refreshHdrButton()
         val target = effectiveVideoColorMode(requestedHdrMode)
         val defaultDeinterlace = DeinterlaceMode.fromPref(Settings.media3DeinterlaceMode.defaultValue)
-        val restart = target != playerHdrMode || audio != playerAudioMode || deinterlace != defaultDeinterlace ||
+        val resetQuality = originalPlexItem != null && (sessionPlexQuality != null || qualityPrefs.any { it.value != 0 })
+        sessionPlexQuality = null
+        val restart = resetQuality || target != playerHdrMode || audio != playerAudioMode || deinterlace != defaultDeinterlace ||
             (defaultDeinterlace != DeinterlaceMode.OFF && fieldOrder != FieldOrder.AUTO)
         deinterlace = defaultDeinterlace
         fieldOrder = FieldOrder.AUTO
@@ -1101,12 +1355,13 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3PlaybackResume)
             prefs.remove(Settings.videoScrollToNext)
             prefs.remove(Settings.media3FilenameToastMinutes)
+            qualityPrefs.forEach { prefs.remove(it) }
             prefs.remove(Settings.media3Stats)
             prefs.remove(Settings.media3HoldSpeedPercent)
             prefs.remove(Settings.media3FastSeeking)
             prefs.remove(Settings.media3SwapLevelGestures)
         }
-        if (restart) restartCurrentMediaItem(target, audio)
+        if (restart) restartCurrentMediaItem(target, audio, resetQuality)
         applyVideoColorMode(playerHdrMode)
     }
 
@@ -1827,6 +2082,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         clip: LongRange?,
     ) {
         historyRequest?.cancel()
+        selectedPlexAudioStreamId = null
+        selectedPlexSubtitleStreamId = null
         playerView?.dismissControlMenu()
         // Drop the previous file's id before prepare callbacks, so a reset position
         // is not written over the progress just saved for that file.
@@ -1902,10 +2159,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         audioBoostFolder = boostFolder
     }
 
-    private fun restartCurrentMediaItem(hdrMode: Int, audioOutputMode: Int = playerAudioMode): Boolean {
+    private fun restartCurrentMediaItem(hdrMode: Int, audioOutputMode: Int = playerAudioMode, resetQuality: Boolean = false): Boolean {
         val current = player ?: return false
         if (playerView?.player !== current) return false
-        val mediaItem = current.currentMediaItem ?: return false
+        val mediaItem = (if (resetQuality) originalPlexItem else current.currentMediaItem) ?: return false
         return runCatching {
             startMediaItem(
                 mediaItem,
@@ -1915,7 +2172,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 current.currentPosition,
                 preservePlaybackSettings = true,
                 audioOutputMode = audioOutputMode,
-                transcode = plexAudioTranscode,
+                transcode = plexAudioTranscode.takeUnless { resetQuality },
             )
         }.onFailure { Log.e("VideoPlayer", "Unable to restart playback", it) }.isSuccess
     }
@@ -2028,13 +2285,12 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         val subtitles = Media3SubtitleParserFactory()
         val directSources = if (network) DefaultDataSource.Factory(this, streams) else DefaultDataSource.Factory(this)
-        val sources = if (transcode == null) {
-            directSources
-        } else {
-            val http = OkHttpDataSource.Factory(transcode.calls)
+        fun hlsSources(session: PlexAudioTranscode): DataSource.Factory {
+            val http = OkHttpDataSource.Factory(session.calls)
             val subtitleUris = mediaItem.localConfiguration?.subtitleConfigurations.orEmpty().mapTo(mutableSetOf()) { it.uri }
-            DataSource.Factory { PlexPlaybackDataSource(http.createDataSource(), directSources.createDataSource(), subtitleUris) }
+            return DataSource.Factory { PlexPlaybackDataSource(http.createDataSource(), directSources.createDataSource(), subtitleUris) }
         }
+        val sources = transcode?.let(::hlsSources) ?: directSources
         val loadErrors = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long = if (playbackServerError(loadErrorInfo.exception) != null) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
         }
@@ -2193,7 +2449,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     val status = playbackServerError(error)
                     if (status != null && player === exo && !isFinishing) {
                         retry.reset()
-                        if (transcode == null && tryPlexAudioFallback(exo, source, status)) return
+                        if (plexAudioTranscode == null && tryPlexAudioFallback(exo, source, status)) return
                         finishForServerError(status)
                         return
                     }
@@ -2279,6 +2535,11 @@ class VideoPlayerActivity : AppCompatActivity() {
                 exo.setVideoEffects(effects)
             }
             releasePlayer(nextMode = hdrMode, keepTranscode = transcode)
+            val plex = (source as? InternalVideoSource.WebDav)?.takeIf { ServerLocation.parse(it.remotePath)?.service == "p" }
+            if (transcode == null) {
+                originalPlexItem = mediaItem.takeIf { plex != null }
+                activeQualityIndex = -1
+            }
             plexAudioTranscode = transcode
             streamFactory = streams
             mediaControlSource = source
@@ -2291,8 +2552,25 @@ class VideoPlayerActivity : AppCompatActivity() {
             audioBoostDb = boostDb
             updatePlaybackOptionButtons()
             exo.playWhenReady = playWhenReady
+            fun prepare() {
+                attachVideoSurface(exo)
+                if (plex == null || transcode != null || effectiveQualityRates().all { it == 0 }) {
+                    exo.prepare()
+                    return
+                }
+                qualityJob = playbackReads.launch {
+                    val session = selectedPlexStream(plex)
+                    if (player !== exo || isFinishing) return@launch
+                    if (session != null) {
+                        plexAudioTranscode = session
+                        val hls = mediaItem.buildUpon().setUri(Uri.parse(session.url.toString())).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+                        exo.setMediaSource(factory(hlsSources(session)).createMediaSource(hls), exo.currentPosition)
+                    }
+                    exo.prepare()
+                }
+            }
             if (previous == null) {
-                attachAndPrepare(exo)
+                prepare()
             } else {
                 // release() can return before the playback thread has released its
                 // codec and video graph. Keep the SurfaceView detached until then.
@@ -2300,7 +2578,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 Handler(exo.playbackLooper).post {
                     main.post prepare@{
                         if (player !== exo || isFinishing || isDestroyed) return@prepare
-                        runCatching { attachAndPrepare(exo) }.onFailure {
+                        runCatching { prepare() }.onFailure {
                             Log.e("VideoPlayer", "Unable to prepare replacement player", it)
                             releasePlayer()
                         }
@@ -2317,7 +2595,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun attachAndPrepare(exo: ExoPlayer) {
+    private fun attachVideoSurface(exo: ExoPlayer) {
         applyVideoColorMode(playerHdrMode)
         if (resetVideoSurface) {
             // Renew the Surface after the old playback thread drains. The previous
@@ -2332,7 +2610,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             resetVideoSurface = false
         }
         playerView?.player = exo
-        exo.prepare()
     }
 
     private fun applySystemOrientationForVideo(videoSize: VideoSize) {
@@ -2361,6 +2638,45 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun finishForServerError(status: Int) {
         Toast.makeText(this, getString(I18nR.string.video_server_http_error, status), Toast.LENGTH_LONG).show()
         finish()
+    }
+
+    private fun isCellularPlayback(): Boolean {
+        val manager = getSystemService(android.net.ConnectivityManager::class.java)
+        return manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    }
+
+    private suspend fun selectedPlexStream(video: InternalVideoSource.WebDav): PlexAudioTranscode? {
+        val prefs = effectiveQualityRates()
+        var index = -1
+        val session = try {
+            withIOContext {
+                val source = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
+                val cellular = isCellularPlayback()
+                WebDavClient.preparePlexAudioTranscode(
+                    source,
+                    WebDavPasswordStore.get(video.sourceId),
+                    video.remotePath,
+                    audioStreamId = selectedPlexAudioStreamId,
+                    subtitleStreamId = selectedPlexSubtitleStreamId,
+                ) { local ->
+                    index = if (cellular) {
+                        2
+                    } else if (local) {
+                        0
+                    } else {
+                        1
+                    }
+                    PlexQuality.entries.firstOrNull { it.kbps == prefs[index] } ?: PlexQuality.Original
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+        activeQualityIndex = index
+        if (session == null && prefs.getOrNull(index) != 0) showPlayerToast("Plex quality unavailable · Playing original")
+        return session
     }
 
     private fun tryPlexAudioFallback(exo: ExoPlayer, source: InternalVideoSource?, status: Int): Boolean {
@@ -2424,11 +2740,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         progressGid = gid
         pendingResumeGid = gid
         seasonTrackFolder = null
+        plexSeasonPath = null
         readProgressJob = playbackReads.launch {
             val saved = try {
                 val folder = InternalVideoPlaylistRegistry.get(playlistSessionId)?.plexSeason?.folder
                     ?: (source as? InternalVideoSource.WebDav)?.let { resolveTrackSeason(it) }
-                if (progressGid == gid) seasonTrackFolder = folder
+                if (progressGid == gid) {
+                    seasonTrackFolder = folder
+                    plexSeasonPath = folder?.remotePath
+                }
                 val seasonGid = folder?.progressGid()
                 val local = progressIo.withLock {
                     val episode = member?.load(gid) ?: EhDB.getVideoProgress(gid)?.forTitle(key)
@@ -2607,12 +2927,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         return position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    private fun enterPip() {
-        if (isInPictureInPictureMode) return
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        val params = pipParams(autoEnter = false) ?: return
+    private fun enterPip(): Boolean {
+        if (isInPictureInPictureMode) return true
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        val params = pipParams(autoEnter = false) ?: return false
         infoVisible.value = false
-        enterPictureInPictureMode(params)
+        return runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)
     }
 
     /** Home leaves a playing video in the system PiP window. Paused playback does not. */
@@ -2719,6 +3039,8 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun releasePlayer(nextMode: Int? = null, keepTranscode: PlexAudioTranscode? = null) {
         val previous = player
+        qualityJob?.cancel()
+        qualityJob = null
         PlaybackFocus.cancel(previous)
         player = null
         playbackStarted = false
@@ -2779,6 +3101,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         const val EXTRA_PLAYLIST_INDEX = "playlist_index"
 
         private val progressIo = Mutex()
+        private var sessionPlexQuality: PlexQuality? = null
         private val sessionAudioBoostByFolder = mutableMapOf<String, Int>()
 
         private const val CONTROLLER_TIMEOUT_MS = 2_800

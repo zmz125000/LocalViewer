@@ -37,7 +37,7 @@ internal fun String.linkedPlexId(): String? {
 internal const val PLEX_CONTINUE_WATCHING = "Continue Watching"
 internal val plexContinueWatchingUrl = plexCatalogOrigin.newBuilder().addPathSegments("hubs/continueWatching").addQueryParameter("count", LATEST_VIDEO_LIMIT.toString()).build()
 
-private fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
+internal fun Element.plexMetadata(media: Element? = null, part: Element? = null): PlexMetadata {
     val resolution = media?.getAttribute("videoResolution").orEmpty()
     return PlexMetadata(
         lastViewedAtMs = getAttribute("lastViewedAt").toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000) ?: 0L,
@@ -433,6 +433,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                 modified = releaseDate(video.getAttribute("originallyAvailableAt")),
                 plexKey = video.getAttribute("parentRatingKey"),
                 episodeNumber = if (episode) video.getAttribute("index").toIntOrNull() else null,
+                seasonNumber = if (episode) video.getAttribute("parentIndex").toIntOrNull() else null,
                 plexMetadata = video.plexMetadata(media, part).let { info ->
                     info.copy(
                         viewOffsetMs = row.getAttribute("viewOffset").toLongOrNull() ?: info.viewOffsetMs,

@@ -15,7 +15,7 @@ import okhttp3.HttpUrl
 import splitties.init.appCtx
 
 internal object PlexRoutes {
-    internal class Route(val url: HttpUrl, val token: String, val clientId: String, val serverId: String)
+    internal class Route(val url: HttpUrl, val token: String, val clientId: String, val serverId: String, val local: Boolean = false)
     private const val MINUTE = 60_000_000_000L
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private class Entry {
@@ -30,7 +30,7 @@ internal object PlexRoutes {
 
     private suspend fun discover(serverId: String, profileToken: String, previous: Route?): Pair<PlexServer, String> {
         val link = plexLink(appCtx)
-        val offline = previous?.let { PlexServer(serverId, "", it.token, listOf(PlexAddress(it.url, false))) }
+        val offline = previous?.let { PlexServer(serverId, "", it.token, listOf(PlexAddress(it.url, it.local))) }
         val server = link.servers(profileToken, noticeServerId = serverId, offlineServer = offline).firstOrNull { it.id == serverId }
             ?: throw IOException("Plex server is unavailable for this profile")
         return server to link.clientId
@@ -57,7 +57,7 @@ internal object PlexRoutes {
             val addresses = server.addresses.filter { it.url.isHttps }.distinctBy { it.url }
             suspend fun probe(addressesToCheck: List<PlexAddress>): Route? {
                 val candidates = addressesToCheck.map {
-                    Candidate(Route(it.url, server.token, clientId, serverId), it.local)
+                    Route(it.url, server.token, clientId, serverId, it.local)
                 }
                 return raceAddresses(candidates, reachable)
             }
@@ -68,7 +68,7 @@ internal object PlexRoutes {
                 if (entry.route !== previous || entry.failedUrl != failed) throw IOException("Plex route changed during renewal")
                 // Retain active Direct Play sessions across an unchanged renewal.
                 val route = previous?.takeIf {
-                    failed == null && entry.network == network && it.url == verified.url && it.token == verified.token && it.clientId == clientId
+                    failed == null && entry.network == network && it.local == verified.local && it.url == verified.url && it.token == verified.token && it.clientId == clientId
                 } ?: verified
                 val now = clock()
                 entry.network = network
@@ -110,6 +110,10 @@ internal object PlexRoutes {
         }
     }
 
+    fun cachedLocal(serverId: String, profileToken: String): Boolean? = synchronized(routes) {
+        routes[serverId to profileToken]?.route?.local
+    }
+
     fun invalidate(route: Route, unauthorized: Boolean = false) {
         synchronized(routes) {
             val entry = routes.values.firstOrNull { it.route === route } ?: return
@@ -119,14 +123,12 @@ internal object PlexRoutes {
         }
     }
 
-    private class Candidate(val route: Route, val local: Boolean)
-
-    private suspend fun raceAddresses(candidates: List<Candidate>, reachable: suspend (Route) -> Boolean): Route? = coroutineScope {
-        val results = Channel<Candidate?>(candidates.size)
+    private suspend fun raceAddresses(candidates: List<Route>, reachable: suspend (Route) -> Boolean): Route? = coroutineScope {
+        val results = Channel<Route?>(candidates.size)
         val probes = candidates.map { candidate ->
             launch {
                 val success = try {
-                    reachable(candidate.route)
+                    reachable(candidate)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -138,15 +140,15 @@ internal object PlexRoutes {
         try {
             repeat(candidates.size) { index ->
                 val first = results.receive() ?: return@repeat
-                if (first.local || candidates.none { it.local }) return@coroutineScope first.route
+                if (first.local || candidates.none { it.local }) return@coroutineScope first
                 // Prefer LAN when it finishes close behind the first working WAN URL.
                 return@coroutineScope withTimeoutOrNull(200L) {
                     repeat(candidates.size - index - 1) {
                         val next = results.receive()
-                        if (next?.local == true) return@withTimeoutOrNull next.route
+                        if (next?.local == true) return@withTimeoutOrNull next
                     }
                     null
-                } ?: first.route
+                } ?: first
             }
             null
         } finally {
