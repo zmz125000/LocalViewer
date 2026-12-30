@@ -1,0 +1,276 @@
+package com.hippo.ehviewer.ui
+
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.View
+import android.view.WindowInsets as PlatformInsets
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.Format
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import coil3.compose.AsyncImage
+import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.serverDisplayPath
+import com.hippo.ehviewer.provider.StreamDocumentRegistry
+import com.hippo.ehviewer.ui.main.browseListSizeLabel
+import com.hippo.ehviewer.ui.player.InternalVideoSource
+import com.hippo.ehviewer.ui.player.SeekPlayerView
+import com.hippo.ehviewer.ui.theme.EhTheme
+import com.hippo.ehviewer.webdav.remoteCatalog
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+@UnstableApi
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun VideoPlaybackOverlay(
+    player: () -> ExoPlayer?,
+    source: () -> InternalVideoSource?,
+    view: SeekPlayerView,
+    visible: Boolean,
+    streamToken: String?,
+    dismiss: () -> Unit,
+) {
+    if (!visible) return
+    val exo = player() ?: return
+    val item = exo.currentMediaItem
+    val current = source()
+    var video by remember(item) { mutableStateOf(exo.videoFormat) }
+    var audio by remember(item) { mutableStateOf(exo.audioFormat) }
+    fun metadata() = (current as? InternalVideoSource.WebDav)?.let { remoteCatalog.playbackMetadata(it.sourceId, it.remotePath) }
+    var info by remember(item) { mutableStateOf(metadata()) }
+    LaunchedEffect(item) {
+        while (player() === exo && exo.currentMediaItem == item) {
+            video = exo.videoFormat
+            audio = exo.audioFormat
+            if (info == null) info = metadata()
+            delay(500)
+        }
+        dismiss()
+    }
+    val server = info
+    val details = server?.details
+    val path = details?.serverPath.orEmpty().ifBlank {
+        when (current) {
+            is InternalVideoSource.Local -> current.path
+            is InternalVideoSource.Smb -> current.remotePath
+            is InternalVideoSource.WebDav -> current.remotePath.serverDisplayPath()
+            null -> item?.localConfiguration?.uri?.path.orEmpty()
+        }
+    }
+    val name = details?.videoTitle.orEmpty().ifBlank {
+        details?.serverFileName.orEmpty().ifBlank {
+            current?.displayName ?: exo.mediaMetadata.title?.toString() ?: path.substringAfterLast('/')
+        }
+    }
+    val subtitle = server?.let {
+        val episode = it.episodeNumber?.let { number -> stringResource(R.string.video_info_episode, number) }
+        val size = it.size.takeIf { bytes -> bytes > 0 } ?: streamToken?.let(StreamDocumentRegistry::get)?.videoSizeBytes ?: 0L
+        listOfNotNull(episode, it.details.releaseDate, browseListSizeLabel(size)).filter(String::isNotBlank).joinToString(" · ")
+    }.orEmpty()
+    val displayPath = if (details != null) path else path.take(path.lastIndexOfAny(charArrayOf('/', '\\')) + 1)
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val tablet = configuration.smallestScreenWidthDp >= 600
+    val height = configuration.screenHeightDp.dp * when {
+        tablet && !landscape -> 0.4f
+        landscape && !tablet -> 0.7f
+        else -> 0.5f
+    }
+    // A centered, width-capped sheet already clears part or all of the side insets.
+    val margin = ((configuration.screenWidthDp.dp - BottomSheetDefaults.SheetMaxWidth) / 2).coerceAtLeast(0.dp)
+    val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        .exclude(WindowInsets(left = margin, right = margin))
+    EhTheme(useDarkTheme = true, applySystemBarAppearance = false) {
+        ModalBottomSheet(
+            onDismissRequest = dismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            scrimColor = Color.Transparent,
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets() },
+        ) {
+            Column(
+                Modifier.fillMaxWidth().height(height)
+                    .windowInsetsPadding(insets)
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.width(minOf(144.dp, height * 0.36f, configuration.screenWidthDp.dp * 0.28f)).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp))) {
+                        FramePreview(view.videoSurfaceView as? SurfaceView, Modifier.matchParentSize())
+                        if (current is InternalVideoSource.WebDav) {
+                            var poster by remember(current) { mutableStateOf<java.io.File?>(null) }
+                            LaunchedEffect(current) { poster = OpenFileExternally.videoPoster(current)?.toFile() }
+                            poster?.let { AsyncImage(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(name, style = MaterialTheme.typography.titleMedium)
+                        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelLarge)
+                        if (displayPath.isNotBlank()) Text(displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (label in formatLabels(video, audio)) {
+                                Text(
+                                    label,
+                                    Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp)).padding(9.dp, 5.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+                details?.let {
+                    val description = details.genres.filter(String::isNotBlank).joinToString(" · ")
+                    if (description.isNotEmpty()) Text(description, style = MaterialTheme.typography.labelLarge)
+                    if (details.synopsis.isNotBlank()) Text(details.synopsis, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FramePreview(surface: SurfaceView?, modifier: Modifier) {
+    var frame by remember(surface) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(surface) {
+        if (surface == null || !surface.holder.surface.isValid || surface.width <= 0 || surface.height <= 0) return@LaunchedEffect
+        val scale = 480f / maxOf(surface.width, surface.height)
+        val bitmap = Bitmap.createBitmap((surface.width * scale).roundToInt().coerceAtLeast(1), (surface.height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        try {
+            PixelCopy.request(surface, bitmap, { if (it == PixelCopy.SUCCESS) frame = bitmap }, Handler(Looper.getMainLooper()))
+        } catch (_: IllegalArgumentException) {
+            // The surface can disappear during rotation.
+        }
+    }
+    frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop) }
+}
+
+@UnstableApi
+private fun formatLabels(video: Format?, audio: Format?) = buildList {
+    video?.let {
+        if (it.width > 0 && it.height > 0) add("${it.width} × ${it.height}")
+        it.sampleMimeType?.let { mime -> add(mime.substringAfter('/').uppercase()) }
+        if (it.frameRate > 0) add("${it.frameRate} fps")
+        it.colorInfo?.let { color ->
+            if (color.isDataSpaceValid) addAll(color.toLogString().split('/').take(3))
+            if (color.isBitdepthValid) {
+                if (color.lumaBitdepth == color.chromaBitdepth) {
+                    add("${color.lumaBitdepth}-bit")
+                } else {
+                    add("${color.lumaBitdepth}-bit luma")
+                    add("${color.chromaBitdepth}-bit chroma")
+                }
+            }
+        }
+    }
+    audio?.let {
+        it.sampleMimeType?.let { mime -> add(mime.substringAfter('/').uppercase()) }
+        if (it.channelCount > 0) add("${it.channelCount} ch")
+        if (it.sampleRate > 0) add("${it.sampleRate} Hz")
+    }
+}
+
+@UnstableApi
+internal suspend fun SeekPlayerView.showPlaybackStats(player: () -> ExoPlayer?) {
+    val density = resources.displayMetrics.density
+    val margin = (12 * density).roundToInt()
+    val padding = (8 * density).roundToInt()
+    val label = TextView(context).apply {
+        visibility = View.GONE
+        setTextColor(android.graphics.Color.WHITE)
+        setBackgroundColor(0xB8000000.toInt())
+        typeface = Typeface.MONOSPACE
+        textSize = 11f
+        setPadding(padding, padding, padding, padding)
+        setOnApplyWindowInsetsListener { view, insets ->
+            val safe = insets.getInsets(PlatformInsets.Type.systemBars() or PlatformInsets.Type.displayCutout())
+            val params = view.layoutParams as FrameLayout.LayoutParams
+            params.setMargins(margin + safe.left, margin + safe.top, margin + safe.right, margin + safe.bottom)
+            view.layoutParams = params
+            insets
+        }
+    }
+    addView(label, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+    label.requestApplyInsets()
+    try {
+        while (true) {
+            val exo = player()
+            val counters = exo?.videoDecoderCounters
+            counters?.ensureUpdated()
+            val before = counters?.renderedOutputBufferCount ?: 0
+            val start = SystemClock.elapsedRealtime()
+            delay(1000)
+            if (exo == null || player() !== exo || counters == null || counters !== exo.videoDecoderCounters) {
+                label.visibility = View.GONE
+                continue
+            }
+            counters.ensureUpdated()
+            val rendered = counters.renderedOutputBufferCount
+            val fps = (rendered - before) * 1000.0 / (SystemClock.elapsedRealtime() - start).coerceAtLeast(1)
+            label.visibility = View.VISIBLE
+            label.text = buildString {
+                appendLine(formatLabels(exo.videoFormat, exo.audioFormat).joinToString(" · "))
+                appendLine("%.1f fps · %d rendered · %d dropped".format(fps, rendered, counters.droppedBufferCount))
+                append("${counters.skippedOutputBufferCount} skipped · ${exo.totalBufferedDuration} ms buffered")
+            }
+        }
+    } finally {
+        removeView(label)
+    }
+}

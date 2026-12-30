@@ -82,6 +82,7 @@ class StreamDocDataSource(
             source = null
             throw IOException("empty network video")
         }
+        if (!independent) StreamDocumentRegistry.get(token)?.videoSizeBytes = size
         if (dataSpec.position < 0L || dataSpec.position > size) {
             if (independent) video.close()
             source = null

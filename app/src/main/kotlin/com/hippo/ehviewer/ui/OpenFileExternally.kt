@@ -151,20 +151,26 @@ object OpenFileExternally {
         }
     }
 
-    internal suspend fun cachePlexHistoryPoster(video: InternalVideoSource.WebDav) = withIOContext {
-        if (!Settings.fetchHistoryPosters.value || !Settings.saveHistory.value || !Settings.downloadRemoteThumbs.value) return@withIOContext
-        val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isMediaServer } ?: return@withIOContext
-        val poster = HistoryThumbKey.plexPosterPath(video.remotePath)
-        if (WebDavCache.cachedThumbIfPresent(source.id, poster) != null) return@withIOContext
-        val password = WebDavPasswordStore.get(source.id)
+    internal suspend fun cachePlexHistoryPoster(video: InternalVideoSource.WebDav) {
+        if (Settings.fetchHistoryPosters.value && Settings.saveHistory.value && Settings.downloadRemoteThumbs.value) {
+            videoPoster(video)
+        }
+    }
+
+    internal suspend fun videoPoster(video: InternalVideoSource.WebDav): Path? = withIOContext {
         try {
+            val poster = HistoryThumbKey.plexPosterPath(video.remotePath)
+            WebDavCache.cachedThumbIfPresent(video.sourceId, poster)?.let { return@withIOContext it }
+            if (!Settings.downloadRemoteThumbs.value) return@withIOContext null
+            val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isMediaServer } ?: return@withIOContext null
+            val password = WebDavPasswordStore.get(source.id)
             WebDavCache.ensureBrowseThumb(source.id, poster) { out ->
                 WebDavClient.downloadFile(source, password, poster, out)
             }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            // Some Plex items have no poster. History can still use a cached frame.
+            null
         }
     }
 

@@ -332,6 +332,8 @@ internal class LegacyVideoExtractor(
         this.input = input
         val position = try {
             if (handle == 0L) {
+                // Media3 skips sniff() when this is the only extractor, as for AOB and MLP.
+                if (!FfmpegLibrary.isAvailable()) throw IOException("FFmpeg demuxer is unavailable")
                 val info = LongArray(2)
                 handle = open(if (deferredIndex && seekUs < 0) C.LENGTH_UNSET.toLong() else input.length, info, audioDemuxer)
                 if (seekUs >= 0) deferredIndex = false
@@ -360,6 +362,8 @@ internal class LegacyVideoExtractor(
                 }
                 readPacket(handle, seekUs).also { seekUs = -1 }
             }
+        } catch (error: UnsatisfiedLinkError) {
+            throw IOException("FFmpeg demuxer JNI is unavailable", error)
         } finally {
             this.input = null
             closeProbe()
@@ -388,8 +392,10 @@ internal class LegacyVideoExtractor(
     }
 
     override fun release() {
-        close(handle)
+        if (handle == 0L) return
+        val opened = handle
         handle = 0
+        close(opened)
     }
 
     private fun closeProbe() {
