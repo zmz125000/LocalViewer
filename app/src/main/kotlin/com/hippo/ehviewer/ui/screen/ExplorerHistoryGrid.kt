@@ -1,15 +1,12 @@
 package com.hippo.ehviewer.ui.screen
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -77,13 +74,7 @@ internal fun ExplorerHistoryGrid(
             }
         }
     }
-    val historySectionPref by Settings.historySection.collectAsState()
-    val requestedSection = HistorySection.fromPref(historySectionPref)
-    val historySection = if (requestedSection in listOf(HistorySection.Opds, HistorySection.Plex) && requestedSection !in catalogs.values) {
-        HistorySection.Media
-    } else {
-        requestedSection
-    }
+    val historySection = HistorySection.Media
     val defaultMask by Settings.historyDefaultFilter.collectAsState()
     val historyListingPref by Settings.historyListingMode.collectAsState()
     val listingMode = HistoryListingMode.fromPref(historyListingPref)
@@ -120,15 +111,15 @@ internal fun ExplorerHistoryGrid(
             HistoryListMemory.prepare(historySource, historyKey)
         }
     }
-    val directoryItems = snapshot?.directories.orEmpty()
     val historyItems = snapshot?.shownFiles.orEmpty()
     val showPages by Settings.showGalleryPages.collectAsState()
     val showProgress by Settings.showReadingProgress.collectAsState()
     val animateItems by Settings.animateItems.collectAsState()
-    val filterScroll = rememberScrollState()
-    val gridState = remember(historySection) { LazyGridState() }
+    val gridState = remember { LazyGridState() }
     val panelCell = GalleryGridDefaults.cellSize() * if (tablet) 0.6f else 0.8f
     val inset = GalleryGridDefaults.margin()
+    val cellContainerColor = GalleryGridDefaults.cardColors().containerColor
+    val cellIconSize = 32.dp
 
     LaunchedEffect(gridState, window?.hasMore, historyItems.size, pageSize) {
         if (window?.hasMore != true) return@LaunchedEffect
@@ -169,69 +160,38 @@ internal fun ExplorerHistoryGrid(
         onNavigated()
     }
 
-    val sections = remember(catalogs) {
-        HistorySection.entries.filter { section ->
-            (section != HistorySection.Opds && section != HistorySection.Plex) || section in catalogs.values
+    if (historyItems.isEmpty() && window?.hasMore == false) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = EhIcons.Big.Default.History,
+                contentDescription = null,
+                modifier = Modifier.padding(16.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
         }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        BrowseFilterButtons(
-            choices = sections,
-            active = historySection,
-            label = HistorySection::label,
-            select = { Settings.historySection.value = it.prefValue },
-            scroll = filterScroll,
-        )
-        if (directoryItems.isEmpty() && historyItems.isEmpty() && window?.hasMore == false) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = EhIcons.Big.Default.History,
-                    contentDescription = null,
-                    modifier = Modifier.padding(16.dp),
-                    tint = MaterialTheme.colorScheme.primary,
+    } else {
+        FastScrollLazyVerticalGrid(
+            columns = GridCells.Adaptive(panelCell),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = inset, top = 8.dp, end = inset, bottom = inset),
+            verticalArrangement = GalleryGridDefaults.spacedBy(),
+            horizontalArrangement = GalleryGridDefaults.spacedBy(),
+        ) {
+            items(historyItems, key = { it.gid }) { info ->
+                HistoryGridItem(
+                    info = info,
+                    onClick = { openEntry(info) },
+                    onLongClick = { openFolder(info) },
+                    onCaptionLongClick = { openFolder(info) },
+                    showPages = showPages,
+                    showProgress = showProgress,
+                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
+                    catalog = catalogs[info.historyWebDavSourceId()],
+                    catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
+                    containerColor = cellContainerColor,
+                    placeholderSize = cellIconSize,
                 )
-            }
-        } else {
-            FastScrollLazyVerticalGrid(
-                columns = GridCells.Adaptive(panelCell),
-                state = gridState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = inset, top = 4.dp, end = inset, bottom = inset),
-                verticalArrangement = GalleryGridDefaults.spacedBy(),
-                horizontalArrangement = GalleryGridDefaults.spacedBy(),
-            ) {
-                if (directoryItems.isNotEmpty()) {
-                    items(directoryItems, key = { "dir-${it.gid}" }) { info ->
-                        HistoryGridItem(
-                            info = info,
-                            onClick = { openEntry(info) },
-                            onCaptionLongClick = { openFolder(info) },
-                            showPages = showPages,
-                            showProgress = showProgress,
-                            modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
-                            catalog = catalogs[info.historyWebDavSourceId()],
-                            catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
-                        )
-                    }
-                    if (historyItems.isNotEmpty()) {
-                        item(key = "dir-spacer", span = { GridItemSpan(maxLineSpan) }) {
-                            Box(Modifier.padding(vertical = 2.dp))
-                        }
-                    }
-                }
-                items(historyItems, key = { it.gid }) { info ->
-                    HistoryGridItem(
-                        info = info,
-                        onClick = { openEntry(info) },
-                        onCaptionLongClick = { openFolder(info) },
-                        showPages = showPages,
-                        showProgress = showProgress,
-                        modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
-                        catalog = catalogs[info.historyWebDavSourceId()],
-                        catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
-                    )
-                }
             }
         }
     }
