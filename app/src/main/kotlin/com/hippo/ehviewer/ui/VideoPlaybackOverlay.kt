@@ -170,7 +170,8 @@ internal fun VideoPlaybackOverlay(
         }
     }
     val subtitle = server?.let {
-        val episode = it.episodeNumber?.let { number -> stringResource(R.string.video_info_episode, number) }
+        val episode = episodeCodeLabel(it.seasonNumber, it.episodeNumber)
+            ?: it.episodeNumber?.let { number -> stringResource(R.string.video_info_episode, number) }
         val size = it.size.takeIf { bytes -> bytes > 0 } ?: streamToken?.let(StreamDocumentRegistry::get)?.videoSizeBytes ?: 0L
         val labels = if (episode == null) it.details.genres else listOf(episode)
         (labels + it.details.releaseDate + browseListSizeLabel(size))
@@ -315,6 +316,11 @@ private fun FramePreview(surface: SurfaceView?, modifier: Modifier) {
         }
     }
     frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop) }
+}
+
+internal fun episodeCodeLabel(seasonNumber: Int?, episodeNumber: Int?): String? {
+    if (episodeNumber == null || seasonNumber == null) return null
+    return "S${seasonNumber.toString().padStart(2, '0')}E${episodeNumber.toString().padStart(2, '0')}"
 }
 
 @UnstableApi

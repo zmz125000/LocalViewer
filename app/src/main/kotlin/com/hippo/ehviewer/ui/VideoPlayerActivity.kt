@@ -102,6 +102,7 @@ import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.Media3AudioBoostProcessor
 import com.hippo.ehviewer.ui.player.Media3AudioRenderersFactory
 import com.hippo.ehviewer.ui.player.Media3SubtitleParserFactory
+import com.hippo.ehviewer.ui.player.NO_VIDEO_SUBTITLES
 import com.hippo.ehviewer.ui.player.NetworkPlaybackRetry
 import com.hippo.ehviewer.ui.player.PLEX_SEASON_TAG
 import com.hippo.ehviewer.ui.player.PlexPlaybackDataSource
@@ -199,6 +200,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val infoVisible = androidx.compose.runtime.mutableStateOf(false)
     private var player: ExoPlayer? = null
     private var plexAudioTranscode: PlexAudioTranscode? = null
+    private var selectedPlexAudioStreamId: Long? = null
+    private var selectedPlexSubtitleStreamId: Long? = null
     private var originalPlexItem: MediaItem? = null
     private var qualityJob: Job? = null
     private var activeQualityIndex = -1
@@ -837,6 +840,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         playerView?.onTwoFingerTap = ::togglePlayback
         playerView?.onVideoPinch = ::setVideoFit
         playerView?.onTwoFingerSwipe = { up -> if (up) handleRotation(fromButton = false) else enterPip() }
+        playerView?.customTrackMenu = ::plexTranscodeTrackMenu
         playerView?.onTrackSelectionChanged = { type, subtitleLanguage ->
             if (type == C.TRACK_TYPE_AUDIO) {
                 audioOff = player?.trackSelectionParameters?.disabledTrackTypes?.contains(type) == true
@@ -931,6 +935,167 @@ class VideoPlayerActivity : AppCompatActivity() {
                 sessionPlexQuality, if (originalPlexItem != null) ::selectSessionQuality else null,
                 ::isCellularPlayback, plexAudioTranscode?.local,
             ) { infoVisible.value = false }
+        }
+    }
+
+    private fun plexTranscodeTrackMenu(trackType: Int): SeekPlayerView.TrackMenu? {
+        val session = plexAudioTranscode ?: return null
+        val current = player ?: return null
+        if (trackType == C.TRACK_TYPE_AUDIO) {
+            if (session.audioTracks.isEmpty()) return null
+            val offLabel = getString(I18nR.string.pref_keep_screen_on_off)
+            val labels = session.audioTracks.map { it.label } + offLabel
+            val audioOffIndex = session.audioTracks.size
+            val disabled = C.TRACK_TYPE_AUDIO in current.trackSelectionParameters.disabledTrackTypes
+            val selected = if (disabled) {
+                audioOffIndex
+            } else {
+                session.audioTracks.indexOfFirst { it.id == session.selectedAudioId }.takeIf { it >= 0 }
+                    ?: session.audioTracks.indexOfFirst { it.selected }.coerceAtLeast(0)
+            }
+            return SeekPlayerView.TrackMenu(labels, selected, null) { choice ->
+                if (player !== current) return@TrackMenu
+                if (choice == audioOffIndex) {
+                    current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                        .build()
+                    playerView?.onTrackSelectionChanged?.invoke(C.TRACK_TYPE_AUDIO, null)
+                } else {
+                    val track = session.audioTracks.getOrNull(choice) ?: return@TrackMenu
+                    if (disabled) {
+                        current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .build()
+                        playerView?.onTrackSelectionChanged?.invoke(C.TRACK_TYPE_AUDIO, null)
+                    }
+                    if (track.id != session.selectedAudioId) {
+                        switchPlexTranscodeStream(audioStreamId = track.id, subtitleStreamId = selectedPlexSubtitleStreamId)
+                    }
+                }
+            }
+        }
+        if (trackType == C.TRACK_TYPE_TEXT) {
+            if (session.subtitleTracks.isEmpty()) return null
+            val captionPreferences = getString(R.string.video_caption_preferences)
+            val labels = listOf(getString(androidx.media3.ui.R.string.exo_track_selection_none)) + session.subtitleTracks.map { it.label }
+            val disabled = C.TRACK_TYPE_TEXT in current.trackSelectionParameters.disabledTrackTypes
+            val externalTracks = current.currentTracks.groups
+                .filter { it.type == C.TRACK_TYPE_TEXT }
+                .flatMap { group ->
+                    (0 until group.length).filter { group.isTrackSupported(it) }.map { index ->
+                        group to index
+                    }
+                }
+            val selectedExternalIndex = if (disabled || session.selectedSubtitleId != null) {
+                -1
+            } else {
+                val activeExternal = externalTracks.indexOfFirst { (group, index) -> group.isTrackSelected(index) }
+                if (activeExternal >= 0) {
+                    session.subtitleTracks.mapIndexedNotNull { i, t -> i.takeIf { t.external } }.getOrNull(activeExternal) ?: -1
+                } else {
+                    -1
+                }
+            }
+            val selected = when {
+                disabled -> 0
+                session.selectedSubtitleId != null -> session.subtitleTracks.indexOfFirst { it.id == session.selectedSubtitleId }.let { if (it >= 0) it + 1 else 0 }
+                selectedExternalIndex >= 0 -> selectedExternalIndex + 1
+                else -> 0
+            }
+            return SeekPlayerView.TrackMenu(labels, selected, captionPreferences) { choice ->
+                if (choice == labels.size) {
+                    playerView?.openCaptionPreferences()
+                    return@TrackMenu
+                }
+                if (player !== current) return@TrackMenu
+                if (choice == 0) {
+                    current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                    selectedPlexSubtitleStreamId = null
+                    playerView?.updateSubtitleButton()
+                    playerView?.onTrackSelectionChanged?.invoke(C.TRACK_TYPE_TEXT, NO_VIDEO_SUBTITLES)
+                } else {
+                    val track = session.subtitleTracks.getOrNull(choice - 1) ?: return@TrackMenu
+                    if (track.external && session.selectedSubtitleId == null) {
+                        val extOrdinal = session.subtitleTracks.take(choice - 1).count { it.external }
+                        val match = externalTracks.getOrNull(extOrdinal)
+                        if (match != null) {
+                            current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setOverrideForType(androidx.media3.common.TrackSelectionOverride(match.first.mediaTrackGroup, match.second))
+                                .build()
+                            playerView?.updateSubtitleButton()
+                            playerView?.onTrackSelectionChanged?.invoke(C.TRACK_TYPE_TEXT, null)
+                            return@TrackMenu
+                        }
+                    }
+                    current.trackSelectionParameters = current.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
+                    if (track.id != session.selectedSubtitleId) {
+                        switchPlexTranscodeStream(audioStreamId = selectedPlexAudioStreamId, subtitleStreamId = track.id)
+                    } else {
+                        playerView?.updateSubtitleButton()
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun switchPlexTranscodeStream(audioStreamId: Long?, subtitleStreamId: Long?) {
+        val current = player ?: return
+        val session = plexAudioTranscode ?: return
+        val video = currentSource() as? InternalVideoSource.WebDav ?: return
+        val base = originalPlexItem ?: current.currentMediaItem ?: return
+        qualityJob?.cancel()
+        qualityJob = playbackReads.launch {
+            val next = try {
+                withIOContext {
+                    val source = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
+                    WebDavClient.preparePlexAudioTranscode(
+                        source,
+                        WebDavPasswordStore.get(video.sourceId),
+                        video.remotePath,
+                        audioStreamId = audioStreamId,
+                        subtitleStreamId = subtitleStreamId,
+                        select = session.quality.takeIf { it != PlexQuality.Original }?.let { q -> { q } },
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+            if (player !== current || isFinishing || changingItem) {
+                next?.stop()
+                return@launch
+            }
+            if (next == null) {
+                showPlayerToast("Track unavailable during transcode")
+                return@launch
+            }
+            selectedPlexAudioStreamId = audioStreamId
+            selectedPlexSubtitleStreamId = subtitleStreamId
+            val hls = base.buildUpon().setUri(Uri.parse(next.url.toString())).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+            try {
+                startMediaItem(
+                    hls,
+                    network = true,
+                    playWhenReady = current.playWhenReady,
+                    hdrMode = playerHdrMode,
+                    positionMs = current.currentPosition,
+                    preservePlaybackSettings = true,
+                    transcode = next,
+                )
+            } catch (_: Exception) {
+                next.stop()
+            }
         }
     }
 
@@ -1917,6 +2082,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         clip: LongRange?,
     ) {
         historyRequest?.cancel()
+        selectedPlexAudioStreamId = null
+        selectedPlexSubtitleStreamId = null
         playerView?.dismissControlMenu()
         // Drop the previous file's id before prepare callbacks, so a reset position
         // is not written over the progress just saved for that file.
@@ -2485,7 +2652,13 @@ class VideoPlayerActivity : AppCompatActivity() {
             withIOContext {
                 val source = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
                 val cellular = isCellularPlayback()
-                WebDavClient.preparePlexAudioTranscode(source, WebDavPasswordStore.get(video.sourceId), video.remotePath) { local ->
+                WebDavClient.preparePlexAudioTranscode(
+                    source,
+                    WebDavPasswordStore.get(video.sourceId),
+                    video.remotePath,
+                    audioStreamId = selectedPlexAudioStreamId,
+                    subtitleStreamId = selectedPlexSubtitleStreamId,
+                ) { local ->
                     index = if (cellular) {
                         2
                     } else if (local) {

@@ -113,6 +113,7 @@ class SeekPlayerView @JvmOverloads constructor(
         get() = resources.configuration.smallestScreenWidthDp >= WIDTH_DP_MEDIUM_LOWER_BOUND
 
     internal var onTrackSelectionChanged: ((type: Int, subtitleLanguage: String?) -> Unit)? = null
+    internal var customTrackMenu: ((trackType: Int) -> TrackMenu?)? = null
     internal var levelAdjustment: ((VideoLevelControl) -> VideoLevelAdjustment)? = null
     internal var onPlayerMessage: ((String) -> Unit)? = null
     internal var onTwoFingerTap: (() -> Unit)? = null
@@ -306,7 +307,7 @@ class SeekPlayerView @JvmOverloads constructor(
         button.alpha = if (enabled) 1f else 0.35f
     }
 
-    private fun updateSubtitleButton() {
+    internal fun updateSubtitleButton() {
         val button = findViewById<ImageButton>(R.id.video_subtitle) ?: return
         val current = player
         val enabled = current != null && C.TRACK_TYPE_TEXT !in current.trackSelectionParameters.disabledTrackTypes &&
@@ -327,7 +328,7 @@ class SeekPlayerView @JvmOverloads constructor(
         )
     }
 
-    private fun openCaptionPreferences() {
+    internal fun openCaptionPreferences() {
         try {
             context.startActivity(Intent(Settings.ACTION_CAPTIONING_SETTINGS))
         } catch (_: ActivityNotFoundException) {
@@ -343,6 +344,7 @@ class SeekPlayerView @JvmOverloads constructor(
     }
 
     internal fun trackMenu(trackType: Int): TrackMenu? {
+        customTrackMenu?.invoke(trackType)?.let { return it }
         val isSubtitle = trackType == C.TRACK_TYPE_TEXT
         val captionPreferences = if (isSubtitle) context.getString(R.string.video_caption_preferences) else null
         val current = player

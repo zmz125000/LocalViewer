@@ -433,6 +433,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
                 modified = releaseDate(video.getAttribute("originallyAvailableAt")),
                 plexKey = video.getAttribute("parentRatingKey"),
                 episodeNumber = if (episode) video.getAttribute("index").toIntOrNull() else null,
+                seasonNumber = if (episode) video.getAttribute("parentIndex").toIntOrNull() else null,
                 plexMetadata = video.plexMetadata(media, part).let { info ->
                     info.copy(
                         viewOffsetMs = row.getAttribute("viewOffset").toLongOrNull() ?: info.viewOffsetMs,

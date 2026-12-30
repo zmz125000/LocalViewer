@@ -379,6 +379,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         plexKey = if (episode) item.str("SeasonId") else id, serverItemId = id, mediaSourceId = mediaId,
         size = media?.num("Size") ?: 0L,
         episodeNumber = if (episode) item.str("IndexNumber").toIntOrNull() else null,
+        seasonNumber = if (episode) item.str("ParentIndexNumber").toIntOrNull() else null,
         plexMetadata = PlexMetadata(
             synopsis = item.str("Overview"),
             videoTitle = listOf(item.str("SeriesName"), item.str("Name")).filter(String::isNotBlank).joinToString(" - "),

@@ -43,6 +43,7 @@ internal data class CatalogItem(
     val serverItemId: String? = null,
     val mediaSourceId: String? = null,
     val episodeNumber: Int? = null,
+    val seasonNumber: Int? = null,
     val plexPartIndex: Int = 0,
     val fileName: String = name,
     val plexSubtitles: List<PlexSubtitle>? = null,
@@ -275,7 +276,7 @@ internal class RemoteCatalog(
     // the user gets back to the root. Retain only the rendered feed rows here.
     private val rootRows = LinkedHashMap<Pair<String, String>, List<BrowseEntryRemote>>(16, 0.75f, true)
 
-    data class PlaybackMetadata(val details: PlexMetadata, val episodeNumber: Int?, val size: Long)
+    data class PlaybackMetadata(val details: PlexMetadata, val episodeNumber: Int?, val size: Long, val seasonNumber: Int? = null)
 
     private val playingVideos = LinkedHashMap<Pair<Long, String>, PlaybackMetadata>(8, 0.75f, true)
 
@@ -544,7 +545,7 @@ internal class RemoteCatalog(
         require(!file.folder)
         if (source.isVideoServer && file.plexMetadata != null) {
             synchronized(cache) {
-                playingVideos[source.id to path] = PlaybackMetadata(file.plexMetadata, file.episodeNumber, file.size)
+                playingVideos[source.id to path] = PlaybackMetadata(file.plexMetadata, file.episodeNumber, file.size, file.seasonNumber)
                 if (playingVideos.size > 8) playingVideos.remove(playingVideos.keys.first())
             }
         }
