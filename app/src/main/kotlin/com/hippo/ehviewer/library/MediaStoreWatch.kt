@@ -356,9 +356,10 @@ object MediaStoreWatch {
         if (!loopStarted.compareAndSet(false, true)) return
         scope.launch {
             for (kick in kicks) {
-                // Parked on [kicks] until a real callback. This delay is the burst
-                // coalesce, not a poll: extra callbacks do not start another wait.
-                delay(COALESCE_MS)
+                // Parked on [kicks] until a real callback. Resume catch-up runs
+                // immediately; live MediaStore bursts coalesce for [COALESCE_MS].
+                val immediate = synchronized(gate) { pendingForceRecent }
+                if (!immediate) delay(COALESCE_MS)
                 while (kicks.tryReceive().isSuccess) {
                     // Extra callbacks in this burst share the pass above.
                 }

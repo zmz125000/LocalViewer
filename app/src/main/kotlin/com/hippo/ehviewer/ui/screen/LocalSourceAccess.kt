@@ -356,7 +356,7 @@ internal fun NetworkSourceChooser(
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Emby.marker))
                 }
-                SourceAccessOption(NavidromeSourceIcon, MediaServer.Navidrome.name) {
+                SourceAccessOption(NavidromeSourceIcon, stringResource(R.string.navidrome_add)) {
                     onDismiss()
                     onChooseCatalog(WebDavEditorState(baseUrl = MediaServer.Navidrome.marker))
                 }

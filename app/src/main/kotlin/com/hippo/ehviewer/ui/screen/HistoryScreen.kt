@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.ui.screen
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.animateContentSize
@@ -76,6 +77,9 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.ehviewer.core.database.model.GalleryEntity
 import com.ehviewer.core.database.model.LOCAL_GALLERY_KIND_ARCHIVE
 import com.ehviewer.core.i18n.R
@@ -114,7 +118,10 @@ import com.hippo.ehviewer.ui.openLocalFolderPhotoGrid
 import com.hippo.ehviewer.ui.openSmbFolderPhotoGrid
 import com.hippo.ehviewer.ui.openWebDavFolderPhotoGrid
 import com.hippo.ehviewer.ui.tools.awaitConfirmationOrCancel
+import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
+import com.hippo.ehviewer.webdav.SERVER_REFRESH_INTERVAL_MS
+import com.hippo.ehviewer.webdav.SERVER_REFRESH_WINDOW_MS
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
@@ -125,12 +132,14 @@ import com.hippo.ehviewer.webdav.mediaSyncEnabled
 import com.hippo.ehviewer.webdav.musicSyncEnabled
 import com.hippo.ehviewer.webdav.refreshNavidromeHistory
 import com.hippo.ehviewer.webdav.refreshServerHistory
+import com.hippo.ehviewer.webdav.refreshServerRootFeeds
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -139,6 +148,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.tarsin.snackbar
@@ -507,12 +517,43 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
     val saveHistory by Settings.saveHistory.collectAsState()
     val saveVideoHistory by Settings.saveVideoHistory.collectAsState()
     val saveFileHistory by Settings.saveFileHistory.collectAsState()
-    val syncMusicHistory by Settings.syncMusicHistory.collectAsState()
-    val syncVideoHistory by Settings.syncMediaHistory.collectAsState()
+    val syncMusicHistory by Settings.syncPlexMusicHistory.collectAsState()
+    val syncVideoHistory by Settings.syncPlexMediaHistory.collectAsState()
+    val fetchPlexHistoryRecents by Settings.fetchPlexHistoryRecents.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val servers = remember(catalogSources, saveVideoHistory, saveFileHistory, syncVideoHistory, syncMusicHistory) {
         catalogSources.values.filter { it.isVideoServer && saveVideoHistory && syncVideoHistory || it.isNavidrome && saveFileHistory && syncMusicHistory }
     }
     val refreshEnabled = saveHistory && servers.isNotEmpty()
+    LaunchedEffect(lifecycleOwner, fetchPlexHistoryRecents, saveHistory, servers, historySection) {
+        if (!fetchPlexHistoryRecents || !saveHistory || servers.isEmpty()) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!LocalNetworkPermission.isGranted()) return@repeatOnLifecycle
+            val windowStart = SystemClock.elapsedRealtime()
+            while (isActive && SystemClock.elapsedRealtime() - windowStart < SERVER_REFRESH_WINDOW_MS) {
+                val started = SystemClock.elapsedRealtime()
+                for (server in servers) {
+                    if (!Settings.saveHistory.value) break
+                    if (server.isNavidrome && !musicSyncEnabled || server.isVideoServer && !mediaSyncEnabled) continue
+                    try {
+                        withIOContext {
+                            val password = WebDavPasswordStore.get(server.id)
+                            if (server.isNavidrome) {
+                                refreshNavidromeHistory(server, password)
+                            } else {
+                                refreshServerRootFeeds(server, password)
+                            }
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // Local history stays visible when a server is unreachable or blocked by implicit HTTP policy.
+                    }
+                }
+                delay((started + SERVER_REFRESH_INTERVAL_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            }
+        }
+    }
     val pullState = rememberPullToRefreshState()
     var refreshing by remember { mutableStateOf(false) }
     fun refreshHistory() {

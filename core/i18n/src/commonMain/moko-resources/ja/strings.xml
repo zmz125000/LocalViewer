@@ -288,6 +288,7 @@
     <string name="plex_add">Plex を追加</string>
     <string name="jellyfin_add">Jellyfin を追加</string>
     <string name="emby_add">Emby を追加</string>
+    <string name="navidrome_add">Navidrome を追加</string>
     <string name="music_server_sync">Plex の音楽再生を同期</string>
     <string name="allow_implicit_http_connections">暗黙的な HTTP 接続を許可</string>
     <string name="allow_implicit_http_connections_summary">履歴のカバー取得など、ローカルの Emby、Jellyfin、Navidrome への暗号化されていない HTTP 通信をバックグラウンドで許可します。</string>
@@ -297,6 +298,7 @@
     <string name="library_tabs">ライブラリのタブ</string>
     <string name="music_tabs">音楽のタブ</string>
     <string name="history_server_covers">履歴で Plex のカバーを取得</string>
+    <string name="history_server_recents">履歴で Plex の最近を取得</string>
     <string name="history_server_refresh">メディアサーバーから視聴中の項目を更新</string>
     <string name="media_sync">Plex の動画再生を同期</string>
     <string name="opds_edit">OPDS を編集</string>
@@ -430,6 +432,7 @@
     <string name="settings_privacy_library_show_recent">ライブラリに最近を表示</string>
     <string name="settings_privacy_library_show_recent_summary">ライブラリ画面に最近セクションを表示します。オフで隠します。</string>
     <string name="settings_privacy_save_file_markers">ファイルマーカーを保存</string>
+    <string name="settings_privacy_plex_url_warming">Plex サーバー URL を事前取得</string>
     <string name="settings_privacy_save_file_markers_summary">ファイルごとのスキップ記録（動画サムネイル失敗など）をアプリデータに残します。キャッシュには保存されません。オフにすると既存マーカーを削除します。</string>
     <string name="history_disabled">プライバシー設定で履歴がオフになっています</string>
     <string name="pref_reader_hardware_bitmap">ハードウェアビットマップデコード</string>

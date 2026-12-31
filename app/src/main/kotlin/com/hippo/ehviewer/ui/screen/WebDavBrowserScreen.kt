@@ -1323,12 +1323,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
     val syncWatching = allowMediaSync(
-        Settings.syncMediaHistory.collectAsState().value,
+        Settings.syncPlexMediaHistory.collectAsState().value,
         Settings.saveHistory.collectAsState().value,
         Settings.saveVideoHistory.collectAsState().value,
     )
     val syncMusicPlayback = allowMediaSync(
-        Settings.syncMusicHistory.collectAsState().value,
+        Settings.syncPlexMusicHistory.collectAsState().value,
         Settings.saveHistory.collectAsState().value,
         Settings.saveFileHistory.collectAsState().value,
     )
