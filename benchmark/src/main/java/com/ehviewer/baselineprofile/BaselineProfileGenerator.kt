@@ -26,25 +26,50 @@ class BaselineProfileGenerator {
             pressHome()
             startActivityAndWait()
 
-            // Onboarding
-            if (device.hasObject(By.text("Username"))) {
-                device.findObject(By.scrollable(true))?.run {
-                    scrollUntil(Direction.DOWN, Until.hasObject(By.text("Guest mode")))
-                }
-                device.findObject(By.text("Guest mode")).click()
+            // Wait for main bottom navigation (Library)
+            device.wait(Until.hasObject(By.text("Library")), 10_000)
+
+            // Warm up Library overflow menu & Music switch
+            device.findObject(By.desc("Library view"))?.let {
+                it.click()
+                device.waitForIdle()
+                device.pressBack()
+            }
+            device.findObject(By.text("Library"))?.click()
+            device.waitForIdle()
+            device.findObject(By.text("Library"))?.click()
+            device.waitForIdle()
+
+            // Browse tab
+            device.findObject(By.text("Browse"))?.click()
+            device.waitForIdle()
+            device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
+
+            // History tab
+            device.findObject(By.text("History"))?.click()
+            device.waitForIdle()
+            device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
+
+            // Settings tab + General / Privacy preference screens
+            device.findObject(By.text("Settings"))?.click()
+            device.waitForIdle()
+            if (device.wait(Until.hasObject(By.text("General")), 5_000)) {
+                device.findObject(By.text("General"))?.click()
+                device.waitForIdle()
+                device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
+                device.pressBack()
+                device.waitForIdle()
+            }
+            if (device.wait(Until.hasObject(By.text("Privacy")), 5_000)) {
+                device.findObject(By.text("Privacy"))?.click()
+                device.waitForIdle()
+                device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
+                device.pressBack()
+                device.waitForIdle()
             }
 
-            // Gallery list
-            device.wait(Until.hasObject(By.text("NON-H")), 10_000)
-            device.findObject(By.scrollable(true))?.run {
-                fling(Direction.DOWN)
-                click()
-            }
-
-            // Gallery detail
-            device.wait(Until.hasObject(By.text("Similar")), 10_000)
-            device.findObject(By.hasDescendant(By.text("Read")).scrollable(true))?.fling(Direction.DOWN)
-
+            // Return to Library
+            device.findObject(By.text("Library"))?.click()
             device.waitForIdle()
         }
     }
