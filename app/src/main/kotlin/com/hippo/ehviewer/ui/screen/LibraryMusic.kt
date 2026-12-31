@@ -989,12 +989,13 @@ internal fun LazyGridScope.libraryFilterRow(
 ) {
     val toggle = if (preview.empty) Modifier else Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = preview::toggle)
     item(key = "library-tabs", span = { GridItemSpan(maxLineSpan) }) {
+        val animateItems by Settings.animateItems.collectAsState()
         BrowseFilterButtons(
             choices = choices,
             active = active,
             text = { choice -> choice.labelText ?: stringResource(choice.labelRes!!) },
             select = select,
-            modifier = toggle,
+            modifier = (if (animateItems) Modifier.animateItem() else Modifier).then(toggle),
             icon = { it.icon },
             maxTextWidth = { if (it.pinnedKey != null) 80.dp else null },
             onLongClick = onLongClick,
