@@ -231,6 +231,7 @@ object Settings : DataStorePreferences(null) {
     val media3DarkTheme = boolPref("media3_dark_theme", true)
     val media3Stats = boolPref("media3_stats", false)
     val media3HoldSpeedPercent = intPref("media3_hold_speed_percent", 200)
+    val media3DoubleTapSeekSeconds = intPref("media3_double_tap_seek_seconds", 10)
     internal val media3DeinterlaceMode = stringPref("media3_deinterlace_mode", "auto_dvd")
     val media3FastSeeking = boolPref("media3_fast_seeking", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)

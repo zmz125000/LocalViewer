@@ -32,10 +32,13 @@ private fun videoSide(x: Float, viewWidth: Int): VideoSide? = when {
     else -> null
 }
 
-internal fun videoTapSeekSeconds(x: Float, viewWidth: Int): Int = when (videoSide(x, viewWidth)) {
-    VideoSide.LEFT -> -10
-    VideoSide.RIGHT -> 10
-    null -> 0
+internal fun videoTapSeekSeconds(x: Float, viewWidth: Int, stepSeconds: Int = 10): Int {
+    if (stepSeconds <= 0) return 0
+    return when (videoSide(x, viewWidth)) {
+        VideoSide.LEFT -> -stepSeconds
+        VideoSide.RIGHT -> stepSeconds
+        null -> 0
+    }
 }
 
 internal fun accumulateTapSeek(previous: Int, step: Int): Int = if (previous * step > 0) previous + step else step
