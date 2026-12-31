@@ -729,7 +729,7 @@ object Settings : DataStorePreferences(null) {
     val fetchPlexMusicHistory = boolPref("fetch_plex_music_history", true)
     val syncPlexMusicHistory = boolPref("sync_plex_music_history", true)
     val allowImplicitHttpConnections = boolPref("allow_implicit_http_connections", false)
-    val libraryTabs = boolPref("library_tabs", false)
+    val libraryTabs = boolPref("library_tabs", true)
     val musicTabs = boolPref("music_tabs", true)
     val libraryPinnedTabs = stringPref("library_pinned_tabs", "")
     val musicPinnedTabs = stringPref("music_pinned_tabs", "")
@@ -828,7 +828,7 @@ object Settings : DataStorePreferences(null) {
      * Library Favorites section. On (default): show the favorites strip on Library.
      * Off: hide that section. Library menu Favorites item.
      */
-    val libraryShowFavorites = boolPref("library_show_favorites", true)
+    val libraryShowFavorites = boolPref("library_show_favorites", false)
 
     /** Library gallery/video caption overflow menu: off = long-press caption, on = tap caption. */
     val libraryOverflowMenu = boolPref("library_overflow_menu", false)
