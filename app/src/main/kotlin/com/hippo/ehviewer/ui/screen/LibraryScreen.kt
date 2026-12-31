@@ -2056,5 +2056,12 @@ internal fun rememberLibraryStrip(name: String, locked: Boolean, count: Int, lim
     val (expanded, setExpanded) = rememberRecentStripExpanded(key, locked)
     val (collapsed, _, setCollapsed) = rememberBrowseSectionCollapse(key)
     val section = BrowseFolderSection.Recent
+    var lastLocked by remember(key) { mutableStateOf(locked) }
+    LaunchedEffect(key, locked) {
+        if (lastLocked != locked) {
+            lastLocked = locked
+            if (locked) setCollapsed(section, false)
+        }
+    }
     return LibraryStrip(key, count, limit, section in collapsed, { setCollapsed(section, it) }, expanded, setExpanded)
 }

@@ -700,6 +700,7 @@
     <string name="settings_privacy_library_show_recent">图库显示最近</string>
     <string name="settings_privacy_library_show_recent_summary">在图库页面显示最近分区。关闭后隐藏该分区。</string>
     <string name="settings_privacy_save_file_markers">保存文件标记</string>
+    <string name="settings_privacy_plex_url_warming">预热 Plex 服务器地址</string>
     <string name="settings_privacy_save_file_markers_summary">在应用数据中保存按文件的跳过记录（例如视频缩略图失败）。不在缓存中。关闭后会删除已有标记。</string>
     <string name="history_disabled">历史记录已在隐私设置中关闭</string>
     <string name="library_add_library_source">添加图库源</string>

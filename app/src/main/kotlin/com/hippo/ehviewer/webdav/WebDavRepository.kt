@@ -16,6 +16,8 @@ object WebDavRepository {
 
     fun sourcesFlow(): Flow<List<WebDavSourceEntity>> = dao.listFlow()
 
+    suspend fun list(): List<WebDavSourceEntity> = dao.list().filter { it.alistStorageId == null }
+
     // Managed mounts are stored for the cloud editions, which provide their WebDAV server.
     suspend fun load(id: Long): WebDavSourceEntity? = dao.load(id)?.takeIf { it.alistStorageId == null }
 

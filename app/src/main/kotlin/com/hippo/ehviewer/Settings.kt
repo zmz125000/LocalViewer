@@ -914,6 +914,7 @@ object Settings : DataStorePreferences(null) {
      * Turning this off deletes existing markers.
      */
     val savePlexMarkers = boolPref("save_plex_markers", true).observed(::updateWhenSavePlexMarkersChanges)
+    val plexUrlWarming = boolPref("plex_url_warming", false)
     val saveFileMarkers = boolPref("save_file_markers", false).observed(::updateWhenSaveFileMarkersChanges)
 
     // Advanced

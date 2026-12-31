@@ -428,6 +428,7 @@
     <string name="settings_privacy_library_show_recent">ライブラリに最近を表示</string>
     <string name="settings_privacy_library_show_recent_summary">ライブラリ画面に最近セクションを表示します。オフで隠します。</string>
     <string name="settings_privacy_save_file_markers">ファイルマーカーを保存</string>
+    <string name="settings_privacy_plex_url_warming">Plex サーバー URL を事前取得</string>
     <string name="settings_privacy_save_file_markers_summary">ファイルごとのスキップ記録（動画サムネイル失敗など）をアプリデータに残します。キャッシュには保存されません。オフにすると既存マーカーを削除します。</string>
     <string name="history_disabled">プライバシー設定で履歴がオフになっています</string>
     <string name="pref_reader_hardware_bitmap">ハードウェアビットマップデコード</string>
