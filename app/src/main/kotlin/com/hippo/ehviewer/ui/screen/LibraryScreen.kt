@@ -1345,11 +1345,10 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             activePinnedLibrary.relativePath.isNotEmpty() &&
             activePinnedLibrary.relativePath != PLEX_CONTINUE_WATCHING &&
             webDavSources.firstOrNull { it.id == activePinnedLibrary.sourceId }?.isMediaServer == true
-        val (activeLibraryServerSort, setActiveLibraryServerSort) = rememberServerLibrarySort(
+        val (activeLibraryServerSort, _) = rememberServerLibrarySort(
             activePinnedLibrary?.sourceId ?: 0L,
             activePinnedLibrary?.relativePath?.takeIf { activeLibraryIsServerFolder },
         )
-        var showLibraryServerSortMenu by remember { mutableStateOf(false) }
         val hasLocalMusicSources = musicCatalog.key.sources.isNotEmpty()
         val effectiveMusicExtra = selectedMusicExtra ?: if (!hasLocalMusicSources && musicTabs) {
             pinnedMusicTabs.firstOrNull()?.let { "pin:${it.key}" }
@@ -1364,13 +1363,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             activePinnedMusic.relativePath.isNotEmpty() &&
             activePinnedMusic.relativePath != PLEX_CONTINUE_WATCHING &&
             webDavSources.firstOrNull { it.id == activePinnedMusic.sourceId }?.isMediaServer == true
-        var musicServerAlbums by rememberSaveable { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-        val activePinnedMusicTarget = remember(activePinnedMusic, activeMusicIsServerFolder, musicServerAlbums) {
+        val activePinnedMusicTarget = remember(activePinnedMusic, activeMusicIsServerFolder) {
             val item = activePinnedMusic ?: return@remember null
             if (!activeMusicIsServerFolder) return@remember item
             val baseLib = item.relativePath.substringBefore('/')
-            val showAlbums = musicServerAlbums[item.key] ?: true
-            val rel = if (showAlbums) ServerMusicView.Albums.path(baseLib).joinToString("/") else baseLib
+            val rel = ServerMusicView.Albums.path(baseLib).joinToString("/")
             if (rel == item.relativePath) item else item.copy(key = "${item.key}:$rel", relativePath = rel)
         }
         val activePinnedMusicListing = rememberPinnedPathListing(activePinnedMusicTarget, roots, smbSources, webDavSources)
@@ -1441,16 +1438,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         labelText = item.title,
                         icon = tabIcon,
                         pinnedKey = item.key,
-                        onReselect = {
-                            if (isServerFolder && music) {
-                                val showAlbums = musicServerAlbums[item.key] ?: true
-                                musicServerAlbums = musicServerAlbums + (item.key to !showAlbums)
-                            } else if (isServerFolder) {
-                                showLibraryServerSortMenu = true
-                            } else {
-                                openPinnedInFolderView(item)
-                            }
-                        },
+                        onReselect = { openPinnedInFolderView(item) },
                     ) {
                         pinnedPathItems(
                             listing = listing,
@@ -1534,18 +1522,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 Toast.makeText(context, R.string.explorer_removed_from_library_tabs, Toast.LENGTH_SHORT).show()
                             }
                         }
-                    },
-                    menu = if (activeLibraryIsServerFolder) {
-                        {
-                            ServerLibrarySortMenu(
-                                expanded = showLibraryServerSortMenu,
-                                onDismiss = { showLibraryServerSortMenu = false },
-                                sort = activeLibraryServerSort,
-                                onSort = setActiveLibraryServerSort,
-                            )
-                        }
-                    } else {
-                        null
                     },
                     trailing = if (tabs.isEmpty()) {
                         {
@@ -2109,6 +2085,7 @@ internal class LibraryStrip(
 ) {
     val empty = count == 0
     val canCollapse = !collapsed && expanded && count > limit
+    val canToggle = !empty && (count > limit || canCollapse)
     val visibleCount = when {
         collapsed -> 0
         expanded -> count

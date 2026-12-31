@@ -733,7 +733,7 @@ object Settings : DataStorePreferences(null) {
     val disabledNetworkServices = stringPref("disabled_network_services", "")
     val fetchNetworkHistoryCovers = boolPref("fetch_network_history_covers", false)
     val fetchPlexHistoryPosters = boolPref("fetch_plex_history_posters", true)
-    val fetchPlexHistoryRecents = boolPref("fetch_plex_history_recents", false)
+    val fetchPlexHistoryRecents = boolPref("fetch_plex_history_recents", true)
     val syncPlexMediaHistory = boolPref("sync_plex_media_history", true)
     val saveHistory = boolPref("save_history", true)
 
@@ -917,7 +917,7 @@ object Settings : DataStorePreferences(null) {
      * Turning this off deletes existing markers.
      */
     val savePlexMarkers = boolPref("save_plex_markers", true).observed(::updateWhenSavePlexMarkersChanges)
-    val plexUrlWarming = boolPref("plex_url_warming", false)
+    val plexUrlWarming = boolPref("plex_url_warming", true)
     val saveFileMarkers = boolPref("save_file_markers", false).observed(::updateWhenSaveFileMarkersChanges)
 
     // Advanced
