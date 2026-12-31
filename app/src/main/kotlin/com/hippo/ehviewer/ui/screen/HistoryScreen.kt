@@ -677,10 +677,16 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         }
         val list = listMode == 0
         val libraryRecentStrip by Settings.libraryRecentStrip.collectAsState()
+        val folderAsStrip = libraryRecentStrip && !directoriesExpanded
+        val folderList = list && !folderAsStrip
         val columns = if (list) GalleryGridDefaults.listColumns() else GalleryGridDefaults.columns()
         val spacing = if (list) Arrangement.spacedBy(0.dp) else GalleryGridDefaults.spacedBy()
         val horizontal = if (list) 0.dp else GalleryGridDefaults.margin()
         val vertical = if (list) marginV else horizontal
+        val folderColumns = if (folderList) GalleryGridDefaults.listColumns() else GalleryGridDefaults.columns()
+        val folderSpacing = if (folderList) Arrangement.spacedBy(0.dp) else GalleryGridDefaults.spacedBy()
+        val folderHorizontal = if (folderList) 0.dp else GalleryGridDefaults.margin()
+        val folderTop = if (folderList) marginV else GalleryGridDefaults.margin()
         val headerDrag = rememberScrollableState { delta ->
             // Let the header consume any upward drag left over at the final folder row.
             if (directoriesExpanded && delta < 0 && folderOffset > -folderHeight) 0f else -gridState.dispatchRawDelta(-delta)
@@ -697,7 +703,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                 if (directoryItems.isNotEmpty()) {
                     // Measure at most one viewport while keeping filters below the last folder.
                     LazyVerticalGrid(
-                        columns = columns,
+                        columns = folderColumns,
                         state = folderState,
                         modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
                             val child = measurable.measure(constraints.copy(minHeight = 0))
@@ -705,19 +711,19 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             layout(child.width, child.height + y) { child.place(0, y) }
                         }.onSizeChanged { folderHeight = it.height }.thenIf(animateItems) { animateContentSize(tween(180)) },
                         userScrollEnabled = directoriesExpanded,
-                        contentPadding = PaddingValues(start = horizontal, end = horizontal, top = vertical),
-                        verticalArrangement = spacing,
-                        horizontalArrangement = spacing,
+                        contentPadding = PaddingValues(start = folderHorizontal, end = folderHorizontal, top = folderTop),
+                        verticalArrangement = folderSpacing,
+                        horizontalArrangement = folderSpacing,
                     ) {
                         val folderSwipeExpand = Modifier.recentSwipeDownToExpand(canExpandDirectories && !directoriesExpanded) {
                             folderOffset = 0
                             directoriesExpanded = true
                         }
-                        if (libraryRecentStrip && !directoriesExpanded) {
+                        if (folderAsStrip) {
                             browseHorizontalStrip(
                                 items = allDirectoryItems,
                                 key = { "dir-${it.gid}" },
-                                grid = !list,
+                                grid = true,
                                 animateItems = animateItems,
                                 stripKey = "dir-strip",
                                 modifier = folderSwipeExpand,

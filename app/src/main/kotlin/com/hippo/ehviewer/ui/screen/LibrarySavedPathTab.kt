@@ -59,6 +59,8 @@ import com.hippo.ehviewer.library.isArchiveFileName
 import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.resolveRelative
 import com.hippo.ehviewer.library.serverLabel
+import com.hippo.ehviewer.library.toBrowseSections
+import com.hippo.ehviewer.library.toRemoteBrowseSections
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.ui.main.BrowseArchiveGalleryRow
@@ -404,16 +406,9 @@ internal fun LazyGridScope.pinnedPathItems(
             showVirtualGalleries = showVirtual,
             allTypes = q.isNotEmpty(),
         )
-        val groupedImages = if (autoFiltered.effectiveMode == BrowseContentMode.Auto) {
-            autoFiltered.entries.firstNotNullOfOrNull { entry ->
-                (entry as? BrowseEntry.FolderGallery)?.takeIf { it.relativeName.isEmpty() }?.imageFileNames
-            }?.toHashSet()
-        } else {
-            null
-        }
-        val visible = autoFiltered.entries.filter { entry ->
-            (entry !is BrowseEntry.RegularFile || groupedImages?.contains(entry.name) != true) &&
-                (q.isEmpty() || entry.name.contains(q, ignoreCase = true))
+        val sections = autoFiltered.entries.toBrowseSections(autoFiltered.effectiveMode)
+        val visible = (sections.directories + sections.galleries + sections.videos + sections.documents + sections.files).filter { entry ->
+            q.isEmpty() || entry.name.contains(q, ignoreCase = true)
         }
         if (visible.isEmpty()) {
             pinnedPathStatusItem(listing.loading, listing.error, q.isNotEmpty())
@@ -672,16 +667,9 @@ internal fun LazyGridScope.pinnedPathItems(
             showVirtualGalleries = showVirtual,
             allTypes = q.isNotEmpty(),
         )
-        val groupedImages = if (autoFiltered.effectiveMode == BrowseContentMode.Auto) {
-            autoFiltered.entries.firstNotNullOfOrNull { entry ->
-                (entry as? BrowseEntryRemote.FolderGallery)?.takeIf { it.relativeName.isEmpty() }?.imageFileNames
-            }?.toHashSet()
-        } else {
-            null
-        }
-        autoFiltered.entries.filter { entry ->
+        val sections = autoFiltered.entries.toRemoteBrowseSections(autoFiltered.effectiveMode)
+        (sections.directories + sections.galleries + sections.videos + sections.documents + sections.files).filter { entry ->
             (entry !is BrowseEntryRemote.Directory || !entry.unreachable) &&
-                (entry !is BrowseEntryRemote.RegularFile || (groupedImages?.contains(entry.fileName) != true && groupedImages?.contains(entry.name) != true)) &&
                 (q.isEmpty() || entry.name.contains(q, ignoreCase = true))
         }.let { rows -> serverSort?.order(rows) ?: rows }
     } else {
