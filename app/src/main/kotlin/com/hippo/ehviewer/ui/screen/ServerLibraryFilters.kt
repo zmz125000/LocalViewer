@@ -87,23 +87,36 @@ internal val BrowseEntryRemote.serverGenres: List<String>
     }
 
 @Composable
-internal fun ServerLibrarySortButton(sort: ServerLibrarySort, onSort: (ServerLibrarySort) -> Unit) {
+internal fun ServerLibrarySortMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    sort: ServerLibrarySort,
+    onSort: (ServerLibrarySort) -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        for (choice in ServerLibrarySort.entries) {
+            DropdownMenuItem(
+                text = { Text(stringResource(choice.label)) },
+                trailingIcon = if (choice == sort) ({ Icon(Icons.Default.Check, null) }) else null,
+                onClick = {
+                    onDismiss()
+                    onSort(choice)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ServerLibrarySortButton(
+    sort: ServerLibrarySort,
+    onSort: (ServerLibrarySort) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
             Icon(Icons.Default.SwapVert, stringResource(R.string.sort_by))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (choice in ServerLibrarySort.entries) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(choice.label)) },
-                    trailingIcon = if (choice == sort) ({ Icon(Icons.Default.Check, null) }) else null,
-                    onClick = {
-                        expanded = false
-                        onSort(choice)
-                    },
-                )
-            }
-        }
+        ServerLibrarySortMenu(expanded, { expanded = false }, sort, onSort)
     }
 }

@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.screen
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -233,15 +234,21 @@ internal fun <T> BrowseFilterButtons(
     icon: ((T) -> ImageVector?)? = null,
     maxTextWidth: ((T) -> Dp?)? = null,
     onLongClick: ((T) -> Unit)? = null,
+    onBackgroundClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
+    val backgroundClick = if (onBackgroundClick != null) {
+        Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onBackgroundClick)
+    } else {
+        Modifier
+    }
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier.then(backgroundClick).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier.weight(1f).horizontalScroll(scroll),
+            Modifier.weight(1f).then(backgroundClick).horizontalScroll(scroll),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             val colors = MaterialTheme.colorScheme

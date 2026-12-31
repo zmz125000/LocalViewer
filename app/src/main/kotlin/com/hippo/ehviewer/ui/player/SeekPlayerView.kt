@@ -1149,7 +1149,7 @@ class SeekPlayerView @JvmOverloads constructor(
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 if (seeking) return true
                 if (tapSeekSeconds != 0) {
-                    val step = videoTapSeekSeconds(downX, width)
+                    val step = videoTapSeekSeconds(downX, width, AppSettings.media3DoubleTapSeekSeconds.value)
                     if (step != 0) {
                         shownOnThisTap = true
                         tapSeek(step)
@@ -1180,7 +1180,7 @@ class SeekPlayerView @JvmOverloads constructor(
                 if (e.actionMasked == MotionEvent.ACTION_UP &&
                     hypot(e.x - downX, e.y - downY) <= touchSlop
                 ) {
-                    val step = videoTapSeekSeconds(downX, width)
+                    val step = videoTapSeekSeconds(downX, width, AppSettings.media3DoubleTapSeekSeconds.value)
                     if (step == 0) onClosePlayer?.invoke() else tapSeek(step)
                 }
                 return true

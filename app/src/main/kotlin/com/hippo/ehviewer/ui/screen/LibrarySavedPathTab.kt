@@ -390,6 +390,7 @@ internal fun LazyGridScope.pinnedPathItems(
                 )
             }
         items(visible.size, key = { "pin-local-${target.key}-${visible[it].javaClass.simpleName}-${visible[it].name}-$it" }) { idx ->
+            val itemMod = Modifier.thenIf(animateItems) { animateItem() }
             when (val entry = visible[idx]) {
                 is BrowseEntry.Directory -> {
                     val childRel = joinRel(target.relativePath, entry.relativeName)
@@ -412,6 +413,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         BrowseDirectoryGridItem(
                             name = entry.name,
                             onClick = open,
+                            modifier = itemMod,
                             cover = cover,
                             showFolderThumb = showThumbs,
                         )
@@ -419,6 +421,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         BrowseDirectoryRow(
                             name = entry.name,
                             onClick = open,
+                            modifier = itemMod,
                             cover = cover,
                             showFolderThumb = showThumbs,
                             lastModifiedMs = entry.lastModifiedMs,
@@ -445,6 +448,7 @@ internal fun LazyGridScope.pinnedPathItems(
                             name = entry.name,
                             pageCount = entry.pageCount,
                             onClick = open,
+                            modifier = itemMod,
                             cover = cover,
                         )
                     } else {
@@ -452,6 +456,7 @@ internal fun LazyGridScope.pinnedPathItems(
                             name = entry.name,
                             pageCount = entry.pageCount,
                             onClick = open,
+                            modifier = itemMod,
                             cover = cover,
                         )
                     }
@@ -468,11 +473,12 @@ internal fun LazyGridScope.pinnedPathItems(
                         )
                     }
                     if (grid) {
-                        BrowseArchiveGridItem(name = entry.name, onClick = open, cover = cover, pageCount = entry.pageCount)
+                        BrowseArchiveGridItem(name = entry.name, onClick = open, modifier = itemMod, cover = cover, pageCount = entry.pageCount)
                     } else {
                         BrowseArchiveGalleryRow(
                             name = entry.name,
                             onClick = open,
+                            modifier = itemMod,
                             cover = cover,
                             fileName = entry.name,
                             sizeBytes = entry.size,
@@ -492,11 +498,12 @@ internal fun LazyGridScope.pinnedPathItems(
                         )
                     }
                     if (grid) {
-                        BrowseVideoGridItem(name = entry.name, onClick = open, thumbnailSource = thumb)
+                        BrowseVideoGridItem(name = entry.name, onClick = open, modifier = itemMod, thumbnailSource = thumb)
                     } else {
                         BrowseVideoRow(
                             name = entry.name,
                             onClick = open,
+                            modifier = itemMod,
                             thumbnailSource = thumb,
                             fileName = entry.name,
                             sizeBytes = entry.size,
@@ -528,11 +535,12 @@ internal fun LazyGridScope.pinnedPathItems(
                         }
                     }
                     if (grid) {
-                        BrowseFileGridItem(name = entry.name, onClick = open)
+                        BrowseFileGridItem(name = entry.name, onClick = open, modifier = itemMod)
                     } else {
                         BrowseFileRow(
                             name = entry.name,
                             onClick = open,
+                            modifier = itemMod,
                             fileName = entry.name,
                             sizeBytes = entry.size,
                             lastModifiedMs = entry.lastModifiedMs,
@@ -632,6 +640,7 @@ internal fun LazyGridScope.pinnedPathItems(
             )
         }
     items(visible.size, key = { "pin-remote-${target.key}-${visible[it].javaClass.simpleName}-${visible[it].name}-$it" }) { idx ->
+        val itemMod = Modifier.thenIf(animateItems) { animateItem() }
         when (val entry = visible[idx]) {
             is BrowseEntryRemote.Directory -> {
                 val childRel = joinRel(entryBasePath, entry.relativeName)
@@ -663,6 +672,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         BrowseVideoGridItem(
                             name = entry.name,
                             onClick = play,
+                            modifier = itemMod,
                             onLongClick = browse,
                             onCaptionClick = browse,
                             folderCover = cover,
@@ -671,6 +681,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         BrowseVideoRow(
                             name = entry.name,
                             onClick = play,
+                            modifier = itemMod,
                             onLongClick = browse,
                             onCaptionClick = browse,
                             folderCover = cover,
@@ -704,6 +715,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         BrowseDirectoryGridItem(
                             name = entry.name,
                             onClick = playAlbum,
+                            modifier = itemMod,
                             onLongClick = browse,
                             cover = cover,
                             showFolderThumb = true,
@@ -715,6 +727,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         BrowseDirectoryRow(
                             name = entry.name,
                             onClick = playAlbum,
+                            modifier = itemMod,
                             onLongClick = browse,
                             cover = cover,
                             showFolderThumb = true,
@@ -733,6 +746,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         BrowseDirectoryGridItem(
                             name = entry.name,
                             onClick = browse,
+                            modifier = itemMod,
                             cover = cover,
                             showFolderThumb = showThumbs || webDavSource?.isMediaServer == true,
                             folderIcon = icon,
@@ -743,6 +757,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         BrowseDirectoryRow(
                             name = entry.name,
                             onClick = browse,
+                            modifier = itemMod,
                             cover = cover,
                             showFolderThumb = showThumbs || webDavSource?.isMediaServer == true,
                             folderIcon = icon,
@@ -781,6 +796,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         name = entry.name,
                         pageCount = entry.pageCount,
                         onClick = open,
+                        modifier = itemMod,
                         cover = cover,
                     )
                 } else {
@@ -788,6 +804,7 @@ internal fun LazyGridScope.pinnedPathItems(
                         name = entry.name,
                         pageCount = entry.pageCount,
                         onClick = open,
+                        modifier = itemMod,
                         cover = cover,
                     )
                 }
@@ -805,11 +822,12 @@ internal fun LazyGridScope.pinnedPathItems(
                     onOpenHistory(info.asEntity())
                 }
                 if (grid) {
-                    BrowseArchiveGridItem(name = entry.name, onClick = open, cover = cover, pageCount = entry.pageCount)
+                    BrowseArchiveGridItem(name = entry.name, onClick = open, modifier = itemMod, cover = cover, pageCount = entry.pageCount)
                 } else {
                     BrowseArchiveGalleryRow(
                         name = entry.name,
                         onClick = open,
+                        modifier = itemMod,
                         cover = cover,
                         fileName = entry.fileName,
                         sizeBytes = entry.size,
@@ -863,6 +881,7 @@ internal fun LazyGridScope.pinnedPathItems(
                     BrowseVideoGridItem(
                         name = entry.name,
                         onClick = open,
+                        modifier = itemMod,
                         thumbnailSource = thumb,
                         onLongClick = openSeasonFolder,
                         onCaptionClick = openSeasonFolder,
@@ -877,6 +896,7 @@ internal fun LazyGridScope.pinnedPathItems(
                     BrowseVideoRow(
                         name = entry.name,
                         onClick = open,
+                        modifier = itemMod,
                         thumbnailSource = thumb,
                         onLongClick = openSeasonFolder,
                         onCaptionClick = openSeasonFolder,
@@ -921,12 +941,14 @@ internal fun LazyGridScope.pinnedPathItems(
                     BrowseFileGridItem(
                         name = entry.name,
                         onClick = open,
+                        modifier = itemMod,
                         musicDetails = entry.caption?.details,
                     )
                 } else {
                     BrowseFileRow(
                         name = entry.name,
                         onClick = open,
+                        modifier = itemMod,
                         fileName = entry.fileName,
                         sizeBytes = entry.size,
                         lastModifiedMs = entry.lastModifiedMs,
