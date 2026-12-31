@@ -312,6 +312,7 @@
     <string name="plex_add">添加 Plex</string>
     <string name="jellyfin_add">添加 Jellyfin</string>
     <string name="emby_add">添加 Emby</string>
+    <string name="navidrome_add">添加 Navidrome</string>
     <string name="music_server_sync">同步 Plex 音乐播放进度</string>
     <string name="allow_implicit_http_connections">允许隐式 HTTP 连接</string>
     <string name="allow_implicit_http_connections_summary">允许通过未加密的 HTTP 在后台访问本地 Emby、Jellyfin 和 Navidrome 服务器，包括获取历史封面。</string>
@@ -321,6 +322,7 @@
     <string name="library_tabs">媒体库标签页</string>
     <string name="music_tabs">音乐标签页</string>
     <string name="history_server_covers">在历史记录中获取 Plex 封面</string>
+    <string name="history_server_recents">在历史记录中刷新 Plex 最近</string>
     <string name="history_server_refresh">从媒体服务器刷新继续观看</string>
     <string name="media_sync">同步 Plex 视频播放进度</string>
     <string name="opds_edit">编辑 OPDS</string>
@@ -700,6 +702,7 @@
     <string name="settings_privacy_library_show_recent">图库显示最近</string>
     <string name="settings_privacy_library_show_recent_summary">在图库页面显示最近分区。关闭后隐藏该分区。</string>
     <string name="settings_privacy_save_file_markers">保存文件标记</string>
+    <string name="settings_privacy_plex_url_warming">预热 Plex 服务器地址</string>
     <string name="settings_privacy_save_file_markers_summary">在应用数据中保存按文件的跳过记录（例如视频缩略图失败）。不在缓存中。关闭后会删除已有标记。</string>
     <string name="history_disabled">历史记录已在隐私设置中关闭</string>
     <string name="library_add_library_source">添加图库源</string>

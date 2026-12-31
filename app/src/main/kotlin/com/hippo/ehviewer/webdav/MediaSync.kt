@@ -18,18 +18,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal fun allowMediaSync(optIn: Boolean, history: Boolean, videoHistory: Boolean) = optIn && history && videoHistory
 
-internal val mediaSyncEnabled get() = allowMediaSync(Settings.syncMediaHistory.value, Settings.saveHistory.value, Settings.saveVideoHistory.value)
+internal val mediaSyncEnabled get() = allowMediaSync(Settings.syncPlexMediaHistory.value, Settings.saveHistory.value, Settings.saveVideoHistory.value)
 
-internal val musicSyncEnabled get() = allowMediaSync(Settings.syncMusicHistory.value, Settings.saveHistory.value, Settings.saveFileHistory.value)
+internal val musicSyncEnabled get() = allowMediaSync(Settings.syncPlexMusicHistory.value, Settings.saveHistory.value, Settings.saveFileHistory.value)
 
 internal data class ServerAlbumProgress(val info: GalleryInfo, val playedAt: Long, val trackKey: String?, val position: Long)
 
@@ -94,6 +97,44 @@ internal suspend fun refreshServerHistory(
 
 internal const val SERVER_REFRESH_INTERVAL_MS = 20_000L
 internal const val SERVER_REFRESH_WINDOW_MS = 120_000L
+
+internal suspend fun refreshServerRootFeeds(
+    source: WebDavSourceEntity,
+    password: String,
+) {
+    if (!source.isVideoServer) return
+    val libraries = try {
+        remoteCatalog.list(source, password, "", false)
+            .filter { it.library in videoLibraries }
+            .map { it.address }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        emptyList()
+    }
+    val feeds: List<String?> = (if (mediaSyncEnabled) listOf(null) else emptyList()) + libraries
+    if (feeds.isEmpty()) return
+    val requests = Semaphore(3)
+    coroutineScope {
+        for (library in feeds) {
+            launch {
+                try {
+                    requests.withPermit {
+                        if (library == null) {
+                            refreshServerHistory(source, password)
+                        } else {
+                            remoteCatalog.rootVideos(source, password, library)
+                        }
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    logcat("MediaSync", error)
+                }
+            }
+        }
+    }
+}
 
 internal suspend fun refreshPlexAlbumHistory(source: WebDavSourceEntity) {
     if (!source.isPlex || !musicSyncEnabled) return

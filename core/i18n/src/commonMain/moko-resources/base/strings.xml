@@ -343,6 +343,7 @@
     <string name="plex_add">Add Plex</string>
     <string name="jellyfin_add">Add Jellyfin</string>
     <string name="emby_add">Add Emby</string>
+    <string name="navidrome_add">Add Navidrome</string>
     <string name="fetch_plex_music_history">Show Plex music history</string>
     <string name="music_server_sync">Sync Plex music playback</string>
     <string name="allow_implicit_http_connections">Allow implicit HTTP connections</string>
@@ -353,6 +354,7 @@
     <string name="library_tabs">Library tabs</string>
     <string name="music_tabs">Music tabs</string>
     <string name="history_server_covers">Fetch Plex covers in history</string>
+    <string name="history_server_recents">Fetch Plex recents in history</string>
     <string name="history_server_refresh">Refresh Continue Watching from media servers</string>
     <string name="video_server_http_error">Video server error (HTTP %d)</string>
     <string name="media_sync">Sync Plex video playback</string>
@@ -978,6 +980,7 @@
     <string name="settings_privacy_library_show_recent">Library shows recents</string>
     <string name="settings_privacy_library_show_recent_summary">Show the Recents section on the Library screen. Turn off to hide it.</string>
     <string name="settings_privacy_save_plex_markers">Save Plex markers</string>
+    <string name="settings_privacy_plex_url_warming">Warm Plex server URLs</string>
     <string name="settings_privacy_save_file_markers">Save file markers</string>
     <string name="settings_privacy_save_file_markers_summary">Keep per-file skip notes in app data (for example video thumb failures). These are not stored in the cache. Turning this off deletes them.</string>
     <string name="history_disabled">History is turned off in Privacy settings</string>

@@ -75,6 +75,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.ConnectionPool
@@ -1154,6 +1156,22 @@ object WebDavClient {
     }
 
     private suspend fun readUrl(source: WebDavSourceEntity, password: String, path: String): Url = if (source.isCatalog) Url(remoteCatalog.readUrl(source, password, path)) else absoluteUrl(source, path)
+
+    internal suspend fun warmPlexRoutes() {
+        val sources = WebDavRepository.list().filter { it.isPlex }
+        if (sources.isEmpty()) return
+        val network = playbackRoute.get()
+        supervisorScope {
+            for (source in sources) {
+                val serverId = source.baseUrl.linkedPlexId() ?: continue
+                val token = WebDavPasswordStore.get(source.id)
+                if (token.isBlank()) continue
+                launch {
+                    runCatching { PlexRoutes.resolve(serverId, token, network, ::probePlexRoute) }
+                }
+            }
+        }
+    }
 
     internal suspend fun preparePlexAudioTranscode(
         source: WebDavSourceEntity,

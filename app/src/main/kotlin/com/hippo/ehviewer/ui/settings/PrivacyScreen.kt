@@ -156,16 +156,21 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                     )
                     SwitchPreference(
                         title = stringResource(R.string.history_server_covers),
-                        state = Settings.fetchHistoryPosters.asMutableState(),
+                        state = Settings.fetchPlexHistoryPosters.asMutableState(),
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.history_server_recents),
+                        state = Settings.fetchPlexHistoryRecents.asMutableState(),
+                        enabled = Settings.saveVideoHistory.asMutableState().value && Settings.syncPlexMediaHistory.asMutableState().value,
                     )
                     SwitchPreference(
                         title = stringResource(R.string.media_sync),
-                        state = Settings.syncMediaHistory.asMutableState(),
+                        state = Settings.syncPlexMediaHistory.asMutableState(),
                         enabled = Settings.saveVideoHistory.asMutableState().value,
                     )
                     SwitchPreference(
                         title = stringResource(R.string.music_server_sync),
-                        state = Settings.syncMusicHistory.asMutableState(),
+                        state = Settings.syncPlexMusicHistory.asMutableState(),
                         enabled = Settings.saveFileHistory.asMutableState().value,
                     )
                     SwitchPreference(
@@ -269,6 +274,10 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
             SwitchPreference(
                 title = stringResource(id = R.string.settings_privacy_save_plex_markers),
                 state = Settings.savePlexMarkers.asMutableState(),
+            )
+            SwitchPreference(
+                title = stringResource(id = R.string.settings_privacy_plex_url_warming),
+                state = Settings.plexUrlWarming.asMutableState(),
             )
             val searchHistoryCleared = stringResource(id = R.string.search_history_cleared)
             Preference(

@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -41,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +61,8 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.launch
 import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.collectAsState
 import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.DEVICE_MUSIC_URI
 import com.hippo.ehviewer.library.LocalLibrary
@@ -113,7 +117,9 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
     val libraryRoots by LocalLibrary.libraryRootsFlow().collectAsState(initial = emptyList())
     val folderRoots by LocalLibrary.folderOnlyRootsFlow().collectAsState(initial = emptyList())
     val smbSources by SmbRepository.sourcesFlow().collectAsState(initial = emptyList())
-    val webDavSources by WebDavRepository.sourcesFlow().collectAsState(initial = emptyList())
+    val webDavSources by WebDavRepository.allSourcesFlow().collectAsState(initial = emptyList())
+    val disabledServicesRaw by Settings.disabledNetworkServices.collectAsState()
+    val disabledServices = remember(disabledServicesRaw) { WebDavRepository.parseDisabledIds(disabledServicesRaw) }
     val scanning by LocalLibrary.scanning.collectAsState()
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
@@ -410,6 +416,8 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
             items(webDavSources.filter { it.isCatalog }, key = { "w-${it.id}" }) { source ->
                 ManageWebDavSourceRow(
                     source = source,
+                    enabled = source.id !in disabledServices,
+                    onToggleEnabled = { enabled -> launchIO { WebDavRepository.setServiceEnabled(source, enabled) } },
                     onEdit = { webDavEditor = source.toEditorState() },
                     onDelete = { launchIO { WebDavRepository.delete(source) } },
                 )
@@ -530,7 +538,7 @@ fun AnimatedVisibilityScope.LibrarySettingsScreen(navigator: DestinationsNavigat
                             easytierHost = saved.easytierHost,
                         )
                     } else {
-                        val existing = WebDavRepository.load(saved.id)
+                        val existing = WebDavRepository.loadStored(saved.id)
                         val addedAsNew = WebDavRepository.update(
                             WebDavSourceEntity(
                                 id = saved.id,
@@ -630,6 +638,8 @@ private fun ManageWebDavSourceRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onDuplicate: (() -> Unit)? = null,
+    enabled: Boolean? = null,
+    onToggleEnabled: ((Boolean) -> Unit)? = null,
 ) {
     BrowseSourceRow(
         name = source.displayName,
@@ -640,7 +650,13 @@ private fun ManageWebDavSourceRow(
             null
         },
         trailingContent = {
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (enabled != null && onToggleEnabled != null) {
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = onToggleEnabled,
+                    )
+                }
                 if (onDuplicate != null) {
                     IconButton(onClick = onDuplicate, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.network_duplicate_smb))
