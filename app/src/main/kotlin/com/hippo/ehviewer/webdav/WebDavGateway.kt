@@ -295,7 +295,7 @@ object WebDavGateway {
                     relativeDir,
                     cached.entries,
                     cached.sessionCurrent,
-                )
+                ).decorateServerPhotoEntries(source)
                 publishCachedOnMain(presented, onCached)
                 val shouldQuickScan =
                     mutation.pending || (Settings.networkFolderIndexQuickScan.value && !cached.sessionCurrent)
