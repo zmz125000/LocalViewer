@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items as lazyRowItems
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
@@ -2142,23 +2142,28 @@ internal fun <T> LazyGridScope.browseHorizontalStrip(
         val gutter = GalleryGridDefaults.gutter()
         val topGap = if (!grid && hasHeader) gutter else 0.dp
         val bottomGap = if (!grid) gutter else 0.dp
-        val cols = GalleryGridDefaults.columnCount().coerceAtLeast(1)
-        BoxWithConstraints(
-            Modifier
+        val itemWidth = GalleryGridDefaults.cellWidth()
+        val rowState = rememberLazyListState()
+        val firstKey = items.firstOrNull()?.let(key)
+        var lastFirstKey by remember { mutableStateOf(firstKey) }
+        LaunchedEffect(firstKey) {
+            if (firstKey != null && lastFirstKey != null && firstKey != lastFirstKey) {
+                rowState.animateScrollToItem(0)
+            }
+            lastFirstKey = firstKey
+        }
+        LazyRow(
+            state = rowState,
+            modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = topGap, bottom = bottomGap)
                 .thenIf(animateItems) { animateItem() }
                 .then(modifier),
+            contentPadding = PaddingValues(horizontal = margin),
+            horizontalArrangement = Arrangement.spacedBy(gutter),
         ) {
-            val itemWidth = ((maxWidth - margin * 2 - gutter * (cols - 1)) / cols).coerceAtLeast(0.dp)
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = margin),
-                horizontalArrangement = Arrangement.spacedBy(gutter),
-            ) {
-                lazyRowItems(items, key = key) { entry ->
-                    content(entry, Modifier.width(itemWidth).thenIf(animateItems) { animateItem() })
-                }
+            lazyRowItems(items, key = key) { entry ->
+                content(entry, Modifier.width(itemWidth).thenIf(animateItems) { animateItem() })
             }
         }
     }
