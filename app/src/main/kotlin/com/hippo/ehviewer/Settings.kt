@@ -729,7 +729,7 @@ object Settings : DataStorePreferences(null) {
     val fetchPlexMusicHistory = boolPref("fetch_plex_music_history", true)
     val syncPlexMusicHistory = boolPref("sync_plex_music_history", true)
     val allowImplicitHttpConnections = boolPref("allow_implicit_http_connections", false)
-    val libraryTabs = boolPref("library_tabs", true)
+    val libraryTabs = boolPref("library_tabs", false)
     val musicTabs = boolPref("music_tabs", true)
     val libraryPinnedTabs = stringPref("library_pinned_tabs", "")
     val musicPinnedTabs = stringPref("music_pinned_tabs", "")

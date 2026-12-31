@@ -423,7 +423,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val folderId = BrowseFolderId.webDav(sourceId, relativeDirForMode)
     val filterPreview = remember(folderId) { BrowseFilterPreview() }
     val savedContentMode = rememberEffectiveBrowseContentMode(folderId)
-    val contentMode = filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
     val plexSource = source?.isMediaServer == true
     val plexRoot = relativeDirForMode.isEmpty()
     val serverRoot = plexRoot && source?.isVideoServer == true
@@ -441,6 +440,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 }?.library
         }
     }
+    val photoLibrary = libraryType == MediaLibrary.Photo
+    val contentMode = filterPreview.mode ?: if (source?.isCatalog == true && !photoLibrary) BrowseContentMode.Auto else savedContentMode
     val musicView = if (libraryType == MediaLibrary.Music) ServerMusicView.forPath(segments) else null
     val videoLibrary = libraryType?.takeIf { segments.size == 1 && it in setOf(MediaLibrary.TV, MediaLibrary.Movie) }
     val mainVideoFilter = if (videoLibrary == MediaLibrary.TV) ServerVideoFilter.Series else ServerVideoFilter.Movies
@@ -755,6 +756,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         showVirtualGalleries,
         maxVirtualGallerySubfolders,
         virtual,
+        photoLibrary,
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = visibleEntries.map { entry ->
@@ -802,16 +804,53 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             BrowseVirtualKind.RpcShareRoot,
             BrowseVirtualKind.None,
             ->
-                taggedEntries.filterRemoteByContentModeWithFolderFallback(
-                    allowFolderFallback = allowFolderFallback,
-                    mode = contentMode,
-                    showHidden = showHiddenFiles,
-                    showVirtualGalleries = showVirtualGalleries,
-                    maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
-                    allTypes = liveSearch,
-                    showSmallGalleries = showSmallGalleries,
-                    smallGalleryMinPages = smallGalleryMinPages,
-                )
+                if (photoLibrary) {
+                    val photoMode = when (contentMode) {
+                        BrowseContentMode.Auto,
+                        BrowseContentMode.Media,
+                        BrowseContentMode.Galleries,
+                        BrowseContentMode.Video,
+                        BrowseContentMode.Folder,
+                        -> contentMode
+                        else -> BrowseContentMode.Auto
+                    }
+                    BrowseFilteredEntries(
+                        taggedEntries.filter { entry ->
+                            if (!showHiddenFiles && entry.isHidden) return@filter false
+                            if (liveSearch) return@filter true
+                            when (photoMode) {
+                                BrowseContentMode.Auto, BrowseContentMode.Folder -> true
+                                BrowseContentMode.Media ->
+                                    entry is BrowseEntryRemote.Directory ||
+                                        entry is BrowseEntryRemote.FolderGallery ||
+                                        entry is BrowseEntryRemote.ArchiveGallery ||
+                                        entry is BrowseEntryRemote.VideoFile ||
+                                        (entry is BrowseEntryRemote.RegularFile && isImageFileName(entry.fileName.substringAfterLast('/')))
+                                BrowseContentMode.Galleries ->
+                                    entry is BrowseEntryRemote.Directory ||
+                                        entry is BrowseEntryRemote.FolderGallery ||
+                                        entry is BrowseEntryRemote.ArchiveGallery ||
+                                        (entry is BrowseEntryRemote.RegularFile && isImageFileName(entry.fileName.substringAfterLast('/')))
+                                BrowseContentMode.Video ->
+                                    entry is BrowseEntryRemote.Directory ||
+                                        entry is BrowseEntryRemote.VideoFile
+                                else -> true
+                            }
+                        },
+                        photoMode,
+                    )
+                } else {
+                    taggedEntries.filterRemoteByContentModeWithFolderFallback(
+                        allowFolderFallback = allowFolderFallback,
+                        mode = contentMode,
+                        showHidden = showHiddenFiles,
+                        showVirtualGalleries = showVirtualGalleries,
+                        maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
+                        allTypes = liveSearch,
+                        showSmallGalleries = showSmallGalleries,
+                        smallGalleryMinPages = smallGalleryMinPages,
+                    )
+                }
         }
         BrowseFilteredEntries(
             result.entries.filterByBrowseSearch(search.keyword) {
@@ -2013,7 +2052,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         } else {
             WebDavGateway.joinRelative(relativeDir, file.fileName)
         }
-        return browserWebDavCover(remote)
+        val thumbRemote = if (source?.isPlex == true) "$remote/$POSTER" else remote
+        return browserWebDavCover(thumbRemote)
     }
 
     fun openPdfInOtherApp(entry: BrowseEntryRemote.ArchiveGallery, usePreferredReader: Boolean = true) {
@@ -3265,6 +3305,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             onToggleMovieCover = if (showMovieCover) ({ squareCover.value = !useSquareCover }) else null,
                             serverSort = source?.isVideoServer == true,
                             serverMusicFolder = libraryType == MediaLibrary.Music,
+                            serverPhotoFolder = photoLibrary,
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
                             sortOrder = folderOrder,
                             onServerLibrarySort = setLibraryFolderOrder.takeIf { sortLibrary != null },

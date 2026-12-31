@@ -1315,7 +1315,7 @@ object WebDavClient {
         downloadGate(source).withPermit {
             val read = MediaRead()
             withTransportRetry(source, read = read) {
-                suspend fun fetchUrl(url: Url, allowPhotoFallback: Boolean) {
+                suspend fun fetchUrl(url: Url, allowFallback: Boolean) {
                     var failedCode = 0
                     readClient(source).prepareGet(url) {
                         timeout {
@@ -1332,7 +1332,9 @@ object WebDavClient {
                     }.execute { response ->
                         val code = response.status.value
                         if (code !in 200..299) {
-                            if (allowPhotoFallback && read.committed == 0L && (code == 403 || code in 500..599)) {
+                            val isPosterFallback = relativeFilePath.endsWith("/$POSTER") && (code == 403 || code == 404 || code in 500..599)
+                            val isPartFallback = url.encodedPath.startsWith("/library/parts/") && (code == 403 || code in 500..599)
+                            if (allowFallback && read.committed == 0L && (isPosterFallback || isPartFallback)) {
                                 failedCode = code
                                 return@execute
                             }
@@ -1357,13 +1359,21 @@ object WebDavClient {
                         }
                     }
                     if (failedCode != 0) {
-                        val fallback = remoteCatalog.plexPhotoFallbackUrl(source, password, relativeFilePath)?.let(::Url)
+                        val fallbackStr = if (relativeFilePath.endsWith("/$POSTER")) {
+                            remoteCatalog.plexPhotoFullUrl(source, password, relativeFilePath.removeSuffix("/$POSTER"))
+                        } else {
+                            remoteCatalog.plexPhotoFallbackUrl(source, password, relativeFilePath)
+                        }
+                        val fallback = fallbackStr?.takeIf { it != url.toString() }?.let(::Url)
                             ?: error("WebDAV GET $failedCode for $relativeFilePath")
-                        fetchUrl(fallback, allowPhotoFallback = false)
+                        fetchUrl(fallback, allowFallback = false)
                     }
                 }
                 val url = readUrl(source, password, relativeFilePath)
-                fetchUrl(url, allowPhotoFallback = source.isPlex && url.encodedPath.startsWith("/library/parts/"))
+                fetchUrl(
+                    url,
+                    allowFallback = source.isPlex && (relativeFilePath.endsWith("/$POSTER") || url.encodedPath.startsWith("/library/parts/")),
+                )
             }
         }
     }

@@ -532,8 +532,10 @@ internal class RemoteCatalog(
                     return poster?.toString() ?: throw IOException("Plex item has no artwork")
                 }
                 val item = item(source, password, dir)
-                if (source.isPlex && item.plexPosterAbsent) posterMarkers?.record(source, dir)
-                return item.poster?.toString() ?: throw IOException("Missing server artwork")
+                if (source.isPlex && item.folder && item.plexPosterAbsent) posterMarkers?.record(source, dir)
+                return item.poster?.toString()
+                    ?: item.url.toString().takeIf { source.isPlex && !item.folder }
+                    ?: throw IOException("Missing server artwork")
             }
             if (source.isOpds) {
                 val parent = item(source, password, dir)
@@ -557,6 +559,13 @@ internal class RemoteCatalog(
         val file = runCatching { item(source, password, path) }.getOrNull() ?: return null
         if (file.folder) return null
         return file.poster?.toString()
+    }
+
+    suspend fun plexPhotoFullUrl(source: WebDavSourceEntity, password: String, path: String): String? {
+        if (!source.isPlex) return null
+        val file = runCatching { item(source, password, path) }.getOrNull() ?: return null
+        if (file.folder) return null
+        return file.url.toString()
     }
 
     suspend fun plexResumePosition(source: WebDavSourceEntity, password: String, path: String): Int {

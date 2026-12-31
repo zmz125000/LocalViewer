@@ -269,6 +269,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             "show" -> PlexKind.Show
             "season" -> PlexKind.Season
             "collection" -> PlexKind.Collection
+            "photo", "photoalbum" -> null
             else -> PlexKind.Video
         }
         items[name] = CatalogItem(
