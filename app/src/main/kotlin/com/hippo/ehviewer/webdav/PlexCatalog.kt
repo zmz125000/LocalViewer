@@ -269,6 +269,7 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             "show" -> PlexKind.Show
             "season" -> PlexKind.Season
             "collection" -> PlexKind.Collection
+            "photo", "photoalbum" -> null
             else -> PlexKind.Video
         }
         items[name] = CatalogItem(
@@ -306,11 +307,26 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
     for (photo in root.children("Photo")) {
         val media = photo.children("Media").firstOrNull() ?: continue
         val part = media.children("Part").firstOrNull() ?: continue
-        val url = resolve(part.getAttribute("key")) ?: continue
-        val ext = media.getAttribute("container").ifBlank { url.encodedPath.substringAfterLast('.', "") }.lowercase()
+        val rawUrl = resolve(part.getAttribute("key")) ?: continue
+        val url = rawUrl.newBuilder().setQueryParameter("download", "1").build()
+        val ext = rawUrl.encodedPath.substringAfterLast('.', "")
+            .ifBlank { part.getAttribute("file").substringAfterLast('.', "") }
+            .ifBlank { media.getAttribute("container") }
+            .lowercase()
         if (!ext.all(Char::isLetterOrDigit) || !com.hippo.ehviewer.library.isImageFileName("image.$ext")) continue
-        val name = unique(photo.getAttribute("title").removeSuffix(".$ext"), ".$ext")
-        items[name] = CatalogItem(name, url, false, plexMetadata = photo.plexMetadata(), location = ServerLocation.create("p", photo.getAttribute("ratingKey")), size = part.getAttribute("size").toLongOrNull() ?: 0)
+        val title = photo.getAttribute("title")
+        val baseTitle = if (title.endsWith(".$ext", ignoreCase = true)) title.dropLast(ext.length + 1) else title
+        val name = unique(baseTitle, ".$ext")
+        items[name] = CatalogItem(
+            name,
+            url,
+            false,
+            plexMetadata = photo.plexMetadata(),
+            location = ServerLocation.create("p", photo.getAttribute("ratingKey")),
+            size = part.getAttribute("size").toLongOrNull() ?: 0,
+            poster = resolve(photo.getAttribute("thumb")),
+            plexPosterAbsent = photo.getAttribute("thumb").isBlank(),
+        )
     }
     for (track in root.children("Track")) {
         val media = track.children("Media").firstOrNull() ?: continue

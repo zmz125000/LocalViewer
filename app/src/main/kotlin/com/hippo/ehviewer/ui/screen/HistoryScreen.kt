@@ -676,6 +676,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
             }
         }
         val list = listMode == 0
+        val libraryRecentStrip by Settings.libraryRecentStrip.collectAsState()
         val columns = if (list) GalleryGridDefaults.listColumns() else GalleryGridDefaults.columns()
         val spacing = if (list) Arrangement.spacedBy(0.dp) else GalleryGridDefaults.spacedBy()
         val horizontal = if (list) 0.dp else GalleryGridDefaults.margin()
@@ -712,7 +713,27 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             folderOffset = 0
                             directoriesExpanded = true
                         }
-                        if (list) {
+                        if (libraryRecentStrip && !directoriesExpanded) {
+                            browseHorizontalStrip(
+                                items = allDirectoryItems,
+                                key = { "dir-${it.gid}" },
+                                grid = !list,
+                                animateItems = animateItems,
+                                stripKey = "dir-strip",
+                                modifier = folderSwipeExpand,
+                            ) { info, mod ->
+                                HistoryDirectoryGridItem(
+                                    info = info,
+                                    onClick = { openEntry(info) },
+                                    onLongClick = { deleteEntry(info) },
+                                    onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
+                                    modifier = mod.hiddenBadge(info.gid in hiddenIndicators, grid = true),
+                                    catalog = catalogs[info.historyWebDavSourceId()],
+                                    catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
+                                    overflow = overflowFor(info),
+                                )
+                            }
+                        } else if (list) {
                             items(directoryItems, key = { "dir-${it.gid}" }) { info ->
                                 val dismissState = rememberSwipeToDismissBoxState()
                                 SwipeToDismissBox(
