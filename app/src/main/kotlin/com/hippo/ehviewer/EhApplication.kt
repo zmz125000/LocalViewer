@@ -115,6 +115,11 @@ class EhApplication : Application(), SingletonImageLoader.Factory {
             runCatching { SmbGateway.prewarm() }
         }
         launchIO {
+            if (Settings.plexUrlWarming.value) {
+                runCatching { WebDavClient.warmPlexRoutes() }.onFailure { logcat(it) }
+            }
+        }
+        launchIO {
             LogcatLogger.loggers += AndroidLogcatLogger(LogPriority.VERBOSE)
             Settings.saveCrashLog.valueFlow().collect {
                 if (it) {

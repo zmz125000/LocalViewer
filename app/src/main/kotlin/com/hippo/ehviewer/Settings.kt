@@ -733,15 +733,17 @@ object Settings : DataStorePreferences(null) {
      * existing rows + device search history. Nested file/gallery prefs only apply when on.
      */
     val fetchPlexMusicHistory = boolPref("fetch_plex_music_history", true)
-    val syncMusicHistory = boolPref("sync_music_history", true)
+    val syncPlexMusicHistory = boolPref("sync_plex_music_history", true)
     val allowImplicitHttpConnections = boolPref("allow_implicit_http_connections", false)
     val libraryTabs = boolPref("library_tabs", false)
     val musicTabs = boolPref("music_tabs", true)
     val libraryPinnedTabs = stringPref("library_pinned_tabs", "")
     val musicPinnedTabs = stringPref("music_pinned_tabs", "")
+    val disabledNetworkServices = stringPref("disabled_network_services", "")
     val fetchNetworkHistoryCovers = boolPref("fetch_network_history_covers", false)
-    val fetchHistoryPosters = boolPref("fetch_history_posters", true)
-    val syncMediaHistory = boolPref("sync_media_history", true)
+    val fetchPlexHistoryPosters = boolPref("fetch_plex_history_posters", true)
+    val fetchPlexHistoryRecents = boolPref("fetch_plex_history_recents", false)
+    val syncPlexMediaHistory = boolPref("sync_plex_media_history", true)
     val saveHistory = boolPref("save_history", true)
 
     /** Storage-specific history gates, applied in addition to master and file-type switches. */
@@ -924,6 +926,7 @@ object Settings : DataStorePreferences(null) {
      * Turning this off deletes existing markers.
      */
     val savePlexMarkers = boolPref("save_plex_markers", true).observed(::updateWhenSavePlexMarkersChanges)
+    val plexUrlWarming = boolPref("plex_url_warming", false)
     val saveFileMarkers = boolPref("save_file_markers", false).observed(::updateWhenSaveFileMarkersChanges)
 
     // Advanced

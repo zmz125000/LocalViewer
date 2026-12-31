@@ -2644,8 +2644,15 @@ fun rememberRecentStripExpanded(
     var expanded by remember(key) {
         mutableStateOf(BrowseSession.recentStripExpanded(key) ?: defaultExpanded)
     }
+    var lastDefault by remember(key) { mutableStateOf(defaultExpanded) }
     LaunchedEffect(key, defaultExpanded) {
-        if (BrowseSession.recentStripExpanded(key) == null) expanded = defaultExpanded
+        if (lastDefault != defaultExpanded) {
+            lastDefault = defaultExpanded
+            expanded = defaultExpanded
+            BrowseSession.setRecentStripExpanded(key, defaultExpanded)
+        } else if (BrowseSession.recentStripExpanded(key) == null) {
+            expanded = defaultExpanded
+        }
     }
     val setExpanded: (Boolean) -> Unit = { value ->
         expanded = value

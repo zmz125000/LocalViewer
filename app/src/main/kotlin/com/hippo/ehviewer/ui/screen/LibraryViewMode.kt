@@ -724,6 +724,16 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
                 onLongClick = { BrowseSquareGridPersist.toggleGlobal() },
             )
             LibraryMenuToggleItem(
+                label = stringResource(R.string.library_tabs),
+                checked = libraryTabs,
+                onClick = { libraryTabs = !libraryTabs },
+            )
+            LibraryMenuToggleItem(
+                label = stringResource(R.string.music_tabs),
+                checked = musicTabs,
+                onClick = { musicTabs = !musicTabs },
+            )
+            LibraryMenuToggleItem(
                 label = stringResource(R.string.library_photo_all),
                 checked = photoMode == LibraryPhotoMode.Files,
                 onClick = {
@@ -776,16 +786,6 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
                     expanded = false
                     ThemeSelectorRequest.open = true
                 },
-            )
-            LibraryMenuToggleItem(
-                label = stringResource(R.string.library_tabs),
-                checked = libraryTabs,
-                onClick = { libraryTabs = !libraryTabs },
-            )
-            LibraryMenuToggleItem(
-                label = stringResource(R.string.music_tabs),
-                checked = musicTabs,
-                onClick = { musicTabs = !musicTabs },
             )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.settings_library_live_update),
