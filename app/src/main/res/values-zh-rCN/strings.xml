@@ -65,6 +65,7 @@
     <string name="music_remove">移除</string>
     <string name="music_save">保存</string>
     <string name="library_startup_mode">启动模式</string>
+    <string name="library_startup_tab">启动标签页</string>
     <string name="library_startup_photo">照片</string>
     <string name="library_last_used">上次使用</string>
     <string name="library_quick_buttons">显示快捷按钮</string>

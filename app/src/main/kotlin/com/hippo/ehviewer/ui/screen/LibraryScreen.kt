@@ -1344,8 +1344,20 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val pinnedMusicTabs = remember(musicPinnedRaw, roots, smbSources, webDavSources) {
             LibraryPinnedTabs.resolve(musicPinnedRaw, roots, smbSources, webDavSources)
         }
-        var selectedExtra by rememberSaveable { mutableStateOf<String?>(null) }
-        var selectedMusicExtra by rememberSaveable { mutableStateOf<String?>(null) }
+        var selectedExtra by rememberSaveable {
+            val restore = LibraryStartupTab.fromPref(Settings.libraryStartupTab.value) == LibraryStartupTab.LastUsed
+            mutableStateOf(if (restore) Settings.libraryLastExtraTab.value.takeIf(String::isNotEmpty) else null)
+        }
+        var selectedMusicExtra by rememberSaveable {
+            val restore = LibraryStartupTab.fromPref(Settings.libraryStartupTab.value) == LibraryStartupTab.LastUsed
+            mutableStateOf(if (restore) Settings.libraryMusicLastExtraTab.value.takeIf(String::isNotEmpty) else null)
+        }
+        LaunchedEffect(selectedExtra) {
+            Settings.libraryLastExtraTab.value = selectedExtra.orEmpty()
+        }
+        LaunchedEffect(selectedMusicExtra) {
+            Settings.libraryMusicLastExtraTab.value = selectedMusicExtra.orEmpty()
+        }
         val hideLocalMediaTabs = !hasLibrarySources && pinnedLibraryTabs.isNotEmpty()
         val effectiveLibraryExtra = selectedExtra ?: if (hideLocalMediaTabs && libraryTabs) {
             pinnedLibraryTabs.firstOrNull()?.let { "pin:${it.key}" }

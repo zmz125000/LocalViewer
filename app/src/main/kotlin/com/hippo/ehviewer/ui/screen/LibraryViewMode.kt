@@ -122,6 +122,16 @@ internal enum class LibraryStartupMode(val pref: Int, val label: Int) {
     }
 }
 
+internal enum class LibraryStartupTab(val pref: Int, val label: Int) {
+    Media(0, R.string.browse_mode_media),
+    LastUsed(1, com.hippo.ehviewer.R.string.library_last_used),
+    ;
+
+    companion object {
+        fun fromPref(value: Int) = entries.firstOrNull { it.pref == value } ?: Media
+    }
+}
+
 /** Library screen section ([Settings.librarySection]). Tap the section header to swap Photos ↔ Videos. */
 enum class LibrarySection(val prefValue: Int) {
     Galleries(0),
@@ -488,6 +498,7 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
     var musicSort by Settings.libraryMusicSort.asMutableState()
     var groupByAlbum by Settings.libraryGroupByAlbum.asMutableState()
     var startup by Settings.libraryStartupMode.asMutableState()
+    var startupTab by Settings.libraryStartupTab.asMutableState()
     var quickButtons by Settings.libraryQuickButtons.asMutableState()
     var switchToMusic by Settings.librarySwitchToMusic.asMutableState()
     var mediaPreview by Settings.libraryShowMedia.asMutableState()
@@ -682,6 +693,13 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
                 choices = LibraryStartupMode.entries,
                 label = { stringResource(it.label) },
                 onSelect = { startup = it.pref },
+            )
+            ChoiceSubmenu(
+                title = stringResource(com.hippo.ehviewer.R.string.library_startup_tab),
+                selected = LibraryStartupTab.fromPref(startupTab),
+                choices = LibraryStartupTab.entries,
+                label = { stringResource(it.label) },
+                onSelect = { startupTab = it.pref },
             )
             ChoiceSubmenu(
                 title = stringResource(com.hippo.ehviewer.R.string.library_quick_buttons),

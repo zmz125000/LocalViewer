@@ -33,6 +33,7 @@
     <string name="music_remove">移除</string>
     <string name="music_save">儲存</string>
     <string name="library_startup_mode">啟動模式</string>
+    <string name="library_startup_tab">啟動分頁</string>
     <string name="library_startup_photo">相片</string>
     <string name="library_last_used">上次使用</string>
     <string name="library_quick_buttons">顯示快捷按鈕</string>

@@ -65,6 +65,7 @@
     <string name="music_remove">削除</string>
     <string name="music_save">保存</string>
     <string name="library_startup_mode">起動時のモード</string>
+    <string name="library_startup_tab">起動時のタブ</string>
     <string name="library_startup_photo">写真</string>
     <string name="library_last_used">前回使用したモード</string>
     <string name="library_quick_buttons">クイックボタンを表示</string>
