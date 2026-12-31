@@ -631,6 +631,7 @@ private fun LibraryMusicContent(
         return
     }
     val recentExpanded by Settings.libraryMusicRecentExpanded.collectAsState()
+    val libraryRecentStrip by Settings.libraryRecentStrip.collectAsState()
     val recentStrip = rememberLibraryStrip(
         "music-recent",
         recentExpanded,
@@ -702,17 +703,31 @@ private fun LibraryMusicContent(
         ) {
             if (tabs == null) recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
             val swipeExpand = Modifier.recentSwipeDownToExpand(tabs != null && recentStrip.canToggle && !recentStrip.canCollapse, recentStrip::toggle)
-            items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
-                val info = recent[position]
-                LibraryRecentItem(
-                    info,
-                    grid,
-                    (if (animateItems) Modifier.animateItem() else Modifier).then(swipeExpand).hiddenBadge(info.gid in hidden, grid),
-                    showPages,
-                    showProgress,
-                    open = { player.loadAlbum(info, preview = true) },
-                    folder = { openRecentFolder(info) },
+            if (tabs != null && libraryRecentStrip && !recentStrip.canCollapse && recentStrip.visibleCount > 0) {
+                libraryRecentHorizontalStrip(
+                    items = recent,
+                    grid = grid,
+                    animateItems = animateItems,
+                    hidden = hidden,
+                    showPages = showPages,
+                    showProgress = showProgress,
+                    swipeExpand = swipeExpand,
+                    open = { info -> player.loadAlbum(info, preview = true) },
+                    folder = { info -> openRecentFolder(info) },
                 )
+            } else {
+                items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
+                    val info = recent[position]
+                    LibraryRecentItem(
+                        info,
+                        grid,
+                        (if (animateItems) Modifier.animateItem() else Modifier).then(swipeExpand).hiddenBadge(info.gid in hidden, grid),
+                        showPages,
+                        showProgress,
+                        open = { player.loadAlbum(info, preview = true) },
+                        folder = { openRecentFolder(info) },
+                    )
+                }
             }
             if (tabs != null) {
                 preview?.let { it.content(this, it.strip?.visibleCount ?: 0) }

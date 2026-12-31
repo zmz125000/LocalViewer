@@ -821,6 +821,9 @@ object Settings : DataStorePreferences(null) {
      */
     val libraryRecentExpanded = boolPref("library_recent_expanded", false)
 
+    /** Library & Music Recents horizontal strip in tabs mode. */
+    val libraryRecentStrip = boolPref("library_recent_strip", false)
+
     /**
      * Library Favorites section. On (default): show the favorites strip on Library.
      * Off: hide that section. Library menu Favorites item.
