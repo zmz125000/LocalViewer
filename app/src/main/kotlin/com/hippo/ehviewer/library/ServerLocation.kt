@@ -39,9 +39,13 @@ internal data class ServerLocation(
     }
 }
 
+private val serverLocationPrefixRegex =
+    Regex("""~lv1~(?:pl?|j|e|nl?)~[A-Za-z0-9_-]{1,128}~(?:id)?\d+~[A-Za-z0-9_-]{0,128}~""")
+
 internal fun String.serverLabel(): String = when {
     startsWith("~lv1~") && ServerLocation.parse(this) != null -> split('~', limit = 7).last()
     startsWith("@genre-") || startsWith("@playlist-") -> substringAfter('~', this)
+    "~lv1~" in this -> replace(serverLocationPrefixRegex, "")
     else -> this
 }
 
