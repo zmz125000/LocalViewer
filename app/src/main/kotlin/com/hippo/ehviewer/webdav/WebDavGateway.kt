@@ -46,6 +46,7 @@ import com.hippo.ehviewer.library.probeNomediaDirectories
 import com.hippo.ehviewer.library.replaceSlimDirectFilesFromLive
 import com.hippo.ehviewer.library.selectCachedFolderListing
 import com.hippo.ehviewer.library.serverHistoryKey
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.library.serverLibraryIndexPath
 import com.hippo.ehviewer.library.withHiddenFlags
 import java.util.concurrent.ConcurrentHashMap
@@ -212,7 +213,9 @@ object WebDavGateway {
         onCached: ((List<BrowseEntryRemote>) -> Unit)? = null,
         onRefreshDone: (() -> Unit)? = null,
     ): List<BrowseEntryRemote> {
-        if (source.isCatalog) {
+        val plexPhotoDir = source.isPlex && relativeDir.isNotEmpty() &&
+            remoteCatalog.isPhotoLibraryDir(source, password, relativeDir)
+        if (source.isCatalog && !plexPhotoDir) {
             if (source.isNavidrome && useCache) {
                 BrowseSession.getWebDavCachedListing(source.id, relativeDir)
                     ?.takeIf { it.sessionCurrent }
@@ -369,6 +372,7 @@ object WebDavGateway {
         } else {
             listJobs.remove(jobKey)?.cancel()
             BrowseSession.invalidateWebDavListing(source.id, relativeDir)
+            if (source.isCatalog) remoteCatalog.invalidateDir(source, relativeDir)
         }
         // Cold miss: shallow-first (one PROPFIND → paint), then deferred peeks.
         return listDirectoryShallowThenDeep(source, password, relativeDir, configKey, onCached)
@@ -451,13 +455,16 @@ object WebDavGateway {
             WebDavClient.pathIsMissing(source, password, joinRelative(relativeDir, name))
         }
         val retained = previous?.filter { browseEntryFolderRoot(it) !in deleted }
-        val dirName = relativeDir.substringAfterLast('/').ifEmpty { source.displayName }
+        val dirName = relativeDir.substringAfterLast('/').ifEmpty { source.displayName }.let {
+            if (source.isMediaServer) it.serverLabel() else it
+        }
         val shallowChildren = if (Settings.browseZipAsDir.value) {
             ZipAsDirListing.zipFilesAsPendingDirectories(children)
         } else {
             children
         }
         val shallow = classifyRemoteListing(dirName, shallowChildren.withHiddenFlags())
+            .decorateServerPhotoEntries(source, children)
         val shallowMerged = if (retained != null) {
             preferCompleteFolderGalleries(retained, shallow)
         } else {
@@ -626,6 +633,7 @@ object WebDavGateway {
         mutation: BrowseMutationRefresh.Snapshot,
     ): SlimDirectoryRefresh {
         BrowseSession.invalidateWebDavRawChildren(source.id, relativeDir)
+        if (source.isCatalog) remoteCatalog.invalidateDir(source, relativeDir)
         val children = listChildrenForRelativeDir(source, password, relativeDir)
         val deleted = confirmedMissingRemoteDirectories(cached, children, peekConcurrency(source)) { name ->
             WebDavClient.pathIsMissing(source, password, joinRelative(relativeDir, name))
@@ -674,7 +682,9 @@ object WebDavGateway {
         }
         val toClassify = (plan.addedDirectories + deepHidden + mtimeChanged + newZips)
             .distinctBy { it.name }
-        val dirName = relativeDir.substringAfterLast('/').ifEmpty { source.displayName }
+        val dirName = relativeDir.substringAfterLast('/').ifEmpty { source.displayName }.let {
+            if (source.isMediaServer) it.serverLabel() else it
+        }
         val zipAdjustedUnreachable = plan.unreachableDirectoryNames - zipFileNames
         val recovered = plan.recoveredDirectoryNames
         val dirsUnchanged = plan.addedDirectories.isEmpty() &&
@@ -683,7 +693,7 @@ object WebDavGateway {
         if (dirsUnchanged && deepHidden.isEmpty() && mtimeChanged.isEmpty() && newZips.isEmpty()) {
             return SlimDirectoryRefresh(
                 entries = applySlimDirectoryHidden(
-                    replaceSlimDirectFilesFromLive(retained, children, dirName),
+                    replaceSlimDirectFilesFromLive(retained, children, dirName).decorateServerPhotoEntries(source, children),
                     children,
                     nomediaProbed,
                     nomediaHit,
@@ -707,7 +717,7 @@ object WebDavGateway {
         val reconciled = if (preserveCachedFiles) {
             merged
         } else {
-            replaceSlimDirectFilesFromLive(merged, children, dirName)
+            replaceSlimDirectFilesFromLive(merged, children, dirName).decorateServerPhotoEntries(source, children)
         }
         return SlimDirectoryRefresh(
             entries = applySlimDirectoryHidden(reconciled, children, nomediaProbed, nomediaHit),
@@ -782,7 +792,9 @@ object WebDavGateway {
             }
         }
 
-        val dirName = relativeDir.substringAfterLast('/').ifEmpty { source.displayName }
+        val dirName = relativeDir.substringAfterLast('/').ifEmpty { source.displayName }.let {
+            if (source.isMediaServer) it.serverLabel() else it
+        }
         val zipListings = if (Settings.browseZipAsDir.value &&
             children.any { !it.isDirectory && isZipArchiveFileName(it.name) }
         ) {
@@ -793,7 +805,7 @@ object WebDavGateway {
                     nonZip,
                     peeks,
                     grandPeeks,
-                ) + ZipAsDirListing.pendingZipDirectoryRows(children)
+                ).decorateServerPhotoEntries(source, children) + ZipAsDirListing.pendingZipDirectoryRows(children)
                 onPartial(partial)
             }
             zipRootListings(source, password, relativeDir, children, zipInteriors)
@@ -805,7 +817,38 @@ object WebDavGateway {
             children = children,
             childPeeks = peeks,
             grandPeeks = grandPeeks,
-        ) { zipListings[it] }
+        ) { zipListings[it] }.decorateServerPhotoEntries(source, children)
+    }
+
+    private fun List<BrowseEntryRemote>.decorateServerPhotoEntries(
+        source: WebDavSourceEntity,
+        children: List<RemoteChild> = emptyList(),
+    ): List<BrowseEntryRemote> {
+        if (!source.isMediaServer) return this
+        val mediaVideos = children.mapNotNull { it.mediaEntry as? BrowseEntryRemote.VideoFile }
+            .associateBy { it.fileName }
+        return map { entry ->
+            when (entry) {
+                is BrowseEntryRemote.Directory -> entry.copy(name = entry.name.serverLabel())
+                is BrowseEntryRemote.FolderGallery -> entry.copy(name = entry.name.serverLabel())
+                is BrowseEntryRemote.ArchiveGallery -> entry.copy(name = entry.name.serverLabel())
+                is BrowseEntryRemote.RegularFile -> entry.copy(name = entry.name.serverLabel())
+                is BrowseEntryRemote.VideoFile -> {
+                    val meta = mediaVideos[entry.fileName]
+                    if (meta != null) {
+                        entry.copy(
+                            name = meta.name,
+                            plexKind = meta.plexKind,
+                            caption = meta.caption,
+                            plexMetadata = meta.plexMetadata,
+                            addedAtMs = meta.addedAtMs,
+                        )
+                    } else {
+                        entry.copy(name = entry.name.serverLabel())
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun listZipVirtualDirectory(
