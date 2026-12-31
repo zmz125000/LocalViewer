@@ -1468,6 +1468,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             musicPlayer = tabMusicPlayer,
                             onOpenHistory = { info -> openHistoryRecord(context, info, keyword) },
                             serverSort = if (isServerFolder && !music) activeLibraryServerSort else null,
+                            musicMode = music,
                         )
                     },
                 )
@@ -2128,6 +2129,7 @@ internal fun <T> LazyGridScope.browseHorizontalStrip(
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
+                .thenIf(!grid) { padding(bottom = gutter) }
                 .thenIf(animateItems) { animateItem() }
                 .then(modifier),
         ) {

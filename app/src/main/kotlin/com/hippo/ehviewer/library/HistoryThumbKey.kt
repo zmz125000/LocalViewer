@@ -67,6 +67,15 @@ object HistoryThumbKey {
 
     internal fun plexPoster(sourceId: Long, mediaPath: String): String = webdav(sourceId, plexPosterPath(mediaPath))
 
+    /** Upgrade legacy Plex photo history keys (`dav-thumb:id:...jpg`) to `@poster` so they share the browse thumb cache. */
+    internal fun coercePlexPhotoCoverKey(key: String): String {
+        val (sourceId, remote) = parseSourceRemote(key, DAV_PREFIX) ?: return key
+        if (remote.endsWith("/$POSTER")) return key
+        if (ServerLocation.parse(remote)?.service != "p") return key
+        val leaf = remote.substringAfterLast('/').substringAfterLast('\\')
+        return if (isImageFileName(leaf)) plexPoster(sourceId, remote) else key
+    }
+
     /** Network archive cover identity (ZIP/RAR/… first page in [ArchiveCoverCache]). */
     fun smbArchive(sourceId: Long, remoteRelativeFile: String): String {
         val remote = remoteRelativeFile.replace('\\', '/').trimStart('/')
@@ -114,6 +123,12 @@ object HistoryThumbKey {
         val leaf = remoteRelativeFile.substringAfterLast('/').substringAfterLast('\\')
         if (isVideoFileName(leaf)) {
             return if (smb) videoSmb(sourceId, remoteRelativeFile) else videoWebdav(sourceId, remoteRelativeFile)
+        }
+        if (!smb && !remoteRelativeFile.endsWith("/$POSTER") &&
+            ServerLocation.parse(remoteRelativeFile)?.service == "p" &&
+            isImageFileName(leaf)
+        ) {
+            return plexPoster(sourceId, remoteRelativeFile)
         }
         return if (smb) smb(sourceId, remoteRelativeFile) else webdav(sourceId, remoteRelativeFile)
     }
