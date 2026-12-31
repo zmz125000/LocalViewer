@@ -88,6 +88,7 @@ import com.hippo.ehviewer.library.WEBDAV_BROWSE_TOKEN
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.isVideoFileName
 import com.hippo.ehviewer.library.safFolderLabel
+import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.ui.music.MusicCoverBadge
 import com.hippo.ehviewer.ui.music.isMusicHistoryItem
 import com.hippo.ehviewer.ui.music.musicDiscBadge
@@ -239,10 +240,10 @@ private fun historyListPath(target: LocalHistoryTarget): String? = when (target)
     is LocalHistoryTarget.SmbFolderGallery -> historyRelativePath(target.remoteDir)
     is LocalHistoryTarget.SmbStreamArchive -> historyRelativePath(target.remotePath)
     is LocalHistoryTarget.SmbFile -> historyRelativePath(target.remotePath)
-    is LocalHistoryTarget.WebDavBrowseFolder -> historyRelativePath(target.relativePath)
-    is LocalHistoryTarget.WebDavFolderGallery -> historyRelativePath(target.remoteDir)
-    is LocalHistoryTarget.WebDavStreamArchive -> historyRelativePath(target.remotePath)
-    is LocalHistoryTarget.WebDavFile -> historyRelativePath(target.remotePath)
+    is LocalHistoryTarget.WebDavBrowseFolder -> historyRelativePath(target.relativePath.serverDisplayPath())
+    is LocalHistoryTarget.WebDavFolderGallery -> historyRelativePath(target.remoteDir.serverDisplayPath())
+    is LocalHistoryTarget.WebDavStreamArchive -> historyRelativePath(target.remotePath.serverDisplayPath())
+    is LocalHistoryTarget.WebDavFile -> historyRelativePath(target.remotePath.serverDisplayPath())
     is LocalHistoryTarget.LibraryGallery, is LocalHistoryTarget.Orphan -> null
 }
 
