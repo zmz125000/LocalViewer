@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -195,6 +197,7 @@ import com.hippo.ehviewer.ui.openLocalVideoFolder
 import com.hippo.ehviewer.ui.openSmbBrowseDir
 import com.hippo.ehviewer.ui.openWebDavBrowseDir
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
+import com.hippo.ehviewer.webdav.ServerMusicView
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isOpds
@@ -1358,16 +1361,21 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val activePinnedMusic = remember(effectiveMusicExtra, pinnedMusicTabs, musicTabs, showMusic) {
             if (!musicTabs || !showMusic) null else pinnedMusicTabs.firstOrNull { "pin:${it.key}" == effectiveMusicExtra }
         }
-        val activePinnedMusicListing = rememberPinnedPathListing(activePinnedMusic, roots, smbSources, webDavSources)
         val activeMusicIsServerFolder = activePinnedMusic != null &&
             activePinnedMusic.kind == com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav &&
             activePinnedMusic.relativePath.isNotEmpty() &&
             activePinnedMusic.relativePath != PLEX_CONTINUE_WATCHING &&
             webDavSources.firstOrNull { it.id == activePinnedMusic.sourceId }?.isMediaServer == true
-        val (activeMusicServerSort, setActiveMusicServerSort) = rememberServerLibrarySort(
-            activePinnedMusic?.sourceId ?: 0L,
-            activePinnedMusic?.relativePath?.takeIf { activeMusicIsServerFolder },
-        )
+        var musicServerAlbums by rememberSaveable { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+        val activePinnedMusicTarget = remember(activePinnedMusic, activeMusicIsServerFolder, musicServerAlbums) {
+            val item = activePinnedMusic ?: return@remember null
+            if (!activeMusicIsServerFolder) return@remember item
+            val baseLib = item.relativePath.substringBefore('/')
+            val showAlbums = musicServerAlbums[item.key] ?: true
+            val rel = if (showAlbums) ServerMusicView.Albums.path(baseLib).joinToString("/") else baseLib
+            if (rel == item.relativePath) item else item.copy(key = "${item.key}:$rel", relativePath = rel)
+        }
+        val activePinnedMusicListing = rememberPinnedPathListing(activePinnedMusicTarget, roots, smbSources, webDavSources)
         val tabScope = rememberCoroutineScope()
         val tabMusicPlayer = LocalMusicPlayer.current
         fun openPinnedInFolderView(item: com.hippo.ehviewer.library.SavedExplorerPaths.Resolved) {
@@ -1414,8 +1422,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
             val pinned = if (music) pinnedMusicTabs else pinnedLibraryTabs
             val listing = if (music) activePinnedMusicListing else activePinnedLibraryListing
-            val activeServerSort = if (music) activeMusicServerSort else activeLibraryServerSort
-            val setActiveServerSort = if (music) setActiveMusicServerSort else setActiveLibraryServerSort
             for (item in pinned) {
                 val webDavSrc = if (item.kind == com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav) {
                     webDavSources.firstOrNull { it.id == item.sourceId }
@@ -1438,8 +1444,28 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         icon = tabIcon,
                         pinnedKey = item.key,
                         trailing = {
-                            if (isServerFolder) {
-                                ServerLibrarySortButton(activeServerSort, setActiveServerSort)
+                            if (isServerFolder && music) {
+                                val showAlbums = musicServerAlbums[item.key] ?: true
+                                IconButton(
+                                    onClick = { musicServerAlbums = musicServerAlbums + (item.key to !showAlbums) },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    if (showAlbums) {
+                                        Icon(
+                                            painterResource(com.hippo.ehviewer.R.drawable.ic_music_cd),
+                                            stringResource(com.hippo.ehviewer.R.string.music_view_albums),
+                                            Modifier.size(20.dp),
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Default.Person,
+                                            stringResource(com.hippo.ehviewer.R.string.music_artists),
+                                            Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            } else if (isServerFolder) {
+                                ServerLibrarySortButton(activeLibraryServerSort, setActiveLibraryServerSort)
                             } else {
                                 IconButton(
                                     onClick = { openPinnedInFolderView(item) },
@@ -1464,7 +1490,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             navigator = navigator,
                             musicPlayer = tabMusicPlayer,
                             onOpenHistory = { info -> openHistoryRecord(context, info, keyword) },
-                            serverSort = if (isServerFolder) activeServerSort else null,
+                            serverSort = if (isServerFolder && !music) activeLibraryServerSort else null,
                         )
                     },
                 )
