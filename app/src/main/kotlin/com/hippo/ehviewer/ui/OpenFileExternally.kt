@@ -156,7 +156,7 @@ object OpenFileExternally {
     }
 
     internal suspend fun cachePlexHistoryPoster(video: InternalVideoSource.WebDav) {
-        if (Settings.fetchHistoryPosters.value && Settings.saveHistory.value && Settings.downloadRemoteThumbs.value) {
+        if (Settings.fetchPlexHistoryPosters.value && Settings.saveHistory.value && Settings.downloadRemoteThumbs.value) {
             videoPoster(video)
         }
     }

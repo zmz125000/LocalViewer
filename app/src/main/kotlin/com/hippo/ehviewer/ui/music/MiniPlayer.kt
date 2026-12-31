@@ -191,7 +191,7 @@ internal fun MiniPlayer(player: MusicPlayer, modifier: Modifier, docked: Boolean
     val plexSources = remember(sources) { sources.filter { it.isPlex } }
     val plexSourceIds = remember(plexSources) { plexSources.mapTo(hashSetOf()) { it.id } }
     val includePlexHistory by Settings.fetchPlexMusicHistory.collectAsState()
-    val syncMusic by Settings.syncMusicHistory.collectAsState()
+    val syncMusic by Settings.syncPlexMusicHistory.collectAsState()
     val saveHistory by Settings.saveHistory.collectAsState()
     val saveFileHistory by Settings.saveFileHistory.collectAsState()
     val canRefreshPlex = includePlexHistory && syncMusic && saveHistory && saveFileHistory && plexSources.isNotEmpty()

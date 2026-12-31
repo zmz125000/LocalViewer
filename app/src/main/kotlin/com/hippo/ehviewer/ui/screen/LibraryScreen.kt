@@ -28,12 +28,13 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
@@ -193,6 +194,7 @@ import com.hippo.ehviewer.ui.openLocalFolderPhotoGrid
 import com.hippo.ehviewer.ui.openLocalVideoFolder
 import com.hippo.ehviewer.ui.openSmbBrowseDir
 import com.hippo.ehviewer.ui.openWebDavBrowseDir
+import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isOpds
@@ -1096,7 +1098,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
     }
 
-    var musicShuffleAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     BackHandler(enabled = showMusic) { showMusic = false }
     SearchBarScreen(
         onFilterChange = { keyword = it },
@@ -1109,29 +1110,15 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             LibraryViewModeMenu(showMusic = showMusic, onAddMediaSource = { showAddMediaSource = true })
         },
         trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (showMusic) {
-                    IconButton(
-                        onClick = { musicShuffleAction?.invoke() },
-                        enabled = musicShuffleAction != null,
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shuffle,
-                            contentDescription = stringResource(com.hippo.ehviewer.R.string.music_shuffle),
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        MusicLibrarySession.invalidate()
-                        if (showMusic) MediaStoreWatch.resumeAfterManualRefresh() else refresh()
-                    },
-                    enabled = !scanning && !refreshing,
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = stringResource(R.string.library_rescan))
-                }
+            IconButton(
+                onClick = {
+                    MusicLibrarySession.invalidate()
+                    if (showMusic) MediaStoreWatch.resumeAfterManualRefresh() else refresh()
+                },
+                enabled = !scanning && !refreshing,
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(imageVector = Icons.Default.Refresh, contentDescription = stringResource(R.string.library_rescan))
             }
         },
     ) { paddingValues ->
@@ -1343,10 +1330,25 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         }
         var selectedExtra by rememberSaveable { mutableStateOf<String?>(null) }
         var selectedMusicExtra by rememberSaveable { mutableStateOf<String?>(null) }
-        val activePinnedLibrary = remember(selectedExtra, pinnedLibraryTabs, libraryTabs, showMusic) {
-            if (!libraryTabs || showMusic) null else pinnedLibraryTabs.firstOrNull { "pin:${it.key}" == selectedExtra }
+        val hideLocalMediaTabs = !hasLibrarySources && pinnedLibraryTabs.isNotEmpty()
+        val effectiveLibraryExtra = selectedExtra ?: if (hideLocalMediaTabs && libraryTabs) {
+            pinnedLibraryTabs.firstOrNull()?.let { "pin:${it.key}" }
+        } else {
+            null
+        }
+        val activePinnedLibrary = remember(effectiveLibraryExtra, pinnedLibraryTabs, libraryTabs, showMusic) {
+            if (!libraryTabs || showMusic) null else pinnedLibraryTabs.firstOrNull { "pin:${it.key}" == effectiveLibraryExtra }
         }
         val activePinnedLibraryListing = rememberPinnedPathListing(activePinnedLibrary, roots, smbSources, webDavSources)
+        val activeLibraryIsServerFolder = activePinnedLibrary != null &&
+            activePinnedLibrary.kind == com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav &&
+            activePinnedLibrary.relativePath.isNotEmpty() &&
+            activePinnedLibrary.relativePath != PLEX_CONTINUE_WATCHING &&
+            webDavSources.firstOrNull { it.id == activePinnedLibrary.sourceId }?.isMediaServer == true
+        val (activeLibraryServerSort, setActiveLibraryServerSort) = rememberServerLibrarySort(
+            activePinnedLibrary?.sourceId ?: 0L,
+            activePinnedLibrary?.relativePath?.takeIf { activeLibraryIsServerFolder },
+        )
         val hasLocalMusicSources = musicCatalog.key.sources.isNotEmpty()
         val effectiveMusicExtra = selectedMusicExtra ?: if (!hasLocalMusicSources && musicTabs) {
             pinnedMusicTabs.firstOrNull()?.let { "pin:${it.key}" }
@@ -1357,7 +1359,43 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             if (!musicTabs || !showMusic) null else pinnedMusicTabs.firstOrNull { "pin:${it.key}" == effectiveMusicExtra }
         }
         val activePinnedMusicListing = rememberPinnedPathListing(activePinnedMusic, roots, smbSources, webDavSources)
+        val activeMusicIsServerFolder = activePinnedMusic != null &&
+            activePinnedMusic.kind == com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav &&
+            activePinnedMusic.relativePath.isNotEmpty() &&
+            activePinnedMusic.relativePath != PLEX_CONTINUE_WATCHING &&
+            webDavSources.firstOrNull { it.id == activePinnedMusic.sourceId }?.isMediaServer == true
+        val (activeMusicServerSort, setActiveMusicServerSort) = rememberServerLibrarySort(
+            activePinnedMusic?.sourceId ?: 0L,
+            activePinnedMusic?.relativePath?.takeIf { activeMusicIsServerFolder },
+        )
         val tabScope = rememberCoroutineScope()
+        val tabMusicPlayer = LocalMusicPlayer.current
+        fun openPinnedInFolderView(item: com.hippo.ehviewer.library.SavedExplorerPaths.Resolved) {
+            with(navigator) {
+                when (item.kind) {
+                    com.hippo.ehviewer.library.ExplorerWindows.Kind.Local -> {
+                        val root = roots.firstOrNull { it.id == item.sourceId } ?: return
+                        val rootPath = LocalLibrary.rootPath(root) ?: return
+                        openLocalBrowseDir(
+                            rootId = root.id,
+                            rootDisplayName = root.displayName,
+                            rootPath = rootPath,
+                            relativePath = item.relativePath,
+                            preferMediaStore = root.prefersMediaStore,
+                            fromLibrary = true,
+                        )
+                    }
+                    com.hippo.ehviewer.library.ExplorerWindows.Kind.Smb ->
+                        openSmbBrowseDir(item.sourceId, item.relativePath, fromLibrary = true)
+                    com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav ->
+                        openWebDavBrowseDir(
+                            item.sourceId,
+                            if (item.relativePath == PLEX_CONTINUE_WATCHING) "" else item.relativePath,
+                            fromLibrary = true,
+                        )
+                }
+            }
+        }
         fun extraTabs(grid: Boolean, music: Boolean) = buildList {
             val favoritesTab = if (music) musicFavorites else favoritesStrip
             if (!favoritesTab.empty) {
@@ -1376,12 +1414,22 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             }
             val pinned = if (music) pinnedMusicTabs else pinnedLibraryTabs
             val listing = if (music) activePinnedMusicListing else activePinnedLibraryListing
+            val activeServerSort = if (music) activeMusicServerSort else activeLibraryServerSort
+            val setActiveServerSort = if (music) setActiveMusicServerSort else setActiveLibraryServerSort
             for (item in pinned) {
+                val webDavSrc = if (item.kind == com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav) {
+                    webDavSources.firstOrNull { it.id == item.sourceId }
+                } else {
+                    null
+                }
+                val isServerFolder = webDavSrc?.isMediaServer == true &&
+                    item.relativePath.isNotEmpty() &&
+                    item.relativePath != PLEX_CONTINUE_WATCHING
                 val tabIcon = when (item.kind) {
                     com.hippo.ehviewer.library.ExplorerWindows.Kind.Local -> Icons.Default.Folder
                     com.hippo.ehviewer.library.ExplorerWindows.Kind.Smb -> Icons.Default.Lan
                     com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav ->
-                        webDavSources.firstOrNull { it.id == item.sourceId }?.sourceIcon() ?: Icons.Default.Cloud
+                        webDavSrc?.sourceIcon() ?: Icons.Default.Cloud
                 }
                 add(
                     LibraryTab(
@@ -1389,14 +1437,34 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         labelText = item.title,
                         icon = tabIcon,
                         pinnedKey = item.key,
+                        trailing = {
+                            if (isServerFolder) {
+                                ServerLibrarySortButton(activeServerSort, setActiveServerSort)
+                            } else {
+                                IconButton(
+                                    onClick = { openPinnedInFolderView(item) },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.FolderOpen,
+                                        stringResource(R.string.browse_open_folder),
+                                        Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        },
                     ) {
                         pinnedPathItems(
                             listing = listing,
                             grid = grid,
+                            animateItems = animateItems,
                             query = keyword,
                             context = context,
                             scope = tabScope,
                             navigator = navigator,
+                            musicPlayer = tabMusicPlayer,
+                            onOpenHistory = { info -> openHistoryRecord(context, info, keyword) },
+                            serverSort = if (isServerFolder) activeServerSort else null,
                         )
                     },
                 )
@@ -1432,35 +1500,62 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             val preview = if (recentStrip.empty) extras.firstOrNull { it.strip != null } else null
             preview?.let { it.content(this, it.strip?.visibleCount ?: 0) }
             val tabs = extras.filter { it != preview }
-            val selected = tabs.firstOrNull { it.id == selectedExtra }
-            val active = selected?.toFilterChoice() ?: LibraryFilterChoice.builtin(
-                if (librarySection == LibrarySection.Videos) R.string.browse_videos else R.string.browse_photos,
-            )
-            libraryFilterRow(
-                choices = mediaTabs.map { LibraryFilterChoice.builtin(it) } + tabs.map { it.toFilterChoice() },
-                active = active,
-                preview = preview?.strip ?: recentStrip,
-                select = { choice ->
-                    val res = choice.labelRes
-                    if (res != null && res in mediaTabs) {
-                        selectedExtra = null
-                        when (res) {
-                            R.string.browse_videos -> if (active == choice) toggleLibraryVideoMode() else selectMediaSection(LibrarySection.Videos)
-                            R.string.browse_photos -> if (active == choice) toggleLibraryPhotoMode() else selectMediaSection(LibrarySection.Galleries)
-                        }
-                    } else {
-                        selectedExtra = choice.id
+            val selected = tabs.firstOrNull { it.id == effectiveLibraryExtra }
+                ?: if (hideLocalMediaTabs) tabs.firstOrNull { it.pinnedKey != null } ?: tabs.firstOrNull() else null
+            val mediaChoices = if (hideLocalMediaTabs) emptyList() else mediaTabs.map { LibraryFilterChoice.builtin(it) }
+            val tabChoices = tabs.map { it.toFilterChoice() }
+            val allChoices = mediaChoices + tabChoices
+            if (allChoices.isNotEmpty()) {
+                val active = selected?.toFilterChoice()
+                    ?: mediaChoices.firstOrNull {
+                        it.labelRes == if (librarySection == LibrarySection.Videos) R.string.browse_videos else R.string.browse_photos
                     }
-                },
-                onLongClick = { choice ->
-                    choice.pinnedKey?.let { key ->
-                        if (selectedExtra == choice.id) selectedExtra = null
-                        if (LibraryPinnedTabs.remove(key, music = false)) {
-                            Toast.makeText(context, R.string.explorer_removed_from_library_tabs, Toast.LENGTH_SHORT).show()
+                    ?: allChoices.first()
+                libraryFilterRow(
+                    choices = allChoices,
+                    active = active,
+                    preview = preview?.strip ?: recentStrip,
+                    select = { choice ->
+                        val res = choice.labelRes
+                        if (res != null && res in mediaTabs) {
+                            selectedExtra = null
+                            when (res) {
+                                R.string.browse_videos -> if (active == choice) toggleLibraryVideoMode() else selectMediaSection(LibrarySection.Videos)
+                                R.string.browse_photos -> if (active == choice) toggleLibraryPhotoMode() else selectMediaSection(LibrarySection.Galleries)
+                            }
+                        } else {
+                            selectedExtra = choice.id
                         }
-                    }
-                },
-            )
+                    },
+                    onLongClick = { choice ->
+                        choice.pinnedKey?.let { key ->
+                            if (selectedExtra == choice.id) selectedExtra = null
+                            if (LibraryPinnedTabs.remove(key, music = false)) {
+                                Toast.makeText(context, R.string.explorer_removed_from_library_tabs, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    trailing = {
+                        if (selected != null) {
+                            selected.trailing?.invoke()
+                        } else {
+                            val videos = librarySection == LibrarySection.Videos
+                            val grouped = if (videos) libraryVideoMode == LibraryVideoMode.Files else libraryPhotoMode == LibraryPhotoMode.Files
+                            IconButton(
+                                onClick = if (videos) ::toggleLibraryVideoMode else ::toggleLibraryPhotoMode,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Loop,
+                                    stringResource(if (videos) R.string.library_video_all else R.string.library_photo_all),
+                                    Modifier.size(20.dp),
+                                    tint = if (grouped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                )
+            }
             if (selected != null) selected.content(this, selected.strip?.count ?: 0) else mediaListing(grid)
         }
         val listPadding = PaddingValues(
@@ -1623,7 +1718,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                             Toast.makeText(context, R.string.explorer_removed_from_music_tabs, Toast.LENGTH_SHORT).show()
                                         }
                                     },
-                                    onShuffleAction = { musicShuffleAction = it },
                                     mediaPreview = mediaPreview,
                                     favoritesPreview = favoritesPreview,
                                     collapsePreview = collapsePreview,
@@ -2038,5 +2132,12 @@ internal fun rememberLibraryStrip(name: String, locked: Boolean, count: Int, lim
     val (expanded, setExpanded) = rememberRecentStripExpanded(key, locked)
     val (collapsed, _, setCollapsed) = rememberBrowseSectionCollapse(key)
     val section = BrowseFolderSection.Recent
+    var lastLocked by remember(key) { mutableStateOf(locked) }
+    LaunchedEffect(key, locked) {
+        if (lastLocked != locked) {
+            lastLocked = locked
+            if (locked) setCollapsed(section, false)
+        }
+    }
     return LibraryStrip(key, count, limit, section in collapsed, { setCollapsed(section, it) }, expanded, setExpanded)
 }

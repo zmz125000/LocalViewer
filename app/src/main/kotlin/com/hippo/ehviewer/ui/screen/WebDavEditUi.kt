@@ -25,7 +25,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.i18n.R
 import com.ehviewer.core.util.withIOContext
+import com.hippo.ehviewer.ui.openBrowser
 import com.hippo.ehviewer.ui.theme.DarkSwitchTheme
 import com.hippo.ehviewer.util.alternateWebDavBase
 import com.hippo.ehviewer.util.ensureLocalNetworkPermission
@@ -402,7 +402,6 @@ private fun RemoteSourceForm(
 @Composable
 private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select: (PlexProfile, PlexServer) -> Unit) {
     val context = LocalContext.current
-    val browser = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -434,7 +433,7 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
             val client = plexLink(context)
             val link = client.start(inBrowser)
             if (inBrowser) {
-                browser.openUri(client.signInUrl(link).toString())
+                context.openBrowser(client.signInUrl(link).toString())
             } else {
                 code = link.code
             }
@@ -460,7 +459,7 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
         }
         if (code.isNotEmpty()) {
             Text(code, style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = { runCatching { browser.openUri("https://plex.tv/link") } }) { Text("plex.tv/link") }
+            TextButton(onClick = { context.openBrowser("https://plex.tv/link") }) { Text("plex.tv/link") }
         }
     } else {
         Text(stringResource(R.string.plex_user))
