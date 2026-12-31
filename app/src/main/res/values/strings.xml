@@ -69,6 +69,7 @@
     <string name="music_remove">Remove</string>
     <string name="music_save">Save</string>
     <string name="library_startup_mode">Startup mode</string>
+    <string name="library_startup_tab">Startup tab</string>
     <string name="library_startup_photo">Photo</string>
     <string name="library_last_used">Last used</string>
     <string name="library_quick_buttons">Show quick buttons</string>
