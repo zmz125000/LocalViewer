@@ -312,6 +312,7 @@
     <string name="plex_add">新增 Plex</string>
     <string name="jellyfin_add">新增 Jellyfin</string>
     <string name="emby_add">新增 Emby</string>
+    <string name="navidrome_add">新增 Navidrome</string>
     <string name="music_server_sync">同步 Plex 音樂播放進度</string>
     <string name="allow_implicit_http_connections">允許隱式 HTTP 連線</string>
     <string name="allow_implicit_http_connections_summary">允許透過未加密的 HTTP 在背景存取本機 Emby、Jellyfin 和 Navidrome 伺服器，包括取得歷史封面。</string>

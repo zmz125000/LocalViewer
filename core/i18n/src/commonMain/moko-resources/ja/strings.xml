@@ -288,6 +288,7 @@
     <string name="plex_add">Plex を追加</string>
     <string name="jellyfin_add">Jellyfin を追加</string>
     <string name="emby_add">Emby を追加</string>
+    <string name="navidrome_add">Navidrome を追加</string>
     <string name="music_server_sync">Plex の音楽再生を同期</string>
     <string name="allow_implicit_http_connections">暗黙的な HTTP 接続を許可</string>
     <string name="allow_implicit_http_connections_summary">履歴のカバー取得など、ローカルの Emby、Jellyfin、Navidrome への暗号化されていない HTTP 通信をバックグラウンドで許可します。</string>

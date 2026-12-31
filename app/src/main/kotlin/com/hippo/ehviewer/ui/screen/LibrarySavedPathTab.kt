@@ -359,6 +359,7 @@ internal fun LazyGridScope.pinnedPathItems(
     navigator: DestinationsNavigator,
     musicPlayer: MusicPlayer,
     onOpenHistory: (GalleryEntity) -> Unit,
+    serverSort: ServerLibrarySort? = null,
 ) {
     if (listing == null) return
     val target = listing.target
@@ -603,7 +604,7 @@ internal fun LazyGridScope.pinnedPathItems(
             (showVirtual || !entry.virtual) &&
             (entry !is BrowseEntryRemote.Directory || !entry.unreachable) &&
             (q.isEmpty() || entry.name.contains(q, ignoreCase = true))
-    }
+    }.let { rows -> serverSort?.order(rows) ?: rows }
     if (visible.isEmpty()) {
         pinnedPathStatusItem(listing.loading, listing.error, q.isNotEmpty())
         return

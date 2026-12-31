@@ -405,7 +405,6 @@ internal fun LibraryMusic(
     selectedExtra: String? = null,
     onSelectExtra: ((String?) -> Unit)? = null,
     onRemovePinnedTab: ((String) -> Unit)? = null,
-    onShuffleAction: (((() -> Unit)?) -> Unit)? = null,
     mediaPreview: (LazyGridScope.() -> Unit)?,
     favoritesPreview: (LazyGridScope.() -> Unit)?,
     collapsePreview: (() -> Unit)?,
@@ -459,7 +458,6 @@ internal fun LibraryMusic(
         selectedExtra = selectedExtra,
         onSelectExtra = onSelectExtra,
         onRemovePinnedTab = onRemovePinnedTab,
-        onShuffleAction = onShuffleAction,
         mediaPreview = if (artistId == null) mediaPreview else null,
         favoritesPreview = if (artistId == null) favoritesPreview else null,
         opened = opened,
@@ -594,7 +592,6 @@ private fun LibraryMusicContent(
     selectedExtra: String?,
     onSelectExtra: ((String?) -> Unit)?,
     onRemovePinnedTab: ((String) -> Unit)?,
-    onShuffleAction: (((() -> Unit)?) -> Unit)?,
     mediaPreview: (LazyGridScope.() -> Unit)?,
     favoritesPreview: (LazyGridScope.() -> Unit)?,
     opened: Map<String, Long>,
@@ -662,15 +659,6 @@ private fun LibraryMusicContent(
     }
     val player = LocalMusicPlayer.current
     val canPlay = visible.isNotEmpty() && !scanning
-    SideEffect {
-        onShuffleAction?.invoke(
-            if (canPlay) {
-                { index.play(player, true, visible) }
-            } else {
-                null
-            },
-        )
-    }
     val rows = remember(visible, music, query, byArtist, groupByAlbum, opened, byDate) {
         if (music.awaitingInitialSort || byArtist || !groupByAlbum || music.playlists.isEmpty()) return@remember visible
         val playlists = music.playlists.filter {
@@ -752,7 +740,19 @@ private fun LibraryMusicContent(
                         }
                     },
                 ) {
-                    if (selected == null && !hasPinnedTab) MusicPlaybackButtons(Modifier.size(36.dp), visible.isNotEmpty() && !scanning) { index.play(player, it, visible) }
+                    if (selected != null) {
+                        selected.trailing?.invoke()
+                    } else if (hasPinnedTab) {
+                        IconButton(
+                            onClick = { index.play(player, true, visible) },
+                            modifier = Modifier.size(36.dp),
+                            enabled = canPlay,
+                        ) {
+                            Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle), Modifier.size(20.dp))
+                        }
+                    } else {
+                        MusicPlaybackButtons(Modifier.size(36.dp), canPlay) { index.play(player, it, visible) }
+                    }
                 }
                 if (selected != null) {
                     selected.content(this, selected.strip?.count ?: 0)
@@ -964,6 +964,7 @@ internal class LibraryTab(
     val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     val strip: LibraryStrip? = null,
     val pinnedKey: String? = null,
+    val trailing: (@Composable () -> Unit)? = null,
     val content: LazyGridScope.(Int) -> Unit,
 ) {
     constructor(label: Int, strip: LibraryStrip, content: LazyGridScope.(Int) -> Unit) :

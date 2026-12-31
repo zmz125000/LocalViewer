@@ -341,6 +341,7 @@
     <string name="plex_add">Add Plex</string>
     <string name="jellyfin_add">Add Jellyfin</string>
     <string name="emby_add">Add Emby</string>
+    <string name="navidrome_add">Add Navidrome</string>
     <string name="fetch_plex_music_history">Show Plex music history</string>
     <string name="music_server_sync">Sync Plex music playback</string>
     <string name="allow_implicit_http_connections">Allow implicit HTTP connections</string>
