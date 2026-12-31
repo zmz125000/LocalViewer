@@ -2897,6 +2897,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                         val lastOpened = rememberLastOpened()
                         val browseRecentOpen = lastOpened == LastOpenedMode.Recents
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
+                        val browseRecentStrip by Settings.browseRecentStrip.collectAsState()
                         val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(
                             BrowseSession.smbListingKey(sourceId, dirKey),
                             browseRecentExpanded,
@@ -3401,6 +3402,17 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                 )
                             }
                             if (sectionCollapsed) return
+                            if (browseRecentStrip && !recentPreviewExpanded) {
+                                browseHorizontalStrip(
+                                    items = recentEntries,
+                                    key = { "r-${browseEntryKey(it)}" },
+                                    grid = grid,
+                                    animateItems = animateItems,
+                                ) { entry, mod ->
+                                    renderBrowseRow(entry, true, false, mod)
+                                }
+                                return
+                            }
                             val shown = if (recentPreviewExpanded) {
                                 recentEntries
                             } else {

@@ -346,6 +346,7 @@ internal fun BrowseViewModeMenu(
     onToggleMovieCover: (() -> Unit)? = null,
     serverSort: Boolean = false,
     serverMusicFolder: Boolean = false,
+    serverPhotoFolder: Boolean = false,
     /**
      * Temporary content-mode override for the current folder (e.g. auto-fallback to Folder
      * when the active filter hides every file). A clock identifies a temporary Folder fallback.
@@ -368,7 +369,7 @@ internal fun BrowseViewModeMenu(
         folder?.let { BrowseModePersist.resolve(it, skipAncestorKeys) }
     }
     val realContentMode = match?.effective ?: BrowseContentMode.fromPref(contentModePref)
-    val selectedMode = if (mediaServer) BrowseContentMode.Auto else filterPreview.mode ?: realContentMode
+    val selectedMode = if (mediaServer && !serverPhotoFolder) BrowseContentMode.Auto else filterPreview.mode ?: realContentMode
     val contentMode = tempContentMode ?: selectedMode
     val folderFallback = tempContentMode == BrowseContentMode.Folder && selectedMode != BrowseContentMode.Folder
 
@@ -414,6 +415,7 @@ internal fun BrowseViewModeMenu(
     var quickButtons by Settings.browseQuickButtons.asMutableState()
     var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
+    var browseRecentStrip by Settings.browseRecentStrip.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
     val lastOpened = rememberLastOpened(server = mediaServer)
     val globalMode = lastOpenedPreference(mediaServer)
@@ -456,7 +458,7 @@ internal fun BrowseViewModeMenu(
             onDismissRequest = ::dismissMenu,
         ) {
             var tappedMode by remember(expanded, folder) { mutableStateOf<BrowseContentMode?>(null) }
-            if (!hideContentModes && !mediaServer) {
+            if (!hideContentModes && (!mediaServer || serverPhotoFolder)) {
                 @Composable
                 fun ModeItem(mode: BrowseContentMode, label: Int) {
                     ContentModeItem(
@@ -494,9 +496,9 @@ internal fun BrowseViewModeMenu(
                 ModeItem(BrowseContentMode.Auto, R.string.browse_mode_auto)
                 ModeItem(BrowseContentMode.Media, R.string.browse_mode_media)
                 ModeItem(BrowseContentMode.Galleries, R.string.browse_mode_galleries)
-                ModeItem(BrowseContentMode.Music, com.hippo.ehviewer.R.string.music_title)
+                if (!serverPhotoFolder) ModeItem(BrowseContentMode.Music, com.hippo.ehviewer.R.string.music_title)
                 ModeItem(BrowseContentMode.Video, R.string.browse_mode_video)
-                ModeItem(BrowseContentMode.Document, R.string.browse_mode_document)
+                if (!serverPhotoFolder) ModeItem(BrowseContentMode.Document, R.string.browse_mode_document)
                 ModeItem(BrowseContentMode.Folder, R.string.browse_mode_folder)
                 HorizontalDivider()
             }
@@ -586,6 +588,11 @@ internal fun BrowseViewModeMenu(
                 choices = LastOpenedMode.entries,
                 label = { stringResource(it.label) },
                 onSelect = { globalMode.value = it.value },
+            )
+            ToggleMenuItem(
+                label = stringResource(R.string.library_recent_strip),
+                checked = browseRecentStrip,
+                onClick = { browseRecentStrip = !browseRecentStrip },
             )
             if (serverMusicFolder) ArtistOpenActionsMenu()
             if (historyFolder != null) HideFromHistoryMenuItem(historyFolder)

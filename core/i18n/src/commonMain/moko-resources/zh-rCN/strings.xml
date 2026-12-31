@@ -321,6 +321,7 @@
     <string name="history_network_covers">获取历史记录中的网络封面</string>
     <string name="library_tabs">媒体库标签页</string>
     <string name="music_tabs">音乐标签页</string>
+    <string name="library_recent_strip">最近项目横条</string>
     <string name="history_server_covers">在历史记录中获取 Plex 封面</string>
     <string name="history_server_recents">在历史记录中刷新 Plex 最近</string>
     <string name="history_server_refresh">从媒体服务器刷新继续观看</string>
