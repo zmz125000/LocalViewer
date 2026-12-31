@@ -6,6 +6,8 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +73,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -202,6 +206,7 @@ import com.hippo.ehviewer.webdav.mediaServer
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1204,8 +1209,9 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         fun LazyGridScope.recentSection(grid: Boolean) {
             if (!libraryTabs) recentStrip.header(this, R.string.browse_recent)
             val shown = recentHistory.take(recentStrip.visibleCount)
+            val swipeExpand = Modifier.recentSwipeDownToExpand(recentStrip.canToggle && !recentStrip.canCollapse, recentStrip::toggle)
             items(shown, key = { "recent-${it.gid}" }) { info ->
-                val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenRecents, grid)
+                val itemMod = Modifier.thenIf(animateItems) { animateItem() }.then(swipeExpand).hiddenBadge(info.gid in hiddenRecents, grid)
                 LibraryRecentItem(
                     info,
                     grid,
@@ -2071,6 +2077,42 @@ internal fun LibraryRecentItem(
         HistorySquareGridItem(info, open, folder, showPages, showProgress, modifier, placeholderIcon = icon, showCaptionIcon = true)
     } else {
         HistoryListItem(info, open, folder, catalogIcon = icon, showPages = showPages, showProgress = showProgress, modifier = modifier.fillMaxWidth())
+    }
+}
+
+internal fun Modifier.recentSwipeDownToExpand(
+    enabled: Boolean,
+    onExpand: () -> Unit,
+): Modifier = if (!enabled) {
+    this
+} else {
+    pointerInput(onExpand) {
+        val thresholdPx = 36.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var totalDy = 0f
+            var totalDx = 0f
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val delta = change.position - change.previousPosition
+                totalDy += delta.y
+                totalDx += delta.x
+                if (totalDy > thresholdPx && totalDy > abs(totalDx) * 1.5f) {
+                    change.consume()
+                    onExpand()
+                    while (true) {
+                        val next = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = next.changes.firstOrNull { it.id == down.id } ?: break
+                        c.consume()
+                        if (!c.pressed) break
+                    }
+                    break
+                }
+                if (totalDy < -thresholdPx || abs(totalDx) > thresholdPx) break
+            }
+        }
     }
 }
 

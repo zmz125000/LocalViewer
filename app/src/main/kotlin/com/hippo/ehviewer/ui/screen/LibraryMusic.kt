@@ -701,12 +701,13 @@ private fun LibraryMusicContent(
             horizontalArrangement = spacing,
         ) {
             if (tabs == null) recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
+            val swipeExpand = Modifier.recentSwipeDownToExpand(recentStrip.canToggle && !recentStrip.canCollapse, recentStrip::toggle)
             items(recentStrip.visibleCount, key = { "recent-${recent[it].gid}" }) { position ->
                 val info = recent[position]
                 LibraryRecentItem(
                     info,
                     grid,
-                    (if (animateItems) Modifier.animateItem() else Modifier).hiddenBadge(info.gid in hidden, grid),
+                    (if (animateItems) Modifier.animateItem() else Modifier).then(swipeExpand).hiddenBadge(info.gid in hidden, grid),
                     showPages,
                     showProgress,
                     open = { player.loadAlbum(info, preview = true) },
