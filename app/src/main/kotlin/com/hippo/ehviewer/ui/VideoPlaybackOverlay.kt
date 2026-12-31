@@ -289,6 +289,16 @@ internal fun VideoPlaybackOverlay(
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
+                            val statsEnabled by Settings.media3Stats.collectAsState()
+                            Text(
+                                "Stats",
+                                Modifier.clip(chipShape)
+                                    .background(if (statsEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest)
+                                    .clickable { Settings.media3Stats.value = !statsEnabled }
+                                    .padding(9.dp, 5.dp),
+                                color = if (statsEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
                         }
                     }
                 }
@@ -432,6 +442,8 @@ private fun resolutionLabel(video: Format?, original: RemoteCatalog.PlaybackMeta
     return if (source.isNullOrBlank() || source == output) output else "$source → $output"
 }
 
+private fun formatFps(fps: Double): String = String.format(java.util.Locale.US, "%.2f", fps)
+
 @UnstableApi
 private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog.PlaybackMetadata? = null, includeResolution: Boolean = true) = buildList {
     fun codec(mime: String) = when (mime) {
@@ -443,7 +455,7 @@ private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog
     video?.let {
         if (includeResolution) resolutionLabel(it, original)?.let { label -> add(label) }
         it.sampleMimeType?.let { mime -> add(paired(original?.details?.videoCodec, codec(mime))) }
-        if (it.frameRate > 0) add("${it.frameRate} fps")
+        if (it.frameRate > 0) add("${formatFps(it.frameRate.toDouble())} fps")
         it.colorInfo?.let { color ->
             if (color.isDataSpaceValid) addAll(color.toLogString().split('/').take(3))
             if (color.isBitdepthValid) {
@@ -509,7 +521,7 @@ internal suspend fun SeekPlayerView.showPlaybackStats(player: () -> ExoPlayer?) 
             label.visibility = View.VISIBLE
             label.text = buildString {
                 appendLine(formatLabels(exo.videoFormat, exo.audioFormat).joinToString(" · "))
-                val rate = if (decodedDelta > renderedDelta) "%.1f fps (%.1f dec)".format(fps, decodeFps) else "%.1f fps".format(fps)
+                val rate = if (decodedDelta > renderedDelta) "${formatFps(fps)} fps (${formatFps(decodeFps)} dec)" else "${formatFps(fps)} fps"
                 appendLine("$rate · $rendered rendered · ${counters.droppedBufferCount} dropped")
                 append("${counters.skippedOutputBufferCount} skipped · ${exo.totalBufferedDuration} ms buffered")
             }

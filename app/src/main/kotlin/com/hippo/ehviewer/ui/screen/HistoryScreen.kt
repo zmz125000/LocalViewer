@@ -708,13 +708,17 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                         verticalArrangement = spacing,
                         horizontalArrangement = spacing,
                     ) {
+                        val folderSwipeExpand = Modifier.recentSwipeDownToExpand(canExpandDirectories && !directoriesExpanded) {
+                            folderOffset = 0
+                            directoriesExpanded = true
+                        }
                         if (list) {
                             items(directoryItems, key = { "dir-${it.gid}" }) { info ->
                                 val dismissState = rememberSwipeToDismissBoxState()
                                 SwipeToDismissBox(
                                     state = dismissState,
                                     backgroundContent = {},
-                                    modifier = Modifier.thenIf(animateItems) { animateItem() },
+                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.then(folderSwipeExpand),
                                     enableDismissFromStartToEnd = false,
                                     onDismiss = { deleteEntry(info) },
                                 ) {
@@ -739,7 +743,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                                     onClick = { openEntry(info) },
                                     onLongClick = { deleteEntry(info) },
                                     onCaptionLongClick = { openFolderFromHistory(context, info, filterQuery) },
-                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenIndicators, grid = true),
+                                    modifier = Modifier.thenIf(animateItems) { animateItem() }.then(folderSwipeExpand).hiddenBadge(info.gid in hiddenIndicators, grid = true),
                                     catalog = catalogs[info.historyWebDavSourceId()],
                                     catalogIcon = catalogSources[info.historyWebDavSourceId()]?.sourceIcon(),
                                     overflow = overflowFor(info),

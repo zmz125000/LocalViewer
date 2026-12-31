@@ -237,6 +237,7 @@ object Settings : DataStorePreferences(null) {
     val media3DarkTheme = boolPref("media3_dark_theme", true)
     val media3Stats = boolPref("media3_stats", false)
     val media3HoldSpeedPercent = intPref("media3_hold_speed_percent", 200)
+    val media3DoubleTapSeekSeconds = intPref("media3_double_tap_seek_seconds", 10)
     internal val media3DeinterlaceMode = stringPref("media3_deinterlace_mode", "auto_dvd")
     val media3FastSeeking = boolPref("media3_fast_seeking", true)
     val media3SkipUnsupportedFormats = boolPref("media3_skip_unsupported_formats", true)
@@ -742,7 +743,7 @@ object Settings : DataStorePreferences(null) {
     val disabledNetworkServices = stringPref("disabled_network_services", "")
     val fetchNetworkHistoryCovers = boolPref("fetch_network_history_covers", false)
     val fetchPlexHistoryPosters = boolPref("fetch_plex_history_posters", true)
-    val fetchPlexHistoryRecents = boolPref("fetch_plex_history_recents", false)
+    val fetchPlexHistoryRecents = boolPref("fetch_plex_history_recents", true)
     val syncPlexMediaHistory = boolPref("sync_plex_media_history", true)
     val saveHistory = boolPref("save_history", true)
 
@@ -926,7 +927,7 @@ object Settings : DataStorePreferences(null) {
      * Turning this off deletes existing markers.
      */
     val savePlexMarkers = boolPref("save_plex_markers", true).observed(::updateWhenSavePlexMarkersChanges)
-    val plexUrlWarming = boolPref("plex_url_warming", false)
+    val plexUrlWarming = boolPref("plex_url_warming", true)
     val saveFileMarkers = boolPref("save_file_markers", false).observed(::updateWhenSaveFileMarkersChanges)
 
     // Advanced
