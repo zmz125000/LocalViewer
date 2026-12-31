@@ -294,7 +294,9 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             musicFolder = dir.getAttribute("type") in listOf("artist", "album"),
             plexKind = kind,
             poster = resolve(dir.getAttribute("thumb")),
-            modified = releaseDate(dir.getAttribute("originallyAvailableAt")),
+            modified = releaseDate(dir.getAttribute("originallyAvailableAt")).takeIf { it > 0L }
+                ?: dir.getAttribute("updatedAt").toLongOrNull()?.takeIf { it > 0 }?.times(1000L)
+                ?: 0L,
             plexMetadata = dir.plexMetadata(),
             plexPosterAbsent = !sections && dir.getAttribute("thumb").isBlank(),
             collectionTags = dir.children("Collection").mapNotNull { tag ->
@@ -324,6 +326,9 @@ private fun MutableMap<String, CatalogItem>.appendPlexXml(
             plexMetadata = photo.plexMetadata(),
             location = ServerLocation.create("p", photo.getAttribute("ratingKey")),
             size = part.getAttribute("size").toLongOrNull() ?: 0,
+            modified = photo.getAttribute("updatedAt").toLongOrNull()?.takeIf { it > 0 }?.times(1000L)
+                ?: photo.getAttribute("addedAt").toLongOrNull()?.takeIf { it > 0 }?.times(1000L)
+                ?: 0L,
             poster = resolve(photo.getAttribute("thumb")),
             plexPosterAbsent = photo.getAttribute("thumb").isBlank(),
         )
