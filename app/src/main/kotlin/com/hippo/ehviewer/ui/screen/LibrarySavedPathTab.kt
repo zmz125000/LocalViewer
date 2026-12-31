@@ -39,6 +39,7 @@ import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.library.BrowseContentMode
 import com.hippo.ehviewer.library.BrowseEntry
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseSession
@@ -47,11 +48,15 @@ import com.hippo.ehviewer.library.HistoryThumbKey
 import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.LocalLibrary
+import com.hippo.ehviewer.library.MediaLibrary
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.PlexKind
 import com.hippo.ehviewer.library.SavedExplorerPaths
 import com.hippo.ehviewer.library.VideoThumbnailSource
+import com.hippo.ehviewer.library.filterByContentModeWithFolderFallback
+import com.hippo.ehviewer.library.filterRemoteByContentModeWithFolderFallback
 import com.hippo.ehviewer.library.isArchiveFileName
+import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.resolveRelative
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.smb.SmbGateway
@@ -66,6 +71,7 @@ import com.hippo.ehviewer.ui.main.BrowseFileGridItem
 import com.hippo.ehviewer.ui.main.BrowseFileRow
 import com.hippo.ehviewer.ui.main.BrowseFolderGalleryGridItem
 import com.hippo.ehviewer.ui.main.BrowseFolderGalleryRow
+import com.hippo.ehviewer.ui.main.BrowsePhotoGridImageItem
 import com.hippo.ehviewer.ui.main.BrowseVideoGridItem
 import com.hippo.ehviewer.ui.main.BrowseVideoRow
 import com.hippo.ehviewer.ui.main.HistoryGridItem
@@ -84,6 +90,7 @@ import com.hippo.ehviewer.util.LocalNetworkPermission
 import com.hippo.ehviewer.webdav.NAVIDROME_ALBUMS_BY_ID
 import com.hippo.ehviewer.webdav.NavidromeAlbumFeed
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
+import com.hippo.ehviewer.webdav.POSTER
 import com.hippo.ehviewer.webdav.SERVER_HISTORY_LIMIT
 import com.hippo.ehviewer.webdav.SERVER_REFRESH_INTERVAL_MS
 import com.hippo.ehviewer.webdav.SERVER_REFRESH_WINDOW_MS
@@ -92,6 +99,7 @@ import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
+import com.hippo.ehviewer.webdav.isPlex
 import com.hippo.ehviewer.webdav.isVideoServer
 import com.hippo.ehviewer.webdav.refreshServerRootFeeds
 import com.hippo.ehviewer.webdav.remoteCatalog
@@ -112,6 +120,7 @@ internal data class PinnedPathListing(
     val historyEntries: List<GalleryInfo>? = null,
     val localRoot: LibraryRootEntity? = null,
     val webDavSource: WebDavSourceEntity? = null,
+    val isPlexPhotoDir: Boolean = false,
 )
 
 @Composable
@@ -150,6 +159,11 @@ internal fun rememberPinnedPathListing(
     } else {
         null
     }
+    val cachedPlexPhoto = target.kind == ExplorerWindows.Kind.WebDav &&
+        webDavSource?.isPlex == true &&
+        target.relativePath.isNotEmpty() &&
+        target.relativePath != PLEX_CONTINUE_WATCHING &&
+        remoteCatalog.cachedLibrary(webDavSource, target.relativePath.substringBefore('/')) == MediaLibrary.Photo
     var state by remember(target.key, webDavSource) {
         val ramCached = if (isNavidromeRecent) {
             remoteCatalog.cachedRootEntries(webDavSource, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
@@ -163,6 +177,7 @@ internal fun rememberPinnedPathListing(
                 remoteEntries = ramCached.orEmpty(),
                 localRoot = localRoot,
                 webDavSource = webDavSource,
+                isPlexPhotoDir = cachedPlexPhoto,
             ),
         )
     }
@@ -279,6 +294,13 @@ internal fun rememberPinnedPathListing(
                 ExplorerWindows.Kind.WebDav -> {
                     val source = webDavSource ?: return@runCatching
                     val password = withIOContext { WebDavPasswordStore.get(source.id) }
+                    val plexPhoto = withIOContext {
+                        source.isPlex && target.relativePath.isNotEmpty() &&
+                            remoteCatalog.isPhotoLibraryDir(source, password, target.relativePath)
+                    }
+                    if (plexPhoto && !state.isPlexPhotoDir) {
+                        state = state.copy(isPlexPhotoDir = true)
+                    }
                     val cached = withIOContext {
                         BrowseSession.getWebDavCachedListing(source.id, target.relativePath)?.entries
                             ?: NetworkFolderIndexCache.loadWebDav(
@@ -288,7 +310,7 @@ internal fun rememberPinnedPathListing(
                             )
                     }
                     if (!cached.isNullOrEmpty()) {
-                        state = state.copy(remoteEntries = cached, loading = true)
+                        state = state.copy(remoteEntries = cached, loading = true, isPlexPhotoDir = plexPhoto)
                     }
                     val entries = WebDavGateway.listDirectory(
                         source = source,
@@ -296,23 +318,24 @@ internal fun rememberPinnedPathListing(
                         relativeDir = target.relativePath,
                         useCache = true,
                         onCached = { rows ->
-                            state = state.copy(remoteEntries = rows, loading = true)
+                            state = state.copy(remoteEntries = rows, loading = true, isPlexPhotoDir = plexPhoto)
                         },
                     )
-                    state = state.copy(remoteEntries = entries, loading = false, error = null)
+                    state = state.copy(remoteEntries = entries, loading = false, error = null, isPlexPhotoDir = plexPhoto)
                 }
             }
         }.onFailure { err ->
             state = state.copy(loading = false, error = err.message ?: err.javaClass.simpleName)
         }
     }
+    val effectiveState = state.copy(isPlexPhotoDir = state.isPlexPhotoDir || cachedPlexPhoto)
     return if (isPlexContinueWatching) {
-        state.copy(
+        effectiveState.copy(
             loading = plexHistory == null,
             historyEntries = plexHistory,
         )
     } else {
-        state
+        effectiveState
     }
 }
 
@@ -338,7 +361,12 @@ private fun remoteCover(
         ExplorerWindows.Kind.WebDav -> if (isArchive && webDavSource?.isMediaServer != true) {
             BrowseCover.WebDavArchive(sourceId, rel)
         } else {
-            BrowseCover.WebDav(sourceId, rel, webDavSource)
+            val coverRel = if (webDavSource?.isPlex == true && !rel.endsWith("/$POSTER") && isImageFileName(rel.substringAfterLast('/'))) {
+                HistoryThumbKey.plexPosterPath(rel)
+            } else {
+                rel
+            }
+            BrowseCover.WebDav(sourceId, coverRel, webDavSource)
         }
         ExplorerWindows.Kind.Smb -> if (isArchive) {
             BrowseCover.SmbArchive(sourceId, rel)
@@ -360,17 +388,31 @@ internal fun LazyGridScope.pinnedPathItems(
     musicPlayer: MusicPlayer,
     onOpenHistory: (GalleryEntity) -> Unit,
     serverSort: ServerLibrarySort? = null,
+    musicMode: Boolean = false,
 ) {
     if (listing == null) return
     val target = listing.target
     val showVirtual = Settings.browseShowVirtualGalleries.value
     val showThumbs = Settings.browseFolderThumbs.value
     val q = query.trim()
+    val folderMode = if (musicMode) BrowseContentMode.Music else BrowseContentMode.Auto
 
     if (target.kind == ExplorerWindows.Kind.Local) {
-        val visible = listing.localEntries.filter { entry ->
-            !entry.hidden &&
-                (showVirtual || !entry.virtual) &&
+        val autoFiltered = listing.localEntries.filterByContentModeWithFolderFallback(
+            mode = folderMode,
+            showHidden = false,
+            showVirtualGalleries = showVirtual,
+            allTypes = q.isNotEmpty(),
+        )
+        val groupedImages = if (autoFiltered.effectiveMode == BrowseContentMode.Auto) {
+            autoFiltered.entries.firstNotNullOfOrNull { entry ->
+                (entry as? BrowseEntry.FolderGallery)?.takeIf { it.relativeName.isEmpty() }?.imageFileNames
+            }?.toHashSet()
+        } else {
+            null
+        }
+        val visible = autoFiltered.entries.filter { entry ->
+            (entry !is BrowseEntry.RegularFile || groupedImages?.contains(entry.name) != true) &&
                 (q.isEmpty() || entry.name.contains(q, ignoreCase = true))
         }
         if (visible.isEmpty()) {
@@ -534,13 +576,25 @@ internal fun LazyGridScope.pinnedPathItems(
                             )
                         }
                     }
-                    if (grid) {
+                    val isImage = isImageFileName(entry.name)
+                    if (grid && isImage) {
+                        BrowsePhotoGridImageItem(
+                            name = entry.name,
+                            onClick = open,
+                            onLongClick = open,
+                            modifier = itemMod,
+                            cover = BrowseCover.Local(entry.path),
+                            showPhotoThumb = true,
+                        )
+                    } else if (grid) {
                         BrowseFileGridItem(name = entry.name, onClick = open, modifier = itemMod)
                     } else {
                         BrowseFileRow(
                             name = entry.name,
                             onClick = open,
                             modifier = itemMod,
+                            cover = if (isImage) BrowseCover.Local(entry.path) else null,
+                            showPhotoThumb = isImage,
                             fileName = entry.name,
                             sizeBytes = entry.size,
                             lastModifiedMs = entry.lastModifiedMs,
@@ -607,12 +661,37 @@ internal fun LazyGridScope.pinnedPathItems(
         return
     }
 
-    val visible = listing.remoteEntries.filter { entry ->
-        !entry.hidden &&
-            (showVirtual || !entry.virtual) &&
+    val useFolderMode = target.kind == ExplorerWindows.Kind.Smb ||
+        webDavSource?.isCatalog != true ||
+        listing.isPlexPhotoDir
+    val visible = if (useFolderMode) {
+        val autoFiltered = listing.remoteEntries.filterRemoteByContentModeWithFolderFallback(
+            allowFolderFallback = true,
+            mode = if (listing.isPlexPhotoDir) BrowseContentMode.Auto else folderMode,
+            showHidden = false,
+            showVirtualGalleries = showVirtual,
+            allTypes = q.isNotEmpty(),
+        )
+        val groupedImages = if (autoFiltered.effectiveMode == BrowseContentMode.Auto) {
+            autoFiltered.entries.firstNotNullOfOrNull { entry ->
+                (entry as? BrowseEntryRemote.FolderGallery)?.takeIf { it.relativeName.isEmpty() }?.imageFileNames
+            }?.toHashSet()
+        } else {
+            null
+        }
+        autoFiltered.entries.filter { entry ->
             (entry !is BrowseEntryRemote.Directory || !entry.unreachable) &&
-            (q.isEmpty() || entry.name.contains(q, ignoreCase = true))
-    }.let { rows -> serverSort?.order(rows) ?: rows }
+                (entry !is BrowseEntryRemote.RegularFile || (groupedImages?.contains(entry.fileName) != true && groupedImages?.contains(entry.name) != true)) &&
+                (q.isEmpty() || entry.name.contains(q, ignoreCase = true))
+        }.let { rows -> serverSort?.order(rows) ?: rows }
+    } else {
+        listing.remoteEntries.filter { entry ->
+            !entry.hidden &&
+                (showVirtual || !entry.virtual) &&
+                (entry !is BrowseEntryRemote.Directory || !entry.unreachable) &&
+                (q.isEmpty() || entry.name.contains(q, ignoreCase = true))
+        }.let { rows -> serverSort?.order(rows) ?: rows }
+    }
     if (visible.isEmpty()) {
         pinnedPathStatusItem(listing.loading, listing.error, q.isNotEmpty())
         return
@@ -777,7 +856,7 @@ internal fun LazyGridScope.pinnedPathItems(
                             sourceId = target.sourceId,
                             remoteDir = childRel,
                             title = entry.name,
-                            thumbKey = coverRel?.let { HistoryThumbKey.webdav(target.sourceId, it) },
+                            thumbKey = coverRel?.let { HistoryThumbKey.looseRemoteCoverKey(false, target.sourceId, it) },
                             pages = entry.pageCount,
                         )
                     } else {
@@ -910,6 +989,7 @@ internal fun LazyGridScope.pinnedPathItems(
             }
             is BrowseEntryRemote.RegularFile -> {
                 val fileRel = joinRel(entryBasePath, entry.fileName)
+                val isImage = isImageFileName(entry.fileName.substringAfterLast('/'))
                 val open = {
                     if (isMusic(entry.fileName) && remoteMusicQueue.isNotEmpty()) {
                         val trackIdx = remoteMusicQueue.indexOfFirst { track ->
@@ -930,14 +1010,29 @@ internal fun LazyGridScope.pinnedPathItems(
                         Unit
                     } else {
                         val info = if (target.kind == ExplorerWindows.Kind.WebDav) {
-                            LocalHistory.webDavFileInfo(target.sourceId, fileRel, entry.name, null, isVideo = false)
+                            LocalHistory.webDavFileInfo(
+                                target.sourceId,
+                                fileRel,
+                                entry.name,
+                                cover = if (isImage) HistoryThumbKey.looseRemoteCoverKey(false, target.sourceId, fileRel) else null,
+                                isVideo = false,
+                            )
                         } else {
                             LocalHistory.smbFileInfo(target.sourceId, fileRel, entry.name, isVideo = false)
                         }
                         onOpenHistory(info.asEntity())
                     }
                 }
-                if (grid) {
+                if (grid && isImage) {
+                    BrowsePhotoGridImageItem(
+                        name = entry.name,
+                        onClick = open,
+                        onLongClick = open,
+                        modifier = itemMod,
+                        cover = remoteCover(target.kind, target.sourceId, webDavSource, fileRel),
+                        showPhotoThumb = true,
+                    )
+                } else if (grid) {
                     BrowseFileGridItem(
                         name = entry.name,
                         onClick = open,
@@ -949,6 +1044,8 @@ internal fun LazyGridScope.pinnedPathItems(
                         name = entry.name,
                         onClick = open,
                         modifier = itemMod,
+                        cover = if (isImage) remoteCover(target.kind, target.sourceId, webDavSource, fileRel) else null,
+                        showPhotoThumb = isImage,
                         fileName = entry.fileName,
                         sizeBytes = entry.size,
                         lastModifiedMs = entry.lastModifiedMs,

@@ -179,6 +179,7 @@ internal fun rememberHistoryCoverKey(info: GalleryInfo, catalog: HistorySection?
 /** Prefer stored [GalleryInfo.thumbKey]; for network archives / videos derive the logical cover key. */
 private fun historyCoverKey(info: GalleryInfo, catalog: HistorySection?): String? {
     val stored = info.thumbKey?.takeIf { it.isNotBlank() }?.let(HistoryThumbKey::coerceVideoCoverKey)
+        ?.let { if (catalog == HistorySection.Plex) HistoryThumbKey.coercePlexPhotoCoverKey(it) else it }
     if (catalog == HistorySection.Plex && LocalHistory.isHistoryVideo(info) && (stored == null || HistoryThumbKey.isVideoThumbKey(stored))) {
         val video = LocalHistory.parse(info) as? LocalHistoryTarget.WebDavFile
         if (video != null) return HistoryThumbKey.plexPoster(video.sourceId, video.remotePath)
