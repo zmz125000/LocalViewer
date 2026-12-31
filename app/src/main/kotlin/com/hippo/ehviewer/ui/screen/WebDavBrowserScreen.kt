@@ -804,53 +804,16 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
             BrowseVirtualKind.RpcShareRoot,
             BrowseVirtualKind.None,
             ->
-                if (photoLibrary) {
-                    val photoMode = when (contentMode) {
-                        BrowseContentMode.Auto,
-                        BrowseContentMode.Media,
-                        BrowseContentMode.Galleries,
-                        BrowseContentMode.Video,
-                        BrowseContentMode.Folder,
-                        -> contentMode
-                        else -> BrowseContentMode.Auto
-                    }
-                    BrowseFilteredEntries(
-                        taggedEntries.filter { entry ->
-                            if (!showHiddenFiles && entry.isHidden) return@filter false
-                            if (liveSearch) return@filter true
-                            when (photoMode) {
-                                BrowseContentMode.Auto, BrowseContentMode.Folder -> true
-                                BrowseContentMode.Media ->
-                                    entry is BrowseEntryRemote.Directory ||
-                                        entry is BrowseEntryRemote.FolderGallery ||
-                                        entry is BrowseEntryRemote.ArchiveGallery ||
-                                        entry is BrowseEntryRemote.VideoFile ||
-                                        (entry is BrowseEntryRemote.RegularFile && isImageFileName(entry.fileName.substringAfterLast('/')))
-                                BrowseContentMode.Galleries ->
-                                    entry is BrowseEntryRemote.Directory ||
-                                        entry is BrowseEntryRemote.FolderGallery ||
-                                        entry is BrowseEntryRemote.ArchiveGallery ||
-                                        (entry is BrowseEntryRemote.RegularFile && isImageFileName(entry.fileName.substringAfterLast('/')))
-                                BrowseContentMode.Video ->
-                                    entry is BrowseEntryRemote.Directory ||
-                                        entry is BrowseEntryRemote.VideoFile
-                                else -> true
-                            }
-                        },
-                        photoMode,
-                    )
-                } else {
-                    taggedEntries.filterRemoteByContentModeWithFolderFallback(
-                        allowFolderFallback = allowFolderFallback,
-                        mode = contentMode,
-                        showHidden = showHiddenFiles,
-                        showVirtualGalleries = showVirtualGalleries,
-                        maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
-                        allTypes = liveSearch,
-                        showSmallGalleries = showSmallGalleries,
-                        smallGalleryMinPages = smallGalleryMinPages,
-                    )
-                }
+                taggedEntries.filterRemoteByContentModeWithFolderFallback(
+                    allowFolderFallback = allowFolderFallback,
+                    mode = contentMode,
+                    showHidden = showHiddenFiles,
+                    showVirtualGalleries = showVirtualGalleries,
+                    maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
+                    allTypes = liveSearch,
+                    showSmallGalleries = showSmallGalleries,
+                    smallGalleryMinPages = smallGalleryMinPages,
+                )
         }
         BrowseFilteredEntries(
             result.entries.filterByBrowseSearch(search.keyword) {
@@ -3743,7 +3706,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     fileName,
                                 )
                             }
-                            return browserWebDavCover(remote)
+                            val thumbRemote = if (source?.isPlex == true && !remote.endsWith("/$POSTER") && isImageFileName(fileName.substringAfterLast('/'))) {
+                                "$remote/$POSTER"
+                            } else {
+                                remote
+                            }
+                            return browserWebDavCover(thumbRemote)
                         }
                         fun dirCoverFor(dir: BrowseEntryRemote.Directory): BrowseCover? {
                             dir.caption?.artworkPath?.let { return browserWebDavCover(it) }
@@ -3761,7 +3729,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 return browserWebDavCover(remote)
                             }
                             zipMemberCover(dir.relativeName, fileName)?.let { return it }
-                            return browserWebDavCover(remote)
+                            val thumbRemote = if (source?.isPlex == true && !remote.endsWith("/$POSTER") && isImageFileName(leaf)) {
+                                "$remote/$POSTER"
+                            } else {
+                                remote
+                            }
+                            return browserWebDavCover(thumbRemote)
                         }
                         fun catalogCoverFor(relativeFile: String): BrowseCover = browserWebDavCover(
                             if (source?.isMediaServer == true) {

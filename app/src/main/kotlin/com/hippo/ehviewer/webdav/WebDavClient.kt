@@ -1643,6 +1643,7 @@ object WebDavClient {
         password: String,
         relativePath: String,
     ): Boolean = withIOContext {
+        if (source.isCatalog) return@withIOContext true
         try {
             listingGate(source).withPermit {
                 val response = http(false).request(absoluteUrl(source, relativePath)) {
