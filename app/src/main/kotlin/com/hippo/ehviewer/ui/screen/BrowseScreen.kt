@@ -85,7 +85,7 @@ import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.alist.AlistWebDavBridge
 import com.hippo.ehviewer.collectAsState
-import com.hippo.ehviewer.easytier.EasyTierRuntime
+import com.hippo.ehviewer.easytier.EasyTierHooks
 import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseSession
@@ -104,13 +104,10 @@ import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.ExplorerGestureEnabled
 import com.hippo.ehviewer.ui.Screen
-import com.hippo.ehviewer.ui.destinations.EasyTierScreenDestination
 import com.hippo.ehviewer.ui.destinations.FolderBrowserScreenDestination
 import com.hippo.ehviewer.ui.destinations.LibrarySettingsScreenDestination
 import com.hippo.ehviewer.ui.destinations.SmbBrowserScreenDestination
 import com.hippo.ehviewer.ui.destinations.WebDavBrowserScreenDestination
-import com.hippo.ehviewer.ui.easytier.EasyTierDialog
-import com.hippo.ehviewer.ui.easytier.rememberEasyTierStartButtonAction
 import com.hippo.ehviewer.ui.main.BrowseEmptyHint
 import com.hippo.ehviewer.ui.main.BrowseFavoriteTitle
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
@@ -197,13 +194,8 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     var smbEditor by remember { mutableStateOf<SmbEditorState?>(null) }
     var webDavEditor by remember { mutableStateOf<WebDavEditorState?>(null) }
     var showNetworkSourceChooser by remember { mutableStateOf(false) }
-    var showEasyTierDialog by remember { mutableStateOf(false) }
-    val easyTierState by EasyTierRuntime.state.collectAsState()
     val plugins by Settings.pluginsEnabled.collectAsState()
     val webDavSources = if (plugins) allDavSources else allDavSources.filterNot { it.alistStorageId != null }
-    val startProxy = pluginAction(PluginConsent.EasyTier, rememberEasyTierStartButtonAction())
-    val configureProxy = pluginAction(PluginConsent.EasyTier) { showEasyTierDialog = true }
-    val haptic = LocalHapticFeedback.current
     var alistEditor by remember { mutableStateOf<AlistEditorState?>(null) }
     // Pending role and access mode for the next OpenDocumentTree result.
     var pendingSafRole by rememberSaveable { mutableIntStateOf(LIBRARY_ROOT_ROLE_LIBRARY) }
@@ -431,30 +423,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                 colors = adaptiveTopAppBarColors(),
                 actions = {
-                    if (plugins) {
-                        Box(
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .combinedClickable(
-                                    onClick = startProxy,
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        configureProxy()
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Default.Hub,
-                                contentDescription = stringResource(R.string.settings_easytier),
-                                tint = if (easyTierState.connectingOrRunning) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    LocalContentColor.current
-                                },
-                            )
-                        }
-                    }
+                    EasyTierHooks.BrowseTopBarAction { navigate(it) }
                     IconButton(
                         onClick = { launchAddLocalSource(LIBRARY_ROOT_ROLE_LIBRARY) },
                         shapes = IconButtonDefaults.shapes(),
@@ -804,15 +773,6 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
         )
     }
 
-    if (showEasyTierDialog) {
-        EasyTierDialog(
-            onDismiss = { showEasyTierDialog = false },
-            onOpenFullSettings = {
-                showEasyTierDialog = false
-                navigate(EasyTierScreenDestination)
-            },
-        )
-    }
     alistEditor?.let { state ->
         AlistStorageEditDialog(
             state = state,

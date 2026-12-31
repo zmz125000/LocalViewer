@@ -69,6 +69,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
@@ -92,6 +93,46 @@ import kotlinx.coroutines.delay
 
 private val chipGap = 6.dp
 private val chipShape = RoundedCornerShape(8.dp)
+
+internal data class VideoAspectRatioOption(
+    val id: Int,
+    val label: String?,
+    val ratio: Float,
+)
+
+internal val VIDEO_ASPECT_RATIO_OPTIONS = listOf(
+    VideoAspectRatioOption(0, null, 0f),
+    VideoAspectRatioOption(1, "1:1", 1f),
+    VideoAspectRatioOption(2, "5:4", 5f / 4f),
+    VideoAspectRatioOption(3, "4:3", 4f / 3f),
+    VideoAspectRatioOption(4, "3:2", 3f / 2f),
+    VideoAspectRatioOption(5, "16:10", 16f / 10f),
+    VideoAspectRatioOption(6, "16:9", 16f / 9f),
+    VideoAspectRatioOption(7, "1.85:1", 1.85f),
+    VideoAspectRatioOption(8, "21:9", 21f / 9f),
+    VideoAspectRatioOption(9, "2.35:1", 2.35f),
+    VideoAspectRatioOption(10, "2.39:1", 2.39f),
+)
+
+internal fun videoAspectRatioForId(id: Int): Float = VIDEO_ASPECT_RATIO_OPTIONS.firstOrNull { it.id == id }?.ratio ?: 0f
+
+private val COMMON_ASPECT_RATIO_LABELS = listOf(
+    "16:9" to 16f / 9f,
+    "4:3" to 4f / 3f,
+    "16:10" to 16f / 10f,
+    "3:2" to 3f / 2f,
+    "5:4" to 5f / 4f,
+    "1:1" to 1f,
+    "1.85:1" to 1.85f,
+    "2:1" to 2f,
+    "21:9" to 21f / 9f,
+    "2.35:1" to 2.35f,
+    "2.39:1" to 2.39f,
+    "9:16" to 9f / 16f,
+    "3:4" to 3f / 4f,
+    "2:3" to 2f / 3f,
+    "4:5" to 4f / 5f,
+)
 
 // Give Compose soft wrap points inside long paths.
 internal fun breakableVideoPath(path: String): String = buildString {
@@ -121,6 +162,8 @@ internal fun VideoPlaybackOverlay(
     selectQuality: ((PlexQuality?) -> Unit)?,
     isCellular: () -> Boolean,
     transcodeLocal: Boolean?,
+    aspectRatioMode: Int,
+    selectAspectRatioMode: (Int) -> Unit,
     dismiss: () -> Unit,
 ) {
     if (!visible) return
@@ -140,6 +183,7 @@ internal fun VideoPlaybackOverlay(
     }
     var origin by remember(item) { mutableStateOf(sourceLabel()) }
     var video by remember(item) { mutableStateOf(exo.videoFormat) }
+    var videoSize by remember(item) { mutableStateOf(exo.videoSize) }
     var audio by remember(item) { mutableStateOf(exo.audioFormat) }
     var tracks by remember(item) { mutableStateOf(exo.currentTracks) }
     fun metadata() = original ?: (current as? InternalVideoSource.WebDav)?.let { remoteCatalog.playbackMetadata(it.sourceId, it.remotePath) }
@@ -148,6 +192,7 @@ internal fun VideoPlaybackOverlay(
         while (player() === exo && exo.currentMediaItem == item) {
             if (origin == "Plex") origin = sourceLabel()
             video = exo.videoFormat
+            videoSize = exo.videoSize
             audio = exo.audioFormat
             tracks = exo.currentTracks
             if (info == null) info = metadata()
@@ -223,7 +268,11 @@ internal fun VideoPlaybackOverlay(
                         Text(name, style = MaterialTheme.typography.titleMedium)
                         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelLarge)
                         if (displayPath.isNotBlank()) Text(remember(displayPath) { breakableVideoPath(displayPath) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(chipGap), verticalArrangement = Arrangement.spacedBy(chipGap)) {
+                        FlowRow(
+                            modifier = Modifier.padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(chipGap),
+                            verticalArrangement = Arrangement.spacedBy(chipGap),
+                        ) {
                             Text(
                                 origin,
                                 Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, chipShape).padding(9.dp, 5.dp),
@@ -241,6 +290,9 @@ internal fun VideoPlaybackOverlay(
                                     Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, chipShape).padding(9.dp, 5.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
+                            }
+                            formatVideoAspectRatio(video, videoSize)?.let { arLabel ->
+                                AspectRatioChip(arLabel, aspectRatioMode, selectAspectRatioMode)
                             }
                             if (audio != null || tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                                 val labels = formatLabels(null, audio, original).ifEmpty { listOf("Audio") }
@@ -433,6 +485,69 @@ private fun ResolutionChip(label: String, selected: PlexQuality?, select: (PlexQ
             }
         }
     }
+}
+
+@Composable
+private fun AspectRatioChip(
+    label: String,
+    selectedMode: Int,
+    selectMode: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedOption = VIDEO_ASPECT_RATIO_OPTIONS.firstOrNull { it.id == selectedMode }
+    val display = if (selectedOption?.label != null && selectedOption.label != label) {
+        "$label → ${selectedOption.label}"
+    } else {
+        label
+    }
+    Box {
+        Text(
+            display,
+            Modifier.clip(chipShape).background(MaterialTheme.colorScheme.primaryContainer)
+                .clickable { expanded = true }.padding(9.dp, 5.dp),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        ChipMenuAnchor {
+            DropdownMenu(shape = chipShape, expanded = expanded, onDismissRequest = { expanded = false }) {
+                val autoLabel = stringResource(R.string.video_field_order_auto)
+                for (option in VIDEO_ASPECT_RATIO_OPTIONS) {
+                    DropdownMenuItem(
+                        text = { Text(option.label ?: autoLabel) },
+                        leadingIcon = { RadioButton(selected = selectedMode == option.id, onClick = null) },
+                        onClick = {
+                            expanded = false
+                            selectMode(option.id)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatVideoAspectRatio(video: Format?, videoSize: VideoSize?): String? {
+    val (w, h, par) = when {
+        video != null && video.width > 0 && video.height > 0 -> {
+            val ratio = video.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+            if (video.rotationDegrees % 180 != 0) {
+                Triple(video.height, video.width, 1f / ratio)
+            } else {
+                Triple(video.width, video.height, ratio)
+            }
+        }
+        videoSize != null && videoSize.width > 0 && videoSize.height > 0 -> {
+            Triple(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f)
+        }
+        else -> return null
+    }
+    val dar = (w * par) / h
+    if (!dar.isFinite() || dar <= 0f) return null
+    val matched = COMMON_ASPECT_RATIO_LABELS.minByOrNull { (_, ratio) -> kotlin.math.abs(dar - ratio) / ratio }
+    if (matched != null && kotlin.math.abs(dar - matched.second) / matched.second <= 0.015f) {
+        return matched.first
+    }
+    return "${String.format(java.util.Locale.US, "%.2f", dar)}:1"
 }
 
 private fun resolutionLabel(video: Format?, original: RemoteCatalog.PlaybackMetadata?): String? {

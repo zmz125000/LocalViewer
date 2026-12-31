@@ -139,7 +139,7 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
-import com.hippo.ehviewer.easytier.EasyTierRuntime
+import com.hippo.ehviewer.easytier.EasyTierHooks
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.ExplorerWindows
@@ -158,14 +158,11 @@ import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.library.toBaseGalleryInfo
 import com.hippo.ehviewer.smb.SmbRepository
 import com.hippo.ehviewer.ui.destinations.BrowseScreenDestination
-import com.hippo.ehviewer.ui.destinations.EasyTierScreenDestination
 import com.hippo.ehviewer.ui.destinations.FolderBrowserScreenDestination
 import com.hippo.ehviewer.ui.destinations.HistoryScreenDestination
 import com.hippo.ehviewer.ui.destinations.LibraryScreenDestination
 import com.hippo.ehviewer.ui.destinations.SmbBrowserScreenDestination
 import com.hippo.ehviewer.ui.destinations.WebDavBrowserScreenDestination
-import com.hippo.ehviewer.ui.easytier.EasyTierDialog
-import com.hippo.ehviewer.ui.easytier.rememberEasyTierStartButtonAction
 import com.hippo.ehviewer.ui.main.BrowseSectionHeader
 import com.hippo.ehviewer.ui.main.FolderPlace
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
@@ -667,12 +664,8 @@ private fun ExplorerPanel(
     val activeId = ExplorerWindows.activeId
     val windows = ExplorerWindows.windows
     val layoutDirection = LocalLayoutDirection.current
-    var showEasyTierDialog by remember { mutableStateOf(false) }
-    val easyTierState by EasyTierRuntime.state.collectAsState()
     val plugins by Settings.pluginsEnabled.collectAsState()
     var cloudEditor by remember { mutableStateOf<AlistEditorState?>(null) }
-    val startProxy = pluginAction(PluginConsent.EasyTier, rememberEasyTierStartButtonAction())
-    val configureProxy = pluginAction(PluginConsent.EasyTier) { showEasyTierDialog = true }
     Column(
         Modifier
             .fillMaxSize()
@@ -822,28 +815,8 @@ private fun ExplorerPanel(
                         ),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Icon(
-                        Icons.Default.Hub,
-                        contentDescription = stringResource(R.string.settings_easytier),
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .size(headerIconSize)
-                            .combinedClickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                                onClick = startProxy,
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    configureProxy()
-                                },
-                            ),
-                        tint = if (easyTierState.connectingOrRunning) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
                 }
+                EasyTierHooks.ExplorerPanelAction(headerIconSize, navigator, onNavigated)
                 Icon(
                     Icons.Default.ContentCopy,
                     contentDescription = stringResource(R.string.explorer_duplicate),
@@ -941,16 +914,6 @@ private fun ExplorerPanel(
     }
     cloudEditor?.let {
         AlistStorageEditDialog(state = it, onDismiss = { cloudEditor = null }, onSaved = { cloudEditor = null })
-    }
-    if (showEasyTierDialog) {
-        EasyTierDialog(
-            onDismiss = { showEasyTierDialog = false },
-            onOpenFullSettings = {
-                showEasyTierDialog = false
-                onNavigated()
-                navigator.navigate(EasyTierScreenDestination)
-            },
-        )
     }
 }
 

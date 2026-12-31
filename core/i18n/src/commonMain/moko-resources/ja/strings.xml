@@ -1479,9 +1479,6 @@
     <string name="alist_reload">ストレージを再読み込み</string>
     <string name="alist_retry">再試行</string>
     <string name="alist_error">OpenList の操作に失敗しました</string>
-    <string name="easytier_proxy_mode">プロキシモード</string>
-    <string name="easytier_proxy_starting">EasyTier をプロキシモードで起動中…</string>
-    <string name="easytier_proxy_stopped">EasyTier のプロキシモードを停止しました</string>
     <string name="import_backup">バックアップをインポート</string>
     <string name="plex_link_with_code">コードでアカウントをリンク</string>
     <string name="plex_sign_in">Plex でサインイン</string>
