@@ -5,6 +5,10 @@ import java.util.regex.Pattern
 
 val isRelease: Boolean
     get() = gradle.startParameter.taskNames.any { it.contains("Release") }
+val isBaselineProfile: Boolean
+    get() = gradle.startParameter.taskNames.any {
+        it.contains("BaselineProfile", ignoreCase = true) || it.contains("BenchmarkRelease", ignoreCase = true)
+    }
 
 plugins {
     alias(libs.plugins.ehviewer.android.application)
@@ -37,11 +41,11 @@ android {
             isEnable = true
             reset()
             when {
-                isRelease && releaseChannel == "easytier" -> {
+                isRelease && !isBaselineProfile && releaseChannel == "easytier" -> {
                     include("arm64-v8a")
                     isUniversalApk = false
                 }
-                isRelease && !hasEmbeddedCloudStorage -> {
+                isRelease && !isBaselineProfile && !hasEmbeddedCloudStorage -> {
                     include(*supportedAbis)
                     isUniversalApk = true
                 }
