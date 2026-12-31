@@ -287,6 +287,13 @@ object GalleryGridDefaults {
     @Composable
     fun columns(): GridCells = GridCells.Adaptive(cellSize())
 
+    @Composable
+    fun cellWidth(): Dp {
+        val cols = columnCount().coerceAtLeast(1)
+        val gutter = gutter()
+        return ((contentWidth() - gutter * (cols - 1)) / cols).coerceAtLeast(0.dp)
+    }
+
     // Cover cache keys include the decode size. Keep it stable across rail and
     // orientation changes. CoverThumb already requests twice the minimum edge.
     @Composable
