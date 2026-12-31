@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="easytier_proxy_mode">代理模式</string>
+    <string name="easytier_proxy_starting">EasyTier 代理模式正在啟動…</string>
+    <string name="easytier_proxy_stopped">EasyTier 代理模式已停止</string>
+</resources>
