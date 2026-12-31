@@ -552,6 +552,13 @@ internal class RemoteCatalog(
         return file.url.toString()
     }
 
+    suspend fun plexPhotoFallbackUrl(source: WebDavSourceEntity, password: String, path: String): String? {
+        if (!source.isPlex) return null
+        val file = runCatching { item(source, password, path) }.getOrNull() ?: return null
+        if (file.folder) return null
+        return file.poster?.toString()
+    }
+
     suspend fun plexResumePosition(source: WebDavSourceEntity, password: String, path: String): Int {
         if (!source.isVideoServer || !path.startsWith("$PLEX_CONTINUE_WATCHING/")) return 0
         return item(source, password, path).plexMetadata?.viewOffsetMs?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt() ?: 0

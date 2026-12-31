@@ -1315,41 +1315,55 @@ object WebDavClient {
         downloadGate(source).withPermit {
             val read = MediaRead()
             withTransportRetry(source, read = read) {
-                val url = readUrl(source, password, relativeFilePath)
-                readClient(source).prepareGet(url) {
-                    timeout {
-                        connectTimeoutMillis = DL_CONNECT_MS
-                        requestTimeoutMillis = DL_REQUEST_MS
-                        socketTimeoutMillis = DL_SOCKET_MS
-                    }
-                    attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
-                    readCredentials(source, password, read)
-                    if (source.isMediaServer && read.committed > 0) {
-                        header(HttpHeaders.Range, "bytes=${read.committed}-")
-                        header(HttpHeaders.IfRange, requireNotNull(read.validator))
-                    }
-                }.execute { response ->
-                    if (response.status.value !in 200..299) {
-                        error("WebDAV GET ${response.status.value} for $relativeFilePath")
-                    }
-                    if (source.isMediaServer) read.validateResponse(response, relativeFilePath, read.committed)
-                    if (out is RamByteSink && read.committed == 0L) {
-                        response.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.let(out::reserve)
-                    }
-                    response.bodyAsChannel().toInputStream().use { input ->
-                        val buffer = ByteArray(256 * 1024)
-                        while (true) {
-                            downloadContext.ensureActive()
-                            val n = input.read(buffer)
-                            if (n <= 0) break
-                            read.writing = true
-                            out.write(buffer, 0, n)
-                            read.writing = false
-                            if (source.isMediaServer) read.committed += n
+                suspend fun fetchUrl(url: Url, allowPhotoFallback: Boolean) {
+                    var failedCode = 0
+                    readClient(source).prepareGet(url) {
+                        timeout {
+                            connectTimeoutMillis = DL_CONNECT_MS
+                            requestTimeoutMillis = DL_REQUEST_MS
+                            socketTimeoutMillis = DL_SOCKET_MS
                         }
-                        if (source.isMediaServer) read.checkComplete()
+                        attributes.put(connectionSource, WebDavGateway.sourceConfigKey(source))
+                        readCredentials(source, password, read)
+                        if (source.isMediaServer && read.committed > 0) {
+                            header(HttpHeaders.Range, "bytes=${read.committed}-")
+                            header(HttpHeaders.IfRange, requireNotNull(read.validator))
+                        }
+                    }.execute { response ->
+                        val code = response.status.value
+                        if (code !in 200..299) {
+                            if (allowPhotoFallback && read.committed == 0L && (code == 403 || code in 500..599)) {
+                                failedCode = code
+                                return@execute
+                            }
+                            error("WebDAV GET $code for $relativeFilePath")
+                        }
+                        if (source.isMediaServer) read.validateResponse(response, relativeFilePath, read.committed)
+                        if (out is RamByteSink && read.committed == 0L) {
+                            response.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.let(out::reserve)
+                        }
+                        response.bodyAsChannel().toInputStream().use { input ->
+                            val buffer = ByteArray(256 * 1024)
+                            while (true) {
+                                downloadContext.ensureActive()
+                                val n = input.read(buffer)
+                                if (n <= 0) break
+                                read.writing = true
+                                out.write(buffer, 0, n)
+                                read.writing = false
+                                if (source.isMediaServer) read.committed += n
+                            }
+                            if (source.isMediaServer) read.checkComplete()
+                        }
+                    }
+                    if (failedCode != 0) {
+                        val fallback = remoteCatalog.plexPhotoFallbackUrl(source, password, relativeFilePath)?.let(::Url)
+                            ?: error("WebDAV GET $failedCode for $relativeFilePath")
+                        fetchUrl(fallback, allowPhotoFallback = false)
                     }
                 }
+                val url = readUrl(source, password, relativeFilePath)
+                fetchUrl(url, allowPhotoFallback = source.isPlex && url.encodedPath.startsWith("/library/parts/"))
             }
         }
     }
