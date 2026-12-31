@@ -244,12 +244,7 @@ internal fun <T> BrowseFilterButtons(
         Modifier
     }
     Row(
-        modifier.then(backgroundClick).fillMaxWidth().padding(
-            start = 8.dp,
-            end = if (trailing != null) 0.dp else 8.dp,
-            top = 4.dp,
-            bottom = 4.dp,
-        ),
+        modifier.then(backgroundClick).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(

@@ -1209,7 +1209,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         fun LazyGridScope.recentSection(grid: Boolean) {
             if (!libraryTabs) recentStrip.header(this, R.string.browse_recent)
             val shown = recentHistory.take(recentStrip.visibleCount)
-            val swipeExpand = Modifier.recentSwipeDownToExpand(recentStrip.canToggle && !recentStrip.canCollapse, recentStrip::toggle)
+            val swipeExpand = Modifier.recentSwipeDownToExpand(libraryTabs && recentStrip.canToggle && !recentStrip.canCollapse, recentStrip::toggle)
             items(shown, key = { "recent-${it.gid}" }) { info ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.then(swipeExpand).hiddenBadge(info.gid in hiddenRecents, grid)
                 LibraryRecentItem(
