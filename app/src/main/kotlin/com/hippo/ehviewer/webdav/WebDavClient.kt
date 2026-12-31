@@ -9,7 +9,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.alist.AlistPasswordStore
 import com.hippo.ehviewer.alist.AlistRuntime
 import com.hippo.ehviewer.alist.AlistWebDavBridge
-import com.hippo.ehviewer.easytier.EasyTierProxy
+import com.hippo.ehviewer.easytier.EasyTierHooks
 import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.RemoteChild
@@ -736,7 +736,7 @@ object WebDavClient {
         val existingConfig = if (sticky) stickyNoRedirectClientConfig else noRedirectClientConfig
         if (existing != null && existingConfig == config) return existing
         runCatching { existing?.close() }
-        val built = if (config.second || EasyTierProxy.active) buildOkHttpClient(config.first, replay = false) else buildCioClient(config.first, redirects = false)
+        val built = if (config.second || EasyTierHooks.proxyActive) buildOkHttpClient(config.first, replay = false) else buildCioClient(config.first, redirects = false)
         if (sticky) {
             stickyNoRedirectClient = built
             stickyNoRedirectClientConfig = config
@@ -819,7 +819,7 @@ object WebDavClient {
 
     private val okHttpThreadSeq = AtomicInteger(0)
 
-    private fun buildClient(insecureTls: Boolean, http2: Boolean): HttpClient = if (http2 || EasyTierProxy.active) buildOkHttpClient(insecureTls) else buildCioClient(insecureTls)
+    private fun buildClient(insecureTls: Boolean, http2: Boolean): HttpClient = if (http2 || EasyTierHooks.proxyActive) buildOkHttpClient(insecureTls) else buildCioClient(insecureTls)
 
     private fun buildCioClient(insecureTls: Boolean, redirects: Boolean = true): HttpClient = HttpClient(CIO) {
         followRedirects = redirects

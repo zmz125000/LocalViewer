@@ -251,13 +251,23 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var playerToastJob: Job? = null
     private var changingItem = false
     private var rotateMode = 0
-    private val aspectRatios = floatArrayOf(0f, 1f, 4f / 3f, 16f / 9f)
     private var videoAspectRatio: PrefDelegate<Int>? = null
+    private val aspectRatioState = androidx.compose.runtime.mutableIntStateOf(0)
     private var aspectRatioMode = 0
         set(value) {
             field = value
-            playerView?.preferredAspectRatio = aspectRatios.getOrElse(value) { 0f }
+            aspectRatioState.intValue = value
+            playerView?.preferredAspectRatio = videoAspectRatioForId(value)
         }
+
+    private fun selectAspectRatioMode(mode: Int) {
+        aspectRatioMode = mode
+        videoAspectRatio?.let { preference ->
+            storePlayerSettings { prefs ->
+                if (mode == preference.defaultValue) prefs.remove(preference) else prefs[preference] = mode
+            }
+        }
+    }
     private var rotateWithVideo = true
     private var manualScreenRotation = false
     private var lastVideoSize: VideoSize = VideoSize.UNKNOWN
@@ -940,6 +950,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 plexAudioTranscode?.original, plexSeasonPath, ::openEpisodeFolder, ::openSourceFolder,
                 sessionPlexQuality, if (originalPlexItem != null) ::selectSessionQuality else null,
                 ::isCellularPlayback, plexAudioTranscode?.local,
+                aspectRatioState.intValue, ::selectAspectRatioMode,
             ) { infoVisible.value = false }
         }
     }
@@ -1231,17 +1242,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         actions += "${getString(R.string.video_loop)} · ${loopModeLabel(loopMode)}" to { showLoopMenu(anchor) }
         menuChoice(
             R.string.video_aspect_ratio,
-            listOf(getString(R.string.video_field_order_auto), "1:1", "4:3", "16:9"),
-            IntArray(aspectRatios.size) { it },
+            VIDEO_ASPECT_RATIO_OPTIONS.map { it.label ?: getString(R.string.video_field_order_auto) },
+            IntArray(VIDEO_ASPECT_RATIO_OPTIONS.size) { VIDEO_ASPECT_RATIO_OPTIONS[it].id },
             aspectRatioMode,
-        ) {
-            aspectRatioMode = it
-            videoAspectRatio?.let { preference ->
-                storePlayerSettings { prefs ->
-                    if (it == preference.defaultValue) prefs.remove(preference) else prefs[preference] = it
-                }
-            }
-        }
+            ::selectAspectRatioMode,
+        )
         menuChoice(
             R.string.video_rotate_mode,
             listOf(getString(R.string.video_rotate_fit), getString(R.string.video_rotate_screen)),
