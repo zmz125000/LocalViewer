@@ -1213,6 +1213,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     showPages = showPages,
                     showProgress = showProgress,
                     swipeExpand = swipeExpand,
+                    hasHeader = !libraryTabs,
                     open = { info -> openHistoryRecord(context, info, recentQuery) },
                     folder = { info -> openFolderFromHistory(context, info, recentQuery, fromLibrary = true) },
                 )
@@ -1539,6 +1540,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     choices = allChoices,
                     active = active,
                     preview = preview?.strip ?: recentStrip,
+                    grid = grid,
                     select = { choice ->
                         val res = choice.labelRes
                         if (res != null && res in mediaTabs) {
@@ -2118,6 +2120,7 @@ internal fun <T> LazyGridScope.browseHorizontalStrip(
     grid: Boolean,
     animateItems: Boolean,
     stripKey: String = "recent-strip",
+    hasHeader: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable (T, Modifier) -> Unit,
 ) {
@@ -2125,11 +2128,13 @@ internal fun <T> LazyGridScope.browseHorizontalStrip(
     item(key = stripKey, span = { GridItemSpan(maxLineSpan) }) {
         val margin = if (grid) 0.dp else GalleryGridDefaults.margin()
         val gutter = GalleryGridDefaults.gutter()
+        val topGap = if (!grid && hasHeader) gutter else 0.dp
+        val bottomGap = if (!grid) gutter else 0.dp
         val cols = GalleryGridDefaults.columnCount().coerceAtLeast(1)
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .thenIf(!grid) { padding(bottom = gutter) }
+                .padding(top = topGap, bottom = bottomGap)
                 .thenIf(animateItems) { animateItem() }
                 .then(modifier),
         ) {
@@ -2155,6 +2160,7 @@ internal fun LazyGridScope.libraryRecentHorizontalStrip(
     showPages: Boolean,
     showProgress: Boolean,
     swipeExpand: Modifier,
+    hasHeader: Boolean = false,
     open: (GalleryEntity) -> Unit,
     folder: (GalleryEntity) -> Unit,
 ) {
@@ -2163,6 +2169,7 @@ internal fun LazyGridScope.libraryRecentHorizontalStrip(
         key = { "recent-${it.gid}" },
         grid = grid,
         animateItems = animateItems,
+        hasHeader = hasHeader,
         modifier = swipeExpand,
     ) { info, mod ->
         LibraryRecentItem(

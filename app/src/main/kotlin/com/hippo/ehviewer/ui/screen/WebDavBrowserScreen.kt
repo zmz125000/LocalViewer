@@ -4366,7 +4366,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
 
                         val serverLimit = browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns)
-                        val serverRecent = if (plexSource && browseRecentOpen) {
+                        val serverRecent = if (plexSource && !photoLibrary && browseRecentOpen) {
                             rememberLibraryStrip("dav-recent-$sourceId-$sharedRecentDir", browseRecentExpanded, recentEntries.size, serverLimit)
                         } else {
                             null
@@ -4801,6 +4801,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         grid = grid,
                                         animateItems = animateItems,
                                         stripKey = "recent-strip-$label",
+                                        hasHeader = true,
                                     ) { entry, mod ->
                                         ServerRecentPreview(entry, true, mod.hiddenBadge(entry.isHidden, true), albumParent)
                                     }
@@ -4889,6 +4890,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     key = { "r-${browseEntryKey(it)}" },
                                     grid = grid,
                                     animateItems = animateItems,
+                                    hasHeader = true,
                                 ) { entry, mod ->
                                     if (usePlexMovieCovers) {
                                         CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {

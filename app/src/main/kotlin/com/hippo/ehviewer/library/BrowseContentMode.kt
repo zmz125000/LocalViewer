@@ -705,7 +705,7 @@ fun List<BrowseEntryRemote>.toRemoteBrowseSections(
             is BrowseEntryRemote.RegularFile ->
                 when {
                     isBrowseDocumentFileName(e.name) -> documents += e
-                    groupedImages?.contains(e.name) != true -> files += e
+                    groupedImages?.contains(e.fileName) != true && groupedImages?.contains(e.name) != true -> files += e
                 }
         }
     }
