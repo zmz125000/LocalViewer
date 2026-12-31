@@ -1092,16 +1092,6 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         strips.firstOrNull { it.canCollapse }?.collapse()
     }
     val switchToMusic by Settings.librarySwitchToMusic.collectAsState()
-    TabReselectHandler(LibraryScreenDestination) {
-        if (showMusic) {
-            showMusic = false
-        } else {
-            previewAlbum = null
-            previewArtist = null
-            strips.forEach { it.collapse() }
-            if (switchToMusic) showMusic = true else toggleLibrarySection()
-        }
-    }
 
     BackHandler(enabled = showMusic) { showMusic = false }
     SearchBarScreen(
@@ -1379,7 +1369,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         val activePinnedMusicListing = rememberPinnedPathListing(activePinnedMusicTarget, roots, smbSources, webDavSources)
         val tabScope = rememberCoroutineScope()
         val tabMusicPlayer = LocalMusicPlayer.current
-        fun openPinnedInFolderView(item: com.hippo.ehviewer.library.SavedExplorerPaths.Resolved) {
+        fun openPinnedInFolderView(item: com.hippo.ehviewer.library.SavedExplorerPaths.Resolved, musicServerFolder: Boolean = false) {
             with(navigator) {
                 when (item.kind) {
                     com.hippo.ehviewer.library.ExplorerWindows.Kind.Local -> {
@@ -1396,12 +1386,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     }
                     com.hippo.ehviewer.library.ExplorerWindows.Kind.Smb ->
                         openSmbBrowseDir(item.sourceId, item.relativePath, fromLibrary = true)
-                    com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav ->
-                        openWebDavBrowseDir(
-                            item.sourceId,
-                            if (item.relativePath == PLEX_CONTINUE_WATCHING) "" else item.relativePath,
-                            fromLibrary = true,
-                        )
+                    com.hippo.ehviewer.library.ExplorerWindows.Kind.WebDav -> {
+                        val targetDir = when {
+                            item.relativePath == PLEX_CONTINUE_WATCHING -> ""
+                            musicServerFolder -> ServerMusicView.Albums.path(item.relativePath.substringBefore('/')).joinToString("/")
+                            else -> item.relativePath
+                        }
+                        openWebDavBrowseDir(item.sourceId, targetDir, fromLibrary = true)
+                    }
                 }
             }
         }
@@ -1444,7 +1436,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         labelText = item.title,
                         icon = tabIcon,
                         pinnedKey = item.key,
-                        onReselect = { openPinnedInFolderView(item) },
+                        onReselect = { openPinnedInFolderView(item, musicServerFolder = music && isServerFolder) },
                     ) {
                         pinnedPathItems(
                             listing = listing,
@@ -1460,6 +1452,26 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         )
                     },
                 )
+            }
+        }
+        TabReselectHandler(LibraryScreenDestination) {
+            if (showMusic) {
+                showMusic = false
+            } else {
+                previewAlbum = null
+                previewArtist = null
+                strips.forEach { it.collapse() }
+                if (switchToMusic) {
+                    showMusic = true
+                } else {
+                    val onExtraTab = libraryTabs && !hideLocalMediaTabs && selectedExtra != null && run {
+                        val extras = extraTabs(listMode != 0, false)
+                        val preview = if (recentStrip.empty) extras.firstOrNull { it.strip != null } else null
+                        extras.any { it != preview && it.id == selectedExtra }
+                    }
+                    selectedExtra = null
+                    if (!onExtraTab) toggleLibrarySection()
+                }
             }
         }
         val mediaTabs = listOf(R.string.browse_photos, R.string.browse_videos)
