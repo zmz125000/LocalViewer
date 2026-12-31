@@ -3,23 +3,59 @@ package com.hippo.ehviewer.webdav
 import com.ehviewer.core.database.model.WebDavSourceEntity
 import com.ehviewer.core.util.logcat
 import com.ehviewer.core.util.withIOContext
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.LocalHistory
 import com.hippo.ehviewer.library.NetworkFolderIndexCache
 import com.hippo.ehviewer.library.localLibraryDb
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 object WebDavRepository {
     private val dao get() = localLibraryDb.webDavSourceDao()
 
-    fun sourcesFlow(): Flow<List<WebDavSourceEntity>> = dao.listFlow()
+    fun parseDisabledIds(raw: String): Set<Long> = raw.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
 
-    suspend fun list(): List<WebDavSourceEntity> = dao.list().filter { it.alistStorageId == null }
+    private fun disabledIds(): Set<Long> = parseDisabledIds(Settings.disabledNetworkServices.value)
+
+    fun isServiceDisabled(id: Long): Boolean = id in disabledIds()
+
+    suspend fun setServiceEnabled(source: WebDavSourceEntity, enabled: Boolean) = withIOContext {
+        val current = disabledIds().toMutableSet()
+        val changed = if (enabled) current.remove(source.id) else current.add(source.id)
+        if (!changed) return@withIOContext
+        Settings.disabledNetworkServices.value = current.sorted().joinToString(",")
+        if (!enabled) {
+            WebDavClient.invalidateConnection(source)
+            BrowseSession.invalidateWebDavListing(source.id)
+            BrowseSession.clearWebDavSegments(source.id)
+        }
+    }
+
+    /** All stored sources (including disabled network services) for Manage Sources UI. */
+    fun allSourcesFlow(): Flow<List<WebDavSourceEntity>> = dao.listFlow()
+
+    fun sourcesFlow(): Flow<List<WebDavSourceEntity>> = combine(
+        dao.listFlow(),
+        Settings.disabledNetworkServices.valueFlow(),
+    ) { sources, raw ->
+        val disabled = parseDisabledIds(raw)
+        if (disabled.isEmpty()) sources else sources.filterNot { it.isCatalog && it.id in disabled }
+    }
+
+    suspend fun list(): List<WebDavSourceEntity> {
+        val disabled = disabledIds()
+        return dao.list().filter { it.alistStorageId == null && !(it.isCatalog && it.id in disabled) }
+    }
 
     // Managed mounts are stored for the cloud editions, which provide their WebDAV server.
-    suspend fun load(id: Long): WebDavSourceEntity? = dao.load(id)?.takeIf { it.alistStorageId == null }
+    suspend fun load(id: Long): WebDavSourceEntity? = dao.load(id)?.takeIf {
+        it.alistStorageId == null && !(it.isCatalog && isServiceDisabled(it.id))
+    }
+
+    suspend fun loadStored(id: Long): WebDavSourceEntity? = dao.load(id)?.takeIf { it.alistStorageId == null }
 
     suspend fun hasStoredSource(id: Long): Boolean = dao.load(id) != null
 
@@ -59,7 +95,7 @@ object WebDavRepository {
             easytierHost = source.easytierHost.trim(),
             pathPrefix = source.pathPrefix.trim().trim('/'),
         )
-        val previous = load(source.id) ?: return@withIOContext false
+        val previous = loadStored(source.id) ?: return@withIOContext false
         if (changedCatalogBinding(previous, normalized)) {
             add(
                 displayName = normalized.displayName,
@@ -90,6 +126,7 @@ object WebDavRepository {
         BrowseSession.clearWebDavSegments(source.id)
         WebDavPasswordStore.remove(source.id)
         NetworkFolderIndexCache.deleteWebDav(source.id)
+        setServiceEnabled(source, true)
         dao.delete(source)
     }
 

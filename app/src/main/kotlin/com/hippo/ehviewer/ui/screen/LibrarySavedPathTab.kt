@@ -86,13 +86,14 @@ import com.hippo.ehviewer.webdav.NavidromeAlbumFeed
 import com.hippo.ehviewer.webdav.PLEX_CONTINUE_WATCHING
 import com.hippo.ehviewer.webdav.SERVER_HISTORY_LIMIT
 import com.hippo.ehviewer.webdav.SERVER_REFRESH_INTERVAL_MS
+import com.hippo.ehviewer.webdav.SERVER_REFRESH_WINDOW_MS
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isVideoServer
-import com.hippo.ehviewer.webdav.refreshServerHistory
+import com.hippo.ehviewer.webdav.refreshServerRootFeeds
 import com.hippo.ehviewer.webdav.remoteCatalog
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.CancellationException
@@ -171,10 +172,11 @@ internal fun rememberPinnedPathListing(
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 if (!LocalNetworkPermission.isGranted()) return@repeatOnLifecycle
                 val password = withIOContext { WebDavPasswordStore.get(source.id) }
-                while (isActive) {
+                val windowStart = SystemClock.elapsedRealtime()
+                while (isActive && SystemClock.elapsedRealtime() - windowStart < SERVER_REFRESH_WINDOW_MS) {
                     val started = SystemClock.elapsedRealtime()
                     try {
-                        withIOContext { refreshServerHistory(source, password) }
+                        withIOContext { refreshServerRootFeeds(source, password) }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
@@ -201,7 +203,8 @@ internal fun rememberPinnedPathListing(
                     return@repeatOnLifecycle
                 }
                 val password = withIOContext { WebDavPasswordStore.get(source.id) }
-                while (isActive) {
+                val windowStart = SystemClock.elapsedRealtime()
+                while (isActive && SystemClock.elapsedRealtime() - windowStart < SERVER_REFRESH_WINDOW_MS) {
                     val started = SystemClock.elapsedRealtime()
                     try {
                         val rows: List<BrowseEntryRemote> = withIOContext {

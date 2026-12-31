@@ -351,6 +351,7 @@
     <string name="library_tabs">Library tabs</string>
     <string name="music_tabs">Music tabs</string>
     <string name="history_server_covers">Fetch Plex covers in history</string>
+    <string name="history_server_recents">Fetch Plex recents in history</string>
     <string name="history_server_refresh">Refresh Continue Watching from media servers</string>
     <string name="video_server_http_error">Video server error (HTTP %d)</string>
     <string name="media_sync">Sync Plex video playback</string>

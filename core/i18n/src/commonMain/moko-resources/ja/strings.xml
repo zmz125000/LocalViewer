@@ -297,6 +297,7 @@
     <string name="library_tabs">ライブラリのタブ</string>
     <string name="music_tabs">音楽のタブ</string>
     <string name="history_server_covers">履歴で Plex のカバーを取得</string>
+    <string name="history_server_recents">履歴で Plex の最近を取得</string>
     <string name="history_server_refresh">メディアサーバーから視聴中の項目を更新</string>
     <string name="media_sync">Plex の動画再生を同期</string>
     <string name="opds_edit">OPDS を編集</string>

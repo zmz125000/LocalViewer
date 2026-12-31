@@ -145,7 +145,7 @@ internal fun rememberHistoryCoverKey(info: GalleryInfo, catalog: HistorySection?
             }
         }
     }
-    if (catalog == HistorySection.Plex && stored != null && Settings.fetchHistoryPosters.collectAsState().value &&
+    if (catalog == HistorySection.Plex && stored != null && Settings.fetchPlexHistoryPosters.collectAsState().value &&
         Settings.saveHistory.collectAsState().value && Settings.downloadRemoteThumbs.collectAsState().value
     ) {
         val poster = remember(stored) { HistoryThumbKey.serverPosterTarget(stored) }
