@@ -174,6 +174,10 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
                         enabled = Settings.saveFileHistory.asMutableState().value,
                     )
                     SwitchPreference(
+                        title = stringResource(id = R.string.settings_privacy_plex_url_warming),
+                        state = Settings.plexUrlWarming.asMutableState(),
+                    )
+                    SwitchPreference(
                         title = stringResource(id = R.string.settings_privacy_save_ebook_history),
                         state = Settings.saveEbookHistory.asMutableState(),
                     )
@@ -274,10 +278,6 @@ fun AnimatedVisibilityScope.PrivacyScreen(navigator: DestinationsNavigator) = Sc
             SwitchPreference(
                 title = stringResource(id = R.string.settings_privacy_save_plex_markers),
                 state = Settings.savePlexMarkers.asMutableState(),
-            )
-            SwitchPreference(
-                title = stringResource(id = R.string.settings_privacy_plex_url_warming),
-                state = Settings.plexUrlWarming.asMutableState(),
             )
             val searchHistoryCleared = stringResource(id = R.string.search_history_cleared)
             Preference(

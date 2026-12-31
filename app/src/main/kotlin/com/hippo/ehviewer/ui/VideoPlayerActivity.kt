@@ -1304,6 +1304,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         menuChoice(R.string.video_hold_fast_forward, speedLabels, speeds, Settings.media3HoldSpeedPercent.value) {
             Settings.media3HoldSpeedPercent.value = it
         }
+        val skipSteps = intArrayOf(0, 3, 5, 10, 15, 20, 30, 60)
+        val skipLabels = skipSteps.map { seconds ->
+            if (seconds == 0) getString(I18nR.string.pref_keep_screen_on_off) else "${seconds}s"
+        }
+        menuChoice(R.string.video_skip_forward, skipLabels, skipSteps, Settings.media3DoubleTapSeekSeconds.value) {
+            Settings.media3DoubleTapSeekSeconds.value = it
+        }
         menuChoice(
             R.string.video_fast_seek,
             listOf(getString(I18nR.string.pref_keep_screen_on_off), getString(I18nR.string.pref_keep_screen_on_on)),
@@ -1388,6 +1395,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             prefs.remove(Settings.media3DarkTheme)
             prefs.remove(Settings.media3Stats)
             prefs.remove(Settings.media3HoldSpeedPercent)
+            prefs.remove(Settings.media3DoubleTapSeekSeconds)
             prefs.remove(Settings.media3FastSeeking)
             prefs.remove(Settings.media3SwapLevelGestures)
         }
