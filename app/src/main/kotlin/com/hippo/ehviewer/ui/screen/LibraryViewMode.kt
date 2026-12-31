@@ -528,6 +528,7 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
     var libraryStartupScan by Settings.libraryStartupScan.asMutableState()
     var libraryTabs by Settings.libraryTabs.asMutableState()
     var musicTabs by Settings.musicTabs.asMutableState()
+    var libraryRecentStrip by Settings.libraryRecentStrip.asMutableState()
     var libraryLiveUpdate by Settings.libraryLiveUpdate.asMutableState()
     val haptic = LocalHapticFeedback.current
 
@@ -732,6 +733,11 @@ fun LibraryViewModeMenu(onAddMediaSource: () -> Unit, modifier: Modifier = Modif
                 label = stringResource(R.string.music_tabs),
                 checked = musicTabs,
                 onClick = { musicTabs = !musicTabs },
+            )
+            LibraryMenuToggleItem(
+                label = stringResource(R.string.library_recent_strip),
+                checked = libraryRecentStrip,
+                onClick = { libraryRecentStrip = !libraryRecentStrip },
             )
             LibraryMenuToggleItem(
                 label = stringResource(R.string.library_photo_all),

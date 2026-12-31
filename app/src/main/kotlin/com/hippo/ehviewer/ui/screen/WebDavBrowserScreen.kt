@@ -432,11 +432,6 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     fun isPlainCloudFolder(src: WebDavSourceEntity?, dir: String): Boolean = src?.usesPlainCloudListing == true && (!browseZipAsDir || ZipAsDirListing.splitZipBrowsePath(dir) == null)
 
     val plainCloudListing = cloudMediaScanning == false && isPlainCloudFolder(source, relativeDirForMode)
-    val contentMode = if (plainCloudListing) {
-        BrowseContentMode.Auto
-    } else {
-        filterPreview.mode ?: if (source?.isCatalog == true) BrowseContentMode.Auto else savedContentMode
-    }
     val plexSource = source?.isMediaServer == true
     val plexRoot = relativeDirForMode.isEmpty()
     val serverRoot = plexRoot && source?.isVideoServer == true
@@ -453,6 +448,12 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                     it.relativeName == root || serverLibraryIdentity(root)?.let { id -> serverLibraryIdentity(it.relativeName) == id } == true
                 }?.library
         }
+    }
+    val photoLibrary = libraryType == MediaLibrary.Photo
+    val contentMode = if (plainCloudListing) {
+        BrowseContentMode.Auto
+    } else {
+        filterPreview.mode ?: if (source?.isCatalog == true && !photoLibrary) BrowseContentMode.Auto else savedContentMode
     }
     val musicView = if (libraryType == MediaLibrary.Music) ServerMusicView.forPath(segments) else null
     val videoLibrary = libraryType?.takeIf { segments.size == 1 && it in setOf(MediaLibrary.TV, MediaLibrary.Movie) }
@@ -773,6 +774,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         showVirtualGalleries,
         maxVirtualGallerySubfolders,
         virtual,
+        photoLibrary,
     ) {
         val liveSearch = search.keyword.trim().isNotEmpty()
         val taggedEntries = visibleEntries.map { entry ->
@@ -826,16 +828,53 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 BrowseVirtualKind.RpcShareRoot,
                 BrowseVirtualKind.None,
                 ->
-                    taggedEntries.filterRemoteByContentModeWithFolderFallback(
-                        allowFolderFallback = allowFolderFallback,
-                        mode = contentMode,
-                        showHidden = showHiddenFiles,
-                        showVirtualGalleries = showVirtualGalleries,
-                        maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
-                        allTypes = liveSearch,
-                        showSmallGalleries = showSmallGalleries,
-                        smallGalleryMinPages = smallGalleryMinPages,
-                    )
+                    if (photoLibrary) {
+                        val photoMode = when (contentMode) {
+                            BrowseContentMode.Auto,
+                            BrowseContentMode.Media,
+                            BrowseContentMode.Galleries,
+                            BrowseContentMode.Video,
+                            BrowseContentMode.Folder,
+                            -> contentMode
+                            else -> BrowseContentMode.Auto
+                        }
+                        BrowseFilteredEntries(
+                            taggedEntries.filter { entry ->
+                                if (!showHiddenFiles && entry.isHidden) return@filter false
+                                if (liveSearch) return@filter true
+                                when (photoMode) {
+                                    BrowseContentMode.Auto, BrowseContentMode.Folder -> true
+                                    BrowseContentMode.Media ->
+                                        entry is BrowseEntryRemote.Directory ||
+                                            entry is BrowseEntryRemote.FolderGallery ||
+                                            entry is BrowseEntryRemote.ArchiveGallery ||
+                                            entry is BrowseEntryRemote.VideoFile ||
+                                            (entry is BrowseEntryRemote.RegularFile && isImageFileName(entry.fileName.substringAfterLast('/')))
+                                    BrowseContentMode.Galleries ->
+                                        entry is BrowseEntryRemote.Directory ||
+                                            entry is BrowseEntryRemote.FolderGallery ||
+                                            entry is BrowseEntryRemote.ArchiveGallery ||
+                                            (entry is BrowseEntryRemote.RegularFile && isImageFileName(entry.fileName.substringAfterLast('/')))
+                                    BrowseContentMode.Video ->
+                                        entry is BrowseEntryRemote.Directory ||
+                                            entry is BrowseEntryRemote.VideoFile
+                                    else -> true
+                                }
+                            },
+                            photoMode,
+                        )
+                    } else {
+                        taggedEntries.filterRemoteByContentModeWithFolderFallback(
+                            allowFolderFallback = allowFolderFallback,
+                            mode = contentMode,
+                            showHidden = showHiddenFiles,
+                            showVirtualGalleries = showVirtualGalleries,
+                            maxVirtualGallerySubfolders = maxVirtualGallerySubfolders,
+                            allTypes = liveSearch,
+                            showSmallGalleries = showSmallGalleries,
+                            smallGalleryMinPages = smallGalleryMinPages,
+                        )
+                    }
             }
         }
         BrowseFilteredEntries(
@@ -2065,7 +2104,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         } else {
             WebDavGateway.joinRelative(relativeDir, file.fileName)
         }
-        return browserWebDavCover(remote)
+        val thumbRemote = if (source?.isPlex == true) "$remote/$POSTER" else remote
+        return browserWebDavCover(thumbRemote)
     }
 
     fun openPdfInOtherApp(entry: BrowseEntryRemote.ArchiveGallery, usePreferredReader: Boolean = true) {
@@ -3335,6 +3375,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             onToggleMovieCover = if (showMovieCover) ({ squareCover.value = !useSquareCover }) else null,
                             serverSort = source?.isVideoServer == true,
                             serverMusicFolder = libraryType == MediaLibrary.Music,
+                            serverPhotoFolder = photoLibrary,
                             tempContentMode = effectiveContentMode.takeIf { !virtual.isVirtual && it != contentMode },
                             sortOrder = folderOrder,
                             onServerLibrarySort = setLibraryFolderOrder.takeIf { sortLibrary != null },
@@ -3527,6 +3568,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
                         val browseRecentOpen = lastOpened == LastOpenedMode.Recents
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
+                        val browseRecentStrip by Settings.browseRecentStrip.collectAsState()
                         val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(
                             BrowseSession.webDavListingKey(sourceId, dirKey),
                             browseRecentExpanded,
@@ -4779,8 +4821,20 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else {
                                     strip.header(this, label)
                                 }
-                                browseItems(rows.take(strip.visibleCount), key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" }) { entry ->
-                                    ServerRecentPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid), albumParent)
+                                if (browseRecentStrip && !strip.canCollapse && strip.visibleCount > 0) {
+                                    browseHorizontalStrip(
+                                        items = rows,
+                                        key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" },
+                                        grid = grid,
+                                        animateItems = animateItems,
+                                        stripKey = "recent-strip-$label",
+                                    ) { entry, mod ->
+                                        ServerRecentPreview(entry, true, mod.hiddenBadge(entry.isHidden, true), albumParent)
+                                    }
+                                } else {
+                                    browseItems(rows.take(strip.visibleCount), key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" }) { entry ->
+                                        ServerRecentPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid), albumParent)
+                                    }
                                 }
                             }
                             if (navidromeSource) {
@@ -4796,13 +4850,30 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             if (!browseRecentOpen || recentEntries.isEmpty()) return
                             if (recentAlbumDir != null && recentAlbumDir != relativeDir && folderSelect.selecting) return
                             if (serverRecent != null) {
-                                browseItems(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
-                                    val modifier = Modifier.thenIf(animateItems) { animateItem() }
-                                    if (!folderSelect.selecting) {
-                                        ServerRecentPreview(entry, grid, modifier.hiddenBadge(entry.isHidden, grid))
-                                    } else {
-                                        CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
-                                            renderBrowseRow(entry, grid, false, modifier)
+                                if (browseRecentStrip && !serverRecent.canCollapse && serverRecent.visibleCount > 0) {
+                                    browseHorizontalStrip(
+                                        items = recentEntries,
+                                        key = { "r-${browseEntryKey(it)}" },
+                                        grid = grid,
+                                        animateItems = animateItems,
+                                    ) { entry, mod ->
+                                        if (!folderSelect.selecting) {
+                                            ServerRecentPreview(entry, true, mod.hiddenBadge(entry.isHidden, true))
+                                        } else {
+                                            CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                                renderBrowseRow(entry, true, false, mod)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    browseItems(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
+                                        val modifier = Modifier.thenIf(animateItems) { animateItem() }
+                                        if (!folderSelect.selecting) {
+                                            ServerRecentPreview(entry, grid, modifier.hiddenBadge(entry.isHidden, grid))
+                                        } else {
+                                            CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                                renderBrowseRow(entry, grid, false, modifier)
+                                            }
                                         }
                                     }
                                 }
@@ -4839,6 +4910,23 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 )
                             }
                             if (sectionCollapsed) return
+                            if (browseRecentStrip && !recentPreviewExpanded) {
+                                browseHorizontalStrip(
+                                    items = recentEntries,
+                                    key = { "r-${browseEntryKey(it)}" },
+                                    grid = grid,
+                                    animateItems = animateItems,
+                                ) { entry, mod ->
+                                    if (usePlexMovieCovers) {
+                                        CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                            renderBrowseRow(entry, true, false, mod)
+                                        }
+                                    } else {
+                                        renderBrowseRow(entry, true, false, mod)
+                                    }
+                                }
+                                return
+                            }
                             val shown = if (recentPreviewExpanded) {
                                 recentEntries
                             } else {
