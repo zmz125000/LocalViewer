@@ -288,6 +288,24 @@ internal class RemoteCatalog(
         cache[WebDavGateway.sourceConfigKey(source) to ""]?.findLocation(name)?.library
     }
 
+    suspend fun isPhotoLibraryDir(source: WebDavSourceEntity, password: String, relativeDir: String): Boolean {
+        if (!source.isPlex || relativeDir.isEmpty()) return false
+        val root = relativeDir.substringBefore('/')
+        cachedLibrary(source, root)?.let { return it == MediaLibrary.Photo }
+        return runCatching { item(source, password, root).library == MediaLibrary.Photo }.getOrDefault(false)
+    }
+
+    fun invalidateDir(source: WebDavSourceEntity, dir: String) {
+        val config = WebDavGateway.sourceConfigKey(source)
+        synchronized(cache) {
+            cache.remove(config to dir)
+            if (dir.isNotEmpty()) {
+                val prefix = "$dir/"
+                cache.keys.removeAll { it.first == config && it.second.startsWith(prefix) }
+            }
+        }
+    }
+
     fun invalidate(source: WebDavSourceEntity) {
         collections.invalidate(source)
         synchronized(cache) {
