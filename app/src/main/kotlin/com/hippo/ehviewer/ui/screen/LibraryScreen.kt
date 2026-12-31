@@ -2146,9 +2146,16 @@ internal fun <T> LazyGridScope.browseHorizontalStrip(
         val rowState = rememberLazyListState()
         val firstKey = items.firstOrNull()?.let(key)
         var lastFirstKey by remember { mutableStateOf(firstKey) }
+        val keyChanged = firstKey != null && lastFirstKey != null && firstKey != lastFirstKey
+        if (keyChanged && rowState.firstVisibleItemIndex == 0 && rowState.firstVisibleItemScrollOffset == 0) {
+            // Pin anchor at index 0 before LazyRow shifts to follow the old first key.
+            rowState.requestScrollToItem(0)
+        }
         LaunchedEffect(firstKey) {
             if (firstKey != null && lastFirstKey != null && firstKey != lastFirstKey) {
-                rowState.animateScrollToItem(0)
+                if (rowState.firstVisibleItemIndex > 0 || rowState.firstVisibleItemScrollOffset > 0) {
+                    rowState.animateScrollToItem(0)
+                }
             }
             lastFirstKey = firstKey
         }
