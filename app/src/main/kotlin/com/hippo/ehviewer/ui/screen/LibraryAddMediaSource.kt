@@ -184,7 +184,6 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
                 launchIO {
                     val id = SmbRepository.add(
                         displayName = displayName,
-                        easytierHost = saved.easytierHost,
                         host = saved.host,
                         port = saved.port.toIntOrNull() ?: 445,
                         share = share,
@@ -192,6 +191,7 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
                         username = saved.username,
                         domain = saved.domain,
                         password = password,
+                        easytierHost = saved.easytierHost,
                     )
                     BrowseFavorites.addSmb(id)
                     if (Settings.saveHistory.value) LocalHistory.recordSmbBrowseFolder(id, "", displayName)
@@ -212,13 +212,13 @@ fun LibraryAddMediaSourceFlow(showDialog: Boolean, onDismiss: () -> Unit, onMusi
                 launchIO {
                     val id = WebDavRepository.add(
                         displayName = displayName,
-                        easytierHost = saved.easytierHost,
                         baseUrl = saved.baseUrl,
                         pathPrefix = saved.pathPrefix,
                         username = saved.username,
                         alternateServerUrl = saved.alternateServerUrl,
                         mediaServerId = saved.mediaServerId,
                         password = password,
+                        easytierHost = saved.easytierHost,
                     )
                     BrowseFavorites.addWebDav(id)
                     if (Settings.saveHistory.value) LocalHistory.recordWebDavBrowseFolder(id, "", displayName)
