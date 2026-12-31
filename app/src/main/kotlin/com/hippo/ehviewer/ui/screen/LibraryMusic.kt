@@ -703,7 +703,7 @@ private fun LibraryMusicContent(
         ) {
             if (tabs == null) recentStrip.header(this, com.ehviewer.core.i18n.R.string.browse_recent, Modifier.padding(horizontal = inset))
             val swipeExpand = Modifier.recentSwipeDownToExpand(tabs != null && recentStrip.canToggle && !recentStrip.canCollapse, recentStrip::toggle)
-            if (tabs != null && libraryRecentStrip && !recentStrip.canCollapse && recentStrip.visibleCount > 0) {
+            if (libraryRecentStrip && !recentStrip.canCollapse && recentStrip.visibleCount > 0) {
                 libraryRecentHorizontalStrip(
                     items = recent,
                     grid = grid,
