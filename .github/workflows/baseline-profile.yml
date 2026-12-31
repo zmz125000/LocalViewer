@@ -73,6 +73,13 @@ jobs:
         run: ./gradlew generateBaselineProfile
           -Pandroid.testoptions.manageddevices.emulator.gpu="swiftshader_indirect"
 
+      - name: Upload Baseline Profile
+        uses: actions/upload-artifact@v7
+        with:
+          name: baseline-profile
+          path: app/src/main/generated/baselineProfiles
+          if-no-files-found: ignore
+
       - name: Upload reports
         if: failure()
         uses: actions/upload-artifact@v7

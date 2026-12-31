@@ -128,6 +128,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Free disk space
+        run: rm -rf $AGENT_TOOLSDIRECTORY
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - uses: actions/checkout@v6
         with:
           ref: googleplay
@@ -141,9 +148,15 @@ jobs:
           cache-read-only: true
       - name: Install native tools
         run: |
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android x86_64-linux-android
           sudo apt-get update
           sudo apt-get install -y meson ninja-build nasm
+      - name: Generate Baseline Profile
+        env:
+          ORG_GRADLE_PROJECT_playApplicationId: ${{ vars.GOOGLEPLAY_APPLICATION_ID }}
+        run: ./gradlew generateBaselineProfile
+          -Pandroid.testoptions.manageddevices.emulator.gpu="swiftshader_indirect"
+          -Prelease
       - name: Sign arm64 APK and bundle with Android Gradle Plugin
         env:
           ORG_GRADLE_PROJECT_playApplicationId: ${{ vars.GOOGLEPLAY_APPLICATION_ID }}
