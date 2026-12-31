@@ -6,6 +6,8 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,12 +30,10 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -73,11 +73,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -205,6 +206,7 @@ import com.hippo.ehviewer.webdav.mediaServer
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1207,8 +1209,9 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
         fun LazyGridScope.recentSection(grid: Boolean) {
             if (!libraryTabs) recentStrip.header(this, R.string.browse_recent)
             val shown = recentHistory.take(recentStrip.visibleCount)
+            val swipeExpand = Modifier.recentSwipeDownToExpand(libraryTabs && recentStrip.canToggle && !recentStrip.canCollapse, recentStrip::toggle)
             items(shown, key = { "recent-${it.gid}" }) { info ->
-                val itemMod = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(info.gid in hiddenRecents, grid)
+                val itemMod = Modifier.thenIf(animateItems) { animateItem() }.then(swipeExpand).hiddenBadge(info.gid in hiddenRecents, grid)
                 LibraryRecentItem(
                     info,
                     grid,
@@ -1348,7 +1351,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             activePinnedLibrary.relativePath.isNotEmpty() &&
             activePinnedLibrary.relativePath != PLEX_CONTINUE_WATCHING &&
             webDavSources.firstOrNull { it.id == activePinnedLibrary.sourceId }?.isMediaServer == true
-        val (activeLibraryServerSort, setActiveLibraryServerSort) = rememberServerLibrarySort(
+        val (activeLibraryServerSort, _) = rememberServerLibrarySort(
             activePinnedLibrary?.sourceId ?: 0L,
             activePinnedLibrary?.relativePath?.takeIf { activeLibraryIsServerFolder },
         )
@@ -1366,13 +1369,11 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             activePinnedMusic.relativePath.isNotEmpty() &&
             activePinnedMusic.relativePath != PLEX_CONTINUE_WATCHING &&
             webDavSources.firstOrNull { it.id == activePinnedMusic.sourceId }?.isMediaServer == true
-        var musicServerAlbums by rememberSaveable { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-        val activePinnedMusicTarget = remember(activePinnedMusic, activeMusicIsServerFolder, musicServerAlbums) {
+        val activePinnedMusicTarget = remember(activePinnedMusic, activeMusicIsServerFolder) {
             val item = activePinnedMusic ?: return@remember null
             if (!activeMusicIsServerFolder) return@remember item
             val baseLib = item.relativePath.substringBefore('/')
-            val showAlbums = musicServerAlbums[item.key] ?: true
-            val rel = if (showAlbums) ServerMusicView.Albums.path(baseLib).joinToString("/") else baseLib
+            val rel = ServerMusicView.Albums.path(baseLib).joinToString("/")
             if (rel == item.relativePath) item else item.copy(key = "${item.key}:$rel", relativePath = rel)
         }
         val activePinnedMusicListing = rememberPinnedPathListing(activePinnedMusicTarget, roots, smbSources, webDavSources)
@@ -1443,42 +1444,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         labelText = item.title,
                         icon = tabIcon,
                         pinnedKey = item.key,
-                        trailing = {
-                            if (isServerFolder && music) {
-                                val showAlbums = musicServerAlbums[item.key] ?: true
-                                IconButton(
-                                    onClick = { musicServerAlbums = musicServerAlbums + (item.key to !showAlbums) },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    if (showAlbums) {
-                                        Icon(
-                                            painterResource(com.hippo.ehviewer.R.drawable.ic_music_cd),
-                                            stringResource(com.hippo.ehviewer.R.string.music_view_albums),
-                                            Modifier.size(20.dp),
-                                        )
-                                    } else {
-                                        Icon(
-                                            Icons.Default.Person,
-                                            stringResource(com.hippo.ehviewer.R.string.music_artists),
-                                            Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            } else if (isServerFolder) {
-                                ServerLibrarySortButton(activeLibraryServerSort, setActiveLibraryServerSort)
-                            } else {
-                                IconButton(
-                                    onClick = { openPinnedInFolderView(item) },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.FolderOpen,
-                                        stringResource(R.string.browse_open_folder),
-                                        Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        },
+                        onReselect = { openPinnedInFolderView(item) },
                     ) {
                         pinnedPathItems(
                             listing = listing,
@@ -1549,6 +1515,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 R.string.browse_videos -> if (active == choice) toggleLibraryVideoMode() else selectMediaSection(LibrarySection.Videos)
                                 R.string.browse_photos -> if (active == choice) toggleLibraryPhotoMode() else selectMediaSection(LibrarySection.Galleries)
                             }
+                        } else if (active == choice) {
+                            selected?.onReselect?.invoke()
                         } else {
                             selectedExtra = choice.id
                         }
@@ -1561,15 +1529,12 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             }
                         }
                     },
-                    trailing = {
-                        if (selected != null) {
-                            selected.trailing?.invoke()
-                        } else {
+                    trailing = if (tabs.isEmpty()) {
+                        {
                             val videos = librarySection == LibrarySection.Videos
                             val grouped = if (videos) libraryVideoMode == LibraryVideoMode.Files else libraryPhotoMode == LibraryPhotoMode.Files
-                            IconButton(
+                            TabRowIconButton(
                                 onClick = if (videos) ::toggleLibraryVideoMode else ::toggleLibraryPhotoMode,
-                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     Icons.Default.Loop,
@@ -1579,6 +1544,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 )
                             }
                         }
+                    } else {
+                        null
                     },
                 )
             }
@@ -2113,6 +2080,42 @@ internal fun LibraryRecentItem(
     }
 }
 
+internal fun Modifier.recentSwipeDownToExpand(
+    enabled: Boolean,
+    onExpand: () -> Unit,
+): Modifier = if (!enabled) {
+    this
+} else {
+    pointerInput(onExpand) {
+        val thresholdPx = 36.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var totalDy = 0f
+            var totalDx = 0f
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val delta = change.position - change.previousPosition
+                totalDy += delta.y
+                totalDx += delta.x
+                if (totalDy > thresholdPx && totalDy > abs(totalDx) * 1.5f) {
+                    change.consume()
+                    onExpand()
+                    while (true) {
+                        val next = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = next.changes.firstOrNull { it.id == down.id } ?: break
+                        c.consume()
+                        if (!c.pressed) break
+                    }
+                    break
+                }
+                if (totalDy < -thresholdPx || abs(totalDx) > thresholdPx) break
+            }
+        }
+    }
+}
+
 internal class LibraryStrip(
     private val key: String,
     val count: Int,
@@ -2124,6 +2127,7 @@ internal class LibraryStrip(
 ) {
     val empty = count == 0
     val canCollapse = !collapsed && expanded && count > limit
+    val canToggle = !empty && (count > limit || canCollapse)
     val visibleCount = when {
         collapsed -> 0
         expanded -> count
