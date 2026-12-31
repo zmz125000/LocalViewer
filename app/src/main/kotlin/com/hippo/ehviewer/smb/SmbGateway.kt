@@ -20,6 +20,7 @@ import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.Directory
 import com.hierynomus.smbj.share.DiskShare
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.easytier.EasyTierHooks
 import com.hippo.ehviewer.gallery.RamByteSink
 import com.hippo.ehviewer.library.BrowseEntryRemote
 import com.hippo.ehviewer.library.BrowseMutationRefresh
@@ -5162,8 +5163,6 @@ internal object KeepAliveSocketFactory : SocketFactory() {
 
     private const val CONNECT_TIMEOUT_MS = 8_000
 
-    private val defaultFactory: SocketFactory = getDefault()
-
     private fun withSmbTrafficTag(create: () -> Socket): Socket {
         val previous = TrafficStats.getThreadStatsTag()
         TrafficStats.setThreadStatsTag(SMB_TRAFFIC_TAG)
@@ -5190,12 +5189,12 @@ internal object KeepAliveSocketFactory : SocketFactory() {
     private fun connectDualStack(host: String, port: Int): Socket {
         LocalNetworkPermission.requireGranted()
         return SmbDualStack.open(host, port, CONNECT_TIMEOUT_MS) {
-            defaultFactory.createSocket().configure()
+            EasyTierHooks.createSocket().configure()
         }
     }
 
     override fun createSocket(): Socket = withSmbTrafficTag {
-        defaultFactory.createSocket().configure()
+        EasyTierHooks.createSocket().configure()
     }
 
     override fun createSocket(host: String, port: Int): Socket = withSmbTrafficTag {
@@ -5205,7 +5204,7 @@ internal object KeepAliveSocketFactory : SocketFactory() {
     override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket = withSmbTrafficTag {
         LocalNetworkPermission.requireGranted()
         SmbDualStack.open(host, port, CONNECT_TIMEOUT_MS) {
-            defaultFactory.createSocket().configure().apply {
+            EasyTierHooks.createSocket().configure().apply {
                 bind(InetSocketAddress(localHost, localPort))
             }
         }
@@ -5213,7 +5212,7 @@ internal object KeepAliveSocketFactory : SocketFactory() {
 
     override fun createSocket(host: InetAddress, port: Int): Socket = withSmbTrafficTag {
         LocalNetworkPermission.requireGranted()
-        val socket = defaultFactory.createSocket()
+        val socket = EasyTierHooks.createSocket()
         socket.configure()
         socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
         socket
@@ -5226,7 +5225,7 @@ internal object KeepAliveSocketFactory : SocketFactory() {
         localPort: Int,
     ): Socket = withSmbTrafficTag {
         LocalNetworkPermission.requireGranted()
-        val socket = defaultFactory.createSocket()
+        val socket = EasyTierHooks.createSocket()
         socket.configure()
         socket.bind(InetSocketAddress(localAddress, localPort))
         socket.connect(InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)

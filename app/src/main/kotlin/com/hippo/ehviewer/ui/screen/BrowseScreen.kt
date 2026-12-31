@@ -76,6 +76,7 @@ import com.ehviewer.core.util.launchIO
 import com.ehviewer.core.util.logcat
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.easytier.EasyTierHooks
 import com.hippo.ehviewer.library.AddRootResult
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseSession
@@ -465,6 +466,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
                 windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                 colors = adaptiveTopAppBarColors(),
                 actions = {
+                    EasyTierHooks.BrowseTopBarAction { navigate(it) }
                     IconButton(
                         onClick = { launchAddLocalSource(LIBRARY_ROOT_ROLE_LIBRARY) },
                         shapes = IconButtonDefaults.shapes(),

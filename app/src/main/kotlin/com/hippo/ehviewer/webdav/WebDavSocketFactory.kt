@@ -2,6 +2,7 @@ package com.hippo.ehviewer.webdav
 
 import android.net.TrafficStats
 import android.os.Build
+import com.hippo.ehviewer.easytier.EasyTierHooks
 import java.net.InetAddress
 import java.net.Socket
 import javax.net.SocketFactory
@@ -30,7 +31,7 @@ internal class WebDavSocketFactory(private val trafficTag: Int) : SocketFactory(
         }
     }
 
-    override fun createSocket(): Socket = tagged { delegate.createSocket() }
+    override fun createSocket(): Socket = tagged { EasyTierHooks.createSocket() }
 
     override fun createSocket(host: String, port: Int): Socket = tagged { delegate.createSocket(host, port) }
 

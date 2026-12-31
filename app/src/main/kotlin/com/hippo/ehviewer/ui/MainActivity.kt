@@ -137,6 +137,7 @@ import com.ehviewer.core.util.withIOContext
 import com.hippo.ehviewer.EhApplication.Companion.initialized
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.easytier.EasyTierHooks
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.ExplorerWindows
 import com.hippo.ehviewer.library.LocalLibrary
@@ -304,7 +305,7 @@ private val settingsNestedDestinations: Set<DestinationSpec> = setOf(
     LicenseScreenDestination,
     DownloadScreenDestination,
     LibrarySettingsScreenDestination,
-)
+) + EasyTierHooks.settingsNestedDestinations
 
 /** Folder / SMB / WebDAV / network browse stack (not the main Browse hub). */
 private val browseNestedDestinations: Set<DestinationSpec> = setOf(

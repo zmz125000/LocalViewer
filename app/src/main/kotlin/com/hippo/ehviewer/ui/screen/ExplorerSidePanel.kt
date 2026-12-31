@@ -138,6 +138,7 @@ import com.ehviewer.core.i18n.R
 import com.ehviewer.core.ui.component.FastScrollLazyVerticalGrid
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.collectAsState
+import com.hippo.ehviewer.easytier.EasyTierHooks
 import com.hippo.ehviewer.library.BrowseFavorites
 import com.hippo.ehviewer.library.BrowseSession
 import com.hippo.ehviewer.library.ExplorerWindows
@@ -798,6 +799,7 @@ private fun ExplorerPanel(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val duplicateEnabled = activeId != null
+                EasyTierHooks.ExplorerPanelAction(headerIconSize, navigator, onNavigated)
                 Icon(
                     Icons.Default.ContentCopy,
                     contentDescription = stringResource(R.string.explorer_duplicate),
