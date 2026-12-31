@@ -28,12 +28,10 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -77,7 +75,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1352,6 +1349,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
             activePinnedLibrary?.sourceId ?: 0L,
             activePinnedLibrary?.relativePath?.takeIf { activeLibraryIsServerFolder },
         )
+        var showLibraryServerSortMenu by remember { mutableStateOf(false) }
         val hasLocalMusicSources = musicCatalog.key.sources.isNotEmpty()
         val effectiveMusicExtra = selectedMusicExtra ?: if (!hasLocalMusicSources && musicTabs) {
             pinnedMusicTabs.firstOrNull()?.let { "pin:${it.key}" }
@@ -1443,40 +1441,14 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                         labelText = item.title,
                         icon = tabIcon,
                         pinnedKey = item.key,
-                        trailing = {
+                        onReselect = {
                             if (isServerFolder && music) {
                                 val showAlbums = musicServerAlbums[item.key] ?: true
-                                IconButton(
-                                    onClick = { musicServerAlbums = musicServerAlbums + (item.key to !showAlbums) },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    if (showAlbums) {
-                                        Icon(
-                                            painterResource(com.hippo.ehviewer.R.drawable.ic_music_cd),
-                                            stringResource(com.hippo.ehviewer.R.string.music_view_albums),
-                                            Modifier.size(20.dp),
-                                        )
-                                    } else {
-                                        Icon(
-                                            Icons.Default.Person,
-                                            stringResource(com.hippo.ehviewer.R.string.music_artists),
-                                            Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
+                                musicServerAlbums = musicServerAlbums + (item.key to !showAlbums)
                             } else if (isServerFolder) {
-                                ServerLibrarySortButton(activeLibraryServerSort, setActiveLibraryServerSort)
+                                showLibraryServerSortMenu = true
                             } else {
-                                IconButton(
-                                    onClick = { openPinnedInFolderView(item) },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.FolderOpen,
-                                        stringResource(R.string.browse_open_folder),
-                                        Modifier.size(20.dp),
-                                    )
-                                }
+                                openPinnedInFolderView(item)
                             }
                         },
                     ) {
@@ -1549,6 +1521,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 R.string.browse_videos -> if (active == choice) toggleLibraryVideoMode() else selectMediaSection(LibrarySection.Videos)
                                 R.string.browse_photos -> if (active == choice) toggleLibraryPhotoMode() else selectMediaSection(LibrarySection.Galleries)
                             }
+                        } else if (active == choice) {
+                            selected?.onReselect?.invoke()
                         } else {
                             selectedExtra = choice.id
                         }
@@ -1561,15 +1535,24 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                             }
                         }
                     },
-                    trailing = {
-                        if (selected != null) {
-                            selected.trailing?.invoke()
-                        } else {
+                    menu = if (activeLibraryIsServerFolder) {
+                        {
+                            ServerLibrarySortMenu(
+                                expanded = showLibraryServerSortMenu,
+                                onDismiss = { showLibraryServerSortMenu = false },
+                                sort = activeLibraryServerSort,
+                                onSort = setActiveLibraryServerSort,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    trailing = if (tabs.isEmpty()) {
+                        {
                             val videos = librarySection == LibrarySection.Videos
                             val grouped = if (videos) libraryVideoMode == LibraryVideoMode.Files else libraryPhotoMode == LibraryPhotoMode.Files
-                            IconButton(
+                            TabRowIconButton(
                                 onClick = if (videos) ::toggleLibraryVideoMode else ::toggleLibraryPhotoMode,
-                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     Icons.Default.Loop,
@@ -1579,6 +1562,8 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                                 )
                             }
                         }
+                    } else {
+                        null
                     },
                 )
             }

@@ -689,6 +689,8 @@ private fun LibraryMusicContent(
     val centerAddSource = recent.isEmpty() && mediaPreview == null && favoritesPreview == null && !hasPinnedTab
     val spacing = if (grid) GalleryGridDefaults.spacedBy() else Arrangement.spacedBy(0.dp)
     val inset = if (grid) 0.dp else GalleryGridDefaults.margin()
+    var lastMusicTabTapAt by remember { mutableStateOf(0L) }
+    var lastMusicTabTapRes by remember { mutableStateOf(0) }
     Box(modifier.fillMaxSize()) {
         FastScrollLazyVerticalGrid(
             columns = if (grid) GalleryGridDefaults.columns() else GalleryGridDefaults.listColumns(),
@@ -724,10 +726,26 @@ private fun LibraryMusicContent(
                     select = { choice ->
                         val res = choice.labelRes
                         if (res != null && res in modes) {
-                            setExtra(null)
-                            Settings.libraryMusicByArtist.value = res == R.string.music_artists
-                            if (res != R.string.music_artists) Settings.libraryGroupByAlbum.value = res == R.string.music_view_albums
+                            if (activeChoice == choice) {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (lastMusicTabTapRes == res && now - lastMusicTabTapAt <= 400L) {
+                                    lastMusicTabTapAt = 0L
+                                    if (canPlay) index.play(player, true, visible)
+                                } else {
+                                    lastMusicTabTapRes = res
+                                    lastMusicTabTapAt = now
+                                }
+                            } else {
+                                lastMusicTabTapAt = 0L
+                                setExtra(null)
+                                Settings.libraryMusicByArtist.value = res == R.string.music_artists
+                                if (res != R.string.music_artists) Settings.libraryGroupByAlbum.value = res == R.string.music_view_albums
+                            }
+                        } else if (activeChoice == choice) {
+                            lastMusicTabTapAt = 0L
+                            selected?.onReselect?.invoke()
                         } else {
+                            lastMusicTabTapAt = 0L
                             setExtra(choice.id)
                         }
                     },
@@ -739,21 +757,35 @@ private fun LibraryMusicContent(
                             }
                         }
                     },
-                ) {
-                    if (selected != null) {
-                        selected.trailing?.invoke()
-                    } else if (hasPinnedTab) {
-                        IconButton(
-                            onClick = { index.play(player, true, visible) },
-                            modifier = Modifier.size(36.dp),
-                            enabled = canPlay,
-                        ) {
-                            Icon(Icons.Default.Shuffle, stringResource(R.string.music_shuffle), Modifier.size(20.dp))
+                    trailing = if (extras.isEmpty()) {
+                        {
+                            TabRowIconButton(
+                                onClick = { index.play(player, false, visible) },
+                                enabled = canPlay,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    stringResource(com.ehviewer.core.i18n.R.string.browse_play),
+                                    Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canPlay) 1f else 0.38f),
+                                )
+                            }
+                            TabRowIconButton(
+                                onClick = { index.play(player, true, visible) },
+                                enabled = canPlay,
+                            ) {
+                                Icon(
+                                    Icons.Default.Shuffle,
+                                    stringResource(R.string.music_shuffle),
+                                    Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canPlay) 1f else 0.38f),
+                                )
+                            }
                         }
                     } else {
-                        MusicPlaybackButtons(Modifier.size(36.dp), canPlay) { index.play(player, it, visible) }
-                    }
-                }
+                        null
+                    },
+                )
                 if (selected != null) {
                     selected.content(this, selected.strip?.count ?: 0)
                     return@FastScrollLazyVerticalGrid
@@ -936,6 +968,29 @@ internal fun LibraryHeader(
 }
 
 @Composable
+internal fun TabRowIconButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .width(32.dp)
+            .height(36.dp)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        content()
+    }
+}
+
+@Composable
 internal fun MusicPlaybackButtons(button: Modifier, enabled: Boolean, play: (Boolean) -> Unit) {
     IconButton(onClick = { play(false) }, modifier = button, enabled = enabled) {
         Icon(Icons.Rounded.PlayArrow, stringResource(com.ehviewer.core.i18n.R.string.browse_play))
@@ -964,7 +1019,7 @@ internal class LibraryTab(
     val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     val strip: LibraryStrip? = null,
     val pinnedKey: String? = null,
-    val trailing: (@Composable () -> Unit)? = null,
+    val onReselect: (() -> Unit)? = null,
     val content: LazyGridScope.(Int) -> Unit,
 ) {
     constructor(label: Int, strip: LibraryStrip, content: LazyGridScope.(Int) -> Unit) :
@@ -985,21 +1040,25 @@ internal fun LazyGridScope.libraryFilterRow(
     preview: LibraryStrip,
     select: (LibraryFilterChoice) -> Unit,
     onLongClick: ((LibraryFilterChoice) -> Unit)? = null,
+    menu: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val toggle = if (preview.empty) Modifier else Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = preview::toggle)
     item(key = "library-tabs", span = { GridItemSpan(maxLineSpan) }) {
         val animateItems by Settings.animateItems.collectAsState()
-        BrowseFilterButtons(
-            choices = choices,
-            active = active,
-            text = { choice -> choice.labelText ?: stringResource(choice.labelRes!!) },
-            select = select,
-            modifier = (if (animateItems) Modifier.animateItem() else Modifier).then(toggle),
-            icon = { it.icon },
-            maxTextWidth = { if (it.pinnedKey != null) 80.dp else null },
-            onLongClick = onLongClick,
-            trailing = trailing,
-        )
+        Box(if (animateItems) Modifier.animateItem() else Modifier) {
+            BrowseFilterButtons(
+                choices = choices,
+                active = active,
+                text = { choice -> choice.labelText ?: stringResource(choice.labelRes!!) },
+                select = select,
+                modifier = toggle,
+                icon = { it.icon },
+                maxTextWidth = { if (it.pinnedKey != null) 80.dp else null },
+                onLongClick = onLongClick,
+                trailing = trailing,
+            )
+            menu?.invoke()
+        }
     }
 }

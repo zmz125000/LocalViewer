@@ -237,7 +237,12 @@ internal fun <T> BrowseFilterButtons(
 ) {
     val haptic = LocalHapticFeedback.current
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier.fillMaxWidth().padding(
+            start = 8.dp,
+            end = if (trailing != null) 0.dp else 8.dp,
+            top = 4.dp,
+            bottom = 4.dp,
+        ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
