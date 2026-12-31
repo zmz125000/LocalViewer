@@ -353,6 +353,7 @@
     <string name="history_network_covers">Fetch network covers in history</string>
     <string name="library_tabs">Library tabs</string>
     <string name="music_tabs">Music tabs</string>
+    <string name="library_recent_strip">Recent strip</string>
     <string name="history_server_covers">Fetch Plex covers in history</string>
     <string name="history_server_recents">Fetch Plex recents in history</string>
     <string name="history_server_refresh">Refresh Continue Watching from media servers</string>

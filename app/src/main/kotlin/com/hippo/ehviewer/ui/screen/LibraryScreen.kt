@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,11 +21,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
@@ -1063,6 +1067,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
     }
 
     val libraryShowRecent by Settings.libraryShowRecent.collectAsState()
+    val libraryRecentStrip by Settings.libraryRecentStrip.collectAsState()
     val waitingForInitialRecent = libraryShowRecent && keyword.isBlank() && resolvedRecent == null
     val libraryRecentExpanded by Settings.libraryRecentExpanded.collectAsState()
     val libraryFavoritesExpanded by Settings.libraryFavoritesExpanded.collectAsState()
@@ -1198,8 +1203,22 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
 
         fun LazyGridScope.recentSection(grid: Boolean) {
             if (!libraryTabs) recentStrip.header(this, R.string.browse_recent)
-            val shown = recentHistory.take(recentStrip.visibleCount)
             val swipeExpand = Modifier.recentSwipeDownToExpand(libraryTabs && recentStrip.canToggle && !recentStrip.canCollapse, recentStrip::toggle)
+            if (libraryTabs && libraryRecentStrip && !recentStrip.canCollapse && recentStrip.visibleCount > 0) {
+                libraryRecentHorizontalStrip(
+                    items = recentHistory,
+                    grid = grid,
+                    animateItems = animateItems,
+                    hidden = hiddenRecents,
+                    showPages = showPages,
+                    showProgress = showProgress,
+                    swipeExpand = swipeExpand,
+                    open = { info -> openHistoryRecord(context, info, recentQuery) },
+                    folder = { info -> openFolderFromHistory(context, info, recentQuery, fromLibrary = true) },
+                )
+                return
+            }
+            val shown = recentHistory.take(recentStrip.visibleCount)
             items(shown, key = { "recent-${it.gid}" }) { info ->
                 val itemMod = Modifier.thenIf(animateItems) { animateItem() }.then(swipeExpand).hiddenBadge(info.gid in hiddenRecents, grid)
                 LibraryRecentItem(
@@ -2089,6 +2108,54 @@ internal fun LibraryRecentItem(
         HistorySquareGridItem(info, open, folder, showPages, showProgress, modifier, placeholderIcon = icon, showCaptionIcon = true)
     } else {
         HistoryListItem(info, open, folder, catalogIcon = icon, showPages = showPages, showProgress = showProgress, modifier = modifier.fillMaxWidth())
+    }
+}
+
+internal fun LazyGridScope.libraryRecentHorizontalStrip(
+    items: List<GalleryEntity>,
+    grid: Boolean,
+    animateItems: Boolean,
+    hidden: Set<Long>,
+    showPages: Boolean,
+    showProgress: Boolean,
+    swipeExpand: Modifier,
+    open: (GalleryEntity) -> Unit,
+    folder: (GalleryEntity) -> Unit,
+) {
+    if (items.isEmpty()) return
+    item(key = "recent-strip", span = { GridItemSpan(maxLineSpan) }) {
+        val margin = if (grid) 0.dp else GalleryGridDefaults.margin()
+        val gutter = GalleryGridDefaults.gutter()
+        val cols = GalleryGridDefaults.columnCount().coerceAtLeast(1)
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .thenIf(animateItems) { animateItem() }
+                .then(swipeExpand),
+        ) {
+            val itemWidth = ((maxWidth - margin * 2 - gutter * (cols - 1)) / cols).coerceAtLeast(0.dp)
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = margin),
+                horizontalArrangement = Arrangement.spacedBy(gutter),
+            ) {
+                lazyRowItems(items, key = { "recent-${it.gid}" }) { info ->
+                    val itemMod = Modifier
+                        .width(itemWidth)
+                        .thenIf(animateItems) { animateItem() }
+                        .hiddenBadge(info.gid in hidden, grid = true)
+                    LibraryRecentItem(
+                        info,
+                        grid = true,
+                        itemMod,
+                        showPages,
+                        showProgress,
+                        open = { open(info) },
+                        folder = { folder(info) },
+                    )
+                }
+            }
+        }
     }
 }
 
