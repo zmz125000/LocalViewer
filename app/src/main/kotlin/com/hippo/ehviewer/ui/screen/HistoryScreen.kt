@@ -681,6 +681,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
         val spacing = if (list) Arrangement.spacedBy(0.dp) else GalleryGridDefaults.spacedBy()
         val horizontal = if (list) 0.dp else GalleryGridDefaults.margin()
         val vertical = if (list) marginV else horizontal
+        val folderTop = if (list && (!libraryRecentStrip || directoriesExpanded)) marginV else GalleryGridDefaults.margin()
         val headerDrag = rememberScrollableState { delta ->
             // Let the header consume any upward drag left over at the final folder row.
             if (directoriesExpanded && delta < 0 && folderOffset > -folderHeight) 0f else -gridState.dispatchRawDelta(-delta)
@@ -705,7 +706,7 @@ fun AnimatedVisibilityScope.HistoryScreen(navigator: DestinationsNavigator) = Sc
                             layout(child.width, child.height + y) { child.place(0, y) }
                         }.onSizeChanged { folderHeight = it.height }.thenIf(animateItems) { animateContentSize(tween(180)) },
                         userScrollEnabled = directoriesExpanded,
-                        contentPadding = PaddingValues(start = horizontal, end = horizontal, top = vertical),
+                        contentPadding = PaddingValues(start = horizontal, end = horizontal, top = folderTop),
                         verticalArrangement = spacing,
                         horizontalArrangement = spacing,
                     ) {

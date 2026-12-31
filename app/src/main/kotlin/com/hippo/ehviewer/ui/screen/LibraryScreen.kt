@@ -1539,6 +1539,7 @@ fun AnimatedVisibilityScope.LibraryScreen(navigator: DestinationsNavigator) = Sc
                     choices = allChoices,
                     active = active,
                     preview = preview?.strip ?: recentStrip,
+                    grid = grid,
                     select = { choice ->
                         val res = choice.labelRes
                         if (res != null && res in mediaTabs) {

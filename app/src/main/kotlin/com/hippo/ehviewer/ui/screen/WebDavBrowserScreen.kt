@@ -4296,7 +4296,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
 
                         val serverLimit = browseRecentPreviewLimit(useGrid, recentGridColumns, recentListColumns)
-                        val serverRecent = if (plexSource && browseRecentOpen) {
+                        val serverRecent = if (plexSource && !photoLibrary && browseRecentOpen) {
                             rememberLibraryStrip("dav-recent-$sourceId-$sharedRecentDir", browseRecentExpanded, recentEntries.size, serverLimit)
                         } else {
                             null

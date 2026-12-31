@@ -326,7 +326,7 @@ object FolderGalleryIndex {
         names: List<String>,
         metadata: Map<String, FileMetadata> = emptyMap(),
     ): List<BrowseEntryRemote.RegularFile> {
-        val rows = names.map { name -> BrowseEntryRemote.RegularFile(name = name, fileName = name) }
+        val rows = names.map { name -> BrowseEntryRemote.RegularFile(name = name.serverLabel(), fileName = name) }
         if (metadata.isEmpty()) return rows
         return stampRemoteFileMetadata(rows, metadata).filterIsInstance<BrowseEntryRemote.RegularFile>()
     }
