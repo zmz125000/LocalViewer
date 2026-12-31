@@ -712,6 +712,7 @@ private fun LibraryMusicContent(
                     showPages = showPages,
                     showProgress = showProgress,
                     swipeExpand = swipeExpand,
+                    hasHeader = tabs == null,
                     open = { info -> player.loadAlbum(info, preview = true) },
                     folder = { info -> openRecentFolder(info) },
                 )
@@ -739,6 +740,7 @@ private fun LibraryMusicContent(
                     choices = modeChoices + extraChoices,
                     active = activeChoice,
                     preview = preview?.strip ?: recentStrip,
+                    grid = grid,
                     select = { choice ->
                         val res = choice.labelRes
                         if (res != null && res in modes) {
@@ -1055,6 +1057,7 @@ internal fun LazyGridScope.libraryFilterRow(
     active: LibraryFilterChoice,
     preview: LibraryStrip,
     select: (LibraryFilterChoice) -> Unit,
+    grid: Boolean = true,
     onLongClick: ((LibraryFilterChoice) -> Unit)? = null,
     menu: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -1062,12 +1065,19 @@ internal fun LazyGridScope.libraryFilterRow(
     val onToggle = if (preview.canToggle) preview::toggle else null
     item(key = "library-tabs", span = { GridItemSpan(maxLineSpan) }) {
         val animateItems by Settings.animateItems.collectAsState()
+        val listInset = if (grid) 0.dp else GalleryGridDefaults.margin()
+        val listBottomGap = if (grid) 0.dp else GalleryGridDefaults.gutter()
         val toggleMod = if (onToggle != null) {
             Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onToggle)
         } else {
             Modifier
         }
-        Box((if (animateItems) Modifier.animateItem() else Modifier).fillMaxWidth().then(toggleMod)) {
+        Box(
+            (if (animateItems) Modifier.animateItem() else Modifier)
+                .fillMaxWidth()
+                .padding(start = listInset, end = listInset, bottom = listBottomGap)
+                .then(toggleMod),
+        ) {
             BrowseFilterButtons(
                 choices = choices,
                 active = active,

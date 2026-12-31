@@ -3408,6 +3408,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     key = { "r-${browseEntryKey(it)}" },
                                     grid = grid,
                                     animateItems = animateItems,
+                                    hasHeader = true,
                                 ) { entry, mod ->
                                     renderBrowseRow(entry, true, false, mod)
                                 }
