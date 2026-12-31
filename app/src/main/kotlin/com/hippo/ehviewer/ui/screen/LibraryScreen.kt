@@ -2111,6 +2111,40 @@ internal fun LibraryRecentItem(
     }
 }
 
+internal fun <T> LazyGridScope.browseHorizontalStrip(
+    items: List<T>,
+    key: (T) -> Any,
+    grid: Boolean,
+    animateItems: Boolean,
+    stripKey: String = "recent-strip",
+    modifier: Modifier = Modifier,
+    content: @Composable (T, Modifier) -> Unit,
+) {
+    if (items.isEmpty()) return
+    item(key = stripKey, span = { GridItemSpan(maxLineSpan) }) {
+        val margin = if (grid) 0.dp else GalleryGridDefaults.margin()
+        val gutter = GalleryGridDefaults.gutter()
+        val cols = GalleryGridDefaults.columnCount().coerceAtLeast(1)
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .thenIf(animateItems) { animateItem() }
+                .then(modifier),
+        ) {
+            val itemWidth = ((maxWidth - margin * 2 - gutter * (cols - 1)) / cols).coerceAtLeast(0.dp)
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = margin),
+                horizontalArrangement = Arrangement.spacedBy(gutter),
+            ) {
+                lazyRowItems(items, key = key) { entry ->
+                    content(entry, Modifier.width(itemWidth).thenIf(animateItems) { animateItem() })
+                }
+            }
+        }
+    }
+}
+
 internal fun LazyGridScope.libraryRecentHorizontalStrip(
     items: List<GalleryEntity>,
     grid: Boolean,
@@ -2122,40 +2156,22 @@ internal fun LazyGridScope.libraryRecentHorizontalStrip(
     open: (GalleryEntity) -> Unit,
     folder: (GalleryEntity) -> Unit,
 ) {
-    if (items.isEmpty()) return
-    item(key = "recent-strip", span = { GridItemSpan(maxLineSpan) }) {
-        val margin = if (grid) 0.dp else GalleryGridDefaults.margin()
-        val gutter = GalleryGridDefaults.gutter()
-        val cols = GalleryGridDefaults.columnCount().coerceAtLeast(1)
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .thenIf(animateItems) { animateItem() }
-                .then(swipeExpand),
-        ) {
-            val itemWidth = ((maxWidth - margin * 2 - gutter * (cols - 1)) / cols).coerceAtLeast(0.dp)
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = margin),
-                horizontalArrangement = Arrangement.spacedBy(gutter),
-            ) {
-                lazyRowItems(items, key = { "recent-${it.gid}" }) { info ->
-                    val itemMod = Modifier
-                        .width(itemWidth)
-                        .thenIf(animateItems) { animateItem() }
-                        .hiddenBadge(info.gid in hidden, grid = true)
-                    LibraryRecentItem(
-                        info,
-                        grid = true,
-                        itemMod,
-                        showPages,
-                        showProgress,
-                        open = { open(info) },
-                        folder = { folder(info) },
-                    )
-                }
-            }
-        }
+    browseHorizontalStrip(
+        items = items,
+        key = { "recent-${it.gid}" },
+        grid = grid,
+        animateItems = animateItems,
+        modifier = swipeExpand,
+    ) { info, mod ->
+        LibraryRecentItem(
+            info,
+            grid = true,
+            mod.hiddenBadge(info.gid in hidden, grid = true),
+            showPages,
+            showProgress,
+            open = { open(info) },
+            folder = { folder(info) },
+        )
     }
 }
 

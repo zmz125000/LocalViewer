@@ -174,6 +174,9 @@ object Settings : DataStorePreferences(null) {
     // Default expansion for Recents and server previews.
     val browseRecentExpanded = boolPref("browse_recent_expanded", false)
 
+    /** Folder view Recents horizontal strip. */
+    val browseRecentStrip = boolPref("browse_recent_strip", true)
+
     /**
      * When true, folder cells show a cover thumb from lazy-scan metadata (direct image,
      * else first image from ≤3 leaf peeks): folder-browser directories, history directory
@@ -822,7 +825,7 @@ object Settings : DataStorePreferences(null) {
     val libraryRecentExpanded = boolPref("library_recent_expanded", false)
 
     /** Library & Music Recents horizontal strip in tabs mode. */
-    val libraryRecentStrip = boolPref("library_recent_strip", false)
+    val libraryRecentStrip = boolPref("library_recent_strip", true)
 
     /**
      * Library Favorites section. On (default): show the favorites strip on Library.

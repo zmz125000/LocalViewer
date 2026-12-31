@@ -414,6 +414,7 @@ internal fun BrowseViewModeMenu(
     var quickButtons by Settings.browseQuickButtons.asMutableState()
     var scrollingNames by Settings.browseScrollingNames.asMutableState()
     var favoritesOnTop by Settings.browseFavoritesOnTop.asMutableState()
+    var browseRecentStrip by Settings.browseRecentStrip.asMutableState()
     var photoGridMode by Settings.photoGridMode.asMutableState()
     val lastOpened = rememberLastOpened(server = mediaServer)
     val globalMode = lastOpenedPreference(mediaServer)
@@ -586,6 +587,11 @@ internal fun BrowseViewModeMenu(
                 choices = LastOpenedMode.entries,
                 label = { stringResource(it.label) },
                 onSelect = { globalMode.value = it.value },
+            )
+            ToggleMenuItem(
+                label = stringResource(R.string.library_recent_strip),
+                checked = browseRecentStrip,
+                onClick = { browseRecentStrip = !browseRecentStrip },
             )
             if (serverMusicFolder) ArtistOpenActionsMenu()
             if (historyFolder != null) HideFromHistoryMenuItem(historyFolder)

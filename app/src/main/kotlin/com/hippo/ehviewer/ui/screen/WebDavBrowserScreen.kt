@@ -3457,6 +3457,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
                         val browseRecentOpen = lastOpened == LastOpenedMode.Recents
                         val browseRecentExpanded by Settings.browseRecentExpanded.collectAsState()
+                        val browseRecentStrip by Settings.browseRecentStrip.collectAsState()
                         val (recentPreviewExpanded, setRecentPreviewExpanded) = rememberRecentStripExpanded(
                             BrowseSession.webDavListingKey(sourceId, dirKey),
                             browseRecentExpanded,
@@ -4709,8 +4710,20 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 } else {
                                     strip.header(this, label)
                                 }
-                                browseItems(rows.take(strip.visibleCount), key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" }) { entry ->
-                                    ServerRecentPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid), albumParent)
+                                if (browseRecentStrip && !strip.canCollapse && strip.visibleCount > 0) {
+                                    browseHorizontalStrip(
+                                        items = rows,
+                                        key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" },
+                                        grid = grid,
+                                        animateItems = animateItems,
+                                        stripKey = "recent-strip-$label",
+                                    ) { entry, mod ->
+                                        ServerRecentPreview(entry, true, mod.hiddenBadge(entry.isHidden, true), albumParent)
+                                    }
+                                } else {
+                                    browseItems(rows.take(strip.visibleCount), key = { "$label-${if (it is BrowseEntryRemote.VideoFile) serverHistoryKey(it.fileName) else browseEntryKey(it)}" }) { entry ->
+                                        ServerRecentPreview(entry, grid, Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(entry.isHidden, grid), albumParent)
+                                    }
                                 }
                             }
                             if (navidromeSource) {
@@ -4726,13 +4739,30 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             if (!browseRecentOpen || recentEntries.isEmpty()) return
                             if (recentAlbumDir != null && recentAlbumDir != relativeDir && folderSelect.selecting) return
                             if (serverRecent != null) {
-                                browseItems(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
-                                    val modifier = Modifier.thenIf(animateItems) { animateItem() }
-                                    if (!folderSelect.selecting) {
-                                        ServerRecentPreview(entry, grid, modifier.hiddenBadge(entry.isHidden, grid))
-                                    } else {
-                                        CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
-                                            renderBrowseRow(entry, grid, false, modifier)
+                                if (browseRecentStrip && !serverRecent.canCollapse && serverRecent.visibleCount > 0) {
+                                    browseHorizontalStrip(
+                                        items = recentEntries,
+                                        key = { "r-${browseEntryKey(it)}" },
+                                        grid = grid,
+                                        animateItems = animateItems,
+                                    ) { entry, mod ->
+                                        if (!folderSelect.selecting) {
+                                            ServerRecentPreview(entry, true, mod.hiddenBadge(entry.isHidden, true))
+                                        } else {
+                                            CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                                renderBrowseRow(entry, true, false, mod)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    browseItems(recentEntries.take(serverRecent.visibleCount), key = { "r-${browseEntryKey(it)}" }) { entry ->
+                                        val modifier = Modifier.thenIf(animateItems) { animateItem() }
+                                        if (!folderSelect.selecting) {
+                                            ServerRecentPreview(entry, grid, modifier.hiddenBadge(entry.isHidden, grid))
+                                        } else {
+                                            CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                                renderBrowseRow(entry, grid, false, modifier)
+                                            }
                                         }
                                     }
                                 }
@@ -4769,6 +4799,23 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 )
                             }
                             if (sectionCollapsed) return
+                            if (browseRecentStrip && !recentPreviewExpanded) {
+                                browseHorizontalStrip(
+                                    items = recentEntries,
+                                    key = { "r-${browseEntryKey(it)}" },
+                                    grid = grid,
+                                    animateItems = animateItems,
+                                ) { entry, mod ->
+                                    if (usePlexMovieCovers) {
+                                        CompositionLocalProvider(LocalBrowseCoverAspectRatio provides 1f) {
+                                            renderBrowseRow(entry, true, false, mod)
+                                        }
+                                    } else {
+                                        renderBrowseRow(entry, true, false, mod)
+                                    }
+                                }
+                                return
+                            }
                             val shown = if (recentPreviewExpanded) {
                                 recentEntries
                             } else {
