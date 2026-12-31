@@ -712,6 +712,7 @@ private fun LibraryMusicContent(
                     showPages = showPages,
                     showProgress = showProgress,
                     swipeExpand = swipeExpand,
+                    hasHeader = tabs == null,
                     open = { info -> player.loadAlbum(info, preview = true) },
                     folder = { info -> openRecentFolder(info) },
                 )
