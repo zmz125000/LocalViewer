@@ -1317,6 +1317,10 @@ object Settings : DataStorePreferences(null) {
     internal val media3PlayerVolume = floatPref("media3_player_volume", -1f)
     internal val media3PlayerCrop = boolPref("media3_player_crop", false)
     internal val media3DisplayColor = intPref("media3_display_color", 0)
+    const val FRAME_RATE_MATCH_OFF = 0
+    const val FRAME_RATE_MATCH_SEAMLESS = 1
+    const val FRAME_RATE_MATCH_ALWAYS = 2
+    internal val media3FrameRateMatch = intPref("media3_frame_rate_match", FRAME_RATE_MATCH_SEAMLESS)
     internal val media3MediaControl = intPref("media3_media_control", 0)
     internal val media3PlaybackMode = intPref("media3_playback_mode", 0)
     internal val media3RotateMode = intPref("media3_rotate_mode", 0)

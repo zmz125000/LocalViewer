@@ -221,6 +221,16 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private var displayColor = DisplayColor.entries.getOrNull(Settings.media3DisplayColor.value) ?: DisplayColor.AUTO
     private val forceSdr get() = displayColor == DisplayColor.SDR
+    private var frameRateMatchMode = Settings.media3FrameRateMatch.value
+        .takeIf { it in Settings.FRAME_RATE_MATCH_OFF..Settings.FRAME_RATE_MATCH_ALWAYS }
+        ?: Settings.FRAME_RATE_MATCH_SEAMLESS
+    private var manualSurfaceFrameRate = false
+    private val displayManager by lazy { getSystemService(android.hardware.display.DisplayManager::class.java) }
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = onExternalDisplayChanged()
+        override fun onDisplayRemoved(displayId: Int) = onExternalDisplayChanged()
+        override fun onDisplayChanged(displayId: Int) = onExternalDisplayChanged()
+    }
 
     private var fileColor: DisplayColor? = null
     private var playerHdrMode = Settings.MEDIA3_HDR
@@ -703,6 +713,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        displayManager?.registerDisplayListener(displayListener, Handler(android.os.Looper.getMainLooper()))
         val returningFromScreenOff = playingWithScreenOff
         if (returningFromScreenOff) {
             playingWithScreenOff = false
@@ -743,6 +754,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         if ((!isInPictureInPictureMode && !playingWithScreenOff) || isFinishing) restoreSystemMediaVolume()
         if (!playingWithScreenOff && !isInPictureInPictureMode) updateScreenOffService(null)
+        displayManager?.unregisterDisplayListener(displayListener)
         super.onStop()
     }
 
@@ -770,10 +782,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             hideSystemBars()
             applySystemOrientationForVideo(lastVideoSize)
         }
+        applyFrameRateMatch()
         updatePipParams()
     }
 
     override fun onDestroy() {
+        clearPreferredDisplayMode()
         reportPlayback("stopped")
         mediaSync.close()
         playbackReads.cancel()
@@ -1228,6 +1242,24 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (target != playerHdrMode) restartCurrentMediaItem(target)
             }
             applyVideoColorMode(playerHdrMode)
+        }
+        menuChoice(
+            R.string.video_frame_rate_match,
+            listOf(
+                getString(I18nR.string.pref_keep_screen_on_off),
+                getString(R.string.video_frame_rate_seamless),
+                getString(R.string.video_frame_rate_always),
+            ),
+            intArrayOf(
+                Settings.FRAME_RATE_MATCH_OFF,
+                Settings.FRAME_RATE_MATCH_SEAMLESS,
+                Settings.FRAME_RATE_MATCH_ALWAYS,
+            ),
+            frameRateMatchMode,
+        ) {
+            frameRateMatchMode = it
+            Settings.media3FrameRateMatch.value = it
+            applyFrameRateMatch()
         }
         menuChoice(
             R.string.video_media_control,
@@ -2235,6 +2267,86 @@ class VideoPlayerActivity : AppCompatActivity() {
         setReaderColorMode(hdr = color == DisplayColor.HDR, wideColor = color == DisplayColor.WCG, force = force)
     }
 
+    private fun onExternalDisplayChanged() {
+        if (player == null || isFinishing || isDestroyed) return
+        applyVideoColorMode(playerHdrMode, force = true)
+        applyFrameRateMatch()
+    }
+
+    private fun clearPreferredDisplayMode() {
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId != 0) {
+            attrs.preferredDisplayModeId = 0
+            window.attributes = attrs
+        }
+        if (manualSurfaceFrameRate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            manualSurfaceFrameRate = false
+            val surface = (playerView?.videoSurfaceView as? SurfaceView)?.holder?.surface
+            if (surface != null && surface.isValid) {
+                runCatching {
+                    surface.setFrameRate(
+                        0f,
+                        android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                        android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyFrameRateMatch(exo: ExoPlayer? = player) {
+        val strategy = when (frameRateMatchMode) {
+            Settings.FRAME_RATE_MATCH_SEAMLESS -> C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+            else -> C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+        }
+        exo?.videoChangeFrameRateStrategy = strategy
+        if (frameRateMatchMode != Settings.FRAME_RATE_MATCH_ALWAYS || isInPictureInPictureMode) {
+            clearPreferredDisplayMode()
+            return
+        }
+        val fps = exo?.videoFormat?.frameRate?.takeIf { it.isFinite() && it > 1f } ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val surface = (playerView?.videoSurfaceView as? SurfaceView)?.holder?.surface
+            if (surface != null && surface.isValid) {
+                runCatching {
+                    surface.setFrameRate(
+                        fps,
+                        android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                        android.view.Surface.CHANGE_FRAME_RATE_ALWAYS,
+                    )
+                    manualSurfaceFrameRate = true
+                }
+            }
+        }
+        val display = androidx.core.content.ContextCompat.getDisplayOrDefault(this)
+        val current = display.mode
+        val modeId = pickDisplayModeId(current, display.supportedModes, fps)
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId != modeId) {
+            attrs.preferredDisplayModeId = modeId
+            window.attributes = attrs
+        }
+    }
+
+    private fun pickDisplayModeId(current: android.view.Display.Mode, modes: Array<android.view.Display.Mode>, fps: Float): Int {
+        val sameRes = modes.filter {
+            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+        }
+        if (sameRes.isEmpty()) return 0
+        val exact = sameRes
+            .filter { kotlin.math.abs(it.refreshRate - fps) <= 0.05f }
+            .minByOrNull { kotlin.math.abs(it.refreshRate - fps) }
+        if (exact != null) return exact.modeId
+        for (mult in 2..5) {
+            val target = fps * mult
+            val match = sameRes
+                .filter { kotlin.math.abs(it.refreshRate - target) <= 0.05f * mult }
+                .minByOrNull { kotlin.math.abs(it.refreshRate - target) }
+            if (match != null) return match.modeId
+        }
+        return 0
+    }
+
     private fun applyVideoColorMode(mode: Int, force: Boolean = false) {
         // Recompute from the preference on every track change so an HDR upgrade
         // lasts only as long as the current video needs it.
@@ -2346,6 +2458,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         val mediaSourceFactory = factory(sources)
         val exo = builder.setMediaSourceFactory(mediaSourceFactory).build()
         if (usb != null) exo.setPreferredAudioDevice(usb)
+        applyFrameRateMatch(exo)
         exo.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoDecoderInitialized(
                 eventTime: AnalyticsListener.EventTime,
@@ -2383,6 +2496,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
                 override fun onTracksChanged(tracks: Tracks) {
                     if (player !== exo) return
+                    applyFrameRateMatch(exo)
                     if (tracks.groups.isEmpty()) return
                     val color = tracks.displayColor()
                     val supportsToneMapping = tracks.supportsHdrToneMapping()
@@ -2426,6 +2540,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (player !== exo) return
                     lastVideoSize = videoSize
                     applySystemOrientationForVideo(videoSize)
+                    applyFrameRateMatch(exo)
                     updatePipParams()
                 }
 
