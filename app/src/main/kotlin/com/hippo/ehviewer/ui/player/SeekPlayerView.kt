@@ -123,6 +123,7 @@ class SeekPlayerView @JvmOverloads constructor(
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val edgeGuardPx = 32f * resources.displayMetrics.density
+    private val verticalEdgeGuardPx = 56f * resources.displayMetrics.density
     private val scrubStartPx = maxOf(touchSlop * 3f, edgeGuardPx)
     private var downX = 0f
     private var downY = 0f
@@ -1246,8 +1247,8 @@ class SeekPlayerView @JvmOverloads constructor(
             val barInsets = rootWindowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
             val left = maxOf(edgeGuardPx, (gestureInsets?.left ?: 0).toFloat())
             val right = maxOf(edgeGuardPx, (gestureInsets?.right ?: 0).toFloat())
-            val top = maxOf(edgeGuardPx, (gestureInsets?.top ?: 0).toFloat(), (barInsets?.top ?: 0).toFloat())
-            val bottom = maxOf(edgeGuardPx, (gestureInsets?.bottom ?: 0).toFloat(), (barInsets?.bottom ?: 0).toFloat())
+            val top = maxOf(verticalEdgeGuardPx, (gestureInsets?.top ?: 0).toFloat(), (barInsets?.top ?: 0).toFloat())
+            val bottom = maxOf(verticalEdgeGuardPx, (gestureInsets?.bottom ?: 0).toFloat(), (barInsets?.bottom ?: 0).toFloat())
             cancelSurfaceDrag(keepTapSeek = videoTapSeekSeconds(downX, width) != 0)
             canStartDrag = downX in left..(width - right) && downY in top..(height - bottom)
             lastSeekMs = C.TIME_UNSET
