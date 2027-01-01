@@ -8,7 +8,7 @@ public final class FieldTiming {
   public static final int FORCE = 3;
 
   public static boolean isDvdResolution(int width, int height) {
-    return width > 0 && height > 0 && Math.min(width, height) < 720;
+    return width > 0 && height > 0 && Math.min(width, height) <= 720;
   }
 
   // The decoder reports 0 for progressive/unknown, 1 for top first and 2 for bottom first.

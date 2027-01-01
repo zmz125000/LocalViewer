@@ -1258,7 +1258,7 @@ object WebDavClient {
                 header("X-Plex-Container-Start", start.toString())
                 val size = when (url.queryParameter("sort")) {
                     "addedAt:desc" -> LATEST_VIDEO_LIMIT
-                    else -> 250
+                    else -> 400
                 }
                 header("X-Plex-Container-Size", size.toString())
             }
