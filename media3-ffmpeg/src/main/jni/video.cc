@@ -118,15 +118,21 @@ VIDEO(jint, send)(JNIEnv *env, jclass, jlong handle, jobject data, jint size, jl
 
 VIDEO(jint, receive)(JNIEnv *env, jclass, jlong handle, jlongArray info) {
   auto &v = *reinterpret_cast<Video *>(handle);
-  int result = avcodec_receive_frame(v.codec, v.frame);
-  if (result == AVERROR(EAGAIN)) return 0;
-  if (result == AVERROR_EOF) return 2;
-  if (result < 0) return result;
-  jlong values[] = {v.presentationTime(), v.frame->width, v.frame->height,
-                    (v.frame->flags & AV_FRAME_FLAG_INTERLACED)
-                        ? ((v.frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST) ? 1 : 2) : 0};
-  env->SetLongArrayRegion(info, 0, 4, values);
-  return 1;
+  for (int skipped = 0; skipped < 32; ++skipped) {
+    int result = avcodec_receive_frame(v.codec, v.frame);
+    // Frame-threaded decoders report packet-level AVERROR_INVALIDDATA asynchronously here
+    // (e.g. open-GOP leading frames or unpaired fields in MPEG-TS); skip like send() does.
+    if (result == AVERROR_INVALIDDATA) continue;
+    if (result == AVERROR(EAGAIN)) return 0;
+    if (result == AVERROR_EOF) return 2;
+    if (result < 0) return result;
+    jlong values[] = {v.presentationTime(), v.frame->width, v.frame->height,
+                      (v.frame->flags & AV_FRAME_FLAG_INTERLACED)
+                          ? ((v.frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST) ? 1 : 2) : 0};
+    env->SetLongArrayRegion(info, 0, 4, values);
+    return 1;
+  }
+  return 0;
 }
 
 #ifdef __ANDROID__
