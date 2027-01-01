@@ -1,12 +1,35 @@
 package com.hippo.ehviewer.ui.music
 
+import android.media.AudioFormat
 import androidx.media3.common.C
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsbDirectProcessorTest {
+    @Test
+    fun platformPcmEncodingsMapToMedia3AndByteWidths() {
+        assertEquals(C.ENCODING_PCM_16BIT, platformToMedia3PcmEncoding(AudioFormat.ENCODING_PCM_16BIT))
+        assertEquals(C.ENCODING_PCM_FLOAT, platformToMedia3PcmEncoding(AudioFormat.ENCODING_PCM_FLOAT))
+        assertEquals(C.ENCODING_PCM_24BIT, platformToMedia3PcmEncoding(AudioFormat.ENCODING_PCM_24BIT_PACKED))
+        assertEquals(C.ENCODING_PCM_32BIT, platformToMedia3PcmEncoding(AudioFormat.ENCODING_PCM_32BIT))
+        assertEquals(C.ENCODING_INVALID, platformToMedia3PcmEncoding(AudioFormat.ENCODING_INVALID))
+
+        assertEquals(2, pcmBytes(C.ENCODING_PCM_16BIT))
+        assertEquals(3, pcmBytes(C.ENCODING_PCM_24BIT))
+        assertEquals(3, pcmBytes(AudioFormat.ENCODING_PCM_24BIT_PACKED))
+        assertEquals(4, pcmBytes(C.ENCODING_PCM_32BIT))
+        assertEquals(4, pcmBytes(AudioFormat.ENCODING_PCM_32BIT))
+        assertEquals(4, pcmBytes(C.ENCODING_PCM_FLOAT))
+
+        // Verify 24-bit and 32-bit Android AudioFormat mixer profiles match directEncodings.
+        assertTrue(platformToMedia3PcmEncoding(AudioFormat.ENCODING_PCM_24BIT_PACKED) in directEncodings(C.ENCODING_PCM_24BIT))
+        assertTrue(platformToMedia3PcmEncoding(AudioFormat.ENCODING_PCM_32BIT) in directEncodings(C.ENCODING_PCM_24BIT))
+        assertTrue(platformToMedia3PcmEncoding(AudioFormat.ENCODING_PCM_32BIT) in directEncodings(C.ENCODING_PCM_32BIT))
+    }
+
     @Test
     fun paddingPreservesEverySigned16BitSample() {
         val input = ByteBuffer.allocate(65536 * 2).order(ByteOrder.LITTLE_ENDIAN)

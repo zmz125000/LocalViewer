@@ -101,7 +101,7 @@ internal class UsbDirectProcessor(
             ) {
                 throw AudioSink.ConfigurationException("Unsupported DoP carrier", next)
             }
-            if (Build.VERSION.SDK_INT >= 34 && next.encoderDelay == 0 && next.encoderPadding == 0 &&
+            if (Build.VERSION.SDK_INT >= 34 && (!dop || (next.encoderDelay == 0 && next.encoderPadding == 0)) &&
                 audioSinkConfig.outputChannelMapping == null && playbackParameters == PlaybackParameters.DEFAULT
             ) {
                 try {
@@ -171,8 +171,9 @@ internal class UsbDirectProcessor(
                 baseUs = presentationTimeUs - durationUs()
                 if (changed) listener?.onPositionDiscontinuity()
             }
-            val bytes = pcmBytes(format.encoding)
-            val data = if (format.encoding == input.pcmEncoding) {
+            val targetEncoding = platformToMedia3PcmEncoding(format.encoding)
+            val bytes = pcmBytes(targetEncoding)
+            val data = if (!dop && targetEncoding == input.pcmEncoding) {
                 buffer
             } else {
                 if (!converted.hasRemaining()) {
@@ -182,7 +183,7 @@ internal class UsbDirectProcessor(
                     if (dop) {
                         marker = packDop(buffer.duplicate(), converted, bytes, marker)
                     } else {
-                        expandPcm(buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN), converted, input.pcmEncoding, format.encoding)
+                        expandPcm(buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN), converted, input.pcmEncoding, targetEncoding)
                     }
                     converted.flip()
                 }
@@ -304,11 +305,12 @@ internal class UsbDirectProcessor(
         val requested = "${input.sampleRate} Hz · ${input.channelCount} ch"
         val candidates = direct.filter {
             val format = it.format
-            format.sampleRate == input.sampleRate && format.channelCount == input.channelCount && format.encoding in encodings &&
+            val media3Encoding = platformToMedia3PcmEncoding(format.encoding)
+            format.sampleRate == input.sampleRate && format.channelCount == input.channelCount && media3Encoding in encodings &&
                 (input.channelMask <= 0 || format.channelMask == 0 || input.channelMask == format.channelMask)
         }.sortedWith(
             // Prefer an explicit speaker layout over an index-only channel mask.
-            compareBy({ it.format.channelMask == 0 }, { encodings.indexOf(it.format.encoding) }),
+            compareBy({ it.format.channelMask == 0 }, { encodings.indexOf(platformToMedia3PcmEncoding(it.format.encoding)) }),
         )
         val tag = "${device.productName} #${device.id}"
         var failure: Exception? = null
@@ -332,8 +334,9 @@ internal class UsbDirectProcessor(
                 continue
             }
             mixerFormat = mixer.format
-            Log.i("UsbDirect", "$tag selected $mixer for $input")
-            return mixer.format.encoding
+            val media3Encoding = platformToMedia3PcmEncoding(mixer.format.encoding)
+            Log.i("UsbDirect", "$tag selected $mixer (media3Encoding=$media3Encoding) for $input")
+            return media3Encoding
         }
         val profiles = direct.groupBy { it.format.channelCount to it.format.encoding }.map { (key, modes) ->
             "${key.first}ch encoding=${key.second} Hz=${modes.map { it.format.sampleRate }.distinct().sorted()}"
@@ -350,6 +353,15 @@ internal class UsbDirectProcessor(
     }
 }
 
+/** Map Android [android.media.AudioFormat] PCM encoding to Media3 [C.PcmEncoding]. */
+internal fun platformToMedia3PcmEncoding(platformEncoding: Int): Int = when (platformEncoding) {
+    android.media.AudioFormat.ENCODING_PCM_16BIT -> C.ENCODING_PCM_16BIT
+    android.media.AudioFormat.ENCODING_PCM_FLOAT -> C.ENCODING_PCM_FLOAT
+    android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> C.ENCODING_PCM_24BIT
+    android.media.AudioFormat.ENCODING_PCM_32BIT -> C.ENCODING_PCM_32BIT
+    else -> C.ENCODING_INVALID
+}
+
 // Float has 24 significant bits. Never offer it as a lossless path for PCM32.
 internal fun directEncodings(input: Int) = when (input) {
     C.ENCODING_PCM_16BIT -> listOf(input, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
@@ -358,9 +370,9 @@ internal fun directEncodings(input: Int) = when (input) {
     else -> emptyList()
 }
 
-private fun pcmBytes(encoding: Int) = when (encoding) {
+internal fun pcmBytes(encoding: Int) = when (encoding) {
     C.ENCODING_PCM_16BIT -> 2
-    C.ENCODING_PCM_24BIT -> 3
+    C.ENCODING_PCM_24BIT, android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
     else -> 4
 }
 

@@ -53,11 +53,13 @@ internal class UsbRouteGuard(
 
     private fun matches(mixer: AudioMixerAttributes?) = mixer?.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT && mixer.format == format
 
-    private fun routed() = if (Build.VERSION.SDK_INT >= 36) {
-        track.routedDevices.singleOrNull()?.id == device.id
+    private fun routedDeviceId(): Int? = if (Build.VERSION.SDK_INT >= 36) {
+        track.routedDevices.singleOrNull()?.id
     } else {
-        track.routedDevice?.id == device.id
+        track.routedDevice?.id
     }
+
+    private fun routed() = routedDeviceId() == device.id
 
     fun invalidate() {
         if (failed) return
@@ -97,13 +99,24 @@ internal class UsbRouteGuard(
             checked = now
         }
         if (!failed && (!verified || strict)) {
-            if (routed()) {
-                verified = true
-            } else if (verified || now - started > 1000) {
-                invalidate()
+            val currentRouteId = routedDeviceId()
+            when {
+                currentRouteId == device.id -> verified = true
+                currentRouteId != null -> invalidate()
+                verified || now - started > 1000 -> invalidate()
+                strict -> {
+                    // For DoP, verify the system route for these AudioAttributes before
+                    // allowing the first buffer write (which activates AudioTrack routing).
+                    val attrsRouted = runCatching {
+                        manager.getAudioDevicesForAttributes(attributes).singleOrNull()?.id == device.id
+                    }.getOrDefault(false)
+                    if (!attrsRouted) invalidate()
+                }
             }
         }
         check(!failed)
-        return verified
+        // Allow writing during the initial startup window (<= 1s) while routedDevice is still
+        // null so AudioFlinger activates the direct output thread and populates routedDevice.
+        return true
     }
 }
