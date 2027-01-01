@@ -436,9 +436,29 @@ internal fun expandPcm(input: ByteBuffer, output: ByteBuffer, from: Int, to: Int
     }
 }
 
-internal fun AudioManager.usbAudioDevice() = getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
-    it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-        it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+internal fun AudioManager.usbAudioDevice(): AudioDeviceInfo? {
+    val usbDevices = getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter {
+        it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+    }
+    if (usbDevices.size <= 1) return usbDevices.firstOrNull()
+    return usbDevices.sortedWith(
+        compareBy<AudioDeviceInfo>(
+            {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    val hasBitPerfect = runCatching {
+                        getSupportedMixerAttributes(it).any { m ->
+                            m.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+                        }
+                    }.getOrDefault(false)
+                    if (hasBitPerfect) 0 else 1
+                } else {
+                    0
+                }
+            },
+            { if (it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY) 1 else 0 },
+        ),
+    ).firstOrNull()
 }
 
 // DsfPcmSource supplies two DSD bytes per channel in little-endian carrier order.
