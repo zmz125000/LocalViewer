@@ -113,7 +113,7 @@ internal class Media3AudioRenderersFactory(
             eventListener,
             out,
         )
-        if (mode == Settings.MEDIA3_AUDIO_PASSTHROUGH || direct != null) return
+        if (mode == Settings.MEDIA3_AUDIO_PASSTHROUGH) return
         val audioRenderers = out.subList(firstAudioRenderer, out.size)
         val software = audioRenderers.filterIsInstance<FfmpegAudioRenderer>().firstOrNull() ?: return
         val platformIndex = audioRenderers.indexOfFirst { it is MediaCodecAudioRenderer }

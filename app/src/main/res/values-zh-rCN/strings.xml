@@ -168,6 +168,9 @@
     <string name="video_mono">单声道</string>
     <string name="video_player_settings">播放器设置</string>
     <string name="video_display_color">屏幕色彩模式</string>
+    <string name="video_frame_rate_match">匹配帧率</string>
+    <string name="video_frame_rate_seamless">无缝 (VRR/QMS)</string>
+    <string name="video_frame_rate_always">始终 (HDMI)</string>
     <string name="video_forced_sdr">强制 SDR</string>
     <string name="video_media_control">媒体控制</string>
     <string name="video_playback_controls_privacy">播放控制（隐私）</string>

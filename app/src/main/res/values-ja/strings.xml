@@ -168,6 +168,9 @@
     <string name="video_mono">モノラル</string>
     <string name="video_player_settings">プレーヤー設定</string>
     <string name="video_display_color">ディスプレイの色モード</string>
+    <string name="video_frame_rate_match">フレームレートに合わせる</string>
+    <string name="video_frame_rate_seamless">シームレス (VRR/QMS)</string>
+    <string name="video_frame_rate_always">常に (HDMI)</string>
     <string name="video_forced_sdr">SDR に固定</string>
     <string name="video_media_control">メディア操作</string>
     <string name="video_playback_controls_privacy">再生コントロール（プライバシー）</string>

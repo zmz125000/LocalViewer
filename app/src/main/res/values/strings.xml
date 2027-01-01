@@ -174,6 +174,9 @@
     <string name="video_mono">Mono</string>
     <string name="video_player_settings">Player settings</string>
     <string name="video_display_color">Display color</string>
+    <string name="video_frame_rate_match">Match frame rate</string>
+    <string name="video_frame_rate_seamless">Seamless (VRR/QMS)</string>
+    <string name="video_frame_rate_always">Always (HDMI)</string>
     <string name="video_forced_sdr">Forced SDR</string>
     <string name="video_media_control">Media control</string>
     <string name="video_playback_controls_privacy">Playback controls (Privacy)</string>
