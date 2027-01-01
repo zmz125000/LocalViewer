@@ -3888,12 +3888,18 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             ) {
                                 searchSection(grid = true)
                                 browseItemsIndexed(photoGridImages, key = { file -> "pg-${file.path}" }) { index, file ->
+                                    val dateLabel = if (folderOrder.mode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(file.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowsePhotoGridImageItem(
                                         modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
                                         cover = BrowseCover.Local(file.path),
                                         highlighted = index == progressIndex,
                                         showPhotoThumb = true,
+                                        dateLabel = dateLabel,
                                         onClick = { openFolderImage(file) },
                                         onLongClick = { openExternalFile(file.path) },
                                         overflow = fileOverflow(

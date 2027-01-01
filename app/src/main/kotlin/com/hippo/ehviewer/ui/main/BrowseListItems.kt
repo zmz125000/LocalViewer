@@ -1458,6 +1458,7 @@ fun BrowsePhotoGridImageItem(
     allowRemoteFetch: Boolean = true,
     overflow: BrowseOverflowActions? = null,
     highlighted: Boolean = false,
+    dateLabel: String? = null,
 ) {
     if (showPhotoThumb && cover != null) {
         BrowseGridCell(
@@ -1467,6 +1468,7 @@ fun BrowsePhotoGridImageItem(
             modifier = modifier,
             overflow = overflow,
             highlighted = highlighted,
+            subtitle = dateLabel,
             thumb = {
                 BrowseCoverThumb(
                     cover = cover,
@@ -1488,6 +1490,7 @@ fun BrowsePhotoGridImageItem(
             modifier = modifier,
             overflow = overflow,
             highlighted = highlighted,
+            subtitle = dateLabel,
         )
     }
 }
@@ -1689,11 +1692,13 @@ fun BrowseFileGridItem(
     highlighted: Boolean = false,
     artwork: (@Composable () -> Unit)? = null,
     musicDetails: String? = null,
+    subtitle: String? = null,
     onCaptionLongClick: (() -> Unit)? = null,
 ) {
     BrowseGridCell(
         name = name,
         musicDetails = musicDetails,
+        subtitle = subtitle,
         onCaptionLongClick = onCaptionLongClick,
         onClick = onClick,
         onLongClick = onLongClick ?: onClick,
@@ -1727,12 +1732,13 @@ private fun BrowseGridCell(
     highlighted: Boolean = false,
     isGallery: Boolean = false,
     musicDetails: String? = null,
+    subtitle: String? = null,
     onCaptionLongClick: (() -> Unit)? = null,
     onCaptionClick: (() -> Unit)? = null,
 ) {
     if (Settings.gridCards) {
         BrowseGridCellCard(
-            name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails, onCaptionLongClick, onCaptionClick,
+            name, onClick, thumb, modifier, onLongClick, overflow, highlighted, isGallery, musicDetails, subtitle, onCaptionLongClick, onCaptionClick,
         )
         return
     }
@@ -1781,12 +1787,12 @@ private fun BrowseGridCell(
                     triggerTapInsteadOfMenu = requireNotNull(onCaptionClick),
                     expandedState = menu,
                     triggerContent = { trigger ->
-                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth())
+                        GridCaption(name, musicDetails, subtitle, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth())
                     },
                 )
             } else if (overflow != null && tap == null && libraryTap != null) {
                 LibraryFileCaption(overflow, BrowseOverflowPlacement.GridBottomEnd, libraryTap, onClick) {
-                    GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, it)
+                    GridCaption(name, musicDetails, subtitle, isGallery, aspectRatio, TextAlign.Center, it)
                 }
             } else if (overflow != null && tap == null) {
                 val mode by (if (musicDetails == null) Settings.folderOverflowMenu else Settings.musicOverflowMenu).collectAsState()
@@ -1809,11 +1815,11 @@ private fun BrowseGridCell(
                         null
                     },
                     triggerContent = { trigger ->
-                        GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth().then(measure))
+                        GridCaption(name, musicDetails, subtitle, isGallery, aspectRatio, TextAlign.Center, trigger.fillMaxWidth().then(measure))
                     },
                 )
             } else {
-                GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Center, Modifier.fillMaxWidth())
+                GridCaption(name, musicDetails, subtitle, isGallery, aspectRatio, TextAlign.Center, Modifier.fillMaxWidth())
             }
         }
     }
@@ -2750,6 +2756,7 @@ private fun BrowseGridCellCard(
     highlighted: Boolean = false,
     isGallery: Boolean = false,
     musicDetails: String? = null,
+    subtitle: String? = null,
     onCaptionLongClick: (() -> Unit)? = null,
     onCaptionClick: (() -> Unit)? = null,
 ) {
@@ -2799,14 +2806,14 @@ private fun BrowseGridCellCard(
                             triggerTapInsteadOfMenu = requireNotNull(onCaptionClick),
                             expandedState = menu,
                             triggerContent = { trigger ->
-                                GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Start, trigger.fillMaxWidth())
+                                GridCaption(name, musicDetails, subtitle, isGallery, aspectRatio, TextAlign.Start, trigger.fillMaxWidth())
                             },
                         )
                         return@Row
                     }
                     if (overflow != null && tap == null && libraryTap != null) {
                         LibraryFileCaption(overflow, BrowseOverflowPlacement.GridBottomEnd, libraryTap, onClick) {
-                            GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Start, it)
+                            GridCaption(name, musicDetails, subtitle, isGallery, aspectRatio, TextAlign.Start, it)
                         }
                         return@Row
                     }
@@ -2820,7 +2827,7 @@ private fun BrowseGridCellCard(
                     } else {
                         Modifier.weight(1f)
                     }
-                    GridCaption(name, musicDetails, isGallery, aspectRatio, TextAlign.Start, caption)
+                    GridCaption(name, musicDetails, subtitle, isGallery, aspectRatio, TextAlign.Start, caption)
                     overflow?.let { actions ->
                         BrowseItemOverflowButton(
                             actions = actions,
@@ -2836,7 +2843,15 @@ private fun BrowseGridCellCard(
 internal val LocalCatalogCaption = androidx.compose.runtime.compositionLocalOf<com.hippo.ehviewer.library.CatalogCaption?> { null }
 
 @Composable
-private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspectRatio: Float, align: TextAlign, modifier: Modifier) {
+private fun GridCaption(
+    name: String,
+    details: String?,
+    subtitle: String?,
+    isGallery: Boolean,
+    aspectRatio: Float,
+    align: TextAlign,
+    modifier: Modifier,
+) {
     val catalog = LocalCatalogCaption.current
     if (catalog != null) {
         val preference = if (catalog.movie) Settings.movieCaptionMode else Settings.ebookCaptionMode
@@ -2846,6 +2861,21 @@ private fun GridCaption(name: String, details: String?, isGallery: Boolean, aspe
     val style = MaterialTheme.typography.labelMedium
     if (details == null) {
         val lines = if (LocalBrowseCoverAspectRatio.current != null && aspectRatio < 1f) 3 else gridCaptionMaxLines(name, isGallery, aspectRatio)
+        if (!subtitle.isNullOrBlank()) {
+            Column(modifier) {
+                Text(name, Modifier.fillMaxWidth(), style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
+                Text(
+                    subtitle,
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = align,
+                )
+            }
+            return
+        }
         Text(name, modifier, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
         return
     }

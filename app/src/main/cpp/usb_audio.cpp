@@ -244,6 +244,12 @@ struct Stream {
 USB_METHOD(jint, speed)(JNIEnv*, jobject, jint fd) {
     return ioctl(fd, USBDEVFS_GET_SPEED);
 }
+USB_METHOD(jint, reattach)(JNIEnv*, jobject, jint fd, jint iface) {
+    usbdevfs_ioctl cmd{};
+    cmd.ifno = iface;
+    cmd.ioctl_code = USBDEVFS_CONNECT;
+    return ioctl(fd, USBDEVFS_IOCTL, &cmd);
+}
 USB_METHOD(jlong, start)(JNIEnv*, jobject, jint fd, jint rate, jint width, jint slot, jint ep,
                          jint capacity, jint pps, jint fb, jint fbSize, jint captureWidth, jboolean dop, jboolean nativeDsd) {
     if (nativeDsd && (dop || width != 4 || slot != 4)) return 0;

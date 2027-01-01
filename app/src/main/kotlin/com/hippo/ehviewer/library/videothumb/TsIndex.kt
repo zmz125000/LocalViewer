@@ -263,9 +263,9 @@ class TsIndex private constructor(
                 while (pos + 4 <= table.last) {
                     when (head.u8(pos)) {
                         0x02, 0x1b, 0x24, 0xea -> video = true // MPEG-2, AVC, HEVC, VC-1
-                        // Blu-ray remuxes can retain HDMV DTS types after losing the M2TS prefix.
-                        0x82, 0x85, 0x86 -> audio = true
-                        0x80, 0x81, 0x83, 0x84 -> if (stride == 192) audio = true
+                        // Blu-ray/AVCHD remuxes can retain AC-3 (0x81) or HDMV DTS after losing the 192-byte M2TS prefix.
+                        0x81, 0x82, 0x85, 0x86 -> audio = true
+                        0x80, 0x83, 0x84 -> if (stride == 192) audio = true
                     }
                     pos += 5 + (head.u16(pos + 3) and 0xfff)
                 }

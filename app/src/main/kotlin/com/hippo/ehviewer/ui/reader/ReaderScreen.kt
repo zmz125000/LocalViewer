@@ -1507,6 +1507,7 @@ private fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args
                     args = args,
                     pageLoader = pageLoader,
                     currentPage = syncState.sliderValue,
+                    galleryFolder = folder,
                     onJumpToPage = { page ->
                         syncState.sliderScrollTo(page)
                         photoGridOpen = false
