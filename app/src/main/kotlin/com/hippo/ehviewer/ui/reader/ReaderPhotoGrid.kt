@@ -31,6 +31,7 @@ import com.hippo.ehviewer.library.ZipAsDirListing
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.isPdfFileName
 import com.hippo.ehviewer.library.isZipArchiveFileName
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.main.BrowsePhotoGridImageItem
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
@@ -183,10 +184,17 @@ fun readerPageCover(args: ReaderScreenArgs, fileName: String, index: Int = 0): B
         is ReaderScreenArgs.WebDavFolder -> {
             ZipAsDirListing.zipAsDirCoverParts(args.remoteDir, "", name)?.let { (zipRel, member) ->
                 BrowseCover.WebDavZipMember(args.sourceId, zipRel, member)
-            } ?: BrowseCover.WebDav(
-                args.sourceId,
-                FolderSearch.joinRelative(args.remoteDir, name),
-            )
+            } ?: run {
+                val rel = FolderSearch.joinRelative(args.remoteDir, name)
+                val coverRel = if (com.hippo.ehviewer.library.ServerLocation.parse(rel)?.service == "p" &&
+                    !rel.endsWith("/${com.hippo.ehviewer.webdav.POSTER}")
+                ) {
+                    com.hippo.ehviewer.library.HistoryThumbKey.plexPosterPath(rel)
+                } else {
+                    rel
+                }
+                BrowseCover.WebDav(args.sourceId, coverRel)
+            }
         }
         is ReaderScreenArgs.Archive ->
             BrowseCover.Local(ZipPaths.encodePath(args.path, name))
@@ -271,7 +279,7 @@ fun ReaderPhotoGridSheet(
                     null
                 }
                 BrowsePhotoGridImageItem(
-                    name = name,
+                    name = name.serverLabel(),
                     cover = readerPageCover(args, name, index),
                     showPhotoThumb = true,
                     allowRemoteFetch = allowRemoteFetch,
