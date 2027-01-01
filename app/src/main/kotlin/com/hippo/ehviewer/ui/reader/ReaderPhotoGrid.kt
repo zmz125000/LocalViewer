@@ -31,6 +31,7 @@ import com.hippo.ehviewer.library.ZipAsDirListing
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.isPdfFileName
 import com.hippo.ehviewer.library.isZipArchiveFileName
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.ui.main.BrowseCover
 import com.hippo.ehviewer.ui.main.BrowsePhotoGridImageItem
 import com.hippo.ehviewer.ui.main.GalleryGridDefaults
@@ -183,10 +184,17 @@ fun readerPageCover(args: ReaderScreenArgs, fileName: String, index: Int = 0): B
         is ReaderScreenArgs.WebDavFolder -> {
             ZipAsDirListing.zipAsDirCoverParts(args.remoteDir, "", name)?.let { (zipRel, member) ->
                 BrowseCover.WebDavZipMember(args.sourceId, zipRel, member)
-            } ?: BrowseCover.WebDav(
-                args.sourceId,
-                FolderSearch.joinRelative(args.remoteDir, name),
-            )
+            } ?: run {
+                val rel = FolderSearch.joinRelative(args.remoteDir, name)
+                val coverRel = if (com.hippo.ehviewer.library.ServerLocation.parse(rel)?.service == "p" &&
+                    !rel.endsWith("/${com.hippo.ehviewer.webdav.POSTER}")
+                ) {
+                    com.hippo.ehviewer.library.HistoryThumbKey.plexPosterPath(rel)
+                } else {
+                    rel
+                }
+                BrowseCover.WebDav(args.sourceId, coverRel)
+            }
         }
         is ReaderScreenArgs.Archive ->
             BrowseCover.Local(ZipPaths.encodePath(args.path, name))
@@ -203,6 +211,7 @@ fun ReaderPhotoGridSheet(
     pageLoader: ReaderSession,
     currentPage: Int,
     onJumpToPage: (Int) -> Unit,
+    galleryFolder: com.hippo.ehviewer.library.BrowseFolderId? = null,
 ) {
     val pageCount = pageLoader.size
     // Reader page index. Date-sorted opens use that same page list, so this is the date-order page.
@@ -215,6 +224,12 @@ fun ReaderPhotoGridSheet(
         snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > 0 }
         val max = (gridState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
         gridState.scrollToItem(pageIndex.coerceAtMost(max))
+    }
+    val showDate = remember(args, galleryFolder) { isReaderPhotoGridDateSorted(args, galleryFolder) }
+    var pageDates by remember(args, galleryFolder, showDate) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    LaunchedEffect(args, galleryFolder, showDate) {
+        if (!showDate) return@LaunchedEffect
+        pageDates = withIOContext { loadReaderPhotoGridDates(args, galleryFolder) }
     }
     // First frame is placeholders only so the sheet can paint immediately; local
     // Coil decode and SMB/WebDAV thumb IO start on the next frame.
@@ -258,12 +273,18 @@ fun ReaderPhotoGridSheet(
                         }
                     }
                 }
+                val dateLabel = if (showDate) {
+                    pageDates[name]?.let { com.hippo.ehviewer.ui.main.browseListDateLabel(it).ifBlank { null } }
+                } else {
+                    null
+                }
                 BrowsePhotoGridImageItem(
-                    name = name,
+                    name = name.serverLabel(),
                     cover = readerPageCover(args, name, index),
                     showPhotoThumb = true,
                     allowRemoteFetch = allowRemoteFetch,
                     highlighted = index == pageIndex,
+                    dateLabel = dateLabel,
                     onClick = { onJumpToPage(index + 1) },
                     onLongClick = { onJumpToPage(index + 1) },
                 )

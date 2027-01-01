@@ -26,6 +26,7 @@ internal class UnsupportedUsbRate(val rate: Int) : IllegalStateException("No com
 @Keep
 internal object UsbIso {
     external fun speed(fd: Int): Int
+    external fun reattach(fd: Int, iface: Int): Int
     external fun start(fd: Int, rate: Int, width: Int, slot: Int, ep: Int, capacity: Int, pps: Int, fb: Int, fbSize: Int, captureWidth: Int, dop: Boolean, nativeDsd: Boolean): Long
     external fun write(handle: Long, buffer: ByteBuffer, offset: Int, size: Int): Int
     external fun position(handle: Long): Long
@@ -347,6 +348,9 @@ private class UsbHostSink(context: Context, private val device: UsbDevice, priva
                     }
                 }
                 usb.releaseInterface(i)
+                // Re-attach the kernel snd-usb-audio driver detached by claimInterface(i, true)
+                // so Android AudioManager / USB Direct can use the DAC without replugging.
+                runCatching { UsbIso.reattach(usb.fileDescriptor, i.id) }
             }
             usb.close()
         }

@@ -112,6 +112,8 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
     // The app only uses Surface output.
   }
 
+  private static final int AVERROR_INVALIDDATA = -1094995529;
+
   // FFmpeg frame threads decode ahead. Hold a single unsent packet on EAGAIN and drain
   // reordered pictures (including those delayed past the last packet) before reporting EOS.
   private final class VideoDecoder
@@ -179,11 +181,18 @@ public final class ExperimentalFfmpegVideoRenderer extends DecoderVideoRenderer 
     }
 
     @Override public VideoDecoderOutputBuffer dequeueOutputBuffer() throws FfmpegDecoderException {
+      int invalidSkipped = 0;
       while (true) {
         // Reuse the same native AVFrame until both fields have been displayed.
         boolean second = secondUs != C.TIME_UNSET;
         if (!second) sendPending();
         int status = second ? 1 : receive(handle, info);
+        // Frame-threaded decoders report packet-level AVERROR_INVALIDDATA asynchronously here
+        // (e.g. open-GOP leading frames or unpaired fields in MPEG-TS); skip like send() does.
+        if (status == AVERROR_INVALIDDATA) {
+          if (++invalidSkipped < 32) continue;
+          return null;
+        }
         if (status < 0) throw new FfmpegDecoderException("FFmpeg frame error " + status);
         if (status == 0) return null;
         if (status == 2) {

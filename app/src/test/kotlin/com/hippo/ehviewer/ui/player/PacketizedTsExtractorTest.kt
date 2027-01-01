@@ -32,8 +32,10 @@ class PacketizedTsExtractorTest {
         }
         val remux = unpack(head, 0, 192, 940)
         assertEquals(true, TsIndex.isClockedAvchd(remux))
-        remux[188 + 5 + 17] = 0x81.toByte()
+        remux[188 + 5 + 17] = 0x80.toByte()
         assertEquals(false, TsIndex.isClockedAvchd(remux))
+        remux[188 + 5 + 17] = 0x81.toByte()
+        assertEquals(true, TsIndex.isClockedAvchd(remux))
         remux[188 + 5 + 17] = 0x82.toByte()
         assertEquals(true, TsIndex.isClockedAvchd(remux))
         remux[188 * 2 + 5] = 0

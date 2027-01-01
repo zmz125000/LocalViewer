@@ -53,7 +53,11 @@ internal fun stereoWeights(channels: Int, dialogue: Boolean = false, centerGain:
 internal class StereoMix(private val channels: Int, private val width: Int, private val outputWidth: Int = width) {
     private val weights = stereoWeights(channels)
     private val max = (1L shl (8 * outputWidth - 1)) - 1
-    private val scale = (1L shl (8 * (width - outputWidth))).toDouble()
+    private val scale = if (width >= outputWidth) {
+        (1L shl (8 * (width - outputWidth))).toDouble()
+    } else {
+        1.0 / (1L shl (8 * (outputWidth - width))).toDouble()
+    }
     private val output = ByteBuffer.allocateDirect(1024 * outputWidth * 2)
 
     fun convert(input: ByteBuffer): ByteBuffer {

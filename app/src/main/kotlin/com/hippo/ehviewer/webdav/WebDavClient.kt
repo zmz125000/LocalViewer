@@ -2046,7 +2046,7 @@ object WebDavClient {
         href
     }
 
-    private fun resolveHref(base: Url, href: String): Url = try {
+    internal fun resolveHref(base: Url, href: String): Url = try {
         buildHrefUrl(base, href)
     } catch (e: Exception) {
         logcat(e)
@@ -2073,20 +2073,24 @@ object WebDavClient {
     /** `%` not followed by two hex digits — a literal percent left unencoded by the server. */
     private fun escapeStrayPercents(href: String): String = STRAY_PERCENT.replace(href, "%25")
 
-    private fun sameCollection(a: Url, b: Url): Boolean {
-        fun norm(u: Url) = u.host.lowercase() + u.encodedPath.trimEnd('/').lowercase()
-        return norm(a) == norm(b)
-    }
+    private fun decodedPathSegments(url: Url): List<String> = url.encodedPath
+        .trim('/')
+        .takeIf { it.isNotEmpty() }
+        ?.split('/')
+        ?.map { decodeHref(it) }
+        .orEmpty()
 
-    private fun relativeFromRoot(root: Url, abs: Url): String? {
+    internal fun sameCollection(a: Url, b: Url): Boolean = a.host.equals(b.host, ignoreCase = true) && decodedPathSegments(a) == decodedPathSegments(b)
+
+    internal fun relativeFromRoot(root: Url, abs: Url): String? {
         if (!abs.host.equals(root.host, ignoreCase = true)) return null
-        val rootPath = root.encodedPath.trimEnd('/')
-        val absPath = abs.encodedPath.trimEnd('/')
-        if (absPath == rootPath) return ""
-        if (!absPath.startsWith(rootPath)) {
-            return absPath.trimStart('/').let { decodeHref(it) }
+        val rootSegs = decodedPathSegments(root)
+        val absSegs = decodedPathSegments(abs)
+        if (absSegs == rootSegs) return ""
+        if (absSegs.size >= rootSegs.size && absSegs.subList(0, rootSegs.size) == rootSegs) {
+            return absSegs.subList(rootSegs.size, absSegs.size).joinToString("/")
         }
-        return absPath.removePrefix(rootPath).trimStart('/').let { decodeHref(it) }
+        return absSegs.joinToString("/")
     }
 }
 

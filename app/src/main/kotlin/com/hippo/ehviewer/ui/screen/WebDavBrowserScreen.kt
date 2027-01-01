@@ -5135,6 +5135,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                             ) {
                                 searchSection(grid = true)
                                 browseItemsIndexed(photoGridImages, key = { file -> "pg-${file.fileName}" }) { index, file ->
+                                    val dateLabel = if (folderOrder.mode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(file.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowsePhotoGridImageItem(
                                         modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
@@ -5142,6 +5147,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         highlighted = index == progressIndex,
                                         showPhotoThumb = true,
                                         allowRemoteFetch = allowRemoteThumbs,
+                                        dateLabel = dateLabel,
                                         onClick = { openFolderImage(file) },
                                         onLongClick = { openExternalFile(file.fileName) },
                                         overflow = fileOverflow(file.fileName, file.size, file.lastModifiedMs),
