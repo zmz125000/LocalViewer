@@ -203,6 +203,7 @@ fun ReaderPhotoGridSheet(
     pageLoader: ReaderSession,
     currentPage: Int,
     onJumpToPage: (Int) -> Unit,
+    galleryFolder: com.hippo.ehviewer.library.BrowseFolderId? = null,
 ) {
     val pageCount = pageLoader.size
     // Reader page index. Date-sorted opens use that same page list, so this is the date-order page.
@@ -215,6 +216,12 @@ fun ReaderPhotoGridSheet(
         snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > 0 }
         val max = (gridState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
         gridState.scrollToItem(pageIndex.coerceAtMost(max))
+    }
+    val showDate = remember(args, galleryFolder) { isReaderPhotoGridDateSorted(args, galleryFolder) }
+    var pageDates by remember(args, galleryFolder, showDate) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    LaunchedEffect(args, galleryFolder, showDate) {
+        if (!showDate) return@LaunchedEffect
+        pageDates = withIOContext { loadReaderPhotoGridDates(args, galleryFolder) }
     }
     // First frame is placeholders only so the sheet can paint immediately; local
     // Coil decode and SMB/WebDAV thumb IO start on the next frame.
@@ -258,12 +265,18 @@ fun ReaderPhotoGridSheet(
                         }
                     }
                 }
+                val dateLabel = if (showDate) {
+                    pageDates[name]?.let { com.hippo.ehviewer.ui.main.browseListDateLabel(it).ifBlank { null } }
+                } else {
+                    null
+                }
                 BrowsePhotoGridImageItem(
                     name = name,
                     cover = readerPageCover(args, name, index),
                     showPhotoThumb = true,
                     allowRemoteFetch = allowRemoteFetch,
                     highlighted = index == pageIndex,
+                    dateLabel = dateLabel,
                     onClick = { onJumpToPage(index + 1) },
                     onLongClick = { onJumpToPage(index + 1) },
                 )
