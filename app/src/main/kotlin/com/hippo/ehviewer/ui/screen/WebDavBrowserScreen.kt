@@ -280,6 +280,7 @@ import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.allowMediaSync
 import com.hippo.ehviewer.webdav.isCatalog
+import com.hippo.ehviewer.webdav.isFolderLibrary
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isPlex
@@ -440,7 +441,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 }?.library
         }
     }
-    val photoLibrary = libraryType == MediaLibrary.Photo || libraryType == MediaLibrary.Book
+    val photoLibrary = libraryType?.isFolderLibrary == true
     val contentMode = filterPreview.mode ?: if (source?.isCatalog == true && !photoLibrary) BrowseContentMode.Auto else savedContentMode
     val musicView = if (libraryType == MediaLibrary.Music) ServerMusicView.forPath(segments) else null
     val videoLibrary = libraryType?.takeIf { segments.size == 1 && it in setOf(MediaLibrary.TV, MediaLibrary.Movie) }
@@ -476,10 +477,10 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val usePlexMovieCovers = showMovieCover && !useSquareCover
     val plexCoverRatio = when {
         usePlexMovieCovers -> 2f / 3f
-        plexSource && libraryType != MediaLibrary.Book -> 1f
+        plexSource && !photoLibrary -> 1f
         else -> null
     }
-    val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && (!plexSource || libraryType == MediaLibrary.Book)
+    val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && (!plexSource || photoLibrary)
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
     val removedFromFavourites = stringResource(id = R.string.remove_from_favourites)

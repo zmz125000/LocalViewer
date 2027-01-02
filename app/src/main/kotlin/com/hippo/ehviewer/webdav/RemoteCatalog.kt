@@ -110,7 +110,7 @@ internal data class CatalogItem(
             presence = DirPresence.Navigable,
             library = library,
             addedAtMs = plexMetadata?.addedAtMs ?: 0L,
-            plexKind = plexKind.takeUnless { library == MediaLibrary.Music || library == MediaLibrary.Photo || library == MediaLibrary.Book },
+            plexKind = plexKind.takeUnless { library == MediaLibrary.Music || library.isFolderLibrary },
         )
         musicFolder -> BrowseEntryRemote.Directory(
             name,
@@ -261,6 +261,8 @@ internal fun List<BrowseEntryRemote>.withServerFeedMetadata(
 internal val remoteCatalog = RemoteCatalog(onAlbum = ::cacheServerAlbum, onListing = ::syncListingProgress, persistRootFeeds = true, posterMarkers = PlexPosterMarkers) { source, password, url -> WebDavClient.fetchCatalog(source, password, url) }
 
 internal val videoLibraries = setOf(MediaLibrary.Movie, MediaLibrary.TV, MediaLibrary.Video)
+internal val MediaLibrary.isFolderLibrary: Boolean
+    get() = this != MediaLibrary.Movie && this != MediaLibrary.TV && this != MediaLibrary.Music
 internal const val SERVER_HISTORY_LIMIT = 100
 internal const val LATEST_VIDEO_LIMIT = 30
 
@@ -294,8 +296,8 @@ internal class RemoteCatalog(
     suspend fun isPhotoLibraryDir(source: WebDavSourceEntity, password: String, relativeDir: String): Boolean {
         if (!source.isVideoServer || relativeDir.isEmpty()) return false
         val root = relativeDir.substringBefore('/')
-        cachedLibrary(source, root)?.let { return it == MediaLibrary.Photo || it == MediaLibrary.Book }
-        return runCatching { item(source, password, root).library.let { it == MediaLibrary.Photo || it == MediaLibrary.Book } }.getOrDefault(false)
+        cachedLibrary(source, root)?.let { return it.isFolderLibrary }
+        return runCatching { item(source, password, root).library?.isFolderLibrary == true }.getOrDefault(false)
     }
 
     fun invalidateDir(source: WebDavSourceEntity, dir: String) {

@@ -101,6 +101,7 @@ import com.hippo.ehviewer.webdav.SERVER_REFRESH_WINDOW_MS
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.isCatalog
+import com.hippo.ehviewer.webdav.isFolderLibrary
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isVideoServer
@@ -166,7 +167,7 @@ internal fun rememberPinnedPathListing(
         webDavSource?.isVideoServer == true &&
         target.relativePath.isNotEmpty() &&
         target.relativePath != PLEX_CONTINUE_WATCHING &&
-        remoteCatalog.cachedLibrary(webDavSource, target.relativePath.substringBefore('/')) in setOf(MediaLibrary.Photo, MediaLibrary.Book)
+        remoteCatalog.cachedLibrary(webDavSource, target.relativePath.substringBefore('/'))?.isFolderLibrary == true
     var state by remember(target.key, webDavSource) {
         val ramCached = if (isNavidromeRecent) {
             remoteCatalog.cachedRootEntries(webDavSource, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
