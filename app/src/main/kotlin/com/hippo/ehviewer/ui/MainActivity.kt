@@ -830,7 +830,6 @@ open class MainActivity : AppCompatActivity() {
                     }
                 },
             ) {
-                com.hippo.ehviewer.ui.music.UsbHostWarning(musicPlayer)
                 // Explorer and its docked player can cover the bottom navigation bar.
                 ExplorerSidePanelHost(
                     gesturesEnabled = explorerGesture.isNotEmpty(),

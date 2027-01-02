@@ -238,7 +238,12 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var trackSupportsHdrToneMapping: Boolean? = null
     private var wideColorOutputFailed = false
     private var hdrToneMappingFailed = false
-    private var deinterlace = DeinterlaceMode.fromPref(Settings.media3DeinterlaceMode.value)
+    private val deinterlaceState = androidx.compose.runtime.mutableStateOf(DeinterlaceMode.fromPref(Settings.media3DeinterlaceMode.value))
+    private var deinterlace: DeinterlaceMode
+        get() = deinterlaceState.value
+        set(value) {
+            deinterlaceState.value = value
+        }
     private var fieldOrder = FieldOrder.AUTO
     private var playerAudioMode = Settings.MEDIA3_AUDIO_DEVICE
     private var audioBoostDb = 0
@@ -965,6 +970,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 sessionPlexQuality, if (originalPlexItem != null) ::selectSessionQuality else null,
                 ::isCellularPlayback, plexAudioTranscode?.local,
                 aspectRatioState.intValue, ::selectAspectRatioMode,
+                deinterlaceState.value, ::selectDeinterlaceMode,
             ) { infoVisible.value = false }
         }
     }
@@ -1462,16 +1468,20 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun selectDeinterlaceMode(mode: DeinterlaceMode) {
+        val previous = deinterlace
+        deinterlace = mode
+        if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) {
+            deinterlace = previous
+        } else {
+            Settings.media3DeinterlaceMode.value = deinterlace.prefValue
+        }
+    }
+
     private fun showDeinterlaceMenu(anchor: View) {
         val choices = DeinterlaceMode.entries
         playerView?.showControlMenu(anchor, choices.map { getString(it.label) }, deinterlace.ordinal, wrapText = true) { index ->
-            val previous = deinterlace
-            deinterlace = choices[index]
-            if (previous != deinterlace && !restartCurrentMediaItem(playerHdrMode)) {
-                deinterlace = previous
-            } else {
-                Settings.media3DeinterlaceMode.value = deinterlace.prefValue
-            }
+            selectDeinterlaceMode(choices[index])
         }
     }
 
