@@ -318,7 +318,6 @@ fun browseListSupportingLine(
     readProgress = readProgress,
 )
 
-@Composable
 private fun plexListMetadata(metadata: PlexMetadata?): String {
     if (metadata == null) return ""
     return listOfNotNull(
@@ -713,7 +712,6 @@ private class FolderSelectTap(
     val toggle: () -> Unit,
 )
 
-@Composable
 private fun folderSelectTap(overflow: BrowseOverflowActions?): FolderSelectTap? {
     val state = FolderSelectHost.current ?: return null
     if (!state.selecting) return null
