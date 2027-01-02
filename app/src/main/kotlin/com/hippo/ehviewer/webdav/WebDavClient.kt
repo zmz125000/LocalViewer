@@ -252,10 +252,10 @@ object WebDavClient {
                     signal?.let { connections.response(it, call.response.status.value) }
                 }
             } catch (error: Throwable) {
-                // Navigation and leaving the foreground cancel work without implying a disconnect.
+                // Navigation, leaving the foreground, and local HTTP policy refusals do not imply a disconnect.
                 if (error is MediaServerHttpError) {
                     signal?.let { connections.response(it, error.status) }
-                } else if (error !is CancellationException) {
+                } else if (error !is CancellationException && error !is MediaPolicyError) {
                     signal?.let(connections::failed)
                 }
                 throw error
