@@ -321,6 +321,7 @@ internal fun NetworkSourceChooser(
     onDismiss: () -> Unit,
     onChooseCatalog: (WebDavEditorState) -> Unit,
     onChooseSmb: (() -> Unit)? = null,
+    onChooseWebDav: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -331,6 +332,12 @@ internal fun NetworkSourceChooser(
                     SourceAccessOption(Icons.Default.Lan, stringResource(R.string.network_add_smb)) {
                         onDismiss()
                         onChooseSmb()
+                    }
+                }
+                if (onChooseWebDav != null) {
+                    SourceAccessOption(Icons.Default.Cloud, stringResource(R.string.webdav_add)) {
+                        onDismiss()
+                        onChooseWebDav()
                     }
                 }
                 SourceAccessOption(OpdsSourceIcon, stringResource(R.string.opds_add)) {
