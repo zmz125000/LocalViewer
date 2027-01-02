@@ -213,7 +213,7 @@ object WebDavGateway {
         onCached: ((List<BrowseEntryRemote>) -> Unit)? = null,
         onRefreshDone: (() -> Unit)? = null,
     ): List<BrowseEntryRemote> {
-        val plexPhotoDir = source.isPlex && relativeDir.isNotEmpty() &&
+        val plexPhotoDir = source.isVideoServer && relativeDir.isNotEmpty() &&
             remoteCatalog.isPhotoLibraryDir(source, password, relativeDir)
         if (source.isCatalog && !plexPhotoDir) {
             if (source.isNavidrome && useCache) {

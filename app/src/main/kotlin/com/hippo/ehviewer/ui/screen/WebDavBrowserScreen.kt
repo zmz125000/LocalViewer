@@ -2015,7 +2015,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         } else {
             WebDavGateway.joinRelative(relativeDir, file.fileName)
         }
-        val thumbRemote = if (source?.isPlex == true) "$remote/$POSTER" else remote
+        val thumbRemote = if (source?.isVideoServer == true) "$remote/$POSTER" else remote
         return browserWebDavCover(thumbRemote)
     }
 
@@ -3361,11 +3361,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val dirKey = listedDir ?: relativeDir
                         val scrollDir = recentAlbumDir ?: dirKey
                         val allowRemoteThumbs = listingSessionCurrent
-                        val allowPlexPosters = source?.isPlex == true && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        val allowPlexPosters = source?.isVideoServer == true && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
                             LocalNetworkPermission.isGranted(context)
 
-                        // Plex posters resolve by server ID even when the listing came from disk.
-                        fun canFetchCover(cover: BrowseCover?): Boolean = if (source?.isPlex == true && cover is BrowseCover.WebDav &&
+                        // Server posters resolve by server ID even when the listing came from disk.
+                        fun canFetchCover(cover: BrowseCover?): Boolean = if (source?.isVideoServer == true && cover is BrowseCover.WebDav &&
                             cover.remoteRelativeFile.endsWith("/$POSTER")
                         ) {
                             allowPlexPosters
@@ -3706,7 +3706,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     fileName,
                                 )
                             }
-                            val thumbRemote = if (source?.isPlex == true && !remote.endsWith("/$POSTER") && isImageFileName(fileName.substringAfterLast('/'))) {
+                            val thumbRemote = if (source?.isVideoServer == true && !remote.endsWith("/$POSTER") && isImageFileName(fileName.substringAfterLast('/'))) {
                                 "$remote/$POSTER"
                             } else {
                                 remote
@@ -3729,7 +3729,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 return browserWebDavCover(remote)
                             }
                             zipMemberCover(dir.relativeName, fileName)?.let { return it }
-                            val thumbRemote = if (source?.isPlex == true && !remote.endsWith("/$POSTER") && isImageFileName(leaf)) {
+                            val thumbRemote = if (source?.isVideoServer == true && !remote.endsWith("/$POSTER") && isImageFileName(leaf)) {
                                 "$remote/$POSTER"
                             } else {
                                 remote

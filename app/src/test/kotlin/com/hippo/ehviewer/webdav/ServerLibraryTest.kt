@@ -38,7 +38,7 @@ class ServerLibraryTest {
                 } else {
                     assertEquals("/base/Users/user/Views", url.encodedPath)
                     linkedMapOf<String, CatalogItem>().apply {
-                        listOf("movies", "tvshows", "music", "homevideos", "photos").forEachIndexed { index, kind ->
+                        listOf("movies", "tvshows", "music", "musicvideos", "homevideos").forEachIndexed { index, kind ->
                             val name = if (kind == "music") "Songs" else kind
                             appendFin(src, Json.parseToJsonElement("""{"Id":"${index + 1}","Name":"$name","Type":"CollectionFolder","CollectionType":"$kind"}""").jsonObject)
                         }
@@ -154,9 +154,33 @@ class ServerLibraryTest {
         assertEquals("/library/parts/5/image.jpg", photo.url.encodedPath)
         assertTrue(photo.entry() is BrowseEntryRemote.RegularFile)
         for (service in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
+            val src = source(service)
             val items = linkedMapOf<String, CatalogItem>()
-            items.appendFin(source(service), Json.parseToJsonElement("""{"Type":"Photo","Name":"Beach","Id":"7","Path":"/images/Beach.png"}""").jsonObject)
-            assertEquals("/base/Items/7/Images/Primary", items.getValue("Beach.png").url.encodedPath)
+            items.appendFin(
+                src,
+                Json.parseToJsonElement(
+                    """{"Type":"Photo","Name":"Beach","Id":"7","Path":"/images/Beach.png","ImageTags":{"Primary":"tag1"},"DateCreated":"2024-06-20T07:02:45Z"}""",
+                ).jsonObject,
+            )
+            items.appendFin(
+                src,
+                Json.parseToJsonElement("""{"Type":"PhotoAlbum","Name":"Camera","Id":"8","IsFolder":true}""").jsonObject,
+            )
+            items.appendFin(
+                src,
+                Json.parseToJsonElement("""{"Type":"Folder","Name":"DCIM","Id":"9","IsFolder":true}""").jsonObject,
+            )
+            val finPhoto = items.getValue("Beach.png")
+            assertEquals("/base/Items/7/Images/Primary", finPhoto.url.encodedPath)
+            assertEquals("/base/Items/7/Images/Primary", finPhoto.poster?.encodedPath)
+            assertEquals("600", finPhoto.poster?.queryParameter("maxWidth"))
+            assertTrue(finPhoto.modified > 0L)
+            val album = items.getValue("Camera")
+            assertTrue(album.folder)
+            assertEquals(null, album.plexKind)
+            val folder = items.getValue("DCIM")
+            assertTrue(folder.folder)
+            assertEquals(null, folder.plexKind)
         }
     }
 

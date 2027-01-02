@@ -1373,7 +1373,7 @@ object WebDavClient {
                 val url = readUrl(source, password, relativeFilePath)
                 fetchUrl(
                     url,
-                    allowFallback = source.isPlex && (relativeFilePath.endsWith("/$POSTER") || url.encodedPath.startsWith("/library/parts/")),
+                    allowFallback = source.isVideoServer && (relativeFilePath.endsWith("/$POSTER") || url.encodedPath.startsWith("/library/parts/")),
                 )
             }
         }

@@ -101,7 +101,6 @@ import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.isCatalog
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
-import com.hippo.ehviewer.webdav.isPlex
 import com.hippo.ehviewer.webdav.isVideoServer
 import com.hippo.ehviewer.webdav.refreshServerRootFeeds
 import com.hippo.ehviewer.webdav.remoteCatalog
@@ -162,7 +161,7 @@ internal fun rememberPinnedPathListing(
         null
     }
     val cachedPlexPhoto = target.kind == ExplorerWindows.Kind.WebDav &&
-        webDavSource?.isPlex == true &&
+        webDavSource?.isVideoServer == true &&
         target.relativePath.isNotEmpty() &&
         target.relativePath != PLEX_CONTINUE_WATCHING &&
         remoteCatalog.cachedLibrary(webDavSource, target.relativePath.substringBefore('/')) == MediaLibrary.Photo
@@ -297,7 +296,7 @@ internal fun rememberPinnedPathListing(
                     val source = webDavSource ?: return@runCatching
                     val password = withIOContext { WebDavPasswordStore.get(source.id) }
                     val plexPhoto = withIOContext {
-                        source.isPlex && target.relativePath.isNotEmpty() &&
+                        source.isVideoServer && target.relativePath.isNotEmpty() &&
                             remoteCatalog.isPhotoLibraryDir(source, password, target.relativePath)
                     }
                     if (plexPhoto && !state.isPlexPhotoDir) {
@@ -363,7 +362,7 @@ private fun remoteCover(
         ExplorerWindows.Kind.WebDav -> if (isArchive && webDavSource?.isMediaServer != true) {
             BrowseCover.WebDavArchive(sourceId, rel)
         } else {
-            val coverRel = if (webDavSource?.isPlex == true && !rel.endsWith("/$POSTER") && isImageFileName(rel.substringAfterLast('/'))) {
+            val coverRel = if (webDavSource?.isVideoServer == true && !rel.endsWith("/$POSTER") && isImageFileName(rel.substringAfterLast('/'))) {
                 HistoryThumbKey.plexPosterPath(rel)
             } else {
                 rel

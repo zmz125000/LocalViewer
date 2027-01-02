@@ -12,6 +12,7 @@ import com.hippo.ehviewer.library.RemoteChild
 import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.isDocumentFileName
+import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.library.serverLibraryIndexPath
 import com.hippo.ehviewer.ui.music.cacheServerAlbum
@@ -289,7 +290,7 @@ internal class RemoteCatalog(
     }
 
     suspend fun isPhotoLibraryDir(source: WebDavSourceEntity, password: String, relativeDir: String): Boolean {
-        if (!source.isPlex || relativeDir.isEmpty()) return false
+        if (!source.isVideoServer || relativeDir.isEmpty()) return false
         val root = relativeDir.substringBefore('/')
         cachedLibrary(source, root)?.let { return it == MediaLibrary.Photo }
         return runCatching { item(source, password, root).library == MediaLibrary.Photo }.getOrDefault(false)
@@ -552,7 +553,7 @@ internal class RemoteCatalog(
                 val item = item(source, password, dir)
                 if (source.isPlex && item.folder && item.plexPosterAbsent) posterMarkers?.record(source, dir)
                 return item.poster?.toString()
-                    ?: item.url.toString().takeIf { source.isPlex && !item.folder }
+                    ?: item.url.toString().takeIf { !item.folder && (source.isPlex || source.isFin && isImageFileName(item.name)) }
                     ?: throw IOException("Missing server artwork")
             }
             if (source.isOpds) {
@@ -573,14 +574,14 @@ internal class RemoteCatalog(
     }
 
     suspend fun plexPhotoFallbackUrl(source: WebDavSourceEntity, password: String, path: String): String? {
-        if (!source.isPlex) return null
+        if (!source.isVideoServer) return null
         val file = runCatching { item(source, password, path) }.getOrNull() ?: return null
         if (file.folder) return null
         return file.poster?.toString()
     }
 
     suspend fun plexPhotoFullUrl(source: WebDavSourceEntity, password: String, path: String): String? {
-        if (!source.isPlex) return null
+        if (!source.isVideoServer) return null
         val file = runCatching { item(source, password, path) }.getOrNull() ?: return null
         if (file.folder) return null
         return file.url.toString()

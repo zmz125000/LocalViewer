@@ -186,7 +186,7 @@ fun readerPageCover(args: ReaderScreenArgs, fileName: String, index: Int = 0): B
                 BrowseCover.WebDavZipMember(args.sourceId, zipRel, member)
             } ?: run {
                 val rel = FolderSearch.joinRelative(args.remoteDir, name)
-                val coverRel = if (com.hippo.ehviewer.library.ServerLocation.parse(rel)?.service == "p" &&
+                val coverRel = if (com.hippo.ehviewer.library.ServerLocation.parse(rel)?.service in setOf("p", "j", "e") &&
                     !rel.endsWith("/${com.hippo.ehviewer.webdav.POSTER}")
                 ) {
                     com.hippo.ehviewer.library.HistoryThumbKey.plexPosterPath(rel)

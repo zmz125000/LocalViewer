@@ -125,7 +125,7 @@ object HistoryThumbKey {
             return if (smb) videoSmb(sourceId, remoteRelativeFile) else videoWebdav(sourceId, remoteRelativeFile)
         }
         if (!smb && !remoteRelativeFile.endsWith("/$POSTER") &&
-            ServerLocation.parse(remoteRelativeFile)?.service == "p" &&
+            ServerLocation.parse(remoteRelativeFile)?.service in setOf("p", "j", "e") &&
             isImageFileName(leaf)
         ) {
             return plexPoster(sourceId, remoteRelativeFile)
