@@ -273,10 +273,10 @@ fun resolveFavoriteBrowseSources(
             }
         }
     }
-    out.sortWith(
-        compareBy<FavoriteBrowseSource> { it.sortGroup }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.displayName },
-    )
+    out.sortWith { a, b ->
+        val byGroup = a.sortGroup.compareTo(b.sortGroup)
+        if (byGroup != 0) byGroup else naturalCompare(a.displayName, b.displayName)
+    }
     return out
 }
 

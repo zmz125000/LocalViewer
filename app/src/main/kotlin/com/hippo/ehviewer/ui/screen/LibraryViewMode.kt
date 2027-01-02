@@ -350,7 +350,7 @@ fun sortLibraryItems(
     val byDate = sortMode == LibrarySortMode.Date
     val byRecent = recentOpen
     if (!byDate && !byRecent) {
-        return items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        return items.sortedWith { a, b -> naturalCompare(a.title, b.title) }
     }
     // One pass for the history hash. The comparator then only reads that key.
     val keys = LongArray(items.size)
@@ -363,10 +363,10 @@ fun sortLibraryItems(
         }
     }
     val order = items.indices.toMutableList()
-    order.sortWith(
-        compareByDescending<Int> { keys[it] }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { items[it].title },
-    )
+    order.sortWith { a, b ->
+        val byKey = keys[b].compareTo(keys[a])
+        if (byKey != 0) byKey else naturalCompare(items[a].title, items[b].title)
+    }
     return order.map { items[it] }
 }
 
@@ -388,10 +388,10 @@ fun <T> Iterable<T>.sortedFolderImages(
 ): List<T> {
     val named = sortedWith { a, b -> naturalCompare(nameOf(a), nameOf(b)) }
     if (!dateSort || named.none { dateOf(it) > 0L }) return named
-    return named.sortedWith(
-        compareByDescending<T> { dateOf(it) }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { nameOf(it) },
-    )
+    return named.sortedWith { a, b ->
+        val byDate = dateOf(b).compareTo(dateOf(a))
+        if (byDate != 0) byDate else naturalCompare(nameOf(a), nameOf(b))
+    }
 }
 
 /** Direct image/video file modified times under [folderRelative] (`""` / `"."` = root). */
@@ -436,10 +436,10 @@ fun libraryFolderImageNames(
     if (files.isEmpty()) return null
     if (dateSort && files.none { it.mtime > 0L }) return null
     val ordered = if (dateSort) {
-        files.sortedWith(
-            compareByDescending<LocalGalleryEntity> { it.mtime }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
-        )
+        files.sortedWith { a, b ->
+            val byDate = b.mtime.compareTo(a.mtime)
+            if (byDate != 0) byDate else naturalCompare(a.title, b.title)
+        }
     } else {
         files.sortedWith { a, b -> naturalCompare(a.title, b.title) }
     }
