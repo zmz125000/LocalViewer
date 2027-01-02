@@ -1505,6 +1505,7 @@ private fun ReaderScreen(pageLoader: ReaderSession, info: BaseGalleryInfo?, args
                     args = args,
                     pageLoader = pageLoader,
                     currentPage = syncState.sliderValue,
+                    galleryFolder = folder,
                     onJumpToPage = { page ->
                         syncState.sliderScrollTo(page)
                         photoGridOpen = false
@@ -1649,7 +1650,9 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
         }
     }
     is ReaderScreenArgs.WebDavFolder -> {
-        val source = requireNotNull(WebDavRepository.load(args.sourceId)) { "WebDAV source not found" }
+        val source = com.hippo.ehviewer.webdav.MediaAccess.grant(
+            requireNotNull(WebDavRepository.load(args.sourceId)) { "WebDAV source not found" },
+        )
         val info = args.info
         val page = when {
             args.page != -1 -> args.page
@@ -1840,7 +1843,9 @@ suspend inline fun <T> usePageLoader(args: ReaderScreenArgs, crossinline block: 
         }
     }
     is ReaderScreenArgs.WebDavStreamArchive -> {
-        val source = requireNotNull(WebDavRepository.load(args.sourceId)) { "WebDAV source not found" }
+        val source = com.hippo.ehviewer.webdav.MediaAccess.grant(
+            requireNotNull(WebDavRepository.load(args.sourceId)) { "WebDAV source not found" },
+        )
         val password = WebDavPasswordStore.get(source.id)
         val info = args.info
         val page = when {

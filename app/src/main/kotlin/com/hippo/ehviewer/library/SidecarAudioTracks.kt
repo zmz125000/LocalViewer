@@ -19,6 +19,6 @@ object SidecarAudioTracks {
         .asSequence()
         .filter { isAudioFileName(it) && SidecarSubtitles.matchesVideoStem(videoName, it) }
         .distinctBy { it.lowercase() }
-        .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        .sortedWith(::naturalCompare)
         .toList()
 }

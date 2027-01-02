@@ -29,7 +29,7 @@ internal data class DiscBrowser(val disc: VideoDisc, val path: String = "") {
                 includeDirectories = true,
             )
             is InternalVideoSource.WebDav -> WebDavGateway.listChildFiles(
-                requireNotNull(WebDavRepository.load(dir.sourceId)),
+                com.hippo.ehviewer.webdav.MediaAccess.grant(requireNotNull(WebDavRepository.load(dir.sourceId))),
                 WebDavPasswordStore.get(dir.sourceId),
                 dir.remotePath,
                 includeDirectories = true,

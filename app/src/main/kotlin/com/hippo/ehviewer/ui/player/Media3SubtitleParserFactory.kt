@@ -44,17 +44,37 @@ internal class Media3SubtitleParserFactory(
         return when (format.sampleMimeType) {
             MimeTypes.TEXT_SSA -> wrapSsaParser(parser, format)
             MimeTypes.APPLICATION_SUBRIP -> wrapSubripParser(parser)
+            MimeTypes.TEXT_VTT -> wrapWebvttParser(parser)
             else -> parser
         }
     }
 
-    private fun wrapSsaParser(parser: SubtitleParser, format: Format): SubtitleParser {
+    private fun createDelegate(mimeType: String): SubtitleParser {
+        val format = Format.Builder().setSampleMimeType(mimeType).build()
+        val parser = defaults.create(format)
+        return when (mimeType) {
+            MimeTypes.TEXT_SSA -> wrapSsaParser(parser, format, allowSniff = false)
+            MimeTypes.APPLICATION_SUBRIP -> wrapSubripParser(parser, allowSniff = false)
+            else -> parser
+        }
+    }
+
+    private fun wrapSsaParser(
+        parser: SubtitleParser,
+        format: Format,
+        allowSniff: Boolean = format.initializationData.isEmpty(),
+    ): SubtitleParser {
         val initFormat = parseSsaEventColumns(format.initializationData.firstOrNull())
         val initStyles = parseSsaHeaderStyles(format.initializationData.getOrNull(1))
+        var delegateMime: String? = null
+        var delegate: SubtitleParser? = null
         return object : SubtitleParser {
             override fun getCueReplacementBehavior(): Int = parser.cueReplacementBehavior
 
-            override fun reset() = parser.reset()
+            override fun reset() {
+                parser.reset()
+                delegate?.reset()
+            }
 
             override fun parse(
                 data: ByteArray,
@@ -63,6 +83,21 @@ internal class Media3SubtitleParserFactory(
                 outputOptions: SubtitleParser.OutputOptions,
                 output: Consumer<CuesWithTiming>,
             ) {
+                if (allowSniff) {
+                    val sniffed = sniffTextSubtitleMimeType(data, offset, length)
+                    if (sniffed != null && sniffed != MimeTypes.TEXT_SSA) {
+                        val target = if (delegateMime == sniffed && delegate != null) {
+                            delegate!!
+                        } else {
+                            createDelegate(sniffed).also {
+                                delegateMime = sniffed
+                                delegate = it
+                            }
+                        }
+                        target.parse(data, offset, length, outputOptions, output)
+                        return
+                    }
+                }
                 val cleanedBytes = stripAssDrawingCommands(data, offset, length)
                 val parseData = cleanedBytes ?: data
                 val parseOffset = if (cleanedBytes != null) 0 else offset
@@ -103,43 +138,101 @@ internal class Media3SubtitleParserFactory(
         }
     }
 
-    private fun wrapSubripParser(parser: SubtitleParser): SubtitleParser = object : SubtitleParser {
-        override fun getCueReplacementBehavior(): Int = parser.cueReplacementBehavior
+    private fun wrapSubripParser(parser: SubtitleParser, allowSniff: Boolean = true): SubtitleParser {
+        var delegateMime: String? = null
+        var delegate: SubtitleParser? = null
+        return object : SubtitleParser {
+            override fun getCueReplacementBehavior(): Int = parser.cueReplacementBehavior
 
-        override fun reset() = parser.reset()
+            override fun reset() {
+                parser.reset()
+                delegate?.reset()
+            }
 
-        override fun parse(
-            data: ByteArray,
-            offset: Int,
-            length: Int,
-            outputOptions: SubtitleParser.OutputOptions,
-            output: Consumer<CuesWithTiming>,
-        ) {
-            val normalizedBytes = normalizeSubripBytes(data, offset, length)
-            val parseData = normalizedBytes ?: data
-            val parseOffset = if (normalizedBytes != null) 0 else offset
-            val parseLength = normalizedBytes?.size ?: length
-            parser.parse(parseData, parseOffset, parseLength, outputOptions) { sample ->
-                val adjusted = sample.cues.map { cue ->
-                    if (cue.textAlignment != null || cue.positionAnchor == Cue.TYPE_UNSET) {
-                        cue
-                    } else {
-                        val alignment = when (cue.positionAnchor) {
-                            Cue.ANCHOR_TYPE_START -> Layout.Alignment.ALIGN_NORMAL
-                            Cue.ANCHOR_TYPE_END -> Layout.Alignment.ALIGN_OPPOSITE
-                            Cue.ANCHOR_TYPE_MIDDLE -> Layout.Alignment.ALIGN_CENTER
-                            else -> null
+            override fun parse(
+                data: ByteArray,
+                offset: Int,
+                length: Int,
+                outputOptions: SubtitleParser.OutputOptions,
+                output: Consumer<CuesWithTiming>,
+            ) {
+                if (allowSniff) {
+                    val sniffed = sniffTextSubtitleMimeType(data, offset, length)
+                    if (sniffed != null && sniffed != MimeTypes.APPLICATION_SUBRIP) {
+                        val target = if (delegateMime == sniffed && delegate != null) {
+                            delegate!!
+                        } else {
+                            createDelegate(sniffed).also {
+                                delegateMime = sniffed
+                                delegate = it
+                            }
                         }
-                        if (alignment != null) cue.buildUpon().setTextAlignment(alignment).build() else cue
+                        target.parse(data, offset, length, outputOptions, output)
+                        return
                     }
                 }
-                output.accept(
-                    CuesWithTiming(
-                        mergeCoincidentPositionedCues(adjusted),
-                        sample.startTimeUs,
-                        sample.durationUs,
-                    ),
-                )
+                val normalizedBytes = normalizeSubripBytes(data, offset, length)
+                val parseData = normalizedBytes ?: data
+                val parseOffset = if (normalizedBytes != null) 0 else offset
+                val parseLength = normalizedBytes?.size ?: length
+                parser.parse(parseData, parseOffset, parseLength, outputOptions) { sample ->
+                    val adjusted = sample.cues.map { cue ->
+                        if (cue.textAlignment != null || cue.positionAnchor == Cue.TYPE_UNSET) {
+                            cue
+                        } else {
+                            val alignment = when (cue.positionAnchor) {
+                                Cue.ANCHOR_TYPE_START -> Layout.Alignment.ALIGN_NORMAL
+                                Cue.ANCHOR_TYPE_END -> Layout.Alignment.ALIGN_OPPOSITE
+                                Cue.ANCHOR_TYPE_MIDDLE -> Layout.Alignment.ALIGN_CENTER
+                                else -> null
+                            }
+                            if (alignment != null) cue.buildUpon().setTextAlignment(alignment).build() else cue
+                        }
+                    }
+                    output.accept(
+                        CuesWithTiming(
+                            mergeCoincidentPositionedCues(adjusted),
+                            sample.startTimeUs,
+                            sample.durationUs,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun wrapWebvttParser(parser: SubtitleParser): SubtitleParser {
+        var delegateMime: String? = null
+        var delegate: SubtitleParser? = null
+        return object : SubtitleParser {
+            override fun getCueReplacementBehavior(): Int = parser.cueReplacementBehavior
+
+            override fun reset() {
+                parser.reset()
+                delegate?.reset()
+            }
+
+            override fun parse(
+                data: ByteArray,
+                offset: Int,
+                length: Int,
+                outputOptions: SubtitleParser.OutputOptions,
+                output: Consumer<CuesWithTiming>,
+            ) {
+                val sniffed = sniffTextSubtitleMimeType(data, offset, length)
+                if (sniffed != null && sniffed != MimeTypes.TEXT_VTT) {
+                    val target = if (delegateMime == sniffed && delegate != null) {
+                        delegate!!
+                    } else {
+                        createDelegate(sniffed).also {
+                            delegateMime = sniffed
+                            delegate = it
+                        }
+                    }
+                    target.parse(data, offset, length, outputOptions, output)
+                    return
+                }
+                parser.parse(data, offset, length, outputOptions, output)
             }
         }
     }
@@ -1044,6 +1137,36 @@ private fun legacySsaAlignmentToAn(code: String): String? = when (code) {
     "10" -> "5"
     "11" -> "6"
     else -> null
+}
+
+private val SUBRIP_SNIFF_TIMING = Regex("""^\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\b""")
+
+internal fun sniffTextSubtitleMimeType(data: ByteArray, offset: Int, length: Int): String? {
+    if (length <= 0) return null
+    val sampleLen = minOf(length, 4096)
+    val charset = detectUtfCharset(data, offset, sampleLen)
+    val head = String(data, offset, sampleLen, charset).removePrefix("\uFEFF")
+    var checkedFirstLine = false
+    for (rawLine in head.lineSequence()) {
+        val line = rawLine.trim()
+        if (line.isEmpty()) continue
+        if (!checkedFirstLine) {
+            checkedFirstLine = true
+            if (line == "WEBVTT" || line.startsWith("WEBVTT ") || line.startsWith("WEBVTT\t")) {
+                return MimeTypes.TEXT_VTT
+            }
+        }
+        if (line.equals("[Script Info]", ignoreCase = true) ||
+            line.equals("[Events]", ignoreCase = true) ||
+            line.startsWith("Dialogue:", ignoreCase = true)
+        ) {
+            return MimeTypes.TEXT_SSA
+        }
+        if (SUBRIP_SNIFF_TIMING.containsMatchIn(line)) {
+            return MimeTypes.APPLICATION_SUBRIP
+        }
+    }
+    return null
 }
 
 private fun detectUtfCharset(data: ByteArray, offset: Int, length: Int): Charset {

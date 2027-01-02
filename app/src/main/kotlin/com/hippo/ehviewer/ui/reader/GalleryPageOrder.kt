@@ -7,10 +7,12 @@ import com.hippo.ehviewer.library.FolderGalleryIndex
 import com.hippo.ehviewer.library.FolderGalleryIndex.FileMetadata
 import com.hippo.ehviewer.library.LocalFolderListing
 import com.hippo.ehviewer.library.LocalLibrary
+import com.hippo.ehviewer.library.ReaderImageList
 import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.isZipArchiveFileName
 import com.hippo.ehviewer.library.listBrowseChildrenRaw
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
@@ -55,7 +57,7 @@ internal suspend fun ReaderScreenArgs.orderedGallery(folder: BrowseFolderId?, re
     val order = FolderOrder(galleryOrder(lock, Settings.gallerySorting.value, base))
     suspend fun ordered(names: List<String>, metadata: suspend () -> Map<String, FileMetadata>): List<String> {
         val files = if (order.mode == BrowseSortMode.Name || names.size < 2) emptyMap() else metadata()
-        return names.sortedPhotoGridPages(order.mode, order.ascending, { it }, { files[it]?.lastModifiedMs ?: 0L }, { files[it]?.size ?: 0L })
+        return names.sortedPhotoGridPages(order.mode, order.ascending, { it.serverLabel() }, { files[it]?.lastModifiedMs ?: 0L }, { files[it]?.size ?: 0L })
     }
 
     return when (this) {
@@ -91,7 +93,7 @@ internal suspend fun ReaderScreenArgs.orderedGallery(folder: BrowseFolderId?, re
                 val sorted = ordered(imageNames) { emptyMap() }
                 return copy(imageNames = sorted, page = resumePage ?: galleryStartPage(page, selectedImage, sorted))
             }
-            val source = requireNotNull(WebDavRepository.load(sourceId))
+            val source = com.hippo.ehviewer.webdav.MediaAccess.grant(requireNotNull(WebDavRepository.load(sourceId)))
             val names = imageNames.ifEmpty { WebDavGateway.listImageFileNames(source, WebDavPasswordStore.get(sourceId), remoteDir) }
             val sorted = ordered(names) {
                 val cached = FolderGalleryIndex.loadWebDavDirectFileMetadata(sourceId, WebDavGateway.sourceConfigKey(source), remoteDir)
@@ -132,3 +134,48 @@ private suspend fun completeMetadata(
 
 // Only a direct image tap follows a filename through sorting. Progress and slideshow starts are positional.
 internal fun galleryStartPage(page: Int, selectedImage: String?, sorted: List<String>): Int = selectedImage?.let { sorted.indexOf(it) }?.takeIf { it >= 0 } ?: page
+
+internal fun isReaderPhotoGridDateSorted(args: ReaderScreenArgs, folder: BrowseFolderId?): Boolean {
+    if (args is ReaderScreenArgs.LocalImageList) return true
+    val lock = BrowseSortPersist.effective(folder)
+    if (args is ReaderScreenArgs.LocalFolder && args.dateOrdered != null && lock == null) {
+        return args.dateOrdered
+    }
+    val base = (BrowseSortMode.fromPref(Settings.browseSortMode.value).prefValue + 1) * if (Settings.browseSortAscending.value) 1 else -1
+    return FolderOrder(galleryOrder(lock, Settings.gallerySorting.value, base)).mode == BrowseSortMode.Date
+}
+
+internal suspend fun loadReaderPhotoGridDates(args: ReaderScreenArgs, folder: BrowseFolderId?): Map<String, Long> = when (args) {
+    is ReaderScreenArgs.LocalImageList -> {
+        val paths = args.paths.ifEmpty { ReaderImageList.paths }
+        paths.associate { p ->
+            val file = java.io.File(p)
+            file.name to file.lastModified()
+        }
+    }
+    is ReaderScreenArgs.LocalFolder -> {
+        val cached = folder.localMetadata().mapValues { it.value.lastModifiedMs }
+        if (cached.isNotEmpty() && (args.imageNames.isEmpty() || args.imageNames.all { (cached[it] ?: 0L) > 0L })) {
+            cached
+        } else {
+            val dir = args.path.toPath()
+            runCatching {
+                dir.listBrowseChildrenRaw(lightSafMeta = false)
+                    .filter { !it.isDirectory && isImageFileName(it.name) }
+                    .associate { it.name to it.lastModifiedMs }
+            }.getOrDefault(cached)
+        }
+    }
+    is ReaderScreenArgs.LocalZipFolder -> folder.localMetadata().mapValues { it.value.lastModifiedMs }
+    is ReaderScreenArgs.SmbFolder -> {
+        val source = SmbRepository.load(args.sourceId) ?: return emptyMap()
+        FolderGalleryIndex.loadSmbDirectFileMetadata(args.sourceId, SmbGateway.sourceConfigKey(source), args.remoteDir)
+            .mapValues { it.value.lastModifiedMs }
+    }
+    is ReaderScreenArgs.WebDavFolder -> {
+        val source = WebDavRepository.load(args.sourceId) ?: return emptyMap()
+        FolderGalleryIndex.loadWebDavDirectFileMetadata(args.sourceId, WebDavGateway.sourceConfigKey(source), args.remoteDir)
+            .mapValues { it.value.lastModifiedMs }
+    }
+    else -> emptyMap()
+}

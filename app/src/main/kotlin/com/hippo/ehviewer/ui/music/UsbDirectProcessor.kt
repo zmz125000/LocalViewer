@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.ui.player.StereoMix
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -73,6 +74,8 @@ internal class UsbDirectProcessor(
         private var advanced = false
         private var ended = false
         private var converted = ByteBuffer.allocateDirect(0)
+        private var stereoMixer: StereoMix? = null
+        private var mixed: ByteBuffer? = null
 
         override fun setListener(listener: AudioSink.Listener) {
             this.listener = listener
@@ -101,35 +104,40 @@ internal class UsbDirectProcessor(
             ) {
                 throw AudioSink.ConfigurationException("Unsupported DoP carrier", next)
             }
-            if (Build.VERSION.SDK_INT >= 34 && next.encoderDelay == 0 && next.encoderPadding == 0 &&
+            if (Build.VERSION.SDK_INT >= 34 && (!dop || (next.encoderDelay == 0 && next.encoderPadding == 0)) &&
                 audioSinkConfig.outputChannelMapping == null && playbackParameters == PlaybackParameters.DEFAULT
             ) {
                 try {
                     val encoding = negotiate(next)
                     if (encoding != null) {
                         super.flush()
-                        val config = AudioOutputProvider.FormatConfig.Builder(next.buildUpon().setPcmEncoding(encoding).build())
-                            .setAudioAttributes(attributes).setPreferredDevice(device).setEnableHighResolutionPcmOutput(true).build()
+                        val targetFormat = checkNotNull(mixerFormat)
+                        val outputChannels = targetFormat.channelCount
+                        val downmix = !dop && outputChannels == 2 && next.channelCount != 2
+                        stereoMixer = if (downmix) StereoMix(next.channelCount, pcmBytes(next.pcmEncoding), pcmBytes(encoding)) else null
+                        mixed = null
+                        val config = AudioOutputProvider.FormatConfig.Builder(
+                            next.buildUpon().setPcmEncoding(encoding).setChannelCount(outputChannels).build(),
+                        ).setAudioAttributes(attributes).setPreferredDevice(device).setEnableHighResolutionPcmOutput(true).build()
                         output = provider.getAudioOutput(provider.getOutputConfig(config))
                         val raw = (output as AudioTrackAudioOutput).audioTrack
                         guard = UsbRouteGuard(
                             manager,
                             attributes.platformAudioAttributes,
                             device,
-                            checkNotNull(mixerFormat),
+                            targetFormat,
                             raw,
                             android.os.Handler(checkNotNull(android.os.Looper.myLooper())),
                             { if (dop) onDopLost() },
                         )
                         guard?.attach()
-                        val kind = if (dop) {
-                            "DoP"
-                        } else if (encoding == C.ENCODING_PCM_FLOAT) {
-                            "Float"
-                        } else {
-                            "PCM"
+                        val kind = when {
+                            dop -> "DoP"
+                            downmix -> "PCM (${next.channelCount} ch → 2 ch)"
+                            encoding == C.ENCODING_PCM_FLOAT -> "Float"
+                            else -> "PCM"
                         }
-                        status?.description = "${device.productName} · $kind ${pcmBytes(encoding) * 8} bit · ${next.sampleRate} Hz · ${next.channelCount} ch"
+                        status?.description = "${device.productName} · $kind ${pcmBytes(encoding) * 8} bit · ${next.sampleRate} Hz · $outputChannels ch"
                         checkNotNull(output).apply {
                             setVolume(volume)
                             if (playing) play()
@@ -164,15 +172,36 @@ internal class UsbDirectProcessor(
                 }
             }
             val format = checkNotNull(mixerFormat)
-            if (!converted.hasRemaining() && presentationTimeUs != C.TIME_UNSET &&
+            val outputChannels = format.channelCount
+            val hasPending = converted.hasRemaining() || mixed?.hasRemaining() == true
+            if (!hasPending && presentationTimeUs != C.TIME_UNSET &&
                 (baseUs == C.TIME_UNSET || kotlin.math.abs(presentationTimeUs - baseUs - durationUs()) > 200000L)
             ) {
                 val changed = baseUs != C.TIME_UNSET
                 baseUs = presentationTimeUs - durationUs()
                 if (changed) listener?.onPositionDiscontinuity()
             }
-            val bytes = pcmBytes(format.encoding)
-            val data = if (format.encoding == input.pcmEncoding) {
+            val targetEncoding = platformToMedia3PcmEncoding(format.encoding)
+            val bytes = pcmBytes(targetEncoding)
+            val downmixer = stereoMixer
+            if (downmixer != null) {
+                if (!buffer.hasRemaining()) return true
+                val data = mixed ?: downmixer.convert(buffer).also { mixed = it }
+                val before = data.remaining()
+                val chunkDone = try {
+                    track.write(data, encodedAccessUnitCount, presentationTimeUs)
+                } catch (e: AudioOutput.WriteException) {
+                    throw AudioSink.WriteException(e.errorCode, input, e.isRecoverable)
+                }
+                val writtenBytes = before - data.remaining()
+                val frames = writtenBytes / (bytes * outputChannels)
+                written += frames
+                buffer.position(buffer.position() + frames * pcmBytes(input.pcmEncoding) * input.channelCount)
+                if (!data.hasRemaining()) mixed = null
+                if (!chunkDone && track.isStalled) throw AudioSink.WriteException(android.media.AudioTrack.ERROR_DEAD_OBJECT, input, false)
+                return !buffer.hasRemaining() && mixed == null
+            }
+            val data = if (!dop && targetEncoding == input.pcmEncoding) {
                 buffer
             } else {
                 if (!converted.hasRemaining()) {
@@ -182,7 +211,7 @@ internal class UsbDirectProcessor(
                     if (dop) {
                         marker = packDop(buffer.duplicate(), converted, bytes, marker)
                     } else {
-                        expandPcm(buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN), converted, input.pcmEncoding, format.encoding)
+                        expandPcm(buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN), converted, input.pcmEncoding, targetEncoding)
                     }
                     converted.flip()
                 }
@@ -194,7 +223,7 @@ internal class UsbDirectProcessor(
             } catch (e: AudioOutput.WriteException) {
                 throw AudioSink.WriteException(e.errorCode, input, e.isRecoverable)
             }
-            written += (before - data.remaining()) / (bytes * input.channelCount)
+            written += (before - data.remaining()) / (bytes * outputChannels)
             if (!done && track.isStalled) throw AudioSink.WriteException(android.media.AudioTrack.ERROR_DEAD_OBJECT, input, false)
             if (done) buffer.position(buffer.limit())
             return done
@@ -257,6 +286,7 @@ internal class UsbDirectProcessor(
             marker = 5
             if (Build.VERSION.SDK_INT >= 34) guard?.reset()
             converted.limit(0)
+            mixed = null
             baseUs = C.TIME_UNSET
             written = 0
             advanced = false
@@ -276,6 +306,7 @@ internal class UsbDirectProcessor(
         private fun releaseDirect() {
             if (Build.VERSION.SDK_INT >= 34) runCatching { guard?.detach() }
             guard = null
+            stereoMixer = null
             output?.release()
             output = null
             clearPosition()
@@ -302,14 +333,32 @@ internal class UsbDirectProcessor(
         val direct = mixers.filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
         val encodings = if (dop) listOf(C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT) else directEncodings(input.pcmEncoding)
         val requested = "${input.sampleRate} Hz · ${input.channelCount} ch"
-        val candidates = direct.filter {
+        val exactCandidates = direct.filter {
             val format = it.format
-            format.sampleRate == input.sampleRate && format.channelCount == input.channelCount && format.encoding in encodings &&
+            val media3Encoding = platformToMedia3PcmEncoding(format.encoding)
+            format.sampleRate == input.sampleRate && format.channelCount == input.channelCount && media3Encoding in encodings &&
                 (input.channelMask <= 0 || format.channelMask == 0 || input.channelMask == format.channelMask)
         }.sortedWith(
             // Prefer an explicit speaker layout over an index-only channel mask.
-            compareBy({ it.format.channelMask == 0 }, { encodings.indexOf(it.format.encoding) }),
+            compareBy({ it.format.channelMask == 0 }, { encodings.indexOf(platformToMedia3PcmEncoding(it.format.encoding)) }),
         )
+        // If a surround/mono track plays on a stereo-only USB DAC, downmix to 2ch stereo
+        // at the native sample rate and bit depth instead of falling back to resampled mixing.
+        val stereoFallbackCandidates = if (!dop && input.channelCount != 2 && input.channelCount in 1..8 &&
+            input.pcmEncoding != C.ENCODING_PCM_FLOAT
+        ) {
+            direct.filter {
+                val format = it.format
+                val media3Encoding = platformToMedia3PcmEncoding(format.encoding)
+                format.sampleRate == input.sampleRate && format.channelCount == 2 &&
+                    media3Encoding in encodings && media3Encoding != C.ENCODING_PCM_FLOAT
+            }.sortedWith(
+                compareBy({ it.format.channelMask == 0 }, { encodings.indexOf(platformToMedia3PcmEncoding(it.format.encoding)) }),
+            )
+        } else {
+            emptyList()
+        }
+        val candidates = exactCandidates + stereoFallbackCandidates
         val tag = "${device.productName} #${device.id}"
         var failure: Exception? = null
         for (mixer in candidates) {
@@ -332,8 +381,9 @@ internal class UsbDirectProcessor(
                 continue
             }
             mixerFormat = mixer.format
-            Log.i("UsbDirect", "$tag selected $mixer for $input")
-            return mixer.format.encoding
+            val media3Encoding = platformToMedia3PcmEncoding(mixer.format.encoding)
+            Log.i("UsbDirect", "$tag selected $mixer (media3Encoding=$media3Encoding) for $input")
+            return media3Encoding
         }
         val profiles = direct.groupBy { it.format.channelCount to it.format.encoding }.map { (key, modes) ->
             "${key.first}ch encoding=${key.second} Hz=${modes.map { it.format.sampleRate }.distinct().sorted()}"
@@ -350,6 +400,15 @@ internal class UsbDirectProcessor(
     }
 }
 
+/** Map Android [android.media.AudioFormat] PCM encoding to Media3 [C.PcmEncoding]. */
+internal fun platformToMedia3PcmEncoding(platformEncoding: Int): Int = when (platformEncoding) {
+    android.media.AudioFormat.ENCODING_PCM_16BIT -> C.ENCODING_PCM_16BIT
+    android.media.AudioFormat.ENCODING_PCM_FLOAT -> C.ENCODING_PCM_FLOAT
+    android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> C.ENCODING_PCM_24BIT
+    android.media.AudioFormat.ENCODING_PCM_32BIT -> C.ENCODING_PCM_32BIT
+    else -> C.ENCODING_INVALID
+}
+
 // Float has 24 significant bits. Never offer it as a lossless path for PCM32.
 internal fun directEncodings(input: Int) = when (input) {
     C.ENCODING_PCM_16BIT -> listOf(input, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
@@ -358,9 +417,9 @@ internal fun directEncodings(input: Int) = when (input) {
     else -> emptyList()
 }
 
-private fun pcmBytes(encoding: Int) = when (encoding) {
+internal fun pcmBytes(encoding: Int) = when (encoding) {
     C.ENCODING_PCM_16BIT -> 2
-    C.ENCODING_PCM_24BIT -> 3
+    C.ENCODING_PCM_24BIT, android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
     else -> 4
 }
 
@@ -377,9 +436,29 @@ internal fun expandPcm(input: ByteBuffer, output: ByteBuffer, from: Int, to: Int
     }
 }
 
-internal fun AudioManager.usbAudioDevice() = getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
-    it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-        it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+internal fun AudioManager.usbAudioDevice(): AudioDeviceInfo? {
+    val usbDevices = getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter {
+        it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+    }
+    if (usbDevices.size <= 1) return usbDevices.firstOrNull()
+    return usbDevices.sortedWith(
+        compareBy<AudioDeviceInfo>(
+            {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    val hasBitPerfect = runCatching {
+                        getSupportedMixerAttributes(it).any { m ->
+                            m.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+                        }
+                    }.getOrDefault(false)
+                    if (hasBitPerfect) 0 else 1
+                } else {
+                    0
+                }
+            },
+            { if (it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY) 1 else 0 },
+        ),
+    ).firstOrNull()
 }
 
 // DsfPcmSource supplies two DSD bytes per channel in little-endian carrier order.

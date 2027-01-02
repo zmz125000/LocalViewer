@@ -3555,6 +3555,11 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                     )
                                 }
                                 is BrowseEntry.VideoFile -> if (grid) {
+                                    val dateLabel = if (folderOrder.mode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(entry.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
@@ -3562,6 +3567,7 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                                             path = entry.path.toString(),
                                             knownSizeBytes = entry.size,
                                         ),
+                                        dateLabel = dateLabel,
                                         onClick = { openVideoPrimary(entry.path) },
                                         onLongClick = { openVideoSecondary(entry.path) },
                                         overflow = videoOverflow(
@@ -3888,12 +3894,18 @@ fun AnimatedVisibilityScope.FolderBrowserScreen(
                             ) {
                                 searchSection(grid = true)
                                 browseItemsIndexed(photoGridImages, key = { file -> "pg-${file.path}" }) { index, file ->
+                                    val dateLabel = if (folderOrder.mode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(file.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowsePhotoGridImageItem(
                                         modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
                                         cover = BrowseCover.Local(file.path),
                                         highlighted = index == progressIndex,
                                         showPhotoThumb = true,
+                                        dateLabel = dateLabel,
                                         onClick = { openFolderImage(file) },
                                         onLongClick = { openExternalFile(file.path) },
                                         overflow = fileOverflow(

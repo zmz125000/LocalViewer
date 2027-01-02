@@ -166,7 +166,7 @@ object OpenFileExternally {
             val poster = HistoryThumbKey.plexPosterPath(video.remotePath)
             WebDavCache.cachedThumbIfPresent(video.sourceId, poster)?.let { return@withIOContext it }
             if (!Settings.downloadRemoteThumbs.value) return@withIOContext null
-            val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isMediaServer } ?: return@withIOContext null
+            val source = WebDavRepository.load(video.sourceId)?.takeIf { it.isMediaServer }?.let(MediaAccess::grant) ?: return@withIOContext null
             val password = WebDavPasswordStore.get(source.id)
             WebDavCache.ensureBrowseThumb(source.id, poster) { out ->
                 WebDavClient.downloadFile(source, password, poster, out)
@@ -510,7 +510,7 @@ object OpenFileExternally {
             return
         }
         val source = withIOContext {
-            WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
+            MediaAccess.grant(WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing"))
         }
         val password = WebDavPasswordStore.get(sourceId)
         openRemoteCached(
@@ -782,7 +782,7 @@ object OpenFileExternally {
     }
 
     internal suspend fun loadServerEpisodeSiblings(current: InternalVideoSource.WebDav): List<InternalVideoSource.WebDav> = withIOContext {
-        val source = WebDavRepository.load(current.sourceId)?.takeIf { it.isVideoServer } ?: return@withIOContext emptyList()
+        val source = WebDavRepository.load(current.sourceId)?.takeIf { it.isVideoServer }?.let(MediaAccess::grant) ?: return@withIOContext emptyList()
         val password = WebDavPasswordStore.get(source.id)
         WebDavGateway.seasonEpisodePaths(source, password, current.remotePath).map { current.copy(remotePath = it) }
     }
@@ -803,7 +803,7 @@ object OpenFileExternally {
                     .map { current.copy(remotePath = SmbGateway.joinRelativePath(parent, it)) }.toList()
             }
             is InternalVideoSource.WebDav -> {
-                val source = WebDavRepository.load(current.sourceId) ?: return@withIOContext emptyList()
+                val source = WebDavRepository.load(current.sourceId)?.let(MediaAccess::grant) ?: return@withIOContext emptyList()
                 val parent = parentRelative(current.remotePath)
                 listWebDavDirChildNames(source.id, source, WebDavPasswordStore.get(source.id), parent).videoNames()
                     .map { current.copy(remotePath = WebDavGateway.joinRelative(parent, it)) }.toList()
@@ -1302,7 +1302,7 @@ object OpenFileExternally {
         video.discPlaylist()?.let { return prepareDiscHttp(video, it) }
         val accessDir = accessDirEnabled()
         val (session, reused) = withIOContext {
-            val source = WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
+            val source = MediaAccess.grant(WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing"))
             val password = WebDavPasswordStore.get(sourceId)
             val sizeBytes = WebDavClient.fileSizeOrNull(source, password, remoteRelativeFile, sticky = true, playback = true)
                 ?.takeIf { it > 0L }
@@ -2098,7 +2098,7 @@ object OpenFileExternally {
     ): PreparedHttpHtml {
         requestStreamNotificationPermission(context)
         val (session, reused) = withIOContext {
-            val source = WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
+            val source = MediaAccess.grant(WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing"))
             val password = WebDavPasswordStore.get(sourceId)
             val zip = ZipAsDirListing.zipMemberPath(remoteRelativeFile)
             val parentDir = parentRelative(remoteRelativeFile)
@@ -2564,8 +2564,7 @@ object OpenFileExternally {
 
     private suspend fun loadWebDavAccess(sourceId: Long) = withIOContext {
         val source =
-            WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing")
-        MediaAccess.handOffPlayback(source)
+            MediaAccess.grant(WebDavRepository.load(sourceId) ?: throw IOException("WebDAV source missing"))
         val password = WebDavPasswordStore.get(sourceId)
         source to password
     }

@@ -37,7 +37,7 @@ private suspend fun BrowseCover.artworkFile(): Path? {
         is BrowseCover.WebDav -> {
             if (!download) return WebDavCache.cachedThumbIfPresent(sourceId, remoteRelativeFile)
             WebDavCache.ensureBrowseThumb(sourceId, remoteRelativeFile, cacheOriginal) { out ->
-                val source = requireNotNull(WebDavRepository.load(sourceId))
+                val source = com.hippo.ehviewer.webdav.MediaAccess.grant(requireNotNull(WebDavRepository.load(sourceId)))
                 WebDavClient.downloadFile(source, WebDavPasswordStore.get(sourceId), remoteRelativeFile, out)
             }
         }

@@ -3218,6 +3218,11 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     )
                                 }
                                 is BrowseEntryRemote.VideoFile -> if (grid) {
+                                    val dateLabel = if (folderOrder.mode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(entry.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
@@ -3231,6 +3236,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             knownSizeBytes = entry.size,
                                         ),
                                         allowRemoteFetch = allowRemoteThumbs,
+                                        dateLabel = dateLabel,
                                         onClick = { openVideoPrimary(entry.fileName) },
                                         onLongClick = { openVideoSecondary(entry.fileName) },
                                         overflow = videoOverflow(
@@ -3531,6 +3537,11 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                             ) {
                                 searchSection(grid = true)
                                 browseItemsIndexed(photoGridImages, key = { "pg-${it.fileName}" }) { index, file ->
+                                    val dateLabel = if (folderOrder.mode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(file.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowsePhotoGridImageItem(
                                         modifier = Modifier.thenIf(animateItems) { animateItem() }.hiddenBadge(file.isHidden, grid = true),
                                         name = file.name,
@@ -3539,6 +3550,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                         showPhotoThumb = true,
                                         thumbRetryKey = refreshToken,
                                         allowRemoteFetch = allowRemoteThumbs,
+                                        dateLabel = dateLabel,
                                         onClick = { openFolderImage(file) },
                                         onLongClick = { openExternalFile(file.fileName) },
                                         overflow = fileOverflow(file.fileName, file.size, file.lastModifiedMs),

@@ -186,7 +186,7 @@ object OpenPdfBySettings {
             )
         }
         is ReaderScreenArgs.WebDavStreamArchive -> {
-            val entity = WebDavRepository.load(args.sourceId) ?: return null
+            val entity = WebDavRepository.load(args.sourceId)?.let(com.hippo.ehviewer.webdav.MediaAccess::grant) ?: return null
             WebDavArchiveByteSource(
                 entity,
                 WebDavPasswordStore.get(entity.id),

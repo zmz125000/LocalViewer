@@ -201,7 +201,7 @@ internal suspend fun fetchFin(source: WebDavSourceEntity, token: String, url: Ht
                 }
             }
             .addQueryParameter("EnableUserData", (!membership).toString()).addQueryParameter("StartIndex", start.toString())
-            .addQueryParameter("Limit", if (latest) LATEST_VIDEO_LIMIT.toString() else "100").build()
+            .addQueryParameter("Limit", if (latest) LATEST_VIDEO_LIMIT.toString() else "500").build()
         val json = Json.parseToJsonElement(finServerRequest(source, page, token)).jsonObject
         val items = json["Items"]?.jsonArray ?: JsonArray(listOf(json))
         for (item in items) result.appendFin(source, item.jsonObject, url.queryParameter("ParentId"))
@@ -239,8 +239,9 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             "movies" -> MediaLibrary.Movie
             "tvshows" -> MediaLibrary.TV
             "music" -> MediaLibrary.Music
-            "photos", "homephotos" -> MediaLibrary.Photo
-            "books", "livetv", "playlists", "audiobooks" -> return
+            "photos", "homephotos", "homevideos" -> MediaLibrary.Photo
+            "books" -> MediaLibrary.Book
+            "livetv", "playlists", "audiobooks" -> return
             else -> MediaLibrary.Video
         }
     } else {
@@ -250,15 +251,15 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     val musicFolder = musicLibrary || type == "MusicAlbum" || type == "MusicArtist"
     val song = type == "Audio"
     val kind = when (type) {
-        "Audio", "MusicAlbum", "MusicArtist", "Photo" -> null
+        "Audio", "MusicAlbum", "MusicArtist", "Photo", "PhotoAlbum", "Folder", "Book" -> null
         "Series" -> PlexKind.Show
         "Season" -> PlexKind.Season
         "Episode" -> PlexKind.Episode
         "Movie" -> PlexKind.Movie
-        "CollectionFolder", "UserView", "PhotoAlbum", "Folder", "BoxSet", "Playlist" -> PlexKind.Collection
+        "CollectionFolder", "UserView", "BoxSet", "Playlist" -> PlexKind.Collection
         else -> if (item.str("MediaType") == "Video") PlexKind.Video else return
     }
-    val folder = musicFolder || kind in listOf(PlexKind.Show, PlexKind.Season, PlexKind.Collection)
+    val folder = musicFolder || type == "PhotoAlbum" || type == "Folder" || kind in listOf(PlexKind.Show, PlexKind.Season, PlexKind.Collection)
     val media = (item["MediaSources"] as? JsonArray)?.firstOrNull() as? JsonObject
     val streams = (media?.get("MediaStreams") as? JsonArray ?: item["MediaStreams"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     val video = streams.firstOrNull { it.str("Type") == "Video" }
@@ -290,9 +291,44 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         val ext = item.str("Path").substringAfterLast('.', "").lowercase().takeIf {
             it.all(Char::isLetterOrDigit) && com.hippo.ehviewer.library.isImageFileName("image.$it")
         } ?: "jpg"
-        val label = title.removeSuffix(".$ext")
+        val label = if (title.endsWith(".$ext", ignoreCase = true)) title.dropLast(ext.length + 1) else title
         val name = if ("$label.$ext" in this) "$label ($id).$ext" else "$label.$ext"
-        this[name] = CatalogItem(name, root.resolve("Items/$id/Images/Primary")!!, false, location = location, plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")), size = item.num("Size"))
+        val photoUrl = if (source.baseUrl.mediaServer == MediaServer.Emby || primaryImageTag.isBlank()) {
+            root.resolve("Items/$id/File")!!
+        } else {
+            root.resolve("Items/$id/Images/Primary")!!
+        }
+        this[name] = CatalogItem(
+            name,
+            photoUrl,
+            false,
+            location = location,
+            poster = poster,
+            modified = date("PremiereDate").takeIf { it > 0L } ?: date("DateCreated"),
+            plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")),
+            size = item.num("Size"),
+        )
+        return
+    }
+    if (type == "Book") {
+        val pathName = item.str("Path").substringAfterLast('/').substringAfterLast('\\')
+        val ext = pathName.substringAfterLast('.', "").lowercase().takeIf {
+            it.matches(Regex("[a-z0-9]{1,10}"))
+        }
+        val label = if (ext != null && title.endsWith(".$ext", ignoreCase = true)) title.dropLast(ext.length + 1) else title
+        val suffix = ext?.let { ".$it" }.orEmpty()
+        val name = if ("$label$suffix" in this) "$label ($id)$suffix" else "$label$suffix"
+        this[name] = CatalogItem(
+            name,
+            root.resolve("Items/$id/File")!!,
+            false,
+            location = location,
+            poster = poster,
+            modified = date("PremiereDate").takeIf { it > 0L } ?: date("DateCreated"),
+            plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")),
+            size = item.num("Size"),
+            caption = if (poster != null) CatalogCaption(title, "", poster = true) else null,
+        )
         return
     }
     val artistItems = (item["AlbumArtists"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
@@ -343,8 +379,13 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     val ext = if (folder) {
         ""
     } else {
-        "." + (media ?: item).str("Container").substringBefore(',').lowercase()
-            .takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }.orEmpty().ifBlank { "mp4" }
+        val rawContainer = (media ?: item).str("Container")
+        val pathExt = (media?.str("Path").orEmpty().ifBlank { item.str("Path") })
+            .substringAfterLast('.', "").lowercase()
+            .takeIf { it.matches(Regex("[a-z0-9]{1,10}")) && com.hippo.ehviewer.library.isVideoFileName("video.$it") }
+        val containerExt = rawContainer.substringBefore(',').lowercase()
+            .takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }
+        "." + (if (',' in rawContainer) pathExt ?: containerExt else containerExt ?: pathExt).orEmpty().ifBlank { "mp4" }
     }
     val label = if (!folder && !episode && subtitle.toIntOrNull() != null) "$title ($subtitle)" else title
     var name = label + ext
@@ -355,7 +396,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         musicAlbum = type == "MusicAlbum",
         trackCount = item.str("ChildCount").toIntOrNull().takeIf { type == "MusicAlbum" },
         relations = musicRelations,
-        boxSet = item.str("Type") == "BoxSet", library = library, plexKind = kind, modified = date("PremiereDate"),
+        boxSet = item.str("Type") == "BoxSet", library = library, plexKind = kind, modified = date("PremiereDate").takeIf { it > 0L } ?: date("DateCreated"),
         caption = if (folder) {
             null
         } else {

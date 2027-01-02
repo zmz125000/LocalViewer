@@ -163,9 +163,9 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val mountedStorage by UsbVolumes.mounted.collectAsState()
     val storageVolumes = remember(mountedStorage) {
-        mountedStorage.filter { it.kind == ExternalStorageKind.UsbDrive }.sortedWith(
-            compareBy(String.CASE_INSENSITIVE_ORDER) { it.label },
-        )
+        mountedStorage.filter { it.kind == ExternalStorageKind.UsbDrive }.sortedWith { a, b ->
+            com.hippo.ehviewer.library.naturalCompare(a.label, b.label)
+        }
     }
     val gridView by Settings.gridView.collectAsState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()

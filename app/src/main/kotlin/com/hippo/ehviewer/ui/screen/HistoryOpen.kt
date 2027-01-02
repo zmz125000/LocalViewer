@@ -295,6 +295,7 @@ fun openHistoryRecord(
                     }
                     return@launch
                 }
+                com.hippo.ehviewer.webdav.MediaAccess.open(source)
                 withIOContext {
                     LocalHistory.recordWebDavBrowseFolder(
                         sourceId = source.id,
@@ -434,8 +435,10 @@ fun openHistoryRecord(
                     }
                     return@launch
                 }
+                com.hippo.ehviewer.webdav.MediaAccess.grant(source)
                 val remote = target.remoteDir.trim('/')
                 if (Settings.photoGridMode.value) {
+                    com.hippo.ehviewer.webdav.MediaAccess.open(source)
                     openWebDavFolderPhotoGrid(
                         sourceId = source.id,
                         remoteDir = remote,
@@ -523,6 +526,7 @@ fun openHistoryRecord(
                     }
                     return@launch
                 }
+                com.hippo.ehviewer.webdav.MediaAccess.grant(source)
                 val remote = target.remotePath.trim('/')
                 val progressGid = stableGalleryId(source.id, "dava:$remote")
                 if (info.gid != progressGid) {
@@ -780,6 +784,7 @@ fun openHistoryRecord(
                     }
                     return@launch
                 }
+                com.hippo.ehviewer.webdav.MediaAccess.grant(source)
                 val remote = target.remotePath.trim('/')
                 val name = info.title
                     ?: remote.substringAfterLast('/').substringAfterLast('\\')
@@ -953,6 +958,7 @@ internal suspend fun openMusicFolder(
         }
         is LocalHistoryTarget.WebDavBrowseFolder -> {
             val source = withIOContext { WebDavRepository.load(target.sourceId) } ?: return false
+            com.hippo.ehviewer.webdav.MediaAccess.open(source)
             openWebDavBrowseDir(source.id, target.relativePath, fromHistory, fromLibrary, backToUpper = backToUpper)
         }
         else -> return openFileParent(target, fromHistory, fromLibrary, backToUpper = backToUpper)
@@ -988,6 +994,7 @@ internal suspend fun openFileParent(
         }
         is LocalHistoryTarget.WebDavFile -> {
             val source = withIOContext { WebDavRepository.load(target.sourceId) } ?: return false
+            com.hippo.ehviewer.webdav.MediaAccess.open(source)
             openWebDavBrowseDir(source.id, parentRelativeOfFile(target.remotePath), fromHistory, fromLibrary, backToUpper = backToUpper)
         }
         else -> return false
@@ -1045,6 +1052,7 @@ internal fun openFolderFromHistory(
                     snackbar(string(R.string.history_unavailable))
                     return@launch
                 }
+                com.hippo.ehviewer.webdav.MediaAccess.open(source)
                 openWebDavBrowseDir(
                     sourceId = source.id,
                     remoteDir = target.remoteDir.trim('/'),
