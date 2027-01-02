@@ -23,7 +23,6 @@ import com.hippo.ehviewer.ui.music.LocalMusicPlayer
 import com.hippo.ehviewer.ui.music.MiniPlayer
 import com.hippo.ehviewer.ui.music.MusicPlayer
 import com.hippo.ehviewer.ui.music.MusicTrack
-import com.hippo.ehviewer.ui.music.UsbHostWarning
 import com.hippo.ehviewer.ui.reader.ReaderScreen
 import com.hippo.ehviewer.ui.reader.ReaderScreenArgs
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -75,7 +74,6 @@ class OpenMediaActivity : MainActivity() {
                         Surface(Modifier.fillMaxSize()) {
                             Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
                                 MiniPlayer(player, Modifier)
-                                UsbHostWarning(player)
                             }
                         }
                         LaunchedEffect(player.visible) { if (!player.visible) finish() }
