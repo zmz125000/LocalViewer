@@ -13,6 +13,7 @@ import com.hippo.ehviewer.library.ServerItemRelations
 import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.isDocumentFileName
 import com.hippo.ehviewer.library.isImageFileName
+import com.hippo.ehviewer.library.isMobiContainerFileName
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.library.serverLibraryIndexPath
 import com.hippo.ehviewer.ui.music.cacheServerAlbum
@@ -103,12 +104,13 @@ internal data class CatalogItem(
         library != null -> BrowseEntryRemote.Directory(
             name,
             relativeName = address,
-            hasVideo = library != MediaLibrary.Music && library != MediaLibrary.Photo,
+            hasVideo = library != MediaLibrary.Music && library != MediaLibrary.Photo && library != MediaLibrary.Book,
             hasGallery = library == MediaLibrary.Photo,
+            hasDocument = library == MediaLibrary.Book,
             presence = DirPresence.Navigable,
             library = library,
             addedAtMs = plexMetadata?.addedAtMs ?: 0L,
-            plexKind = plexKind.takeUnless { library == MediaLibrary.Music || library == MediaLibrary.Photo },
+            plexKind = plexKind.takeUnless { library == MediaLibrary.Music || library == MediaLibrary.Photo || library == MediaLibrary.Book },
         )
         musicFolder -> BrowseEntryRemote.Directory(
             name,
@@ -127,7 +129,7 @@ internal data class CatalogItem(
         caption?.music != null -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, lastModifiedMs = modified, caption = caption.copy(artworkPath = musicArtworkPath))
         folder -> BrowseEntryRemote.Directory(name, relativeName = address, plexKind = plexKind, hasVideo = plexKind != null, hasGallery = plexKind == null, hasDocument = plexKind == null, presence = DirPresence.Navigable, coverFileName = poster?.let { if (opds) OPDS_COVER else POSTER }, lastModifiedMs = modified, plexMetadata = plexMetadata)
         caption?.movie == true -> BrowseEntryRemote.VideoFile(name, fileName = address, plexKind = plexKind, size = size, lastModifiedMs = modified, caption = caption, plexMetadata = plexMetadata)
-        name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") || isDocumentFileName(name) -> BrowseEntryRemote.ArchiveGallery(name, name, caption = caption)
+        name.endsWith(".cbz") || name.endsWith(".cbr") || name.endsWith(".zip") || isDocumentFileName(name) || isMobiContainerFileName(name) -> BrowseEntryRemote.ArchiveGallery(name, address, caption = caption)
         else -> BrowseEntryRemote.RegularFile(name, fileName = address, size = size, addedAtMs = plexMetadata?.addedAtMs ?: 0L, caption = caption)
     }
 }
@@ -292,8 +294,8 @@ internal class RemoteCatalog(
     suspend fun isPhotoLibraryDir(source: WebDavSourceEntity, password: String, relativeDir: String): Boolean {
         if (!source.isVideoServer || relativeDir.isEmpty()) return false
         val root = relativeDir.substringBefore('/')
-        cachedLibrary(source, root)?.let { return it == MediaLibrary.Photo }
-        return runCatching { item(source, password, root).library == MediaLibrary.Photo }.getOrDefault(false)
+        cachedLibrary(source, root)?.let { return it == MediaLibrary.Photo || it == MediaLibrary.Book }
+        return runCatching { item(source, password, root).library.let { it == MediaLibrary.Photo || it == MediaLibrary.Book } }.getOrDefault(false)
     }
 
     fun invalidateDir(source: WebDavSourceEntity, dir: String) {

@@ -38,7 +38,7 @@ class ServerLibraryTest {
                 } else {
                     assertEquals("/base/Users/user/Views", url.encodedPath)
                     linkedMapOf<String, CatalogItem>().apply {
-                        listOf("movies", "tvshows", "music", "musicvideos", "homevideos").forEachIndexed { index, kind ->
+                        listOf("movies", "tvshows", "music", "musicvideos", "homevideos", "books").forEachIndexed { index, kind ->
                             val name = if (kind == "music") "Songs" else kind
                             appendFin(src, Json.parseToJsonElement("""{"Id":"${index + 1}","Name":"$name","Type":"CollectionFolder","CollectionType":"$kind"}""").jsonObject)
                         }
@@ -46,7 +46,8 @@ class ServerLibraryTest {
                 }
             }
             val roots = catalog.list(src, "", "", false).map { it.entry() as BrowseEntryRemote.Directory }
-            assertEquals(MediaLibrary.entries, roots.mapNotNull { it.library })
+            val expectedLibraries = if (src.isPlex) MediaLibrary.entries - MediaLibrary.Book else MediaLibrary.entries
+            assertEquals(expectedLibraries, roots.mapNotNull { it.library })
             assertTrue(roots.filter { it.library != null }.none { it.coverFileName != null })
             for (view in src.musicViews()) {
                 val parts = view.path("Songs")
@@ -170,6 +171,12 @@ class ServerLibraryTest {
                 src,
                 Json.parseToJsonElement("""{"Type":"Folder","Name":"DCIM","Id":"9","IsFolder":true}""").jsonObject,
             )
+            items.appendFin(
+                src,
+                Json.parseToJsonElement(
+                    """{"Type":"Book","Name":"Algorithms","Id":"10","Path":"M:\\Books\\Algorithms.pdf","DateCreated":"2026-09-25T08:46:49Z"}""",
+                ).jsonObject,
+            )
             val finPhoto = items.getValue("Beach.png")
             assertEquals("/base/Items/7/Images/Primary", finPhoto.url.encodedPath)
             assertEquals("/base/Items/7/Images/Primary", finPhoto.poster?.encodedPath)
@@ -181,6 +188,10 @@ class ServerLibraryTest {
             val folder = items.getValue("DCIM")
             assertTrue(folder.folder)
             assertEquals(null, folder.plexKind)
+            val book = items.getValue("Algorithms.pdf")
+            assertEquals("/base/Items/10/File", book.url.encodedPath)
+            assertTrue(book.entry() is BrowseEntryRemote.ArchiveGallery)
+            assertEquals(book.address, (book.entry() as BrowseEntryRemote.ArchiveGallery).fileName)
         }
     }
 

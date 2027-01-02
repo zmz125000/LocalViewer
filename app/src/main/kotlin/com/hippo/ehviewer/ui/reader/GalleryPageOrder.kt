@@ -92,7 +92,7 @@ internal suspend fun ReaderScreenArgs.orderedGallery(folder: BrowseFolderId?, re
                 val sorted = ordered(imageNames) { emptyMap() }
                 return copy(imageNames = sorted, page = resumePage ?: galleryStartPage(page, selectedImage, sorted))
             }
-            val source = requireNotNull(WebDavRepository.load(sourceId))
+            val source = com.hippo.ehviewer.webdav.MediaAccess.grant(requireNotNull(WebDavRepository.load(sourceId)))
             val names = imageNames.ifEmpty { WebDavGateway.listImageFileNames(source, WebDavPasswordStore.get(sourceId), remoteDir) }
             val sorted = ordered(names) {
                 val cached = FolderGalleryIndex.loadWebDavDirectFileMetadata(sourceId, WebDavGateway.sourceConfigKey(source), remoteDir)

@@ -397,7 +397,7 @@ data class PlexMetadata(
 // Server paths are searchable metadata only. Never use them to construct playback URLs.
 internal fun String.mediaFilePath(): String = takeUnless { "://" in it }.orEmpty()
 
-enum class MediaLibrary { Movie, TV, Music, Video, Photo }
+enum class MediaLibrary { Movie, TV, Music, Video, Photo, Book }
 
 enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
 

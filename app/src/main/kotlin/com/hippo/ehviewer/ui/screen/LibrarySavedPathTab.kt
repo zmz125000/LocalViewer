@@ -56,7 +56,9 @@ import com.hippo.ehviewer.library.VideoThumbnailSource
 import com.hippo.ehviewer.library.filterByContentModeWithFolderFallback
 import com.hippo.ehviewer.library.filterRemoteByContentModeWithFolderFallback
 import com.hippo.ehviewer.library.isArchiveFileName
+import com.hippo.ehviewer.library.isDocumentFileName
 import com.hippo.ehviewer.library.isImageFileName
+import com.hippo.ehviewer.library.isMobiContainerFileName
 import com.hippo.ehviewer.library.resolveRelative
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.library.toBrowseSections
@@ -164,7 +166,7 @@ internal fun rememberPinnedPathListing(
         webDavSource?.isVideoServer == true &&
         target.relativePath.isNotEmpty() &&
         target.relativePath != PLEX_CONTINUE_WATCHING &&
-        remoteCatalog.cachedLibrary(webDavSource, target.relativePath.substringBefore('/')) == MediaLibrary.Photo
+        remoteCatalog.cachedLibrary(webDavSource, target.relativePath.substringBefore('/')) in setOf(MediaLibrary.Photo, MediaLibrary.Book)
     var state by remember(target.key, webDavSource) {
         val ramCached = if (isNavidromeRecent) {
             remoteCatalog.cachedRootEntries(webDavSource, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
@@ -359,8 +361,8 @@ private fun remoteCover(
     val rel = relFile?.takeIf { it.isNotBlank() } ?: return null
     val isArchive = isArchiveFileName(rel)
     return when (kind) {
-        ExplorerWindows.Kind.WebDav -> if (isArchive && webDavSource?.isMediaServer != true) {
-            BrowseCover.WebDavArchive(sourceId, rel)
+        ExplorerWindows.Kind.WebDav -> if (isArchive || isDocumentFileName(rel) || isMobiContainerFileName(rel)) {
+            BrowseCover.WebDavArchive(sourceId, rel, webDavSource)
         } else {
             val coverRel = if (webDavSource?.isVideoServer == true && !rel.endsWith("/$POSTER") && isImageFileName(rel.substringAfterLast('/'))) {
                 HistoryThumbKey.plexPosterPath(rel)

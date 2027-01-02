@@ -488,7 +488,11 @@ sealed class BrowseCover {
 
     /** Remote archive/document cover (ZIP/TAR stream, solid sequential page 0, or PDF/EPUB extract). */
     data class SmbArchive(val sourceId: Long, val remoteRelativeFile: String) : BrowseCover()
-    data class WebDavArchive(val sourceId: Long, val remoteRelativeFile: String) : BrowseCover()
+    data class WebDavArchive(
+        val sourceId: Long,
+        val remoteRelativeFile: String,
+        val browserSource: com.ehviewer.core.database.model.WebDavSourceEntity? = null,
+    ) : BrowseCover()
 
     /** Named member inside a remote ZIP/CBZ (zip-as-dir folder thumb). */
     data class SmbZipMember(
@@ -2101,7 +2105,7 @@ fun BrowseCoverThumb(
                 val result = withIOContext {
                     if (solid) {
                         ArchiveCoverCache.ensureSolidStreamCover(key) {
-                            val source = WebDavRepository.load(cover.sourceId)
+                            val source = cover.browserSource ?: WebDavRepository.load(cover.sourceId)
                                 ?: error("WebDAV source missing")
                             val password = WebDavPasswordStore.get(cover.sourceId)
                             WebDavArchiveByteSource(
@@ -2116,7 +2120,7 @@ fun BrowseCoverThumb(
                         }
                     } else {
                         ArchiveCoverCache.ensureStreamCover(key) {
-                            val source = WebDavRepository.load(cover.sourceId)
+                            val source = cover.browserSource ?: WebDavRepository.load(cover.sourceId)
                                 ?: error("WebDAV source missing")
                             val password = WebDavPasswordStore.get(cover.sourceId)
                             WebDavArchiveByteSource(

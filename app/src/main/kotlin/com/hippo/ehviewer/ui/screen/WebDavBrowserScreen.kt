@@ -440,7 +440,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 }?.library
         }
     }
-    val photoLibrary = libraryType == MediaLibrary.Photo
+    val photoLibrary = libraryType == MediaLibrary.Photo || libraryType == MediaLibrary.Book
     val contentMode = filterPreview.mode ?: if (source?.isCatalog == true && !photoLibrary) BrowseContentMode.Auto else savedContentMode
     val musicView = if (libraryType == MediaLibrary.Music) ServerMusicView.forPath(segments) else null
     val videoLibrary = libraryType?.takeIf { segments.size == 1 && it in setOf(MediaLibrary.TV, MediaLibrary.Movie) }
@@ -471,15 +471,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         plexSource && entries.any { it.caption?.music != null || it is BrowseEntryRemote.Directory && it.caption != null }
     }
     val showMovieCover = plexSource && !plexRoot && (
-        videoLibrary != null || !musicListing && libraryType != MediaLibrary.Music && libraryType != MediaLibrary.Photo
+        videoLibrary != null || !musicListing && libraryType != MediaLibrary.Music && !photoLibrary
         )
     val usePlexMovieCovers = showMovieCover && !useSquareCover
     val plexCoverRatio = when {
         usePlexMovieCovers -> 2f / 3f
-        plexSource -> 1f
+        plexSource && libraryType != MediaLibrary.Book -> 1f
         else -> null
     }
-    val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && !plexSource
+    val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && (!plexSource || libraryType == MediaLibrary.Book)
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
     val removedFromFavourites = stringResource(id = R.string.remove_from_favourites)
@@ -3590,7 +3590,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     MediaLibrary.Music -> 2
                                     MediaLibrary.Video -> 3
                                     MediaLibrary.Photo -> 4
-                                    null -> 5
+                                    MediaLibrary.Book -> 5
+                                    null -> 6
                                 }
                             }
                         } else if (sortByServerPlayback) {
@@ -3722,7 +3723,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 fileName,
                             )
                             if (isArchiveFileName(leaf) || isMobiContainerFileName(leaf)) {
-                                return BrowseCover.WebDavArchive(sourceId, remote)
+                                return BrowseCover.WebDavArchive(sourceId, remote, source)
                             }
                             if (isVideoFileName(leaf)) {
                                 if (zipMemberCover(dir.relativeName, fileName) != null) return null
@@ -3759,7 +3760,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 entry.parentRelativeName,
                                 entry.fileName,
                             )
-                            return if (entry.caption?.poster == true) catalogCoverFor(remote) else BrowseCover.WebDavArchive(sourceId, remote)
+                            return if (entry.caption?.poster == true) catalogCoverFor(remote) else BrowseCover.WebDavArchive(sourceId, remote, source)
                         }
                         fun browseEntryKey(entry: BrowseEntryRemote): String = when (entry) {
                             is BrowseEntryRemote.Directory -> "d-${entry.relativeName}"
@@ -5229,5 +5230,6 @@ internal fun MediaLibrary?.folderIcon() = when (this) {
     MediaLibrary.Music -> Icons.Default.MusicNote
     MediaLibrary.Video -> Icons.Default.Videocam
     MediaLibrary.Photo -> Icons.Default.PhotoLibrary
+    MediaLibrary.Book -> Icons.AutoMirrored.Filled.LibraryBooks
     null -> Icons.Default.Folder
 }

@@ -240,7 +240,8 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             "tvshows" -> MediaLibrary.TV
             "music" -> MediaLibrary.Music
             "photos", "homephotos", "homevideos" -> MediaLibrary.Photo
-            "books", "livetv", "playlists", "audiobooks" -> return
+            "books" -> MediaLibrary.Book
+            "livetv", "playlists", "audiobooks" -> return
             else -> MediaLibrary.Video
         }
     } else {
@@ -250,7 +251,7 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
     val musicFolder = musicLibrary || type == "MusicAlbum" || type == "MusicArtist"
     val song = type == "Audio"
     val kind = when (type) {
-        "Audio", "MusicAlbum", "MusicArtist", "Photo", "PhotoAlbum", "Folder" -> null
+        "Audio", "MusicAlbum", "MusicArtist", "Photo", "PhotoAlbum", "Folder", "Book" -> null
         "Series" -> PlexKind.Show
         "Season" -> PlexKind.Season
         "Episode" -> PlexKind.Episode
@@ -301,6 +302,27 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
             modified = date("PremiereDate").takeIf { it > 0L } ?: date("DateCreated"),
             plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")),
             size = item.num("Size"),
+        )
+        return
+    }
+    if (type == "Book") {
+        val pathName = item.str("Path").substringAfterLast('/').substringAfterLast('\\')
+        val ext = pathName.substringAfterLast('.', "").lowercase().takeIf {
+            it.matches(Regex("[a-z0-9]{1,10}"))
+        }
+        val label = if (ext != null && title.endsWith(".$ext", ignoreCase = true)) title.dropLast(ext.length + 1) else title
+        val suffix = ext?.let { ".$it" }.orEmpty()
+        val name = if ("$label$suffix" in this) "$label ($id)$suffix" else "$label$suffix"
+        this[name] = CatalogItem(
+            name,
+            root.resolve("Items/$id/File")!!,
+            false,
+            location = location,
+            poster = poster,
+            modified = date("PremiereDate").takeIf { it > 0L } ?: date("DateCreated"),
+            plexMetadata = PlexMetadata(addedAtMs = date("DateCreated")),
+            size = item.num("Size"),
+            caption = if (poster != null) CatalogCaption(title, "", poster = true) else null,
         )
         return
     }
