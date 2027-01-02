@@ -15,6 +15,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 object WebDavRepository {
     private val dao get() = localLibraryDb.webDavSourceDao()
+    private val memCache = java.util.concurrent.ConcurrentHashMap<Long, WebDavSourceEntity>()
+
+    /** Synchronous in-memory lookup for UI first-frame seeding and nav-window recall. */
+    fun peek(id: Long): WebDavSourceEntity? = memCache[id]?.takeIf {
+        it.alistStorageId == null && !(it.isCatalog && isServiceDisabled(it.id))
+    }
 
     fun parseDisabledIds(raw: String): Set<Long> = raw.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
 
@@ -28,6 +34,7 @@ object WebDavRepository {
         if (!changed) return@withIOContext
         Settings.disabledNetworkServices.value = current.sorted().joinToString(",")
         if (!enabled) {
+            memCache.remove(source.id)
             WebDavClient.invalidateConnection(source)
             BrowseSession.invalidateWebDavListing(source.id)
             BrowseSession.clearWebDavSegments(source.id)
@@ -47,12 +54,17 @@ object WebDavRepository {
 
     suspend fun list(): List<WebDavSourceEntity> {
         val disabled = disabledIds()
-        return dao.list().filter { it.alistStorageId == null && !(it.isCatalog && it.id in disabled) }
+        return dao.list().filter { it.alistStorageId == null && !(it.isCatalog && it.id in disabled) }.also { rows ->
+            rows.forEach { memCache[it.id] = it }
+        }
     }
 
     // Managed mounts are stored for the cloud editions, which provide their WebDAV server.
     suspend fun load(id: Long): WebDavSourceEntity? = dao.load(id)?.takeIf {
         it.alistStorageId == null && !(it.isCatalog && isServiceDisabled(it.id))
+    }?.also { memCache[id] = it } ?: run {
+        memCache.remove(id)
+        null
     }
 
     suspend fun loadStored(id: Long): WebDavSourceEntity? = dao.load(id)?.takeIf { it.alistStorageId == null }
@@ -111,6 +123,7 @@ object WebDavRepository {
         }
         WebDavClient.invalidateConnection(previous)
         dao.update(normalized)
+        memCache[normalized.id] = normalized
         if (password != null) {
             WebDavPasswordStore.set(source.id, password)
         }
@@ -120,6 +133,7 @@ object WebDavRepository {
     }
 
     suspend fun delete(source: WebDavSourceEntity) = withIOContext {
+        memCache.remove(source.id)
         WebDavClient.invalidateConnection(source)
         runCatching { LocalHistory.deleteHistoryForWebDavSource(source.id) }.onFailure { logcat(it) }
         BrowseSession.invalidateWebDavListing(source.id)

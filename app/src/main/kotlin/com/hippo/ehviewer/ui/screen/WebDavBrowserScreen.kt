@@ -298,6 +298,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -319,9 +321,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     val folderExitHistory = LocalFolderExitHistory.current
     DrawerHandle(false)
     val context = LocalContext.current
-    var source by remember(sourceId) { mutableStateOf<WebDavSourceEntity?>(null) }
     val access = remember(sourceId) { com.hippo.ehviewer.webdav.MediaAccess.consume(sourceId) }
     DisposableEffect(access) { onDispose { access?.close() } }
+    var source by remember(sourceId) {
+        mutableStateOf(WebDavRepository.peek(sourceId)?.also { access?.attach(it) })
+    }
     suspend fun loadBrowserSource() = WebDavRepository.load(sourceId)?.also { access?.attach(it) }
 
     // Session-scoped path. Empty list = share root and is *not* "unset":
@@ -372,16 +376,26 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         if (new.isEmpty()) enterHopStack = emptyList()
     }
 
-    var entries by remember(explorerWindowId) { mutableStateOf<List<BrowseEntryRemote>>(emptyList()) }
-
-    /** Relative dir the current [entries] belong to. */
-    var listedDir by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var refreshing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     var photoGridOverlay by remember(explorerWindowId, sourceId) {
         mutableStateOf(BrowseSession.webDavPhotoGrid(sourceId))
     }
+    val initialRamDir = remember(explorerWindowId, sourceId) { segments.joinToString("/") }
+    val initialRamListing = remember(explorerWindowId, sourceId) {
+        if (photoGridOverlay != null) null else BrowseSession.getWebDavCachedListing(sourceId, initialRamDir)
+    }
+    var entries by remember(explorerWindowId) {
+        mutableStateOf(initialRamListing?.entries.orEmpty())
+    }
+
+    /** Relative dir the current [entries] belong to. */
+    var listedDir by remember(explorerWindowId) {
+        mutableStateOf(initialRamDir.takeIf { initialRamListing != null })
+    }
+    var loading by remember(explorerWindowId) {
+        mutableStateOf(initialRamListing == null)
+    }
+    var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(explorerWindowId, sourceId, segments, photoGridOverlay) {
         val id = explorerWindowId ?: return@LaunchedEffect
         ExplorerWindows.syncWebDav(id, sourceId)
@@ -642,7 +656,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
      * True after a successful full/slim list of the currently shown directory in this process.
      * Disk-hydrated (old) listings stay false so UI withholds network thumbs.
      */
-    var listingSessionCurrent by remember { mutableStateOf(false) }
+    var listingSessionCurrent by remember(explorerWindowId) {
+        mutableStateOf(initialRamListing?.sessionCurrent == true)
+    }
     var refreshToken by remember { mutableStateOf(0) }
     var albumRevision by remember { mutableStateOf(0) }
     val plexSeries = plexSource && displayEntries.any { it.plexKind == PlexKind.Season }
@@ -1289,9 +1305,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
     LaunchedEffect(sourceConnectionKey, progressLibrary, libraryProgressRefresh) {
         val src = source ?: return@LaunchedEffect
         val library = progressLibrary ?: return@LaunchedEffect
+        val key = (sourceConnectionKey ?: return@LaunchedEffect) to library
+        val now = SystemClock.elapsedRealtime()
+        if (libraryProgressRefresh == 0 && now - (recentProgressFetchedAt[key] ?: 0L) < 60_000L) {
+            return@LaunchedEffect
+        }
         if (!ensureLocalNetworkPermission()) return@LaunchedEffect
         try {
             withIOContext { remoteCatalog.recentLibraryProgress(src, WebDavPasswordStore.get(sourceId), library) }
+            recentProgressFetchedAt[key] = SystemClock.elapsedRealtime()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -3479,28 +3501,39 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         }
                         val libraryPath = segments.firstOrNull()
                         val trackLibraryVideoTimes = lastOpened != LastOpenedMode.Off && libraryType == MediaLibrary.TV && libraryPath?.let(::serverLibraryIdentity) != null
-                        val libraryVideoTimes = if (trackLibraryVideoTimes) {
-                            remember(sourceId, libraryPath, showHiddenFiles) {
+                        val libraryVideoTimesKey = remember(sourceId, libraryPath, showHiddenFiles, trackLibraryVideoTimes) {
+                            if (trackLibraryVideoTimes) "$sourceId|$libraryPath|$showHiddenFiles" else null
+                        }
+                        val libraryVideoTimes = if (libraryVideoTimesKey != null) {
+                            remember(libraryVideoTimesKey) {
                                 val prefix = requireNotNull(ServerLocation.parse(requireNotNull(libraryPath))).segment("")
-                                EhDB.sourceVideoHistory(sourceId, Int.MAX_VALUE, includeHidden = showHiddenFiles, libraryPrefix = prefix)
-                            }.collectAsState(initial = null).value
+                                EhDB.sourceVideoHistory(sourceId, 500, includeHidden = showHiddenFiles, libraryPrefix = prefix)
+                                    .map { rows ->
+                                        buildMap {
+                                            for (row in rows) {
+                                                var parent = LocalHistory.webDavHistoryPath(sourceId, row.uploader).orEmpty().substringBeforeLast('/', "")
+                                                while (parent.isNotEmpty()) {
+                                                    val gid = stableGalleryId(sourceId, "webdav-browse:$parent")
+                                                    if (row.time > (get(gid) ?: 0L)) put(gid, row.time)
+                                                    parent = parent.substringBeforeLast('/', "")
+                                                }
+                                            }
+                                        }.also { tvLibraryVideoTimesCache[libraryVideoTimesKey] = it }
+                                    }
+                                    .flowOn(kotlinx.coroutines.Dispatchers.IO)
+                            }.collectAsState(initial = tvLibraryVideoTimesCache[libraryVideoTimesKey]).value
                         } else {
                             null
                         }
-                        val historyTimeByGid = remember(baseHistoryTimes, libraryVideoTimes, sourceId) {
+                        val historyTimeByGid = remember(baseHistoryTimes, libraryVideoTimes) {
                             baseHistoryTimes?.let { times ->
                                 if (libraryVideoTimes.isNullOrEmpty()) {
                                     times
                                 } else {
-                                    buildMap {
+                                    buildMap(times.size + libraryVideoTimes.size) {
                                         putAll(times)
-                                        for (row in libraryVideoTimes) {
-                                            var parent = LocalHistory.webDavHistoryPath(sourceId, row.uploader).orEmpty().substringBeforeLast('/', "")
-                                            while (parent.isNotEmpty()) {
-                                                val gid = stableGalleryId(sourceId, "webdav-browse:$parent")
-                                                if (row.time > (get(gid) ?: 0L)) put(gid, row.time)
-                                                parent = parent.substringBeforeLast('/', "")
-                                            }
+                                        for ((gid, time) in libraryVideoTimes) {
+                                            if (time > (get(gid) ?: 0L)) put(gid, time)
                                         }
                                     }
                                 }
@@ -5230,6 +5263,9 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         }
     }
 }
+
+private val recentProgressFetchedAt = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
+private val tvLibraryVideoTimesCache = java.util.concurrent.ConcurrentHashMap<String, Map<Long, Long>>()
 
 internal fun MediaLibrary?.folderIcon() = when (this) {
     MediaLibrary.Movie -> Icons.Default.Movie
