@@ -56,7 +56,9 @@ import com.hippo.ehviewer.library.VideoThumbnailSource
 import com.hippo.ehviewer.library.filterByContentModeWithFolderFallback
 import com.hippo.ehviewer.library.filterRemoteByContentModeWithFolderFallback
 import com.hippo.ehviewer.library.isArchiveFileName
+import com.hippo.ehviewer.library.isDocumentFileName
 import com.hippo.ehviewer.library.isImageFileName
+import com.hippo.ehviewer.library.isMobiContainerFileName
 import com.hippo.ehviewer.library.resolveRelative
 import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.library.toBrowseSections
@@ -99,9 +101,9 @@ import com.hippo.ehviewer.webdav.SERVER_REFRESH_WINDOW_MS
 import com.hippo.ehviewer.webdav.WebDavGateway
 import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.isCatalog
+import com.hippo.ehviewer.webdav.isFolderLibrary
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
-import com.hippo.ehviewer.webdav.isPlex
 import com.hippo.ehviewer.webdav.isVideoServer
 import com.hippo.ehviewer.webdav.refreshServerRootFeeds
 import com.hippo.ehviewer.webdav.remoteCatalog
@@ -162,10 +164,10 @@ internal fun rememberPinnedPathListing(
         null
     }
     val cachedPlexPhoto = target.kind == ExplorerWindows.Kind.WebDav &&
-        webDavSource?.isPlex == true &&
+        webDavSource?.isVideoServer == true &&
         target.relativePath.isNotEmpty() &&
         target.relativePath != PLEX_CONTINUE_WATCHING &&
-        remoteCatalog.cachedLibrary(webDavSource, target.relativePath.substringBefore('/')) == MediaLibrary.Photo
+        remoteCatalog.cachedLibrary(webDavSource, target.relativePath.substringBefore('/'))?.isFolderLibrary == true
     var state by remember(target.key, webDavSource) {
         val ramCached = if (isNavidromeRecent) {
             remoteCatalog.cachedRootEntries(webDavSource, listOf(NavidromeAlbumFeed.Recent.type))[NavidromeAlbumFeed.Recent.type]
@@ -297,7 +299,7 @@ internal fun rememberPinnedPathListing(
                     val source = webDavSource ?: return@runCatching
                     val password = withIOContext { WebDavPasswordStore.get(source.id) }
                     val plexPhoto = withIOContext {
-                        source.isPlex && target.relativePath.isNotEmpty() &&
+                        source.isVideoServer && target.relativePath.isNotEmpty() &&
                             remoteCatalog.isPhotoLibraryDir(source, password, target.relativePath)
                     }
                     if (plexPhoto && !state.isPlexPhotoDir) {
@@ -360,10 +362,10 @@ private fun remoteCover(
     val rel = relFile?.takeIf { it.isNotBlank() } ?: return null
     val isArchive = isArchiveFileName(rel)
     return when (kind) {
-        ExplorerWindows.Kind.WebDav -> if (isArchive && webDavSource?.isMediaServer != true) {
-            BrowseCover.WebDavArchive(sourceId, rel)
+        ExplorerWindows.Kind.WebDav -> if (isArchive || isDocumentFileName(rel) || isMobiContainerFileName(rel)) {
+            BrowseCover.WebDavArchive(sourceId, rel, webDavSource)
         } else {
-            val coverRel = if (webDavSource?.isPlex == true && !rel.endsWith("/$POSTER") && isImageFileName(rel.substringAfterLast('/'))) {
+            val coverRel = if (webDavSource?.isVideoServer == true && !rel.endsWith("/$POSTER") && isImageFileName(rel.substringAfterLast('/'))) {
                 HistoryThumbKey.plexPosterPath(rel)
             } else {
                 rel

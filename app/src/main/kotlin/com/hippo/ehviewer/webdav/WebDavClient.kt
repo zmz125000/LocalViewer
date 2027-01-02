@@ -20,7 +20,7 @@ import com.hippo.ehviewer.library.ZipMemberByteSource
 import com.hippo.ehviewer.library.ZipMemberCover
 import com.hippo.ehviewer.library.ZipMemberTooLargeException
 import com.hippo.ehviewer.library.isImageFileName
-import com.hippo.ehviewer.library.naturalCompare
+import com.hippo.ehviewer.library.naturalCompareDisplayName
 import com.hippo.ehviewer.util.AlternateAddress
 import io.ktor.client.HttpClient
 import io.ktor.client.call.HttpClientCall
@@ -1320,7 +1320,7 @@ object WebDavClient {
     ): List<String> = listChildren(source, password, relativeDir)
         .filter { !it.isDirectory && isImageFileName(it.name) }
         .map { it.name }
-        .sortedWith { a, b -> naturalCompare(a, b) }
+        .sortedWith(::naturalCompareDisplayName)
 
     suspend fun downloadFile(
         source: WebDavSourceEntity,
@@ -1396,7 +1396,7 @@ object WebDavClient {
                 val url = readUrl(source, password, relativeFilePath)
                 fetchUrl(
                     url,
-                    allowFallback = source.isPlex && (relativeFilePath.endsWith("/$POSTER") || url.encodedPath.startsWith("/library/parts/")),
+                    allowFallback = source.isVideoServer && (relativeFilePath.endsWith("/$POSTER") || url.encodedPath.startsWith("/library/parts/")),
                 )
             }
         }

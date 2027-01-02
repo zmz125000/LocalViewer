@@ -3218,6 +3218,11 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                     )
                                 }
                                 is BrowseEntryRemote.VideoFile -> if (grid) {
+                                    val dateLabel = if (folderOrder.mode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(entry.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
@@ -3231,6 +3236,7 @@ fun AnimatedVisibilityScope.SmbBrowserScreen(
                                             knownSizeBytes = entry.size,
                                         ),
                                         allowRemoteFetch = allowRemoteThumbs,
+                                        dateLabel = dateLabel,
                                         onClick = { openVideoPrimary(entry.fileName) },
                                         onLongClick = { openVideoSecondary(entry.fileName) },
                                         overflow = videoOverflow(

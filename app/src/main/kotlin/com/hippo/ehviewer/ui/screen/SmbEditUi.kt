@@ -259,7 +259,7 @@ fun SmbEditDialog(
                 ),
                 keyboardActions = KeyboardActions(
                     onNext = { userFocus.requestFocus() },
-                    onDone = { submit() },
+                    onDone = { if (canSave) submit() else clearFocus() },
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -324,7 +324,7 @@ fun SmbEditDialog(
                     label = { Text(stringResource(R.string.network_domain)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    keyboardActions = KeyboardActions(onDone = { if (canSave) submit() else clearFocus() }),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)

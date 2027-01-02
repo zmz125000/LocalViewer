@@ -54,6 +54,7 @@ internal object CleartextCalls : EventListener() {
     fun cancelAll() = active.toList().forEach { it.cancel() }
 }
 
+@PublishedApi
 internal object MediaAccess {
     private val approvals get() = appCtx.getSharedPreferences("media_alternates", Context.MODE_PRIVATE)
     private fun binding(primary: String, alternate: String, user: String, id: String) = listOf(primary, alternate, user, id).joinToString("") { "${it.length}:$it" }
@@ -117,6 +118,19 @@ internal object MediaAccess {
             block()
         } finally {
             session.close()
+        }
+    }
+
+    // Grant cleartext HTTP access for a user-initiated reader or player open
+    // regardless of whether a browser screen is currently open.
+    @PublishedApi
+    internal fun grant(source: WebDavSourceEntity): WebDavSourceEntity = source.also {
+        if (!source.isFin && !source.isNavidrome) return@also
+        synchronized(grants) {
+            players.removeAll { it.get() == null }
+            if (players.none { it.get() === source }) {
+                players += WeakReference(source)
+            }
         }
     }
 

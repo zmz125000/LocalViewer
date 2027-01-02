@@ -73,7 +73,7 @@ internal suspend fun markSeasonPlaying(
 }
 
 internal suspend fun InternalVideoSource.WebDav.plexSeason(): PlexSeason = withIOContext {
-    val source = requireNotNull(WebDavRepository.load(sourceId))
+    val source = com.hippo.ehviewer.webdav.MediaAccess.grant(requireNotNull(WebDavRepository.load(sourceId)))
     require(source.isMediaServer)
     val password = WebDavPasswordStore.get(sourceId)
     val season = remoteCatalog.item(source, password, remotePath)
