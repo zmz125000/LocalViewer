@@ -38,7 +38,7 @@ class ServerLibraryTest {
                 } else {
                     assertEquals("/base/Users/user/Views", url.encodedPath)
                     linkedMapOf<String, CatalogItem>().apply {
-                        listOf("movies", "tvshows", "music", "homevideos", "photos").forEachIndexed { index, kind ->
+                        listOf("movies", "tvshows", "music", "musicvideos", "homevideos", "books").forEachIndexed { index, kind ->
                             val name = if (kind == "music") "Songs" else kind
                             appendFin(src, Json.parseToJsonElement("""{"Id":"${index + 1}","Name":"$name","Type":"CollectionFolder","CollectionType":"$kind"}""").jsonObject)
                         }
@@ -46,7 +46,8 @@ class ServerLibraryTest {
                 }
             }
             val roots = catalog.list(src, "", "", false).map { it.entry() as BrowseEntryRemote.Directory }
-            assertEquals(MediaLibrary.entries, roots.mapNotNull { it.library })
+            val expectedLibraries = if (src.isPlex) MediaLibrary.entries - MediaLibrary.Book else MediaLibrary.entries
+            assertEquals(expectedLibraries, roots.mapNotNull { it.library })
             assertTrue(roots.filter { it.library != null }.none { it.coverFileName != null })
             for (view in src.musicViews()) {
                 val parts = view.path("Songs")
@@ -154,9 +155,44 @@ class ServerLibraryTest {
         assertEquals("/library/parts/5/image.jpg", photo.url.encodedPath)
         assertTrue(photo.entry() is BrowseEntryRemote.RegularFile)
         for (service in listOf(MediaServer.Jellyfin, MediaServer.Emby)) {
+            val src = source(service)
             val items = linkedMapOf<String, CatalogItem>()
-            items.appendFin(source(service), Json.parseToJsonElement("""{"Type":"Photo","Name":"Beach","Id":"7","Path":"/images/Beach.png"}""").jsonObject)
-            assertEquals("/base/Items/7/Images/Primary", items.getValue("Beach.png").url.encodedPath)
+            items.appendFin(
+                src,
+                Json.parseToJsonElement(
+                    """{"Type":"Photo","Name":"Beach","Id":"7","Path":"/images/Beach.png","ImageTags":{"Primary":"tag1"},"DateCreated":"2024-06-20T07:02:45Z"}""",
+                ).jsonObject,
+            )
+            items.appendFin(
+                src,
+                Json.parseToJsonElement("""{"Type":"PhotoAlbum","Name":"Camera","Id":"8","IsFolder":true}""").jsonObject,
+            )
+            items.appendFin(
+                src,
+                Json.parseToJsonElement("""{"Type":"Folder","Name":"DCIM","Id":"9","IsFolder":true}""").jsonObject,
+            )
+            items.appendFin(
+                src,
+                Json.parseToJsonElement(
+                    """{"Type":"Book","Name":"Algorithms","Id":"10","Path":"M:\\Books\\Algorithms.pdf","DateCreated":"2026-09-25T08:46:49Z"}""",
+                ).jsonObject,
+            )
+            val finPhoto = items.getValue("Beach.png")
+            val expectedPhotoPath = if (service == MediaServer.Emby) "/base/Items/7/File" else "/base/Items/7/Images/Primary"
+            assertEquals(expectedPhotoPath, finPhoto.url.encodedPath)
+            assertEquals("/base/Items/7/Images/Primary", finPhoto.poster?.encodedPath)
+            assertEquals("600", finPhoto.poster?.queryParameter("maxWidth"))
+            assertTrue(finPhoto.modified > 0L)
+            val album = items.getValue("Camera")
+            assertTrue(album.folder)
+            assertEquals(null, album.plexKind)
+            val folder = items.getValue("DCIM")
+            assertTrue(folder.folder)
+            assertEquals(null, folder.plexKind)
+            val book = items.getValue("Algorithms.pdf")
+            assertEquals("/base/Items/10/File", book.url.encodedPath)
+            assertTrue(book.entry() is BrowseEntryRemote.ArchiveGallery)
+            assertEquals(book.address, (book.entry() as BrowseEntryRemote.ArchiveGallery).fileName)
         }
     }
 

@@ -12,6 +12,7 @@ import com.hippo.ehviewer.library.ZipPaths
 import com.hippo.ehviewer.library.isImageFileName
 import com.hippo.ehviewer.library.isZipArchiveFileName
 import com.hippo.ehviewer.library.listBrowseChildrenRaw
+import com.hippo.ehviewer.library.serverLabel
 import com.hippo.ehviewer.smb.SmbGateway
 import com.hippo.ehviewer.smb.SmbPasswordStore
 import com.hippo.ehviewer.smb.SmbRepository
@@ -56,7 +57,7 @@ internal suspend fun ReaderScreenArgs.orderedGallery(folder: BrowseFolderId?, re
     val order = FolderOrder(galleryOrder(lock, Settings.gallerySorting.value, base))
     suspend fun ordered(names: List<String>, metadata: suspend () -> Map<String, FileMetadata>): List<String> {
         val files = if (order.mode == BrowseSortMode.Name || names.size < 2) emptyMap() else metadata()
-        return names.sortedPhotoGridPages(order.mode, order.ascending, { it }, { files[it]?.lastModifiedMs ?: 0L }, { files[it]?.size ?: 0L })
+        return names.sortedPhotoGridPages(order.mode, order.ascending, { it.serverLabel() }, { files[it]?.lastModifiedMs ?: 0L }, { files[it]?.size ?: 0L })
     }
 
     return when (this) {
@@ -92,7 +93,7 @@ internal suspend fun ReaderScreenArgs.orderedGallery(folder: BrowseFolderId?, re
                 val sorted = ordered(imageNames) { emptyMap() }
                 return copy(imageNames = sorted, page = resumePage ?: galleryStartPage(page, selectedImage, sorted))
             }
-            val source = requireNotNull(WebDavRepository.load(sourceId))
+            val source = com.hippo.ehviewer.webdav.MediaAccess.grant(requireNotNull(WebDavRepository.load(sourceId)))
             val names = imageNames.ifEmpty { WebDavGateway.listImageFileNames(source, WebDavPasswordStore.get(sourceId), remoteDir) }
             val sorted = ordered(names) {
                 val cached = FolderGalleryIndex.loadWebDavDirectFileMetadata(sourceId, WebDavGateway.sourceConfigKey(source), remoteDir)

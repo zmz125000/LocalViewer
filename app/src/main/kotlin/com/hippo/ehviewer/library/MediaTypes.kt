@@ -610,4 +610,10 @@ fun naturalCompare(a: String, b: String, startA: Int = 0, startB: Int = 0): Int 
     return (na - i).compareTo(nb - j)
 }
 
+/** Natural sort by display name (stripping any media-server `~lv1~...~` ID prefix), with raw tiebreak. */
+fun naturalCompareDisplayName(a: String, b: String): Int {
+    val byLabel = naturalCompare(a.serverLabel(), b.serverLabel())
+    return if (byLabel != 0) byLabel else naturalCompare(a, b)
+}
+
 private fun Char.isAsciiDigit(): Boolean = this in '0'..'9'

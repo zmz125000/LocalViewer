@@ -121,4 +121,23 @@ class Media3SubtitleParserFactoryTest {
         assertTrue(out.contains("""<font color="#FFAA00">Orange</font>"""))
         assertTrue(out.endsWith("</font>"))
     }
+
+    @Test
+    fun sniffsMisnamedSubripAndAssSubtitles() {
+        val srtWithBom = ("\uFEFF1\r\n00:00:26,906 --> 00:00:29,931\r\n在我的記憶中\r\n\r\n").toByteArray(Charsets.UTF_8)
+        assertEquals(
+            androidx.media3.common.MimeTypes.APPLICATION_SUBRIP,
+            sniffTextSubtitleMimeType(srtWithBom, 0, srtWithBom.size),
+        )
+        val ass = "[Script Info]\nTitle: test\n\n[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Hello\n".toByteArray(Charsets.UTF_8)
+        assertEquals(
+            androidx.media3.common.MimeTypes.TEXT_SSA,
+            sniffTextSubtitleMimeType(ass, 0, ass.size),
+        )
+        val vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello\n".toByteArray(Charsets.UTF_8)
+        assertEquals(
+            androidx.media3.common.MimeTypes.TEXT_VTT,
+            sniffTextSubtitleMimeType(vtt, 0, vtt.size),
+        )
+    }
 }

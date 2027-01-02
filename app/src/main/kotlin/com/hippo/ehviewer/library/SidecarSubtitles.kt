@@ -67,7 +67,7 @@ object SidecarSubtitles {
         .asSequence()
         .filter { isSidecarFor(videoName, it) }
         .distinctBy { it.lowercase() }
-        .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        .sortedWith(::naturalCompare)
         .toList()
 
     /**

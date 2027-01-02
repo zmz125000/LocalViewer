@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.webdav
 
+import android.graphics.BitmapFactory
 import android.os.Looper
 import com.ehviewer.core.files.mkdirs
 import com.hippo.ehviewer.image.hdr.HdrConvertCache
@@ -106,7 +107,9 @@ object WebDavCache {
     /** In-memory only check for main-thread grid composition (no disk I/O). */
     fun peekCachedThumb(sourceId: Long, remoteRelativeFile: String): Path? {
         val path = thumbCachePath(sourceId, remoteRelativeFile)
-        return path.takeIf { knownPresent.contains(it.toString()) }
+        if (knownPresent.contains(path.toString())) return path
+        val jpeg = OriginDiskCache.jpegSibling(path)
+        return jpeg.takeIf { it != path && knownPresent.contains(it.toString()) }
     }
 
     /** WebP if present, else leftover JPEG of the same hash. Disk probe — not for main. */
@@ -215,6 +218,16 @@ object WebDavCache {
                         } catch (e: Throwable) {
                             cachedThumbIfPresent(sourceId, remoteRelativeFile)?.let { return@withContext it }
                             throw e
+                        }
+                    } else if (name == POSTER) {
+                        val ok = writeServerPosterThumb(
+                            dest = dest,
+                            edge = THUMB_DISK_EDGE,
+                            quality = THUMB_WEBP_QUALITY,
+                            download = download,
+                        )
+                        if (!ok) {
+                            error("WebDAV browse thumb failed for $remoteRelativeFile")
                         }
                     } else {
                         // No page cache: MaxEdge-only thumb (no full-page UHDR from grid browse).
@@ -359,6 +372,47 @@ object WebDavCache {
         return dig.joinToString("") { "%02x".format(it) }
     }
 }
+
+private const val SERVER_POSTER_PASSTHROUGH_MAX_EDGE = 1024
+private const val SERVER_POSTER_PASSTHROUGH_MAX_BYTES = 1024 * 1024
+
+private suspend fun writeServerPosterThumb(
+    dest: File,
+    edge: Int,
+    quality: Int,
+    download: suspend (OutputStream) -> Unit,
+): Boolean = withBufferedImageDownload(
+    download = download,
+    fromBytes = { bytes ->
+        if (bytes.size in 1..SERVER_POSTER_PASSTHROUGH_MAX_BYTES) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            val mime = bounds.outMimeType
+            if (bounds.outWidth > 0 && bounds.outHeight > 0 &&
+                maxDim <= SERVER_POSTER_PASSTHROUGH_MAX_EDGE &&
+                (mime == "image/jpeg" || mime == "image/webp" || mime == "image/png")
+            ) {
+                val target = if (mime == "image/jpeg") OriginDiskCache.jpegSibling(dest) else dest
+                val tmp = File(target.parentFile, "${target.name}.tmp")
+                try {
+                    FileOutputStream(tmp).use { it.write(bytes) }
+                    if (!tmp.renameTo(target)) {
+                        tmp.copyTo(target, overwrite = true)
+                        tmp.delete()
+                    }
+                    return@withBufferedImageDownload true
+                } finally {
+                    if (tmp.exists()) tmp.delete()
+                }
+            }
+        }
+        HdrConvertCache.writeThumbFromBytes(bytes, dest, edge, quality, POSTER)
+    },
+    fromFile = { file ->
+        HdrConvertCache.writeThumb(file.toOkioPath(), dest, edge, quality, POSTER)
+    },
+)
 
 internal fun serverPosterIdentity(path: String): String {
     if (!path.endsWith("/$POSTER")) return path

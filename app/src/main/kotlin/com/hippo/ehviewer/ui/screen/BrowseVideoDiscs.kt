@@ -353,7 +353,12 @@ internal fun DiscFileList(browser: DiscBrowser, modifier: Modifier, navigate: (D
     var opening by remember(browser) { mutableStateOf(false) }
     LaunchedEffect(browser) {
         rows = try {
-            withContext(Dispatchers.IO) { browser.list().sortedWith(compareByDescending<DiscEntry> { it.directory }.thenBy { it.name.lowercase() }) }
+            withContext(Dispatchers.IO) {
+                browser.list().sortedWith { a, b ->
+                    val byDir = b.directory.compareTo(a.directory)
+                    if (byDir != 0) byDir else com.hippo.ehviewer.library.naturalCompare(a.name, b.name)
+                }
+            }
         } catch (_: Exception) {
             ensureActive()
             val tracks = withContext(Dispatchers.IO) {

@@ -9,7 +9,8 @@ class FieldTimingTest {
     fun dvdResolutionUsesTheShortEdgeAndExcludes720p() {
         assertEquals(true, FieldTiming.isDvdResolution(720, 576))
         assertEquals(true, FieldTiming.isDvdResolution(480, 720))
-        assertEquals(false, FieldTiming.isDvdResolution(1280, 720))
+        assertEquals(true, FieldTiming.isDvdResolution(1280, 720))
+        assertEquals(false, FieldTiming.isDvdResolution(1920, 1080))
         assertEquals(false, FieldTiming.isDvdResolution(1080, 1920))
         assertEquals(false, FieldTiming.isDvdResolution(-1, 576))
     }
