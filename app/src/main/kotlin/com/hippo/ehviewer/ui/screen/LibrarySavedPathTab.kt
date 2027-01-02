@@ -626,7 +626,7 @@ internal fun LazyGridScope.pinnedPathItems(
             val openFolder = {
                 if (path.isNotEmpty()) {
                     val folderPath = if (season) path else path.substringBeforeLast('/', "")
-                    webDavSource?.let(com.hippo.ehviewer.webdav.MediaAccess::open)
+                    com.hippo.ehviewer.webdav.MediaAccess.open(webDavSource)
                     with(navigator) { openWebDavBrowseDir(target.sourceId, folderPath, fromLibrary = true) }
                 }
             }
