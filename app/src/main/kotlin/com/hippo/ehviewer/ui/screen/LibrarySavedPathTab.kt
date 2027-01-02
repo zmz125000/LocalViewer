@@ -626,6 +626,7 @@ internal fun LazyGridScope.pinnedPathItems(
             val openFolder = {
                 if (path.isNotEmpty()) {
                     val folderPath = if (season) path else path.substringBeforeLast('/', "")
+                    webDavSource?.let(com.hippo.ehviewer.webdav.MediaAccess::open)
                     with(navigator) { openWebDavBrowseDir(target.sourceId, folderPath, fromLibrary = true) }
                 }
             }
@@ -718,6 +719,7 @@ internal fun LazyGridScope.pinnedPathItems(
                 val browse = {
                     with(navigator) {
                         if (target.kind == ExplorerWindows.Kind.WebDav) {
+                            webDavSource?.let(com.hippo.ehviewer.webdav.MediaAccess::open)
                             openWebDavBrowseDir(target.sourceId, childRel, fromLibrary = true)
                         } else {
                             openSmbBrowseDir(target.sourceId, childRel, fromLibrary = true)
@@ -942,7 +944,10 @@ internal fun LazyGridScope.pinnedPathItems(
                     onOpenHistory(info.asEntity())
                 }
                 val openSeasonFolder = if (season) {
-                    { with(navigator) { openWebDavBrowseDir(target.sourceId, fileRel, fromLibrary = true) } }
+                    {
+                        webDavSource?.let(com.hippo.ehviewer.webdav.MediaAccess::open)
+                        with(navigator) { openWebDavBrowseDir(target.sourceId, fileRel, fromLibrary = true) }
+                    }
                 } else {
                     null
                 }

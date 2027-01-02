@@ -21,7 +21,11 @@ internal class WebDavConnectionState {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (error is MediaServerHttpError) response(request, error.status) else failed(request)
+            when (error) {
+                is MediaServerHttpError -> response(request, error.status)
+                is MediaPolicyError -> Unit
+                else -> failed(request)
+            }
             throw error
         }
     }
