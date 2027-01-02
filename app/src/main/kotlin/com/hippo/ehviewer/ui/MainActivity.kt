@@ -471,15 +471,19 @@ private fun recallNavWindow(
                 ),
                 builder = options,
             )
-            ExplorerWindows.Kind.WebDav -> navigate(
-                WebDavBrowserScreenDestination(
-                    sourceId = shown.sourceId,
-                    initialRelativePath = shown.relativePath,
-                    fromHistory = shown.fromHistory,
-                    fromLibrary = shown.fromLibrary,
-                ),
-                builder = options,
-            )
+            ExplorerWindows.Kind.WebDav -> {
+                com.hippo.ehviewer.webdav.WebDavRepository.peek(shown.sourceId)
+                    ?.let(com.hippo.ehviewer.webdav.MediaAccess::open)
+                navigate(
+                    WebDavBrowserScreenDestination(
+                        sourceId = shown.sourceId,
+                        initialRelativePath = shown.relativePath,
+                        fromHistory = shown.fromHistory,
+                        fromLibrary = shown.fromLibrary,
+                    ),
+                    builder = options,
+                )
+            }
         }
     }
 }
