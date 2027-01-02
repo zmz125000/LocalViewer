@@ -203,8 +203,8 @@ private fun UrlSourceEditDialog(
     val validUrl = if (opds) runCatching { validatedSourceUrl(current().baseUrl) }.isSuccess else base != null
     val canSave = baseUrl.isNotBlank() && validUrl && alternateValid
     fun submit() {
-        if (!canSave) return
         focusManager.clearFocus()
+        if (!canSave) return
         val value = current()
         onSave(value, value.password)
     }
@@ -474,18 +474,10 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
         }
         user?.let { profile ->
             if (profileResult == null) {
-                if (profile.locked) {
-                    OutlinedTextField(
-                        value = pin,
-                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pin = it },
-                        enabled = !busy,
-                        label = { Text("PIN") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
-                }
-                TextButton(enabled = !busy && (!profile.locked || pin.length == 4), onClick = {
+                val focusManager = LocalFocusManager.current
+                fun loadServers() {
+                    if (busy || (profile.locked && pin.length != 4)) return
+                    focusManager.clearFocus()
                     runStep {
                         val input = pin
                         pin = ""
@@ -493,7 +485,29 @@ private fun PlexAccountPicker(selected: PlexServer?, onReset: () -> Unit, select
                         check(result.servers.isNotEmpty())
                         profileResult = result
                     }
-                }) { Text(stringResource(R.string.plex_servers)) }
+                }
+                if (profile.locked) {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pin = it },
+                        enabled = !busy,
+                        label = { Text("PIN") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (!busy && pin.length == 4) loadServers() else focusManager.clearFocus()
+                            },
+                        ),
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+                TextButton(enabled = !busy && (!profile.locked || pin.length == 4), onClick = ::loadServers) {
+                    Text(stringResource(R.string.plex_servers))
+                }
             } else {
                 profileResult?.let { result ->
                     result.servers.forEach { server ->
@@ -517,6 +531,11 @@ private fun FinEditDialog(
     onTest: (WebDavEditorState, String, SnackbarHostState) -> Unit,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val urlFocus = remember { FocusRequester() }
+    val alternateFocus = remember { FocusRequester() }
+    val userFocus = remember { FocusRequester() }
+    val passFocus = remember { FocusRequester() }
     val server = requireNotNull(state.baseUrl.mediaServer)
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(state.displayName) }
@@ -542,6 +561,7 @@ private fun FinEditDialog(
     val alternateValid = alternateUrl.isBlank() || alternate != null
     val error = stringResource(R.string.network_test_fail, server.name)
     fun submit(messages: SnackbarHostState?) {
+        focusManager.clearFocus()
         val root = base ?: return
         if (busy || !alternateValid) return
         val test = messages != null || testBeforeSave
@@ -612,10 +632,11 @@ private fun FinEditDialog(
             }
         }
     }
+    val canSave = !busy && base != null && alternateValid && user.isNotBlank()
     val userChanged = if (server == MediaServer.Navidrome) user.trim() != state.username else !user.trim().equals(state.username, ignoreCase = true)
     val saveAsNew = state.id != 0L &&
         (base?.let { it.toString() + server.marker } != state.baseUrl || userChanged)
-    RemoteSourceForm(server.name, !busy && base != null && alternateValid && user.isNotBlank(), onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
+    RemoteSourceForm(server.name, canSave, onDismiss, { submit(null) }, ::submit, saveAsNew = saveAsNew) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 name,
@@ -624,22 +645,28 @@ private fun FinEditDialog(
                 enabled = !busy,
                 singleLine = true,
                 label = { Text(stringResource(R.string.network_display_name_optional)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { urlFocus.requestFocus() }),
             )
             SourceUrlField(
                 url,
                 { url = it },
                 stringResource(R.string.webdav_base_url),
                 addressHint,
+                modifier = Modifier.focusRequester(urlFocus),
                 enabled = !busy,
                 isError = url.isNotBlank() && base == null,
+                actions = KeyboardActions(onNext = { alternateFocus.requestFocus() }),
             )
             SourceUrlField(
                 alternateUrl,
                 { alternateUrl = it },
                 stringResource(R.string.alternate_server_url),
                 addressHint,
+                modifier = Modifier.focusRequester(alternateFocus),
                 enabled = !busy,
                 isError = !alternateValid,
+                actions = KeyboardActions(onNext = { userFocus.requestFocus() }),
             )
             if (base?.isHttps == false || alternate?.isHttps == false) {
                 Text(stringResource(R.string.media_http_warning), color = MaterialTheme.colorScheme.error)
@@ -650,20 +677,30 @@ private fun FinEditDialog(
             OutlinedTextField(
                 user,
                 { user = it },
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().focusRequester(userFocus),
                 enabled = !busy,
                 singleLine = true,
                 label = { Text(stringResource(R.string.network_username)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { passFocus.requestFocus() }),
             )
             OutlinedTextField(
                 password,
                 { password = it },
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().focusRequester(passFocus),
                 enabled = !busy,
                 singleLine = true,
                 label = { Text(stringResource(R.string.network_password)) },
                 visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (canSave) submit(null) else focusManager.clearFocus()
+                    },
+                ),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.network_test), Modifier.weight(1f))
