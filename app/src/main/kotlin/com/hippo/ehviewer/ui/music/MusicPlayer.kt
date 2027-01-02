@@ -100,14 +100,6 @@ internal enum class MusicOutput(val label: Int) {
     fun usesNative(track: MusicTrack) = this == UsbNative && track.isDsd
     fun usesDop(track: MusicTrack) = (this == UsbHost || this == UsbDirectDop) && track.isDsd
 
-    fun usbWarning(track: MusicTrack, dopVolume: Boolean): Int = when {
-        this == UsbDirectDop && usesDop(track) -> R.string.music_direct_dop_warning
-        usesNative(track) -> R.string.music_usb_native_warning
-        !usesDop(track) -> R.string.music_usb_pcm_warning
-        dopVolume -> R.string.music_usb_host_warning
-        else -> R.string.music_usb_unity_warning
-    }
-
     fun rateLabel(track: MusicTrack, sampleRate: Int?, tagRate: Int?): String? {
         // Media3 sees packed words on the exclusive DSD paths. Tags may contain a PCM preview rate.
         val native = usesNative(track)
@@ -774,53 +766,12 @@ internal class MusicPlayer(
     private val usbManager by lazy { context.getSystemService(UsbManager::class.java) }
     private var usbReceiver: BroadcastReceiver? = null
 
-    private var skipHostWarning = initial[Settings.musicSkipHostWarning]
-    private var skipNativeWarning = initial[Settings.musicSkipNativeWarning]
-    private var skipDopWarning = initial[Settings.musicSkipDopWarning]
-    private var confirmedHost: Pair<Int, MusicOutput>? = null
-    var hostWarning by mutableStateOf<MusicOutput?>(null)
-        private set
-
-    fun answerHostWarning(accept: Boolean, skip: Boolean = false) {
-        val output = hostWarning ?: return
-        hostWarning = null
-        val player = engine ?: return
-        if (!accept) {
-            pause()
-            return
-        }
-        if (output == MusicOutput.UsbDirectDop) {
-            val device = usbDevice() ?: return
-            confirmedHost = device.id to output
-            if (skip) Settings.musicSkipDirectDopWarning.value = true
-            if (player.playWhenReady) player.prepare()
-            return
-        }
-        val device = usbManager?.audioDevice() ?: return
-        if (device.deviceId != warningDeviceId) return
-        if (skip) {
-            if (output == MusicOutput.UsbNative) {
-                skipNativeWarning = true
-                Settings.musicSkipNativeWarning.value = true
-            } else if (output == MusicOutput.UsbHost) {
-                skipDopWarning = true
-                Settings.musicSkipDopWarning.value = true
-            } else {
-                skipHostWarning = true
-                Settings.musicSkipHostWarning.value = true
-            }
-        }
-        confirmedHost = device.deviceId to output
-        if (player.playWhenReady) prepareHost(player, device)
-    }
-
     private fun watchHost(player: ExoPlayer, device: UsbDevice?) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (engine !== player) return
                 val current = usbManager?.audioDevice()
                 if (current?.deviceId == device?.deviceId) return
-                confirmedHost = null
                 // Detaching must never send ongoing playback to the speaker.
                 startPlayer(index, player.currentPosition, device == null && !pausing && player.playWhenReady)
             }
@@ -836,20 +787,7 @@ internal class MusicPlayer(
 
     private var hostReceiver: BroadcastReceiver? = null
 
-    private var warningDeviceId: Int? = null
-
     private fun prepareHost(player: ExoPlayer, device: UsbDevice) {
-        val output = activeOutput
-        val skip = when (output) {
-            MusicOutput.UsbNative -> skipNativeWarning
-            MusicOutput.UsbHost -> skipDopWarning
-            else -> skipHostWarning
-        }
-        if (!skip && confirmedHost != (device.deviceId to output)) {
-            warningDeviceId = device.deviceId
-            hostWarning = output
-            return
-        }
         val host = requireNotNull(usbManager)
         val action = "${context.packageName}.USB_AUDIO.${device.deviceId}"
         val receiver = object : BroadcastReceiver() {
@@ -908,7 +846,6 @@ internal class MusicPlayer(
         val defaults = MusicOutputs.restore(Settings.musicOutput.defaultValue, Settings.musicFallbackOutput.defaultValue)
         if (outputs != defaults) {
             outputs = defaults
-            confirmedHost = null
             restartForOutput()
         } else {
             engine?.let(::updateNextTrack)
@@ -920,7 +857,6 @@ internal class MusicPlayer(
         val previous = outputs
         val selected = outputs.choose(value, connected)
         if (selected == previous && value == output) return
-        if (previous.preferred != selected.preferred) confirmedHost = null
         outputs = selected
         Settings.saveMusicOutput(outputs.preferred.name, outputs.fallback.name)
         if (!connected && value.usesUsb) {
@@ -945,7 +881,6 @@ internal class MusicPlayer(
                 } else if (usbDevice()?.id == usb?.id) {
                     return
                 }
-                confirmedHost = null
                 // Never send ongoing DAC playback to the speaker after unplugging.
                 val play = usb == null && !pausing && player.playWhenReady
                 startPlayer(index, player.currentPosition, play)
@@ -1212,15 +1147,6 @@ internal class MusicPlayer(
             // Keep the saved preference so the next track tries direct output again.
             startPlayer(index, start, play = player.playWhenReady, mixedUsb = true)
         }
-        fun prepareDirectDop() {
-            if (player.playbackState != Player.STATE_IDLE || !player.playWhenReady || player.playerError != null) return
-            if (usb == null || usbDevice()?.id != usb.id) return
-            if (confirmedHost == (usb.id to MusicOutput.UsbDirectDop) || Settings.musicSkipDirectDopWarning.value) {
-                player.prepare()
-            } else {
-                hostWarning = MusicOutput.UsbDirectDop
-            }
-        }
         var audioStarted = false
         // isPlaying can turn true before a playlist entry produces any audio.
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -1262,9 +1188,7 @@ internal class MusicPlayer(
                 retry.update()
                 if (!playWhenReady) {
                     finishOutgoing()
-                    hostWarning = null
                 }
-                if (directDop && playWhenReady) prepareDirectDop()
                 if (host != null && playWhenReady && usbReceiver == null) {
                     prepareHost(player, host)
                 }
@@ -1354,9 +1278,7 @@ internal class MusicPlayer(
             updateNextTrack(player)
         }
         player.playWhenReady = play
-        if (directDop) {
-            prepareDirectDop()
-        } else if (host == null) {
+        if (host == null) {
             player.prepare()
         }
         updateInterruption()
@@ -1378,7 +1300,6 @@ internal class MusicPlayer(
         progressJob?.cancel()
         progressJob = null
         currentAlbum = null
-        hostWarning = null
         hostReceiver?.let(context::unregisterReceiver)
         hostReceiver = null
         usbReceiver?.let(context::unregisterReceiver)
@@ -1423,7 +1344,6 @@ internal class MusicPlayer(
     private fun stopQueue() {
         changeStopAfter(KeepScreenOnMode.OFF)
         hidePreview()
-        confirmedHost = null
         cancelAlbumLoad()
         serviceStarted = false
         opening?.cancel()

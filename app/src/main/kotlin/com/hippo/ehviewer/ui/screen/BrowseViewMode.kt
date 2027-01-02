@@ -567,8 +567,9 @@ internal fun BrowseViewModeMenu(
                     },
                     onToggleLock = sortFolder?.let { id ->
                         {
+                            val unlocking = sortMatch?.showLock == true && sortMatch.saved == order
                             BrowseSortPersist.longPress(id, order, skipAncestorKeys)
-                            filterPreview.sort = null
+                            filterPreview.sort = if (unlocking) order else null
                         }
                     },
                     ascending = if (selected) order > 0 else null,
