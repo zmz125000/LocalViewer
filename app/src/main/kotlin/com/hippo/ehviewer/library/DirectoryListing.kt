@@ -397,7 +397,7 @@ data class PlexMetadata(
 // Server paths are searchable metadata only. Never use them to construct playback URLs.
 internal fun String.mediaFilePath(): String = takeUnless { "://" in it }.orEmpty()
 
-enum class MediaLibrary { Movie, TV, Music, Video, Photo }
+enum class MediaLibrary { Movie, TV, Music, Video, Photo, Book }
 
 enum class PlexKind { Movie, Show, Season, Episode, Collection, Video }
 
@@ -1303,7 +1303,7 @@ fun replaceSlimDirectFilesFromLive(
     val imageNames = liveFiles.asSequence()
         .filter { isImageFileName(it.name) && !(it.hidden || isDotHiddenName(it.name)) }
         .map { it.name }
-        .sortedWith { a, b -> naturalCompare(a, b) }
+        .sortedWith(::naturalCompareDisplayName)
         .toList()
     val currentDirGallery = if (imageNames.isNotEmpty()) {
         BrowseEntryRemote.FolderGallery(
@@ -2038,7 +2038,7 @@ fun classifyRemoteListingWithPeeks(
     videos.sortWith { a, b -> naturalCompare(a.name, b.name) }
     regularFiles.sortWith { a, b -> naturalCompare(a.name, b.name) }
     // Keep reader pages in natural order; choose the first thumbnail-capable image.
-    imageNames.sortWith { a, b -> naturalCompare(a, b) }
+    imageNames.sortWith(::naturalCompareDisplayName)
     if (imageNames.isNotEmpty()) coverFileName = imageNames.firstOrNull { isThumbnailImageFileName(it) }
 
     val result = ArrayList<BrowseEntryRemote>(
@@ -2163,7 +2163,7 @@ private fun imagesInPeekAsGallery(
     }
     if (images.isEmpty()) return null
     // Same natural order the reader uses from [imageFileNames].
-    images.sortWith { a, b -> naturalCompare(a, b) }
+    images.sortWith(::naturalCompareDisplayName)
     return BrowseEntryRemote.FolderGallery(
         name = displayName,
         relativeName = relativeName,
@@ -2178,13 +2178,16 @@ private fun imagesInPeekAsGallery(
     )
 }
 
-/** First image basename in a one-level peek (folder-thumb direct cover). */
+/** Natural-first image basename in a one-level peek (folder-thumb direct cover). */
 private fun firstImageNameInPeek(peek: List<RemoteChild>): String? {
+    var best: String? = null
     for (c in peek) {
         if (c.isDirectory || c.name.startsWith('.') || isProtectedSystemName(c.name)) continue
-        if (isThumbnailImageFileName(c.name)) return c.name
+        if (!isThumbnailImageFileName(c.name)) continue
+        val name = c.name
+        if (best == null || naturalCompareDisplayName(name, best) < 0) best = name
     }
-    return null
+    return best
 }
 
 /**
@@ -2211,7 +2214,7 @@ private fun firstVideoCoverNameInPeek(peek: List<RemoteChild>): String? {
         if (c.isDirectory || c.name.startsWith('.') || isProtectedSystemName(c.name)) continue
         if (!isVideoFileName(c.name)) continue
         val name = c.name
-        if (best == null || naturalCompare(name, best) < 0) best = name
+        if (best == null || naturalCompareDisplayName(name, best) < 0) best = name
     }
     return best
 }
@@ -2223,7 +2226,7 @@ private fun firstArchiveCoverNameInPeek(peek: List<RemoteChild>): String? {
         if (c.isDirectory || c.name.startsWith('.') || isProtectedSystemName(c.name)) continue
         if (!isArchiveFileName(c.name) && !isMobiContainerFileName(c.name)) continue
         val name = c.name
-        if (best == null || naturalCompare(name, best) < 0) best = name
+        if (best == null || naturalCompareDisplayName(name, best) < 0) best = name
     }
     return best
 }
@@ -2244,10 +2247,15 @@ private fun remoteDirCoverFileName(
     grandPeeks: Map<String, List<RemoteChild>>,
     skipVideoCovers: Boolean = false,
 ): String? {
+    val sortedLeaves = if (leaves.size > 1) {
+        leaves.sortedWith { a, b -> naturalCompareDisplayName(a.name, b.name) }
+    } else {
+        leaves
+    }
     val leavesToCheck = when {
-        leaves.isEmpty() -> emptyList()
-        leaves.size in 1..SMB_PROMOTE_MAX_LEAVES -> leaves
-        else -> listOf(leaves.first())
+        sortedLeaves.isEmpty() -> emptyList()
+        sortedLeaves.size in 1..SMB_PROMOTE_MAX_LEAVES -> sortedLeaves
+        else -> listOf(sortedLeaves.first())
     }
     fun leafPeek(leaf: RemoteChild): List<RemoteChild> = grandPeeks["$parentName/${leaf.name}"].orEmpty()
 
@@ -2348,12 +2356,12 @@ private fun classifyRemoteChild(
 
     // Sample leaf folders never contribute video tags (preview packs stay out of Video mode).
     val sawVideo = videoFileNames.isNotEmpty() && !isSampleDirName(dirName)
-    if (sawVideo) videoFileNames.sortWith { a, b -> naturalCompare(a, b) }
+    if (sawVideo) videoFileNames.sortWith(::naturalCompareDisplayName)
     val videos = if (sawVideo) videoFileNames.toList() else emptyList()
 
     val gallery = if (imageNames.isNotEmpty()) {
         // Reader page list is natural-sorted here — cover = page 0, not first-meet.
-        imageNames.sortWith { a, b -> naturalCompare(a, b) }
+        imageNames.sortWith(::naturalCompareDisplayName)
         RemoteChildKind.LeafGallery(
             pageCount = imageNames.size,
             coverFileName = imageNames.firstOrNull { isThumbnailImageFileName(it) },

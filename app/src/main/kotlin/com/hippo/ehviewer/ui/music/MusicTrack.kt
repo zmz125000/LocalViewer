@@ -60,7 +60,9 @@ internal data class MusicTrack(
             sequentialWindow = if (sticky) 128 * 1024 else com.hippo.ehviewer.library.ReadAheadArchiveByteSource.SEQUENTIAL_WINDOW,
         )
         is BrowseCover.WebDav -> WebDavArchiveByteSource(
-            runBlocking { WebDavRepository.load(source.sourceId) } ?: throw IOException(name),
+            com.hippo.ehviewer.webdav.MediaAccess.grant(
+                runBlocking { WebDavRepository.load(source.sourceId) } ?: throw IOException(name),
+            ),
             WebDavPasswordStore.get(source.sourceId),
             source.remoteRelativeFile,
             pipeline = false,

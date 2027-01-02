@@ -31,7 +31,7 @@ object FolderGalleryIndex {
     /** Replace direct image rows from the successful raw listing, retaining other folder contents. */
     fun refreshedPhotoGridListing(previous: List<BrowseEntryRemote>?, title: String, children: List<RemoteChild>): List<BrowseEntryRemote> {
         val images = children.filter { !it.isDirectory && isImageFileName(it.name) }.associateBy { it.name }
-        val names = images.keys.sortedWith { a, b -> naturalCompare(a, b) }
+        val names = images.keys.sortedWith(::naturalCompareDisplayName)
         return mergeLibraryFolderPages(previous, title, names).map { entry ->
             if (entry is BrowseEntryRemote.RegularFile) {
                 images[entry.fileName]?.let { entry.copy(size = it.size, lastModifiedMs = it.lastModifiedMs, hidden = it.hidden) } ?: entry
@@ -499,7 +499,7 @@ object FolderGalleryIndex {
             if (path.isEmpty() || '/' in path) return@mapNotNull null
             path.takeIf { isVideoFileName(it) }
         }
-        return fromFiles.takeIf { it.isNotEmpty() }?.sortedWith { a, b -> naturalCompare(a, b) }
+        return fromFiles.takeIf { it.isNotEmpty() }?.sortedWith(::naturalCompareDisplayName)
     }
 
     /**
@@ -520,7 +520,7 @@ object FolderGalleryIndex {
             if (isVideoFileName(name) && !isSampleVideoFileName(name)) names += name
         }
         if (names.isEmpty()) return null
-        names.sortWith { a, b -> naturalCompare(a, b) }
+        names.sortWith(::naturalCompareDisplayName)
         return names
     }
 
@@ -598,7 +598,7 @@ object FolderGalleryIndex {
                 name.takeIf { isImageFileName(it) }
             }
             if (fromFiles.isNotEmpty()) {
-                return fromFiles.sortedWith { a, b -> naturalCompare(a, b) }
+                return fromFiles.sortedWith(::naturalCompareDisplayName)
             }
         }
         return null

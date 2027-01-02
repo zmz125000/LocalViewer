@@ -269,7 +269,7 @@ internal object MusicHistory {
             }
             is BrowseCover.WebDav -> {
                 val dir = origin.remoteRelativeFile.substringBeforeLast('/', "")
-                val server = requireNotNull(WebDavRepository.load(origin.sourceId))
+                val server = com.hippo.ehviewer.webdav.MediaAccess.grant(requireNotNull(WebDavRepository.load(origin.sourceId)))
                 val password = WebDavPasswordStore.get(origin.sourceId)
                 if (server.isMediaServer) return reopenServerAlbum(info, server, password, dir, remoteCatalog)
                 WebDavGateway.listChildFiles(server, password, dir).associate {

@@ -158,7 +158,12 @@ fun readerPageFileName(args: ReaderScreenArgs, pageLoader: ReaderSession, index:
         ?: "${index + 1}"
 }
 
-fun readerPageCover(args: ReaderScreenArgs, fileName: String, index: Int = 0): BrowseCover? {
+fun readerPageCover(
+    args: ReaderScreenArgs,
+    fileName: String,
+    index: Int = 0,
+    webDavSource: com.ehviewer.core.database.model.WebDavSourceEntity? = null,
+): BrowseCover? {
     readerPdfCacheKey(args)?.let { cacheKey ->
         return BrowseCover.DocumentPage(cacheKey, index)
     }
@@ -186,14 +191,14 @@ fun readerPageCover(args: ReaderScreenArgs, fileName: String, index: Int = 0): B
                 BrowseCover.WebDavZipMember(args.sourceId, zipRel, member)
             } ?: run {
                 val rel = FolderSearch.joinRelative(args.remoteDir, name)
-                val coverRel = if (com.hippo.ehviewer.library.ServerLocation.parse(rel)?.service == "p" &&
+                val coverRel = if (com.hippo.ehviewer.library.ServerLocation.parse(rel)?.service in setOf("p", "j", "e") &&
                     !rel.endsWith("/${com.hippo.ehviewer.webdav.POSTER}")
                 ) {
                     com.hippo.ehviewer.library.HistoryThumbKey.plexPosterPath(rel)
                 } else {
                     rel
                 }
-                BrowseCover.WebDav(args.sourceId, coverRel)
+                BrowseCover.WebDav(args.sourceId, coverRel, webDavSource)
             }
         }
         is ReaderScreenArgs.Archive ->
@@ -230,6 +235,17 @@ fun ReaderPhotoGridSheet(
     LaunchedEffect(args, galleryFolder, showDate) {
         if (!showDate) return@LaunchedEffect
         pageDates = withIOContext { loadReaderPhotoGridDates(args, galleryFolder) }
+    }
+    var webDavSource by remember(args) { mutableStateOf<com.ehviewer.core.database.model.WebDavSourceEntity?>(null) }
+    LaunchedEffect(args) {
+        webDavSource = if (args is ReaderScreenArgs.WebDavFolder) {
+            withIOContext {
+                com.hippo.ehviewer.webdav.WebDavRepository.load(args.sourceId)
+                    ?.let(com.hippo.ehviewer.webdav.MediaAccess::grant)
+            }
+        } else {
+            null
+        }
     }
     // First frame is placeholders only so the sheet can paint immediately; local
     // Coil decode and SMB/WebDAV thumb IO start on the next frame.
@@ -280,7 +296,7 @@ fun ReaderPhotoGridSheet(
                 }
                 BrowsePhotoGridImageItem(
                     name = name.serverLabel(),
-                    cover = readerPageCover(args, name, index),
+                    cover = readerPageCover(args, name, index, webDavSource),
                     showPhotoThumb = true,
                     allowRemoteFetch = allowRemoteFetch,
                     highlighted = index == pageIndex,

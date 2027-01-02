@@ -283,6 +283,7 @@ import com.hippo.ehviewer.webdav.WebDavPasswordStore
 import com.hippo.ehviewer.webdav.WebDavRepository
 import com.hippo.ehviewer.webdav.allowMediaSync
 import com.hippo.ehviewer.webdav.isCatalog
+import com.hippo.ehviewer.webdav.isFolderLibrary
 import com.hippo.ehviewer.webdav.isMediaServer
 import com.hippo.ehviewer.webdav.isNavidrome
 import com.hippo.ehviewer.webdav.isPlex
@@ -449,7 +450,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                 }?.library
         }
     }
-    val photoLibrary = libraryType == MediaLibrary.Photo
+    val photoLibrary = libraryType?.isFolderLibrary == true
     val contentMode = if (plainCloudListing) {
         BrowseContentMode.Auto
     } else {
@@ -484,15 +485,15 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         plexSource && entries.any { it.caption?.music != null || it is BrowseEntryRemote.Directory && it.caption != null }
     }
     val showMovieCover = plexSource && !plexRoot && (
-        videoLibrary != null || !musicListing && libraryType != MediaLibrary.Music && libraryType != MediaLibrary.Photo
+        videoLibrary != null || !musicListing && libraryType != MediaLibrary.Music && !photoLibrary
         )
     val usePlexMovieCovers = showMovieCover && !useSquareCover
     val plexCoverRatio = when {
         usePlexMovieCovers -> 2f / 3f
-        plexSource -> 1f
+        plexSource && !photoLibrary -> 1f
         else -> null
     }
-    val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && !plexSource
+    val squareGridLockedOff = rememberSquareGridLockedOff(folderId) && (!plexSource || photoLibrary)
     val favoriteKeys by Settings.favoriteBrowseSources.collectAsState()
     val addedToFavourites = stringResource(id = R.string.add_to_favourites)
     val removedFromFavourites = stringResource(id = R.string.remove_from_favourites)
@@ -2067,7 +2068,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
         } else {
             WebDavGateway.joinRelative(relativeDir, file.fileName)
         }
-        val thumbRemote = if (source?.isPlex == true) "$remote/$POSTER" else remote
+        val thumbRemote = if (source?.isVideoServer == true) "$remote/$POSTER" else remote
         return browserWebDavCover(thumbRemote)
     }
 
@@ -3431,11 +3432,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                         val dirKey = listedDir ?: relativeDir
                         val scrollDir = recentAlbumDir ?: dirKey
                         val allowRemoteThumbs = listingSessionCurrent
-                        val allowPlexPosters = source?.isPlex == true && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        val allowPlexPosters = source?.isVideoServer == true && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
                             LocalNetworkPermission.isGranted(context)
 
-                        // Plex posters resolve by server ID even when the listing came from disk.
-                        fun canFetchCover(cover: BrowseCover?): Boolean = if (source?.isPlex == true && cover is BrowseCover.WebDav &&
+                        // Server posters resolve by server ID even when the listing came from disk.
+                        fun canFetchCover(cover: BrowseCover?): Boolean = if (source?.isVideoServer == true && cover is BrowseCover.WebDav &&
                             cover.remoteRelativeFile.endsWith("/$POSTER")
                         ) {
                             allowPlexPosters
@@ -3660,7 +3661,8 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     MediaLibrary.Music -> 2
                                     MediaLibrary.Video -> 3
                                     MediaLibrary.Photo -> 4
-                                    null -> 5
+                                    MediaLibrary.Book -> 5
+                                    null -> 6
                                 }
                             }
                         } else if (sortByServerPlayback) {
@@ -3776,7 +3778,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     fileName,
                                 )
                             }
-                            val thumbRemote = if (source?.isPlex == true && !remote.endsWith("/$POSTER") && isImageFileName(fileName.substringAfterLast('/'))) {
+                            val thumbRemote = if (source?.isVideoServer == true && !remote.endsWith("/$POSTER") && isImageFileName(fileName.substringAfterLast('/'))) {
                                 "$remote/$POSTER"
                             } else {
                                 remote
@@ -3792,14 +3794,14 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 fileName,
                             )
                             if (isArchiveFileName(leaf) || isMobiContainerFileName(leaf)) {
-                                return BrowseCover.WebDavArchive(sourceId, remote)
+                                return BrowseCover.WebDavArchive(sourceId, remote, source)
                             }
                             if (isVideoFileName(leaf)) {
                                 if (zipMemberCover(dir.relativeName, fileName) != null) return null
                                 return browserWebDavCover(remote)
                             }
                             zipMemberCover(dir.relativeName, fileName)?.let { return it }
-                            val thumbRemote = if (source?.isPlex == true && !remote.endsWith("/$POSTER") && isImageFileName(leaf)) {
+                            val thumbRemote = if (source?.isVideoServer == true && !remote.endsWith("/$POSTER") && isImageFileName(leaf)) {
                                 "$remote/$POSTER"
                             } else {
                                 remote
@@ -3829,7 +3831,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                 entry.parentRelativeName,
                                 entry.fileName,
                             )
-                            return if (entry.caption?.poster == true) catalogCoverFor(remote) else BrowseCover.WebDavArchive(sourceId, remote)
+                            return if (entry.caption?.poster == true) catalogCoverFor(remote) else BrowseCover.WebDavArchive(sourceId, remote, source)
                         }
                         fun browseEntryKey(entry: BrowseEntryRemote): String = when (entry) {
                             is BrowseEntryRemote.Directory -> "d-${entry.relativeName}"
@@ -4176,6 +4178,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     )
                                 }
                                 is BrowseEntryRemote.VideoFile -> if (grid) {
+                                    val dateLabel = if (browseSortMode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(entry.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
@@ -4191,6 +4198,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         ),
                                         allowRemoteFetch = canFetchCover(cover),
                                         thumbRetryKey = refreshToken,
+                                        dateLabel = dateLabel,
                                         onClick = { openVideoPrimary(entry.fileName) },
                                         onLongClick = if (source?.isVideoServer == true) {
                                             null
@@ -5299,5 +5307,6 @@ internal fun MediaLibrary?.folderIcon() = when (this) {
     MediaLibrary.Music -> Icons.Default.MusicNote
     MediaLibrary.Video -> Icons.Default.Videocam
     MediaLibrary.Photo -> Icons.Default.PhotoLibrary
+    MediaLibrary.Book -> Icons.AutoMirrored.Filled.LibraryBooks
     null -> Icons.Default.Folder
 }

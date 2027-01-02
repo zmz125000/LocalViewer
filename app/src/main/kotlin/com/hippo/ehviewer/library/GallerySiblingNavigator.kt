@@ -393,7 +393,7 @@ object GallerySiblingNavigator {
         next: Boolean,
         slideshow: Boolean = false,
     ): ReaderScreenArgs? {
-        val source = WebDavRepository.load(sourceId) ?: return null
+        val source = WebDavRepository.load(sourceId)?.let(com.hippo.ehviewer.webdav.MediaAccess::grant) ?: return null
         val password = WebDavPasswordStore.get(source.id)
         val galleryPath = BrowseSession.normalizeBrowseRelativeDir(currentRemote)
         val cached = FolderGalleryIndex.siblingListingWebDav(

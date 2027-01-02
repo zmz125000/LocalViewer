@@ -71,7 +71,7 @@ internal fun InternalVideoSource.child(name: String) = when (this) {
 private suspend fun InternalVideoSource.files(): Map<String, Long> = when (this) {
     is InternalVideoSource.Local -> path.toPath().listBrowseChildrenRaw(lightSafMeta = false).filterNot { it.isDirectory }.associate { it.name to it.size }
     is InternalVideoSource.Smb -> SmbGateway.listChildFiles(requireNotNull(SmbRepository.load(sourceId)), SmbPasswordStore.get(sourceId), remotePath).associate { it.name to it.size }
-    is InternalVideoSource.WebDav -> WebDavGateway.listChildFiles(requireNotNull(WebDavRepository.load(sourceId)), WebDavPasswordStore.get(sourceId), remotePath).associate { it.name to it.size }
+    is InternalVideoSource.WebDav -> WebDavGateway.listChildFiles(com.hippo.ehviewer.webdav.MediaAccess.grant(requireNotNull(WebDavRepository.load(sourceId))), WebDavPasswordStore.get(sourceId), remotePath).associate { it.name to it.size }
 }
 
 internal suspend fun InternalVideoSource.hasDvdVideo() = files().keys.any { it.endsWith(".vob", true) }

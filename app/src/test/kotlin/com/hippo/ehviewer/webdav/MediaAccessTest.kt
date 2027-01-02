@@ -89,4 +89,24 @@ class MediaAccessTest {
         assertFalse(alternateMediaFailure(SSLHandshakeException("certificate")))
         for (status in listOf(401, 403, 404, 429)) assertFalse(alternateMediaFailure(MediaServerHttpError(status)))
     }
+
+    @Test
+    fun directGrantAuthorizesReaderAndPlayerWithoutImplicitHttpToggle() = runBlocking {
+        MediaAccess.reset()
+        val opened = local.copy()
+        assertTrue(
+            runCatching {
+                AlternateMediaRoute.execute(opened, automatic = { false }) { it.host }
+            }.exceptionOrNull() is MediaPolicyError,
+        )
+        MediaAccess.grant(opened)
+        assertEquals("192.168.1.3", AlternateMediaRoute.execute(opened, automatic = { false }) { it.host })
+        // Other instances (e.g. background history cover loads) remain blocked.
+        assertTrue(
+            runCatching {
+                AlternateMediaRoute.execute(opened.copy(), automatic = { false }) { it.host }
+            }.exceptionOrNull() is MediaPolicyError,
+        )
+        MediaAccess.reset()
+    }
 }

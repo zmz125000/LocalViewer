@@ -1088,7 +1088,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         qualityJob = playbackReads.launch {
             val next = try {
                 withIOContext {
-                    val source = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
+                    val source = WebDavRepository.load(video.sourceId)?.let(com.hippo.ehviewer.webdav.MediaAccess::grant) ?: return@withIOContext null
                     WebDavClient.preparePlexAudioTranscode(
                         source,
                         WebDavPasswordStore.get(video.sourceId),
@@ -2810,7 +2810,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         var index = -1
         val session = try {
             withIOContext {
-                val source = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
+                val source = WebDavRepository.load(video.sourceId)?.let(com.hippo.ehviewer.webdav.MediaAccess::grant) ?: return@withIOContext null
                 val cellular = isCellularPlayback()
                 WebDavClient.preparePlexAudioTranscode(
                     source,
@@ -2847,7 +2847,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         plexAudioFallback = playbackReads.launch {
             val session = try {
                 withIOContext {
-                    val catalog = WebDavRepository.load(video.sourceId) ?: return@withIOContext null
+                    val catalog = WebDavRepository.load(video.sourceId)?.let(com.hippo.ehviewer.webdav.MediaAccess::grant) ?: return@withIOContext null
                     WebDavClient.preparePlexAudioTranscode(catalog, WebDavPasswordStore.get(video.sourceId), video.remotePath)
                 }
             } catch (error: CancellationException) {
@@ -2941,7 +2941,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     local ?: (source as? InternalVideoSource.WebDav)
                         ?.takeIf { it.remotePath.startsWith("$PLEX_CONTINUE_WATCHING/") }
                         ?.let { video ->
-                            val catalog = WebDavRepository.load(video.sourceId) ?: return@let null
+                            val catalog = WebDavRepository.load(video.sourceId)?.let(com.hippo.ehviewer.webdav.MediaAccess::grant) ?: return@let null
                             val offset = remoteCatalog.plexResumePosition(catalog, WebDavPasswordStore.get(video.sourceId), video.remotePath)
                             ProgressInfo(gid, offset)
                         }
@@ -3008,7 +3008,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (location?.service !in setOf("p", "j", "e")) return null
         return try {
             kotlinx.coroutines.withTimeoutOrNull(1500) {
-                val source = WebDavRepository.load(episode.sourceId) ?: return@withTimeoutOrNull null
+                val source = WebDavRepository.load(episode.sourceId)?.let(com.hippo.ehviewer.webdav.MediaAccess::grant) ?: return@withTimeoutOrNull null
                 val password = WebDavPasswordStore.get(episode.sourceId)
                 remoteCatalog.seasonPathForEpisode(source, password, episode.remotePath)?.let { episode.copy(remotePath = it) }
             }
