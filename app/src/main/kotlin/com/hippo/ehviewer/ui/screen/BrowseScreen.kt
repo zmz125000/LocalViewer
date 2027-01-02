@@ -753,6 +753,7 @@ fun AnimatedVisibilityScope.BrowseScreen(navigator: DestinationsNavigator) = Scr
             onDismiss = { showNetworkSourceChooser = false },
             onChooseCatalog = { webDavEditor = it },
             onChooseSmb = { smbEditor = SmbEditorState() },
+            onChooseWebDav = { webDavEditor = WebDavEditorState() },
         )
     }
 
