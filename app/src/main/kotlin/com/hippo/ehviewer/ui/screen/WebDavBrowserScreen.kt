@@ -4108,6 +4108,11 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                     )
                                 }
                                 is BrowseEntryRemote.VideoFile -> if (grid) {
+                                    val dateLabel = if (browseSortMode == BrowseSortMode.Date) {
+                                        com.hippo.ehviewer.ui.main.browseListDateLabel(entry.lastModifiedMs).ifBlank { null }
+                                    } else {
+                                        null
+                                    }
                                     BrowseVideoGridItem(
                                         modifier = itemMod,
                                         name = entry.name,
@@ -4123,6 +4128,7 @@ fun AnimatedVisibilityScope.WebDavBrowserScreen(
                                         ),
                                         allowRemoteFetch = canFetchCover(cover),
                                         thumbRetryKey = refreshToken,
+                                        dateLabel = dateLabel,
                                         onClick = { openVideoPrimary(entry.fileName) },
                                         onLongClick = if (source?.isVideoServer == true) {
                                             null

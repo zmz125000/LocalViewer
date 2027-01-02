@@ -1562,6 +1562,7 @@ fun BrowseVideoGridItem(
     folderCover: BrowseCover? = null,
     thumbRetryKey: Any? = null,
     onCaptionClick: (() -> Unit)? = null,
+    dateLabel: String? = null,
     badge: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     BrowseGridCell(
@@ -1571,6 +1572,7 @@ fun BrowseVideoGridItem(
         modifier = modifier,
         overflow = overflow,
         onCaptionClick = onCaptionClick,
+        subtitle = dateLabel,
         thumb = {
             BrowseVideoThumbnail(
                 thumbnailSource,
