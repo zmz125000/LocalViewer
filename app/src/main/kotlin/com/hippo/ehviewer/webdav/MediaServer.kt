@@ -293,9 +293,14 @@ internal fun MutableMap<String, CatalogItem>.appendFin(source: WebDavSourceEntit
         } ?: "jpg"
         val label = if (title.endsWith(".$ext", ignoreCase = true)) title.dropLast(ext.length + 1) else title
         val name = if ("$label.$ext" in this) "$label ($id).$ext" else "$label.$ext"
+        val photoUrl = if (source.baseUrl.mediaServer == MediaServer.Emby || primaryImageTag.isBlank()) {
+            root.resolve("Items/$id/File")!!
+        } else {
+            root.resolve("Items/$id/Images/Primary")!!
+        }
         this[name] = CatalogItem(
             name,
-            root.resolve("Items/$id/Images/Primary")!!,
+            photoUrl,
             false,
             location = location,
             poster = poster,

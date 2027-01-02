@@ -178,7 +178,8 @@ class ServerLibraryTest {
                 ).jsonObject,
             )
             val finPhoto = items.getValue("Beach.png")
-            assertEquals("/base/Items/7/Images/Primary", finPhoto.url.encodedPath)
+            val expectedPhotoPath = if (service == MediaServer.Emby) "/base/Items/7/File" else "/base/Items/7/Images/Primary"
+            assertEquals(expectedPhotoPath, finPhoto.url.encodedPath)
             assertEquals("/base/Items/7/Images/Primary", finPhoto.poster?.encodedPath)
             assertEquals("600", finPhoto.poster?.queryParameter("maxWidth"))
             assertTrue(finPhoto.modified > 0L)
