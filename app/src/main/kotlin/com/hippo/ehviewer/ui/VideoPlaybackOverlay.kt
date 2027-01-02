@@ -82,6 +82,7 @@ import com.hippo.ehviewer.library.ServerLocation
 import com.hippo.ehviewer.library.serverDisplayPath
 import com.hippo.ehviewer.provider.StreamDocumentRegistry
 import com.hippo.ehviewer.ui.main.browseListSizeLabel
+import com.hippo.ehviewer.ui.player.DeinterlaceMode
 import com.hippo.ehviewer.ui.player.InternalVideoSource
 import com.hippo.ehviewer.ui.player.SeekPlayerView
 import com.hippo.ehviewer.ui.theme.EhTheme
@@ -164,6 +165,8 @@ internal fun VideoPlaybackOverlay(
     transcodeLocal: Boolean?,
     aspectRatioMode: Int,
     selectAspectRatioMode: (Int) -> Unit,
+    deinterlaceMode: DeinterlaceMode,
+    selectDeinterlaceMode: (DeinterlaceMode) -> Unit,
     dismiss: () -> Unit,
 ) {
     if (!visible) return
@@ -284,7 +287,21 @@ internal fun VideoPlaybackOverlay(
                                     if (player() === exo && exo.currentMediaItem == item) selectQuality(quality)
                                 }
                             }
-                            for (label in formatLabels(video, null, original, includeResolution = selectQuality == null)) {
+                            val videoHasTrackBitrate = (video?.let(::formatBitrate) != null)
+                            val fallbackBitrate = if (!videoHasTrackBitrate) {
+                                val sizeBytes = server?.size?.takeIf { it > 0L }
+                                    ?: streamToken?.let(StreamDocumentRegistry::get)?.videoSizeBytes?.takeIf { it > 0L }
+                                    ?: 0L
+                                val durationMs = exo.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+                                if (sizeBytes > 0L && durationMs > 0L) {
+                                    formatBitrateBps((sizeBytes * 8_000L / durationMs).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                                } else {
+                                    null
+                                }
+                            } else {
+                                null
+                            }
+                            for (label in formatLabels(video, null, original, includeResolution = selectQuality == null) + listOfNotNull(fallbackBitrate)) {
                                 Text(
                                     label,
                                     Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, chipShape).padding(9.dp, 5.dp),
@@ -294,6 +311,7 @@ internal fun VideoPlaybackOverlay(
                             formatVideoAspectRatio(video, videoSize)?.let { arLabel ->
                                 AspectRatioChip(arLabel, aspectRatioMode, selectAspectRatioMode)
                             }
+                            DeinterlaceChip(deinterlaceMode, selectDeinterlaceMode)
                             if (audio != null || tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                                 val labels = formatLabels(null, audio, original).ifEmpty { listOf("Audio") }
                                 for (label in labels) TrackChip(label, view, C.TRACK_TYPE_AUDIO)
@@ -526,6 +544,40 @@ private fun AspectRatioChip(
     }
 }
 
+@UnstableApi
+@Composable
+private fun DeinterlaceChip(
+    selectedMode: DeinterlaceMode,
+    selectMode: (DeinterlaceMode) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val active = selectedMode != DeinterlaceMode.OFF
+    Box {
+        Text(
+            "Deinterlacing",
+            Modifier.clip(chipShape)
+                .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest)
+                .clickable { expanded = true }.padding(9.dp, 5.dp),
+            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        ChipMenuAnchor {
+            DropdownMenu(shape = chipShape, expanded = expanded, onDismissRequest = { expanded = false }) {
+                for (mode in DeinterlaceMode.entries) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(mode.label)) },
+                        leadingIcon = { RadioButton(selected = selectedMode == mode, onClick = null) },
+                        onClick = {
+                            expanded = false
+                            selectMode(mode)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun formatVideoAspectRatio(video: Format?, videoSize: VideoSize?): String? {
     val (w, h, par) = when {
         video != null && video.width > 0 && video.height > 0 -> {
@@ -559,6 +611,22 @@ private fun resolutionLabel(video: Format?, original: RemoteCatalog.PlaybackMeta
 
 private fun formatFps(fps: Double): String = String.format(java.util.Locale.US, "%.2f", fps)
 
+private fun formatBitrateBps(bps: Int): String? = when {
+    bps >= 1_000_000 -> String.format(java.util.Locale.US, "%.1f Mbps", bps / 1_000_000.0)
+    bps >= 1_000 -> "${(bps + 500) / 1_000} kbps"
+    bps > 0 -> "$bps bps"
+    else -> null
+}
+
+@UnstableApi
+private fun formatBitrate(format: Format): String? {
+    val bps = format.averageBitrate.takeIf { it > 0 }
+        ?: format.peakBitrate.takeIf { it > 0 }
+        ?: format.bitrate.takeIf { it > 0 }
+        ?: return null
+    return formatBitrateBps(bps)
+}
+
 @UnstableApi
 private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog.PlaybackMetadata? = null, includeResolution: Boolean = true) = buildList {
     fun codec(mime: String) = when (mime) {
@@ -571,6 +639,7 @@ private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog
         if (includeResolution) resolutionLabel(it, original)?.let { label -> add(label) }
         it.sampleMimeType?.let { mime -> add(paired(original?.details?.videoCodec, codec(mime))) }
         if (it.frameRate > 0) add("${formatFps(it.frameRate.toDouble())} fps")
+        formatBitrate(it)?.let(::add)
         it.colorInfo?.let { color ->
             if (color.isDataSpaceValid) addAll(color.toLogString().split('/').take(3))
             if (color.isBitdepthValid) {
@@ -587,6 +656,7 @@ private fun formatLabels(video: Format?, audio: Format?, original: RemoteCatalog
         it.sampleMimeType?.let { mime -> add(paired(original?.details?.audioCodec, codec(mime))) }
         if (it.channelCount > 0) add("${it.channelCount} ch")
         if (it.sampleRate > 0) add("${it.sampleRate} Hz")
+        formatBitrate(it)?.let(::add)
     }
 }
 
